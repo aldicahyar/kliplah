@@ -306,11 +306,15 @@ def refresh_clip_subtitles(
             if any(isinstance(line, dict) and line.get("edited") for line in old_subs):
                 skipped.append(clip.id)
                 continue
+            pieces = clip.pieces or []
+            if any(not isinstance(p, dict) or p.get("project_id", project_id) != project_id for p in pieces):
+                skipped.append(clip.id)
+                continue
             words_per_line = effective_style(project.style or {}, clip.style_override or {})[
                 "subtitle"
             ]["words_per_line"]
             new_subs = _rebuild_clip_subtitles(
-                t, tr, project_id, clip.pieces or [], words_per_line, source
+                t, tr, project_id, pieces, words_per_line, source
             )
             if not _subs_equal(old_subs, new_subs):
                 clip.subtitles = new_subs

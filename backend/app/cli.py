@@ -279,6 +279,14 @@ def cmd_import(args, settings: Settings) -> Path:
     return _finish(engine, settings, project, render=not args.no_render)
 
 
+def _has_active_clips(engine: Engine, project_id: str) -> bool:
+    """Return True if the project has at least one non-rejected clip."""
+    with Session(engine) as s:
+        return s.exec(
+            select(Clip.id).where(Clip.project_id == project_id, Clip.status != "rejected")
+        ).first() is not None
+
+
 def cmd_export_translation(args, settings: Settings) -> Path:
     """Export untranslated sentences of a project for Claude manual translation."""
     engine = _engine(settings)
@@ -287,7 +295,10 @@ def cmd_export_translation(args, settings: Settings) -> Path:
     export_dir = transcript_dir(settings, project) / "translation_export"
     print(f"Project ID: {project.id}")
     if not parts:
-        print("Semua kalimat pada cakupan ini sudah diterjemahkan.")
+        if args.scope == "clips" and not _has_active_clips(engine, project.id):
+            print("Project belum punya klip; gunakan --scope all atau buat klip dulu.")
+        else:
+            print("Semua kalimat pada cakupan ini sudah diterjemahkan.")
         return export_dir
     paths = [export_dir / p["filename"] for p in parts]
     print("Berikan isi file berikut ke Claude (Claude Code atau claude.ai), satu per satu:")

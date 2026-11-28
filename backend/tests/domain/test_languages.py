@@ -6,6 +6,7 @@ from app.domain.languages import (
     is_weak_local_translation,
     language_name,
     load_languages,
+    normalize_detected_language,
     normalize_language,
     safe_normalize_language,
 )
@@ -69,3 +70,35 @@ def test_safe_normalize_language():
     assert safe_normalize_language("  TL-PH  ") == "tl"
     assert safe_normalize_language("  XX-Unlisted  ") == "xx-unlisted"
     assert safe_normalize_language("   ") is None
+
+
+def test_normalize_detected_language():
+    assert normalize_detected_language("pl") == "pl"
+    assert normalize_detected_language("pl-PL") == "pl"
+    assert normalize_detected_language("pl-orig") == "pl"
+    assert normalize_detected_language("pl_orig") == "pl"
+    assert normalize_detected_language("  PL-PL  ") == "pl"
+    assert normalize_detected_language("cmn") == "cmn"
+    assert normalize_detected_language("zh_Hant") == "zh"
+    assert normalize_detected_language("zh-Hans-orig") == "zh"
+    assert normalize_detected_language("pt-BR-orig") == "pt"
+    assert normalize_detected_language("xx-123") == "xx"
+    assert normalize_detected_language("xx1") is None
+    assert normalize_detected_language("zzzz") is None
+    assert normalize_detected_language("plé") is None
+    assert normalize_detected_language("αβ") is None
+    assert normalize_detected_language("") is None
+    assert normalize_detected_language("   ") is None
+    assert normalize_detected_language("auto") is None
+    assert normalize_detected_language("-orig") is None
+    assert normalize_detected_language("id-") is None
+    assert normalize_detected_language(None) is None
+    assert normalize_detected_language(True) is None
+    assert normalize_detected_language(False) is None
+
+
+def test_language_name_unknown_code_returns_code():
+    for unknown in ("pl", "cmn", "xx1", "pl-PL"):
+        assert language_name(unknown, "en") == unknown
+        assert language_name(unknown, "id") == unknown
+        assert is_weak_local_translation(unknown) is False

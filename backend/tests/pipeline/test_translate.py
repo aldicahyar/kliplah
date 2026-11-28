@@ -3,6 +3,7 @@ import re
 
 import pytest
 
+from app.core.fs import atomic_write_json
 from app.core.models import Sentence
 from app.domain.languages import language_name
 from app.pipeline.translate import (
@@ -10,6 +11,7 @@ from app.pipeline.translate import (
     MAX_EXPANSION,
     MAX_EXPANSION_PAD,
     TRANSLATE_SCHEMA,
+    _checkpoint_path,
     translate_sentences,
     validate_reply,
 )
@@ -358,41 +360,382 @@ def test_translate_rejects_untranslated_source_echo_and_keeps_short_tags(tmp_pat
             return json.dumps({"lines": [{"n": 0, "text": "[음악]"}]})
         if n == 1:
             return json.dumps({"lines": [{"n": 1, "text": "Rasanya penuh kenangan di tempat yang sama."}]})
-        # Sentence 2 stays untranslated Korean -> must fail instead of polluting translation.json
+        # Single-sentence sub-batch (len == 1) echoing Korean is accepted per Rule 2(c)
         return json.dumps({"lines": [{"n": 2, "text": lines[0]["text"]}]})
 
     llm = ProgrammaticLLM(handler)
     translations, failed = translate_sentences(sents, "ko", "id", llm, tmp_path)
+    called_batches = [[x["n"] for x in _extract_input_lines(p)] for p in llm.prompts]
+    assert called_batches == [[0, 1, 2], [0, 1, 2], [0], [1, 2], [1, 2], [1], [2]]
     assert translations == {
         0: "[음악]",
         1: "Rasanya penuh kenangan di tempat yang sama.",
+        2: sents[2].text,
     }
-    assert failed == [2]
+    assert failed == []
 
 
 def test_translate_rejects_long_latin_verbatim_echo(tmp_path):
     sents = [
         Sentence(i=0, start=0.0, end=3.0, text="This long English sentence must not stay verbatim.", word_range=(0, 8)),
+        Sentence(i=1, start=3.0, end=6.0, text="Another long English sentence echoed back verbatim.", word_range=(8, 15)),
+    ]
+
+    def handler(prompt, schema, call_idx):
+        lines = _extract_input_lines(prompt)
+        return json.dumps({"lines": [{"n": x["n"], "text": x["text"]} for x in lines]})
+
+    llm = ProgrammaticLLM(handler)
+    translations, failed = translate_sentences(sents, "en", "id", llm, tmp_path)
+    called_batches = [[x["n"] for x in _extract_input_lines(p)] for p in llm.prompts]
+    assert called_batches == [[0, 1], [0, 1], [0], [1]]
+    assert translations == {0: sents[0].text, 1: sents[1].text}
+    assert failed == []
+
+
+def test_translate_allows_short_proper_noun_unchanged(tmp_path):
+    sents = [
+        Sentence(i=0, start=0.0, end=1.0, text="OK Carmen", word_range=(0, 2)),
+        Sentence(i=1, start=1.0, end=2.0, text="Hey Google", word_range=(2, 4)),
+    ]
+
+    def handler(prompt, schema, call_idx):
+        lines = _extract_input_lines(prompt)
+        return json.dumps({"lines": [{"n": x["n"], "text": x["text"]} for x in lines]})
+
+    llm = ProgrammaticLLM(handler)
+    translations, failed = translate_sentences(sents, "en", "id", llm, tmp_path)
+    assert len(llm.prompts) == 1
+    assert translations == {0: "OK Carmen", 1: "Hey Google"}
+    assert failed == []
+
+
+def test_translate_uncatalogued_source_language_builds_prompt_with_code(tmp_path):
+    sents = _make_sentences(1, prefix="To jest zdanie")
+
+    def handler(prompt, schema, call_idx):
+        lines = _extract_input_lines(prompt)
+        return json.dumps({"lines": [{"n": lines[0]["n"], "text": "Ini adalah kalimat."}]})
+
+    llm = ProgrammaticLLM(handler)
+    translations, failed = translate_sentences(sents, "pl", "id", llm, tmp_path)
+
+    assert failed == []
+    assert translations == {0: "Ini adalah kalimat."}
+    prompt = llm.prompts[0]
+    assert "{{" not in prompt and "}}" not in prompt
+    assert "from pl into natural Indonesian" in prompt
+
+
+def test_single_laughter_line_does_not_reject_batch(tmp_path):
+    sents = [
+        Sentence(
+            i=i,
+            start=float(i * 2),
+            end=float(i * 2 + 1),
+            text="ㅋㅋㅋ" if i == 17 else f"오늘 영상의 {i}번째 장면이에요.",
+            word_range=(i * 4, i * 4 + 4),
+        )
+        for i in range(40)
+    ]
+
+    def handler(prompt, schema, call_idx):
+        lines = _extract_input_lines(prompt)
+        return json.dumps({
+            "lines": [
+                {"n": x["n"], "text": "ㅋㅋㅋ" if x["n"] == 17 else f"Ini adegan ke-{x['n']} di video hari ini."}
+                for x in lines
+            ]
+        })
+
+    llm = ProgrammaticLLM(handler)
+    translations, failed = translate_sentences(sents, "ko", "id", llm, tmp_path)
+
+    assert len(llm.prompts) == 1
+    assert failed == []
+    assert translations[17] == "ㅋㅋㅋ"
+    assert len(translations) == 40
+
+
+def test_single_brand_name_echo_does_not_reject_batch(tmp_path):
+    sents = [
+        Sentence(
+            i=i,
+            start=float(i * 2),
+            end=float(i * 2 + 1),
+            text="Resident Evil Village" if i == 25 else f"Let us play chapter {i} right now.",
+            word_range=(i * 5, i * 5 + 5),
+        )
+        for i in range(40)
+    ]
+
+    def handler(prompt, schema, call_idx):
+        lines = _extract_input_lines(prompt)
+        return json.dumps({
+            "lines": [
+                {"n": x["n"], "text": "Resident Evil Village" if x["n"] == 25 else f"Ayo mainkan bab {x['n']} sekarang."}
+                for x in lines
+            ]
+        })
+
+    llm = ProgrammaticLLM(handler)
+    translations, failed = translate_sentences(sents, "en", "id", llm, tmp_path)
+
+    assert len(llm.prompts) == 1
+    assert failed == []
+    assert translations[25] == "Resident Evil Village"
+    assert len(translations) == 40
+
+
+def test_majority_echo_still_rejected(tmp_path):
+    sents = [
+        Sentence(
+            i=i,
+            start=float(i * 2),
+            end=float(i * 2 + 1),
+            text=f"동일한 곳에서 {i}번째 추억이 새록새록하더라고요.",
+            word_range=(i * 5, i * 5 + 5),
+        )
+        for i in range(15)
+    ]
+
+    def handler(prompt, schema, call_idx):
+        lines = _extract_input_lines(prompt)
+        return json.dumps({"lines": [{"n": x["n"], "text": x["text"]} for x in lines]})
+
+    llm = ProgrammaticLLM(handler)
+    translations, failed = translate_sentences(sents, "ko", "id", llm, tmp_path)
+
+    called_batches = [[x["n"] for x in _extract_input_lines(p)] for p in llm.prompts]
+    assert called_batches[0] == list(range(15))
+    assert called_batches[1] == list(range(15))
+    assert any(len(b) < 15 for b in called_batches)
+    assert sorted(b[0] for b in called_batches if len(b) == 1) == list(range(15))
+    assert len(llm.prompts) > 2
+    assert failed == []
+    assert translations == {s.i: s.text for s in sents}
+
+    # Rerun must reuse the split-merged parent checkpoint with 0 LLM calls
+    rerun_translations, rerun_failed = translate_sentences(sents, "ko", "id", ForbiddenLLM(), tmp_path)
+    assert rerun_failed == []
+    assert rerun_translations == translations
+
+
+def test_unflagged_echo_checkpoint_is_still_rejected(tmp_path):
+    sents = [
+        Sentence(i=0, start=0.0, end=3.0, text="동일한 곳에서 했는데 너무 추억이 새록새록하더라고요.", word_range=(0, 7)),
+        Sentence(i=1, start=3.0, end=6.0, text="그리고 오늘 저희도 맛있는 음식도 먹었어요.", word_range=(7, 13)),
+    ]
+
+    def handler(prompt, schema, call_idx):
+        lines = _extract_input_lines(prompt)
+        return json.dumps({"lines": [{"n": x["n"], "text": f"Terjemahan {x['n']}"} for x in lines]})
+
+    llm = ProgrammaticLLM(handler)
+    ck = _checkpoint_path(tmp_path, llm, "ko", "id", sents)
+    atomic_write_json(ck, {"lines": [{"n": s.i, "text": s.text} for s in sents]})
+
+    translations, failed = translate_sentences(sents, "ko", "id", llm, tmp_path)
+    assert len(llm.prompts) == 1
+    assert failed == []
+    assert translations == {0: "Terjemahan 0", 1: "Terjemahan 1"}
+
+    cached_ok, cached_fail = translate_sentences(sents, "ko", "id", ForbiddenLLM(), tmp_path)
+    assert cached_fail == []
+    assert cached_ok == translations
+
+
+def test_single_sentence_batch_echo_accepted(tmp_path):
+    sents = [
+        Sentence(
+            i=0,
+            start=0.0,
+            end=3.0,
+            text="동일한 곳에서 했는데 너무 추억이 새록새록하더라고요.",
+            word_range=(0, 7),
+        )
     ]
 
     def handler(prompt, schema, call_idx):
         lines = _extract_input_lines(prompt)
         return json.dumps({"lines": [{"n": lines[0]["n"], "text": lines[0]["text"]}]})
 
-    translations, failed = translate_sentences(sents, "en", "id", ProgrammaticLLM(handler), tmp_path)
-    assert translations == {}
-    assert failed == [0]
+    llm = ProgrammaticLLM(handler)
+    translations, failed = translate_sentences(sents, "ko", "id", llm, tmp_path)
+
+    assert len(llm.prompts) == 1
+    assert failed == []
+    assert translations == {0: sents[0].text}
 
 
-def test_translate_allows_short_proper_noun_unchanged(tmp_path):
+def test_interjection_variants_ignored_by_echo_guard(tmp_path):
+    # Without interjection exclusion, the 6 non-Latin/long interjections + Resident Evil Village = 7/12 (58.3%) >= 50%
+    interjections = ["ㅋㅋㅋ", "ㅎㅎ", "haha~~", "wkwk~~", "ㅋㅋㅎㅎ~", "ㅎㅎㅎㅋㅋ~~", "ah♪", "HaHaHaHaHaHa", "[박수] ㅋㅋㅋ!"]
     sents = [
-        Sentence(i=0, start=0.0, end=1.0, text="OK Carmen", word_range=(0, 2)),
+        Sentence(i=i, start=float(i), end=float(i + 1), text=text, word_range=(i, i + 1))
+        for i, text in enumerate(
+            interjections + ["Resident Evil Village", "오늘 날씨가 정말 좋네요.", "우리 같이 점심 먹으러 가요."]
+        )
     ]
 
     def handler(prompt, schema, call_idx):
         lines = _extract_input_lines(prompt)
-        return json.dumps({"lines": [{"n": 0, "text": lines[0]["text"]}]})
+        translated_map = {
+            len(interjections) + 1: "Cuaca hari ini benar-benar bagus.",
+            len(interjections) + 2: "Ayo kita makan siang bersama.",
+        }
+        return json.dumps({
+            "lines": [{"n": x["n"], "text": translated_map.get(x["n"], x["text"])} for x in lines]
+        })
 
-    translations, failed = translate_sentences(sents, "en", "id", ProgrammaticLLM(handler), tmp_path)
-    assert translations == {0: "OK Carmen"}
+    llm = ProgrammaticLLM(handler)
+    translations, failed = translate_sentences(sents, "ko", "id", llm, tmp_path)
+
+    assert len(llm.prompts) == 1
     assert failed == []
+    assert translations[0] == "ㅋㅋㅋ"
+    assert translations[2] == "haha~~"
+    assert translations[4] == "ㅋㅋㅎㅎ~"
+    assert translations[6] == "ah♪"
+    assert translations[7] == "HaHaHaHaHaHa"
+    assert translations[9] == "Resident Evil Village"
+
+
+def test_interjection_denominator_exclusion_rejects_50_percent_real_echo(tmp_path):
+    # Real speech lines = ["Resident Evil Village" (echoed), "Hello world" (translated)] => 1/2 = 50% -> MUST reject.
+    # If interjections (including symbol-suffixed "haha~~"/"wkwk~~") stayed in speech_total, ratio would drop below 50%.
+    sents = [
+        Sentence(i=0, start=0.0, end=1.0, text="Resident Evil Village", word_range=(0, 3)),
+        Sentence(i=1, start=1.0, end=2.0, text="Hello world", word_range=(3, 5)),
+        Sentence(i=2, start=2.0, end=3.0, text="haha", word_range=(5, 6)),
+        Sentence(i=3, start=3.0, end=4.0, text="wkwk", word_range=(6, 7)),
+        Sentence(i=4, start=4.0, end=5.0, text="ah!", word_range=(7, 8)),
+        Sentence(i=5, start=5.0, end=6.0, text="haha~~", word_range=(8, 9)),
+        Sentence(i=6, start=6.0, end=7.0, text="wkwk~~", word_range=(9, 10)),
+        Sentence(i=7, start=7.0, end=8.0, text="ah♪", word_range=(10, 11)),
+    ]
+
+    def handler(prompt, schema, call_idx):
+        lines = _extract_input_lines(prompt)
+        return json.dumps({
+            "lines": [
+                {"n": x["n"], "text": "Halo dunia" if x["n"] == 1 else x["text"]}
+                for x in lines
+            ]
+        })
+
+    llm = ProgrammaticLLM(handler)
+    translations, failed = translate_sentences(sents, "en", "id", llm, tmp_path)
+
+    called_batches = [[x["n"] for x in _extract_input_lines(p)] for p in llm.prompts]
+    assert called_batches[:2] == [list(range(8)), list(range(8))]
+    assert called_batches.count([0, 1]) == 2
+    assert [0] in called_batches
+    assert [1] in called_batches
+    assert failed == []
+    assert translations[1] == "Halo dunia"
+
+
+def test_symbol_suffixed_interjections_excluded_from_echo_guard(tmp_path):
+    # Without stripping Unicode Symbol categories (S*), the 4 Hangul+symbol lines would cause 4/5 (80%) rejection.
+    sents = [
+        Sentence(i=0, start=0.0, end=1.0, text="ㅋㅋㅎㅎ~", word_range=(0, 1)),
+        Sentence(i=1, start=1.0, end=2.0, text="ㅎㅎㅎㅋㅋ~~", word_range=(1, 2)),
+        Sentence(i=2, start=2.0, end=3.0, text="ㅋㅋㅎㅎ♪", word_range=(2, 3)),
+        Sentence(i=3, start=3.0, end=4.0, text="ㅎㅎㅋㅋ^", word_range=(3, 4)),
+        Sentence(i=4, start=4.0, end=5.0, text="오늘 날씨가 정말 좋네요.", word_range=(4, 8)),
+    ]
+
+    def handler(prompt, schema, call_idx):
+        lines = _extract_input_lines(prompt)
+        return json.dumps({
+            "lines": [
+                {"n": x["n"], "text": "Cuaca hari ini benar-benar bagus." if x["n"] == 4 else x["text"]}
+                for x in lines
+            ]
+        })
+
+    llm = ProgrammaticLLM(handler)
+    translations, failed = translate_sentences(sents, "ko", "id", llm, tmp_path)
+
+    assert len(llm.prompts) == 1
+    assert failed == []
+    assert translations[0] == "ㅋㅋㅎㅎ~"
+    assert translations[1] == "ㅎㅎㅎㅋㅋ~~"
+
+
+def test_digits_kept_in_interjection_check(tmp_path):
+    # '2000만원' and '3000만원' keep digits intact (6 chars, 4 unique) so they are NOT treated as interjections.
+    sents = [
+        Sentence(i=0, start=0.0, end=1.0, text="2000만원", word_range=(0, 1)),
+        Sentence(i=1, start=1.0, end=2.0, text="3000만원", word_range=(1, 2)),
+    ]
+
+    def handler(prompt, schema, call_idx):
+        lines = _extract_input_lines(prompt)
+        return json.dumps({"lines": [{"n": x["n"], "text": x["text"]} for x in lines]})
+
+    llm = ProgrammaticLLM(handler)
+    translations, failed = translate_sentences(sents, "ko", "id", llm, tmp_path)
+
+    called_batches = [[x["n"] for x in _extract_input_lines(p)] for p in llm.prompts]
+    assert called_batches == [[0, 1], [0, 1], [0], [1]]
+    assert failed == []
+    assert translations == {0: "2000만원", 1: "3000만원"}
+
+
+def test_echo_ratio_50_percent_boundary_excludes_tags_and_interjections(tmp_path):
+    sents = [
+        Sentence(i=0, start=0.0, end=1.0, text="[음악]", word_range=(0, 1)),
+        Sentence(i=1, start=1.0, end=2.0, text="ㅋㅋㅋ", word_range=(1, 2)),
+        Sentence(i=2, start=2.0, end=5.0, text="동일한 곳에서 했는데 너무 추억이 새록새록하더라고요.", word_range=(2, 8)),
+        Sentence(i=3, start=5.0, end=8.0, text="그리고 오늘 저희도 맛있는 음식도 먹었어요.", word_range=(8, 14)),
+    ]
+
+    def handler(prompt, schema, call_idx):
+        lines = _extract_input_lines(prompt)
+        out = []
+        for x in lines:
+            if x["n"] == 3:
+                out.append({"n": 3, "text": "Dan hari ini kami juga makan makanan enak."})
+            elif x["n"] == 2 and len(lines) == 1:
+                out.append({"n": 2, "text": "Rasanya penuh kenangan di tempat yang sama."})
+            else:
+                out.append({"n": x["n"], "text": x["text"]})
+        return json.dumps({"lines": out})
+
+    llm = ProgrammaticLLM(handler)
+    translations, failed = translate_sentences(sents, "ko", "id", llm, tmp_path)
+
+    called_batches = [[x["n"] for x in _extract_input_lines(p)] for p in llm.prompts]
+    assert called_batches.count([0, 1, 2, 3]) == 2
+    assert called_batches.count([0, 1]) == 1
+    assert [0] not in called_batches
+    assert [1] not in called_batches
+    assert called_batches.count([2, 3]) == 2
+    assert [2] in called_batches
+    assert [3] in called_batches
+    assert failed == []
+    assert translations[0] == "[음악]"
+    assert translations[1] == "ㅋㅋㅋ"
+    assert translations[2] == "Rasanya penuh kenangan di tempat yang sama."
+
+
+def test_below_50_percent_echo_counts_short_speech_lines_and_accepts(tmp_path):
+    sents = [
+        Sentence(i=0, start=0.0, end=1.0, text="Hello world", word_range=(0, 2)),
+        Sentence(i=1, start=1.0, end=2.0, text="Good morning", word_range=(2, 4)),
+        Sentence(i=2, start=2.0, end=4.0, text="Resident Evil Village", word_range=(4, 7)),
+    ]
+
+    def handler(prompt, schema, call_idx):
+        lines = _extract_input_lines(prompt)
+        translated_map = {0: "Halo dunia", 1: "Selamat pagi", 2: "Resident Evil Village"}
+        return json.dumps({"lines": [{"n": x["n"], "text": translated_map[x["n"]]} for x in lines]})
+
+    llm = ProgrammaticLLM(handler)
+    translations, failed = translate_sentences(sents, "en", "id", llm, tmp_path)
+
+    assert len(llm.prompts) == 1
+    assert failed == []
+    assert translations == {0: "Halo dunia", 1: "Selamat pagi", 2: "Resident Evil Village"}

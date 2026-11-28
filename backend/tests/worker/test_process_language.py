@@ -1,4 +1,7 @@
 """Tests for source language detection/propagation in worker transcribe stage and transcript_dir."""
+from types import SimpleNamespace
+import wave
+
 import pytest
 
 from app.core.config import Settings
@@ -172,8 +175,9 @@ def test_default_transcribe_passes_language_and_target_language(tmp_path, monkey
     seen: dict = {}
 
     class FakeFW:
-        def __init__(self, model_name, language=None, target_language="id"):
+        def __init__(self, model_name, language=None, target_language="id", allow_uncatalogued_language=False):
             seen["init"] = (model_name, language, target_language)
+            seen["allow_uncatalogued"] = allow_uncatalogued_language
 
     def fake_transcribe(wav, duration, tdir, transcriber, model_name, corrections,
                         on_progress=None, language=None):
@@ -191,7 +195,64 @@ def test_default_transcribe_passes_language_and_target_language(tmp_path, monkey
                                      on_progress=cb, language="ko", target_language="en")
     assert out.language == "ko"
     assert seen["init"] == ("small", "ko", "en")
+    assert seen["allow_uncatalogued"] is True
     assert seen["transcribe"] == (wav, 12.0, tdir, "small", [("a", "b")], cb, "ko")
+
+
+def test_default_transcribe_accepts_uncatalogued_language(tmp_path, monkeypatch):
+    seen: dict = {}
+
+    def fake_transcribe(wav, duration, tdir, transcriber, model_name, corrections,
+                        on_progress=None, language=None):
+        seen["lang"] = transcriber.language
+        return make_transcript(5).model_copy(update={"language": transcriber.language})
+
+    monkeypatch.setattr(process, "transcribe", fake_transcribe)
+
+    out = process.default_transcribe(
+        tmp_path / "audio.wav", 12.0, tmp_path / "tdir", "small", [],
+        language="pl", target_language="id",
+    )
+    assert seen["lang"] == "pl"
+    assert out.language == "pl"
+
+
+def test_ranged_stage_transcribe_locks_and_propagates_uncatalogued_language(engine, settings, monkeypatch):
+    pid, jid = _setup(engine, moment_source="claude_manual", ranges=[[1800, 1830], [3600, 3640]],
+                      whisper_model="small", source_language=None, target_language="id")
+    rec = RangeRecorder(settings, engine, (pid, jid))
+    seen_model_langs: list[str | None] = []
+
+    class FakeModel:
+        def transcribe(self, audio, *, language=None, **kwargs):
+            seen_model_langs.append(language)
+            words = [SimpleNamespace(word=f" slowo{i}", start=i * 0.05, end=i * 0.05 + 0.04, probability=0.9)
+                     for i in range(12)]
+            return iter([SimpleNamespace(words=words)]), SimpleNamespace(language="pl", language_probability=0.95)
+
+    def write_wav(src, wav):
+        with wave.open(str(wav), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(16000)
+            w.writeframes(b"\x00\x00" * 16000)
+
+    monkeypatch.setattr(process.FasterWhisperTranscriber, "_load_model", lambda self: FakeModel())
+
+    deps = rec.deps()
+    deps.extract_audio = write_wav
+    deps.transcribe = process.default_transcribe
+    assert run_process_job(engine, jid, deps) == "paused"
+
+    assert seen_model_langs == [None, "pl"]
+    p, job = _rows(engine, pid, jid)
+    assert job.status == "succeeded"
+    assert p.source_language == "pl"
+    d = settings.data_dir / "projects" / pid
+    meta = VideoMeta.model_validate_json((d / "meta.json").read_text(encoding="utf-8"))
+    assert meta.source_language == "pl"
+    merged = Transcript.model_validate_json((d / "transcripts" / "small" / "transcript.json").read_text(encoding="utf-8"))
+    assert merged.language == "pl"
 
 
 def test_transcript_dir_uses_source_language_for_youtube_sources(tmp_path):

@@ -466,3 +466,85 @@ def test_refresh_does_not_trigger_rerender_for_0_based_unchanged_subtitles(engin
         assert c.needs_rerender is False
         assert c.subtitles == zero_based
 
+
+def test_refresh_skips_clip_with_foreign_project_piece(engine, settings):
+    t = _english_transcript(4, each=6.0)
+    pid, tdir = _setup_project(engine, settings, t, transcript_source="whisper")
+    save_translation(
+        tdir,
+        Translation(
+            language="id",
+            source_language="en",
+            lines={"0": "terjemahan nol", "1": "terjemahan satu"},
+        ),
+    )
+
+    foreign_subs = [
+        {
+            "id": 1,
+            "start": 0.0,
+            "end": 5.0,
+            "text": "sub asing tetap",
+            "text_original": None,
+            "source": "youtube_manual",
+            "edited": False,
+            "words": [],
+        }
+    ]
+    mixed_subs = [
+        {
+            "id": 1,
+            "start": 0.0,
+            "end": 5.0,
+            "text": "sub campuran tetap",
+            "text_original": None,
+            "source": "youtube_manual",
+            "edited": False,
+            "words": [],
+        }
+    ]
+    local_subs = clip_subtitle_lines(t, None, 0.0, 6.0, max_words=4, source="whisper")
+
+    cid_foreign = _add_clip(
+        engine,
+        pid,
+        [{"project_id": "proj-asing", "start": 0.0, "end": 6.0}],
+        foreign_subs,
+        rank=1,
+        status="rendered",
+    )
+    cid_mixed = _add_clip(
+        engine,
+        pid,
+        [
+            {"project_id": pid, "start": 0.0, "end": 6.0},
+            {"project_id": "proj-asing", "start": 6.0, "end": 12.0},
+        ],
+        mixed_subs,
+        rank=2,
+        status="rendered",
+    )
+    cid_local = _add_clip(
+        engine,
+        pid,
+        [{"project_id": pid, "start": 0.0, "end": 6.0}],
+        local_subs,
+        rank=3,
+        status="rendered",
+    )
+
+    refreshed, skipped = refresh_clip_subtitles(engine, pid, settings=settings)
+    assert refreshed == [cid_local]
+    assert skipped == [cid_foreign, cid_mixed]
+
+    with Session(engine) as s:
+        c_foreign = s.get(Clip, cid_foreign)
+        c_mixed = s.get(Clip, cid_mixed)
+        c_local = s.get(Clip, cid_local)
+        assert c_foreign is not None and c_foreign.subtitles == foreign_subs
+        assert c_foreign.needs_rerender is False
+        assert c_mixed is not None and c_mixed.subtitles == mixed_subs
+        assert c_mixed.needs_rerender is False
+        assert c_local is not None and [line["text"] for line in c_local.subtitles] == ["terjemahan nol"]
+        assert c_local.needs_rerender is True
+

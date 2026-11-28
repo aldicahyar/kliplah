@@ -36,20 +36,33 @@ def load_languages() -> dict[str, Language]:
     return {code: lang.model_copy(deep=True) for code, lang in _load().items()}
 
 
-def normalize_language(code: str | None) -> str | None:
-    """Normalize a language code (strip region and ``-orig``); ``None``/empty/``auto`` -> ``None``."""
-    if code is None:
-        return None
+def _parse_base_language(code: str | None) -> tuple[str | None, bool]:
+    """Return ``(base_code, is_empty_or_auto)`` after trimming, lowercasing, and stripping ``-orig``/region."""
+    if not isinstance(code, str):
+        return None, code is None
     cleaned = code.strip().lower()
     if not cleaned or cleaned == "auto":
-        return None
+        return None, True
     cleaned = cleaned.removesuffix("-orig").removesuffix("_orig")
     if not _LANG_RE.match(cleaned):
-        raise AppError("VALIDATION", f"Kode bahasa '{code}' tidak dikenal.", status=422)
-    base = re.split(r"[-_]", cleaned, maxsplit=1)[0]
-    if base not in _load():
+        return None, False
+    return re.split(r"[-_]", cleaned, maxsplit=1)[0], False
+
+
+def normalize_language(code: str | None, *, allow_uncatalogued: bool = False) -> str | None:
+    """Normalize a language code (strip region and ``-orig``); ``None``/empty/``auto`` -> ``None``."""
+    base, is_empty = _parse_base_language(code)
+    if is_empty:
+        return None
+    if base is None or (not allow_uncatalogued and base not in _load()):
         raise AppError("VALIDATION", f"Kode bahasa '{code}' tidak dikenal.", status=422)
     return base
+
+
+def normalize_detected_language(code: str | None) -> str | None:
+    """Normalize a detected language code to a 2-3 letter ISO base code without catalog restriction."""
+    base, is_empty = _parse_base_language(code)
+    return None if is_empty else base
 
 
 def safe_normalize_language(code: str | None) -> str | None:

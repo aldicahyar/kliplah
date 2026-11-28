@@ -5,9 +5,13 @@ from typing import Protocol
 
 import numpy as np
 
-from app.core.errors import AppError
 from app.core.models import Word
-from app.domain.languages import LANGUAGE_ALIASES, LOW_CONFIDENCE_PROB, normalize_language
+from app.domain.languages import (
+    LANGUAGE_ALIASES,
+    LOW_CONFIDENCE_PROB,
+    normalize_detected_language,
+    normalize_language,
+)
 
 log = logging.getLogger(__name__)
 
@@ -39,9 +43,17 @@ def read_wav_chunk(wav: Path, start: float, end: float) -> np.ndarray:
 class FasterWhisperTranscriber:
     """faster-whisper on CPU (int8), multilingual with detection, word timestamps, Silero VAD."""
 
-    def __init__(self, model_name: str, language: str | None = None, target_language: str = "id"):
+    def __init__(
+        self,
+        model_name: str,
+        language: str | None = None,
+        target_language: str = "id",
+        allow_uncatalogued_language: bool = False,
+    ):
         self.model_name = model_name
-        self.language: str | None = normalize_language(language)
+        self.language: str | None = normalize_language(
+            language, allow_uncatalogued=allow_uncatalogued_language
+        )
         self.target_language: str = normalize_language(target_language) or "id"
         self.language_probability: float | None = None
         self._model = None
@@ -58,14 +70,17 @@ class FasterWhisperTranscriber:
         raw_prob = getattr(info, "language_probability", None)
         prob = float(raw_prob) if raw_prob is not None else None
         self.language_probability = prob
-        try:
-            detected = normalize_language(raw_lang)
-        except AppError:
+        if prob is None or prob < LOW_CONFIDENCE_PROB:
+            self.language = self.target_language
+            return
+        detected = normalize_detected_language(raw_lang)
+        if detected is None:
             log.warning("Kode bahasa terdeteksi '%s' tidak dikenal; gunakan target '%s'.",
                         raw_lang, self.target_language)
-            detected = None
+            self.language = self.target_language
+            return
         aliases = LANGUAGE_ALIASES.get(self.target_language, frozenset())
-        if detected is None or prob is None or prob < LOW_CONFIDENCE_PROB or detected in aliases:
+        if detected in aliases or detected == self.target_language:
             self.language = self.target_language
         else:
             self.language = detected

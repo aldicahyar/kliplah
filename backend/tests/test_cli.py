@@ -689,3 +689,63 @@ def test_import_non_utf8_reply_file_returns_invalid_import(env, tmp_path, capsys
     assert cli.main(["import-translation", project.id, str(bad_utf8_reply)]) == 2
     out_tr = capsys.readouterr().out
     assert "[INVALID_IMPORT]" in out_tr and "UTF-8" in out_tr
+
+
+def test_cli_export_translation_clips_scope_no_active_clips(env, tmp_path, capsys):
+    settings, _ = env
+    assert cli.main(["export-transcript", URL, "--source-language", "en"]) == 0
+    [project] = _projects(settings)
+    capsys.readouterr()
+
+    # Project with 0 clips
+    assert cli.main(["export-translation", project.id, "--scope", "clips"]) == 0
+    out_empty = capsys.readouterr().out
+    assert "Project belum punya klip; gunakan --scope all atau buat klip dulu." in out_empty
+    assert "Semua kalimat pada cakupan ini sudah diterjemahkan." not in out_empty
+
+    # Project with only rejected clip(s)
+    moments_reply = _claude_reply(tmp_path, json.dumps({"clips": [_clip_row()]}))
+    assert cli.main(["import-moments", project.id, str(moments_reply), "--no-render"]) == 0
+    capsys.readouterr()
+    with Session(_db(settings)) as s:
+        [clip] = s.exec(select(Clip).where(Clip.project_id == project.id)).all()
+        clip.status = "rejected"
+        s.add(clip)
+        s.commit()
+
+    assert cli.main(["export-translation", project.id, "--scope", "clips"]) == 0
+    out_rejected = capsys.readouterr().out
+    assert "Project belum punya klip; gunakan --scope all atau buat klip dulu." in out_rejected
+    assert "Semua kalimat pada cakupan ini sudah diterjemahkan." not in out_rejected
+
+    # Project with an active clip whose needed lines are all translated
+    with Session(_db(settings)) as s:
+        [clip] = s.exec(select(Clip).where(Clip.project_id == project.id)).all()
+        clip.status = "proposed"
+        s.add(clip)
+        s.commit()
+
+    assert cli.main(["export-translation", project.id, "--scope", "clips"]) == 0
+    capsys.readouterr()
+    manifest_path = (
+        Path(settings.data_dir)
+        / "projects"
+        / project.id
+        / "transcripts"
+        / "small"
+        / "translation_export"
+        / "manifest.json"
+    )
+    needed_ids = json.loads(manifest_path.read_text(encoding="utf-8"))["parts"]["1"]
+    reply = tmp_path / "all_tr.json"
+    reply.write_text(
+        json.dumps({"lines": [{"n": i, "text": f"id {i}"} for i in needed_ids]}),
+        encoding="utf-8",
+    )
+    assert cli.main(["import-translation", project.id, str(reply), "--part", "1"]) == 0
+    capsys.readouterr()
+
+    assert cli.main(["export-translation", project.id, "--scope", "clips"]) == 0
+    out_done = capsys.readouterr().out
+    assert "Semua kalimat pada cakupan ini sudah diterjemahkan." in out_done
+    assert "Project belum punya klip" not in out_done

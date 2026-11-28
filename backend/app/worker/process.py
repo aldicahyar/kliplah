@@ -129,7 +129,12 @@ def default_transcribe(wav: Path, duration: float, tdir: Path, whisper_model: st
                        corrections: list[tuple[str, str]],
                        on_progress: Callable[[float], None] | None = None,
                        language: str | None = None, target_language: str = "id") -> Transcript:
-    transcriber = FasterWhisperTranscriber(whisper_model, language=language, target_language=target_language)
+    transcriber = FasterWhisperTranscriber(
+        whisper_model,
+        language=language,
+        target_language=target_language,
+        allow_uncatalogued_language=True,
+    )
     return transcribe(wav, duration, tdir, transcriber, whisper_model, corrections,
                       on_progress=on_progress, language=language)
 
@@ -180,10 +185,23 @@ def default_signals(project: Project, meta: VideoMeta, smap: SourceMap, settings
 def default_analyze(t: Transcript, meta: VideoMeta, max_clips: int, min_sec: int, max_sec: int,
                     checkpoint_dir: Path, settings: Settings, *, signals: Signals | None = None,
                     content_type: str = "general", focus_prompt: str | None = None,
-                    source_map: SourceMap | None = None) -> list[Pick]:
+                    source_map: SourceMap | None = None, translated: bool = False) -> list[Pick]:
     llm = OllamaClient(settings.ollama_url, settings.ollama_model)
     return analyze(t, meta, llm, max_clips, min_sec, max_sec, checkpoint_dir, signals=signals,
-                   content_type=content_type, focus_prompt=focus_prompt, source_map=source_map)
+                   content_type=content_type, focus_prompt=focus_prompt, source_map=source_map,
+                   translated=translated)
+
+
+def _accepted_kwargs(fn: Callable[..., object], **kwargs: object) -> dict[str, object]:
+    """Return the subset of `kwargs` accepted by `fn` by name or `**kwargs`."""
+    params = inspect.signature(fn).parameters
+    if any(v.kind == inspect.Parameter.VAR_KEYWORD for v in params.values()):
+        return kwargs
+    return {
+        k: v
+        for k, v in kwargs.items()
+        if k in params and params[k].kind != inspect.Parameter.POSITIONAL_ONLY
+    }
 
 
 def default_prepare(engine: Engine, project_id: str, picks: list[Pick],
@@ -342,12 +360,11 @@ class _Run:
     def _call_transcribe(self, wav: Path, duration: float, tdir: Path, model: str,
                          corrections: list[tuple[str, str]], on_progress: Callable[[float], None],
                          language: str | None) -> Transcript:
-        params = inspect.signature(self.deps.transcribe).parameters
-        has_varkw = any(v.kind == inspect.Parameter.VAR_KEYWORD for v in params.values())
-        extra: dict[str, str | None] = {}
-        for k, v in (("language", language), ("target_language", self.project.target_language)):
-            if has_varkw or (k in params and params[k].kind != inspect.Parameter.POSITIONAL_ONLY):
-                extra[k] = v
+        extra = _accepted_kwargs(
+            self.deps.transcribe,
+            language=language,
+            target_language=self.project.target_language,
+        )
         return self.deps.transcribe(wav, duration, tdir, model, corrections, on_progress=on_progress, **extra)
 
     def stage_transcribe(self) -> None:
@@ -457,14 +474,15 @@ class _Run:
             if self.needs_translation
             else self.transcript
         )
-        params = inspect.signature(self.deps.analyze).parameters
-        accepts_kw = "signals" in params or any(v.kind == inspect.Parameter.VAR_KEYWORD for v in params.values())
-        if accepts_kw:
-            picks = self.deps.analyze(t, self.meta, p.max_clips, min_sec, max_sec, ck, self.settings,
-                                      signals=sigs, content_type=p.content_type, focus_prompt=p.focus_prompt,
-                                      source_map=smap)
-        else:
-            picks = self.deps.analyze(t, self.meta, p.max_clips, min_sec, max_sec, ck, self.settings)
+        extra = _accepted_kwargs(
+            self.deps.analyze,
+            signals=sigs,
+            content_type=p.content_type,
+            focus_prompt=p.focus_prompt,
+            source_map=smap,
+            translated=self.needs_translation,
+        )
+        picks = self.deps.analyze(t, self.meta, p.max_clips, min_sec, max_sec, ck, self.settings, **extra)
         save_picks(self.dir / "picks.json", picks)
 
     def stage_prepare(self) -> None:

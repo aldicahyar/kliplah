@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import re
+import unicodedata
 from pathlib import Path
 
 from app.core.fs import atomic_write_json, read_json
@@ -55,8 +56,17 @@ def _checkpoint_path(checkpoint_dir: Path, llm: LLMClient, source: str, target: 
     return checkpoint_dir / f"translate_{_model_name(llm)}_{batch[0].i}_{batch[-1].i}_{digest}.json"
 
 
-def _save_batch_checkpoint(ck: Path, batch: list[Sentence], translated: dict[int, str]) -> None:
-    atomic_write_json(ck, {"lines": [{"n": s.i, "text": translated[s.i]} for s in batch]})
+def _save_batch_checkpoint(
+    ck: Path,
+    batch: list[Sentence],
+    translated: dict[int, str],
+    *,
+    split_merged: bool = False,
+) -> None:
+    payload: dict[str, object] = {"lines": [{"n": s.i, "text": translated[s.i]} for s in batch]}
+    if split_merged:
+        payload["split_merged"] = True
+    atomic_write_json(ck, payload)
 
 
 def validate_reply(reply: dict | None, expected: list[Sentence]) -> dict[int, str] | None:
@@ -96,10 +106,21 @@ def validate_reply(reply: dict | None, expected: list[Sentence]) -> dict[int, st
     return out
 
 
+def _is_interjection(text: str) -> bool:
+    """Return True for short or repetitive interjections exempt from echo checks."""
+    stripped = _BRACKET_TAG_RE.sub("", text)
+    chars = [
+        ch.lower()
+        for ch in stripped
+        if not ch.isspace() and unicodedata.category(ch)[0] not in ("P", "S")
+    ]
+    return len(chars) <= 4 or len(set(chars)) <= 2
+
+
 def _is_speech_verbatim(orig_raw: str, translated: str) -> bool:
     """Return True when a non-trivial speech line was echoed verbatim instead of translated."""
     orig = " ".join(orig_raw.split())
-    if translated != orig:
+    if translated != orig or _is_interjection(orig):
         return False
     stripped = _BRACKET_TAG_RE.sub("", orig)
     letters = [ch for ch in stripped if ch.isalpha()]
@@ -109,9 +130,22 @@ def _is_speech_verbatim(orig_raw: str, translated: str) -> bool:
 
 
 def _has_untranslated_echo(out: dict[int, str], batch: list[Sentence], source: str, target: str) -> bool:
+    """Reject a multi-sentence batch only when at least 50% of non-interjection speech lines echo verbatim."""
+    if len(batch) <= 1:
+        return False
     if (safe_normalize_language(source) or source) == (safe_normalize_language(target) or target):
         return False
-    return any(_is_speech_verbatim(s.text, out.get(s.i, "")) for s in batch)
+
+    speech_total = 0
+    echo_count = 0
+    for s in batch:
+        stripped = _BRACKET_TAG_RE.sub("", s.text)
+        if not any(ch.isalpha() for ch in stripped) or _is_interjection(s.text):
+            continue
+        speech_total += 1
+        if _is_speech_verbatim(s.text, out.get(s.i, "")):
+            echo_count += 1
+    return speech_total > 0 and echo_count * 2 >= speech_total
 
 
 def _ask_valid_batch(
@@ -173,7 +207,10 @@ def translate_sentences(
         cached = read_json(ck)
         if cached is not None:
             validated_cache = validate_reply(cached, batch)
-            if validated_cache is not None and not _has_untranslated_echo(validated_cache, batch, source, target):
+            if validated_cache is not None and (
+                cached.get("split_merged") is True
+                or not _has_untranslated_echo(validated_cache, batch, source, target)
+            ):
                 advance(len(batch))
                 return validated_cache, []
 
@@ -200,7 +237,7 @@ def translate_sentences(
             merged = {**left_ok, **right_ok}
             failed = left_fail + right_fail
             if not failed:
-                _save_batch_checkpoint(ck, batch, merged)
+                _save_batch_checkpoint(ck, batch, merged, split_merged=True)
             return merged, failed
 
         log.warning("Kalimat %d gagal diterjemahkan setelah dicoba ulang; teks asli dipertahankan.", batch[0].i)

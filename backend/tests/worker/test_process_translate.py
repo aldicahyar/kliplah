@@ -384,3 +384,119 @@ def test_legacy_regional_target_language_code_skips_translate(engine, settings):
     assert run_process_job(engine, jid, deps) == "done"
     tdir = settings.data_dir / "projects" / pid / "transcripts" / "small"
     assert not translation_path(tdir).exists()
+
+
+def test_stage_moments_passes_translated_flag_only_for_foreign_transcript(engine, settings, monkeypatch):
+    import functools
+
+    for target_lang, lang, expected_translated in (
+        ("id", "id", False),
+        ("id", "id-ID", False),
+        ("id", "en", True),
+        ("id", "ko", True),
+        ("id", "pl", True),
+        ("en", "en", False),
+        ("en", "ko", True),
+    ):
+        pid, jid = _setup(
+            engine,
+            moment_source="ollama",
+            target_language=target_lang,
+            last_completed_stage="signals",
+            whisper_model="small",
+        )
+        rec = Recorder(settings)
+        tr = (
+            make_transcript(4, each=6.0).model_copy(update={"language": lang})
+            if not expected_translated
+            else _foreign_transcript(4, lang=lang)
+        )
+        d = settings.data_dir / "projects" / pid
+        tdir = d / "transcripts" / "small"
+        tdir.mkdir(parents=True)
+        (tdir / "transcript.json").write_text(tr.model_dump_json(), encoding="utf-8")
+        (d / "meta.json").write_text(
+            VideoMeta(source_type="youtube", project_id=pid, title="T", duration=24.0).model_dump_json(),
+            encoding="utf-8",
+        )
+        (d / "signals.json").write_text('{"chat": [], "audio": []}', encoding="utf-8")
+        if expected_translated:
+            save_translation(
+                tdir,
+                Translation(language=target_lang, source_language=lang, lines={str(i): f"terj {i}" for i in range(4)}),
+            )
+
+        seen: dict = {}
+
+        def fake_analyze(t, meta, max_clips, min_sec, max_sec, ck, s, *, signals=None, content_type=None,
+                         focus_prompt=None, source_map=None, translated=None):
+            seen["translated"] = translated
+            return rec.picks
+
+        deps = rec.deps()
+        deps.analyze = fake_analyze
+        assert run_process_job(engine, jid, deps) == "done"
+        assert seen["translated"] is expected_translated, f"failed for target={target_lang}, lang={lang}"
+
+    # Verify **kwargs analyze mock also receives translated=True
+    pid_kw, jid_kw = _setup(
+        engine, moment_source="ollama", target_language="id", last_completed_stage="signals", whisper_model="small",
+    )
+    rec_kw = Recorder(settings)
+    d_kw = settings.data_dir / "projects" / pid_kw
+    tdir_kw = d_kw / "transcripts" / "small"
+    tdir_kw.mkdir(parents=True)
+    (tdir_kw / "transcript.json").write_text(_foreign_transcript(4, lang="en").model_dump_json(), encoding="utf-8")
+    (d_kw / "meta.json").write_text(
+        VideoMeta(source_type="youtube", project_id=pid_kw, title="T", duration=24.0).model_dump_json(),
+        encoding="utf-8",
+    )
+    (d_kw / "signals.json").write_text('{"chat": [], "audio": []}', encoding="utf-8")
+    seen_kw: dict = {}
+
+    def varkw_analyze(t, meta, max_clips, min_sec, max_sec, ck, s, **kwargs):
+        seen_kw.update(kwargs)
+        return rec_kw.picks
+
+    deps_kw = rec_kw.deps()
+    deps_kw.analyze = varkw_analyze
+    assert run_process_job(engine, jid_kw, deps_kw) == "done"
+    assert seen_kw["translated"] is True
+
+    # Verify _accepted_kwargs with functools.partial, callable object __call__, and POSITIONAL_ONLY param
+    def _base_analyze(a, *, translated=False, signals=None):
+        return (a, translated, signals)
+
+    class _CallableAnalyze:
+        def __call__(self, a, *, translated=False):
+            return translated
+
+    def _pos_only_analyze(a, translated=False, /, *, signals=None):
+        return (a, translated, signals)
+
+    assert process._accepted_kwargs(
+        functools.partial(_base_analyze, 1), translated=True, unknown="x",
+    ) == {"translated": True}
+    assert process._accepted_kwargs(_CallableAnalyze(), translated=True, signals="s") == {"translated": True}
+    assert process._accepted_kwargs(_pos_only_analyze, translated=True, signals="s") == {"signals": "s"}
+
+    # Verify default_analyze forwards translated=True/False (default False) to pipeline.analyze.analyze
+    forwarded: list[bool | None] = []
+
+    class FakeOllama:
+        def __init__(self, url, model):
+            pass
+
+    def fake_pipeline_analyze(t, meta, llm, max_clips, min_sec, max_sec, ck, **kwargs):
+        forwarded.append(kwargs.get("translated"))
+        return []
+
+    monkeypatch.setattr(process, "OllamaClient", FakeOllama)
+    monkeypatch.setattr(process, "analyze", fake_pipeline_analyze)
+
+    sample_t = make_transcript(4)
+    sample_meta = VideoMeta(source_type="youtube", project_id="p", title="T", duration=24.0)
+    process.default_analyze(sample_t, sample_meta, 4, 15, 35, settings.data_dir, settings)
+    process.default_analyze(sample_t, sample_meta, 4, 15, 35, settings.data_dir, settings, translated=False)
+    process.default_analyze(sample_t, sample_meta, 4, 15, 35, settings.data_dir, settings, translated=True)
+    assert forwarded == [False, False, True]

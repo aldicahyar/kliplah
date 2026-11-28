@@ -29,6 +29,10 @@ from app.providers.llm import LLMClient, LLMUnavailable
 log = logging.getLogger(__name__)
 
 RETRY_SUFFIX = "\n\nRespond with JSON only. No explanations, no markdown."
+TRANSLATION_NOTE = (
+    "\n- The transcript may be machine-translated, so proper names or terms might sound slightly awkward; "
+    "focus on the underlying moment."
+)
 MAX_BONUS = 8
 TIME_OVERLAP_MAX = 0.40
 TEXT_SIMILARITY_MAX = 0.70
@@ -81,7 +85,8 @@ def _ask_json(llm: LLMClient, prompt: str, schema: dict, attempts: int) -> dict 
 
 def find_candidates(t: Transcript, windows: list[Window], llm: LLMClient, min_sec: int, max_sec: int,
                     max_per_window: int = 4, checkpoint_dir: Path | None = None,
-                    content_type: str = "general", focus_prompt: str | None = None) -> list[Candidate]:
+                    content_type: str = "general", focus_prompt: str | None = None,
+                    translated: bool = False) -> list[Candidate]:
     n = len(t.sentences)
     out: list[Candidate] = []
     criteria = profile_criteria_line(content_type)
@@ -98,7 +103,8 @@ def find_candidates(t: Transcript, windows: list[Window], llm: LLMClient, min_se
                  for s in t.sentences[w.start_sentence: w.end_sentence + 1]]
         prompt = render_prompt("find_moments", transcript_json=json.dumps("\n".join(lines), ensure_ascii=False),
                                max_candidates=max_per_window, min_sec=min_sec, max_sec=max_sec,
-                               criteria=criteria, focus=focus)
+                               criteria=criteria, focus=focus,
+                               translation_note=TRANSLATION_NOTE if translated else "")
         data = _ask_json(llm, prompt, FIND_MOMENTS_SCHEMA, attempts=3)
         if data is None:
             log.warning("window %d skipped: model never returned valid JSON", w.index)
@@ -400,13 +406,14 @@ def import_external(t: Transcript, meta: VideoMeta, raw: dict | list, max_clips:
 
 def analyze(t: Transcript, meta: VideoMeta, llm: LLMClient, max_clips: int, min_sec: int, max_sec: int,
             checkpoint_dir: Path, *, signals: Signals | None = None, content_type: str = "general",
-            focus_prompt: str | None = None, source_map: SourceMap | None = None) -> list[tuple[Candidate, Materials]]:
+            focus_prompt: str | None = None, source_map: SourceMap | None = None,
+            translated: bool = False) -> list[tuple[Candidate, Materials]]:
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
     windows = make_windows(t.sentences, topic_boundaries(t.sentences))
     llm_ok = True
     try:
         raw = find_candidates(t, windows, llm, min_sec, max_sec, checkpoint_dir=checkpoint_dir,
-                              content_type=content_type, focus_prompt=focus_prompt)
+                              content_type=content_type, focus_prompt=focus_prompt, translated=translated)
     except LLMUnavailable as e:
         log.warning("LLM unavailable, using topic fallback: %s", e)
         raw, llm_ok = [], False
