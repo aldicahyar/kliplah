@@ -11,9 +11,11 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.core.errors import AppError
+from app.domain.fonts import selectable_families
 
 Color = Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")]
 Opacity = Annotated[float, Field(ge=0.0, le=1.0)]
+FontFamily = Literal[tuple(selectable_families())]
 
 
 class _StyleModel(BaseModel):
@@ -75,7 +77,7 @@ class Background(_StyleModel):
 
 
 class Style(_StyleModel):
-    font_family: str = "Montserrat ExtraBold"
+    font_family: FontFamily = "Montserrat ExtraBold"
     subtitle: SubtitleStyle = Field(default_factory=SubtitleStyle)
     hook: HookStyle = Field(default_factory=HookStyle)
     logo: LogoStyle | None = None

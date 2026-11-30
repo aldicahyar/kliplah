@@ -21,6 +21,7 @@ Jobs run here claim only this project's jobs and never reset another worker's `r
 `scripts/dev.py` is working on the project, the CLI waits for it.
 """
 import argparse
+import json
 import logging
 import shutil
 import sys
@@ -43,7 +44,7 @@ from app.pipeline.ingest import IngestError, ingest_file, ingest_youtube
 from app.pipeline.youtube_subs import TRANSCRIPT_SOURCES
 from app.providers.transcriber import FasterWhisperTranscriber
 from app.services import clips as clip_service
-from app.services import moments, projects, translation
+from app.services import compilations, moments, projects, translation
 from app.services._common import fetch
 from app.services.settings_store import get_app_settings, put_app_settings
 from app.worker import queue
@@ -448,6 +449,146 @@ def cmd_config(args, settings: Settings) -> Path:
     return Path(settings.data_dir)
 
 
+def _read_json_file(path: str):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
+        raise AppError("VALIDATION", f"File JSON tidak valid ({path}): {e}") from e
+
+
+def _drain_clip(engine: Engine, settings: Settings, clip_id: str) -> Clip:
+    """Wait for or execute render jobs for ``clip_id`` until no active render job remains."""
+    deps = _process_deps(settings)
+    noted = False
+    while True:
+        with Session(engine) as s:
+            clip = fetch(s, Clip, clip_id, "Klip")
+            active = s.exec(
+                select(Job).where(Job.clip_id == clip_id, col(Job.status).in_(queue.ACTIVE_STATUSES))
+            ).all()
+            s.expunge(clip)
+        if not active:
+            return clip
+        if any(j.status == "running" for j in active):
+            if not noted:
+                print(WAITING, flush=True)
+                noted = True
+            _sleep(WAIT_POLL)
+            continue
+        worker_main(settings, once=True, sleep=_sleep, process_deps=deps, recover=False, project_id=clip.project_id)
+
+
+def _render_clip_ids(engine: Engine, settings: Settings, clip_ids: list[str]) -> list[Path]:
+    for cid in clip_ids:
+        clip_service.approve(engine, cid)
+    outputs: list[Path] = []
+    for cid in clip_ids:
+        clip = _drain_clip(engine, settings, cid)
+        if clip.status == "render_failed":
+            with Session(engine) as s:
+                job = s.exec(
+                    select(Job).where(Job.clip_id == cid, Job.status == "failed")
+                    .order_by(col(Job.finished_at).desc())
+                ).first()
+            code = job.error_code if job and job.error_code else "UNKNOWN"
+            msg = job.error_message if job and job.error_message else "Render gagal."
+            raise AppError(code, msg)
+        if clip.output_path:
+            p = Path(clip.output_path)
+            print(f"  {p}")
+            outputs.append(p)
+    return outputs
+
+
+def cmd_facecam(args, settings: Settings) -> Path:
+    engine = _engine(settings)
+    if args.clear:
+        projects.update_project(engine, args.project_id, {"facecam_box": None})
+        print(f"Kotak facecam project {args.project_id} dihapus.")
+    elif args.box:
+        parts = [p.strip() for p in args.box.split(",")]
+        if len(parts) != 4:
+            raise AppError("VALIDATION", "Format --box harus X,Y,W,H (4 angka).", status=422)
+        try:
+            vals = [float(p) for p in parts]
+        except ValueError:
+            raise AppError("VALIDATION", "Nilai --box harus berupa angka.", status=422) from None
+        box = {"x": vals[0], "y": vals[1], "w": vals[2], "h": vals[3]}
+        projects.update_project(engine, args.project_id, {"facecam_box": box})
+        print(f"Kotak facecam project {args.project_id}: {box}")
+    elif args.detect:
+        from app.pipeline import facecam as fc_pipeline
+
+        project, _ = projects.get_project(engine, args.project_id)
+        pdir = project_dir(settings, args.project_id)
+        video = pdir / "source.mp4"
+        start, end = 0.0, min(30.0, project.duration_sec or 30.0)
+        if not video.is_file():
+            r0 = pdir / "source_r0.mp4"
+            if r0.is_file():
+                video = r0
+                if project.ranges:
+                    r_start, r_end = float(project.ranges[0][0]), float(project.ranges[0][1])
+                    start, end = 0.0, min(30.0, max(1.0, r_end - r_start))
+            else:
+                raise AppError("NOT_FOUND", "Video sumber project tidak ditemukan.", status=404)
+        box = fc_pipeline.detect_facecam_box(video, start, end)
+        if box is not None:
+            projects.update_project(engine, args.project_id, {"facecam_box": box})
+        print(f"Kotak facecam terdeteksi: {box}")
+    return project_dir(settings, args.project_id)
+
+
+def cmd_clip_layout(args, settings: Settings) -> Path:
+    engine = _engine(settings)
+    segments = _read_json_file(args.file)
+    clip = clip_service.patch_clip(engine, args.clip_id, {"layout_segments": segments}, settings=settings)
+    print(f"Layout klip {clip.id} diperbarui ({len(clip.layout_segments)} segmen).")
+    return Path(settings.data_dir)
+
+
+def cmd_clip_style(args, settings: Settings) -> Path:
+    engine = _engine(settings)
+    override = _read_json_file(args.file)
+    clip = clip_service.patch_clip(engine, args.clip_id, {"style_override": override}, settings=settings)
+    print(f"Style override klip {clip.id} diperbarui.")
+    return Path(settings.data_dir)
+
+
+def cmd_compile(args, settings: Settings) -> Path:
+    engine = _engine(settings)
+    raw = _read_json_file(args.file)
+    if isinstance(raw, dict):
+        pieces = raw.get("pieces", [])
+        style_template_id = raw.get("style_template_id")
+    else:
+        pieces = raw
+        style_template_id = None
+    comp = compilations.create_compilation(
+        engine, pieces, style_template_id=style_template_id, settings=settings
+    )
+    print(f"Compilation ID: {comp.id}")
+    if args.render:
+        outputs = _render_clip_ids(engine, settings, [comp.id])
+        return outputs[0] if outputs else Path(settings.data_dir) / "compilations" / comp.id
+    return Path(settings.data_dir) / "compilations" / comp.id
+
+
+def cmd_render(args, settings: Settings) -> Path:
+    engine = _engine(settings)
+    outputs = _render_clip_ids(engine, settings, args.clip_ids)
+    return outputs[-1] if outputs else Path(settings.data_dir)
+
+
+def cmd_clip_materials(args, settings: Settings) -> Path:
+    from app.services.materials import regenerate_materials
+
+    engine = _engine(settings)
+    clip = regenerate_materials(engine, args.clip_id, settings=settings)
+    print(f"Hook: {clip.hook_text}")
+    return Path(settings.data_dir)
+
+
 # ---------- entry point ----------
 
 def _parser() -> argparse.ArgumentParser:
@@ -526,13 +667,39 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("migrate-m1", help="pindahkan hasil CLI M1 ke database (sekali, aman diulang)")
     sub.add_parser("recover", help="kembalikan job/klip yang tertinggal worker yang mati ke antrean; "
                                    "HANYA saat tidak ada worker (scripts/dev.py) yang berjalan")
+    fc = sub.add_parser("facecam", help="atur, deteksi, atau hapus kotak facecam project")
+    fc.add_argument("project_id")
+    fc_grp = fc.add_mutually_exclusive_group(required=True)
+    fc_grp.add_argument("--detect", action="store_true", help="deteksi otomatis dari frame awal video")
+    fc_grp.add_argument("--box", metavar="X,Y,W,H", help="koordinat ternormalisasi X,Y,W,H (0..1)")
+    fc_grp.add_argument("--clear", action="store_true", help="hapus kotak facecam")
+
+    cl = sub.add_parser("clip-layout", help="atur segmen layout klip dari file JSON")
+    cl.add_argument("clip_id")
+    cl.add_argument("file")
+
+    cs = sub.add_parser("clip-style", help="atur style_override klip dari file JSON")
+    cs.add_argument("clip_id")
+    cs.add_argument("file")
+
+    cp = sub.add_parser("compile", help="buat klip kompilasi multi-video dari file JSON")
+    cp.add_argument("file")
+    cp.add_argument("--render", action="store_true", help="langsung render kompilasi setelah dibuat")
+
+    rn = sub.add_parser("render", help="setujui dan render satu atau beberapa klip")
+    rn.add_argument("clip_ids", nargs="+")
+
+    cm = sub.add_parser("clip-materials", help="buat ulang alternatif hook dan caption klip via Ollama")
+    cm.add_argument("clip_id")
     return p
 
 
 HANDLERS = {"run": cmd_run, "analyze": cmd_analyze, "bench-whisper": cmd_bench_whisper,
             "export-transcript": cmd_export, "import-moments": cmd_import, "export-moments": cmd_export_moments,
             "export-translation": cmd_export_translation, "import-translation": cmd_import_translation,
-            "probe": cmd_probe, "config": cmd_config, "migrate-m1": cmd_migrate, "recover": cmd_recover}
+            "probe": cmd_probe, "config": cmd_config, "migrate-m1": cmd_migrate, "recover": cmd_recover,
+            "facecam": cmd_facecam, "clip-layout": cmd_clip_layout, "clip-style": cmd_clip_style,
+            "compile": cmd_compile, "render": cmd_render, "clip-materials": cmd_clip_materials}
 
 
 def main(argv: list[str] | None = None) -> int:

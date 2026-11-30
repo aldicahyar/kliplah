@@ -19,10 +19,15 @@ from app.core.models import PlatformCaption, Transcript, VideoMeta
 from app.db.engine import session_scope
 from app.db.tables import Clip, Job, Project, utcnow
 from app.domain.clip_doc import Overlay, SubtitleLineV2
-from app.domain.layouts import LayoutSegment, normalize_layout_segments
+from app.domain.layouts import (
+    LayoutSegment,
+    check_layout_requirements,
+    split_segments_at_pieces,
+    validate_layout_params,
+)
 from app.domain.ranges import RangeFile, SourceMap
 from app.domain.style import effective_style, style_diff
-from app.domain.timeline import Piece, output_duration, output_to_source, remap_output_items
+from app.domain.timeline import Piece, output_duration, remap_output_items
 from app.domain.translation import Translation, load_translation
 from app.pipeline.subtitle_lines import clip_subtitle_lines, resolve_subtitle_source
 from app.services._common import domain_errors, err, fetch
@@ -162,12 +167,14 @@ def _fit_items(items: list[dict], duration: float) -> list[dict]:
 
 
 def _layout_for(segments: list[dict], pieces: list[Piece]) -> list[dict]:
-    """Segments tiling the whole output timeline, each with the index of the piece it starts in."""
-    segs = normalize_layout_segments(segments, output_duration(pieces))
-    for seg in segs:
-        hit = output_to_source(pieces, seg["start"])
-        seg["piece_index"] = hit[0] if hit else 0
-    return segs
+    """Validate params, normalize and split segments at piece boundaries with default-filled params."""
+    with domain_errors("layout_segments"):
+        validated = [
+            {**copy.deepcopy(seg), "params": validate_layout_params(seg["layout"], seg.get("params", {}))}
+            for seg in segments
+        ]
+        split = split_segments_at_pieces(validated, pieces)
+        return [{**seg, "params": validate_layout_params(seg["layout"], seg.get("params", {}))} for seg in split]
 
 
 # ---------- PATCH ----------
@@ -180,17 +187,54 @@ def _validated_list(patch: dict, field: str, model: type[BaseModel]) -> list[dic
         return [model.model_validate(item).model_dump() for item in value]
 
 
-def _check_piece_in_ranges(project: Project, start: float, end: float, settings: Settings) -> None:
+def _source_map(project: Project, settings: Settings) -> SourceMap | None:
     pdir = project_dir(settings, project.id)
     meta_raw = read_json(pdir / "meta.json")
-    smap: SourceMap | None = None
     if meta_raw and meta_raw.get("ranges"):
-        smap = SourceMap.from_meta(VideoMeta.model_validate(meta_raw), pdir)
-    elif project.ranges:
+        return SourceMap.from_meta(VideoMeta.model_validate(meta_raw), pdir)
+    if project.ranges:
         files = [RangeFile(i, float(r[0]), float(r[1]), f"source_r{i}.mp4") for i, r in enumerate(project.ranges)]
-        smap = SourceMap(files, pdir)
+        return SourceMap(files, pdir)
+    return None
+
+
+def _check_piece_in_ranges(project: Project, start: float, end: float, settings: Settings) -> None:
+    smap = _source_map(project, settings)
     if smap is not None and smap.locate_span(start, end) is None:
         raise err("VALIDATION", "Bagian video ini belum diunduh (di luar rentang project).")
+
+
+def _project_lookup(session: Session) -> Callable[[str], Project | None]:
+    cache: dict[str, Project | None] = {}
+
+    def get(project_id: str) -> Project | None:
+        if project_id not in cache:
+            cache[project_id] = session.get(Project, project_id)
+        return cache[project_id]
+
+    return get
+
+
+def _check_stack_secondaries(
+    segments: list[dict],
+    get_project: Callable[[str], Project | None],
+    settings: Settings,
+) -> None:
+    for seg in segments:
+        if seg.get("layout") != "stack":
+            continue
+        sec = seg["params"]["secondary"]
+        sec_project = get_project(sec["project_id"])
+        if sec_project is None:
+            raise err("VALIDATION", f"Project sumber kedua '{sec['project_id']}' tidak ditemukan.")
+        start = sec["start"]
+        if sec_project.duration_sec and start >= sec_project.duration_sec:
+            raise err("VALIDATION", "Waktu mulai sumber kedua melewati durasi video.")
+        smap = _source_map(sec_project, settings)
+        if smap is not None:
+            rf = smap.locate(start)
+            if rf is None or smap.locate_span(start, start) is None or start >= rf.end:
+                raise err("VALIDATION", "Sumber kedua berada di luar rentang project yang sudah diunduh.")
 
 
 def _validated_pieces(patch: dict, clip: Clip, session: Session, settings: Settings) -> list[dict]:
@@ -274,6 +318,14 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
                 new[field] = _fit_items(new[field], duration)
         if pieces_changed or "layout_segments" in patch:
             new["layout_segments"] = _layout_for(new["layout_segments"], new_p)
+            get_proj = _project_lookup(s)
+            facecam_by_piece = [
+                (p.facecam_box if (p := get_proj(piece.project_id)) is not None else None)
+                for piece in new_p
+            ]
+            with domain_errors("layout_segments"):
+                check_layout_requirements(new["layout_segments"], facecam_by_piece)
+            _check_stack_secondaries(new["layout_segments"], get_proj, settings)
         if pieces_changed and "subtitles" not in patch:
             with domain_errors("style_override"):
                 max_words = effective_style(base_style, new["style_override"])["subtitle"]["words_per_line"]

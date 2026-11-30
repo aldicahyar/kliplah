@@ -5,6 +5,7 @@ import pytest
 
 from app.core.config import REPO_DIR
 from app.core.errors import AppError
+from app.domain.fonts import selectable_families
 from app.domain.style import (
     Style,
     deep_merge,
@@ -97,3 +98,28 @@ def test_shared_schema_files_match_model():
     default = json.loads((REPO_DIR / "shared" / "style_default.json").read_text(encoding="utf-8"))
     assert schema == Style.model_json_schema()
     assert default == default_style()
+
+
+def test_style_accepts_only_catalog_families():
+    for family in selectable_families():
+        eff = effective_style(default_style(), {"font_family": family})
+        assert eff["font_family"] == family
+        patch = {"font_family": family}
+        assert validate_style_patch(patch) == patch
+
+    for bad in ("Comic Sans", "Inter Bold", "Noto Sans KR", ""):
+        with pytest.raises(AppError) as exc:
+            effective_style(default_style(), {"font_family": bad})
+        assert exc.value.code == "VALIDATION"
+        with pytest.raises(AppError) as exc_patch:
+            validate_style_patch({"font_family": bad})
+        assert exc_patch.value.code == "VALIDATION"
+
+
+def test_shared_schema_font_enum_matches_catalog():
+    schema = json.loads((REPO_DIR / "shared" / "style_schema.json").read_text(encoding="utf-8"))
+    default = json.loads((REPO_DIR / "shared" / "style_default.json").read_text(encoding="utf-8"))
+    expected = selectable_families()
+    assert schema["properties"]["font_family"]["enum"] == expected
+    assert Style.model_json_schema()["properties"]["font_family"]["enum"] == expected
+    assert default["font_family"] in expected

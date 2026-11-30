@@ -20,7 +20,7 @@ Rules:
 - Clips must not overlap much with each other.
 - Be critical: most moments score below 50. Use 80+ only for moments that would clearly go viral.
 - category must be one of: hook, emotional_peak, hot_take, revelation, conflict, quotable, story_peak, practical_value.
-- hook: on-screen text for the first seconds, max 8 words, based on what is actually said. Never promise something the clip does not contain.
+- hooks: array of 3 distinct on-screen text alternatives for the first seconds, max 8 words each, based on what is actually said. Never promise something the clip does not contain.
 - For tiktok, reels and shorts: title (max 80 characters), caption (1-3 sentences), 3-6 hashtags including the # sign.
 - Write hook, reason, titles, captions and hashtags in Bahasa Indonesia (casual, natural, like a creator would write).
 
@@ -35,7 +35,7 @@ Reply with only this JSON, nothing else:
       "score": 78,
       "category": "hot_take",
       "reason": "satu kalimat kenapa momen ini menarik",
-      "hook": "teks hook maksimal 8 kata",
+      "hooks": ["alternatif hook 1 (maks 8 kata)", "alternatif hook 2", "alternatif hook 3"],
       "tiktok": {"title": "...", "caption": "...", "hashtags": ["#..."]},
       "reels":  {"title": "...", "caption": "...", "hashtags": ["#..."]},
       "shorts": {"title": "...", "caption": "...", "hashtags": ["#..."]}{{lines_field}}

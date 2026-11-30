@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -12,6 +13,7 @@ from app.db.engine import get_engine, init_db
 from app.db.tables import Clip, Job, Project
 from app.pipeline.render import RenderError
 from app.worker import queue
+from app.worker import render_job as render_job_mod
 from app.worker.render_job import FONTS_DIR, run_render_job
 
 
@@ -61,14 +63,19 @@ def _get(engine, model, id_):
         return s.get(model, id_)
 
 
+def _fake_probe(_path: Path) -> dict:
+    return {"streams": [{"codec_type": "video", "width": 1920, "height": 1080}, {"codec_type": "audio"}]}
+
+
 class FakeRender:
     def __init__(self, error: Exception | None = None):
         self.error = error
         self.calls = []
 
-    def __call__(self, source, plan, out_dir, presets, fonts_dir, on_progress=None):
-        self.calls.append((source, plan, out_dir, presets, fonts_dir))
-        on_progress(3.0)
+    def __call__(self, spec, out_dir, on_progress=None):
+        self.calls.append((spec, out_dir))
+        if on_progress is not None:
+            on_progress(3.0)
         if self.error:
             raise self.error
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -80,16 +87,20 @@ class FakeRender:
 def test_render_job_sets_rendered_and_output_path(engine, settings):
     pid, cid, jid = _setup(engine, settings)
     fake = FakeRender()
-    run_render_job(engine, jid, render=fake, settings=settings)
+    run_render_job(engine, jid, render=fake, settings=settings, probe=_fake_probe)
 
     pdir = Path(settings.data_dir) / "projects" / pid
-    source, plan, out_dir, presets, fonts_dir = fake.calls[0]
-    assert source == pdir / "source.mp4"
+    spec, out_dir = fake.calls[0]
     assert out_dir == pdir / "clips" / cid
-    assert fonts_dir == FONTS_DIR
-    assert (plan.candidate.start, plan.candidate.end) == (2.0, 8.0)
-    assert plan.materials.hook == "Hook keren"
-    assert presets["presets"][plan.caption_preset]["size"] == 104
+    assert spec.fonts_dir == FONTS_DIR
+    assert len(spec.pieces) == 1
+    assert spec.pieces[0].path == pdir / "source.mp4"
+    assert (spec.pieces[0].start, spec.pieces[0].end) == (2.0, 8.0)
+    assert spec.ass_path == out_dir / "subs.ass"
+    ass = spec.ass_path.read_text(encoding="utf-8")
+    assert "Hook keren" in ass
+    assert "Style: Sub,Montserrat ExtraBold,104," in ass
+    assert (out_dir / "captions.txt").is_file()
 
     clip = _get(engine, Clip, cid)
     assert clip.status == "rendered"
@@ -101,7 +112,7 @@ def test_render_job_sets_rendered_and_output_path(engine, settings):
 
 def test_rerender_from_rendered_clears_needs_rerender(engine, settings):
     _, cid, jid = _setup(engine, settings, status="rendered")  # _setup marks needs_rerender=True
-    run_render_job(engine, jid, render=FakeRender(), settings=settings)
+    run_render_job(engine, jid, render=FakeRender(), settings=settings, probe=_fake_probe)
 
     clip = _get(engine, Clip, cid)
     assert clip.status == "rendered" and clip.needs_rerender is False
@@ -112,19 +123,25 @@ def test_render_job_reports_fractional_progress(engine, settings):
     _, _, jid = _setup(engine, settings)
     seen = []
 
-    def render(source, plan, out_dir, presets, fonts_dir, on_progress=None):
+    def render(spec, out_dir, on_progress=None):
         on_progress(3.0)  # 3 s of a 6 s clip
         with Session(engine) as s:
             seen.append(s.get(Job, jid).progress)
         raise RenderError("RENDER_FAILED", "boom")
 
-    run_render_job(engine, jid, render=render, settings=settings)
+    run_render_job(engine, jid, render=render, settings=settings, probe=_fake_probe)
     assert seen == [0.5]
 
 
 def test_render_failure_marks_render_failed(engine, settings):
     _, cid, jid = _setup(engine, settings)
-    run_render_job(engine, jid, render=FakeRender(RenderError("RENDER_FAILED", "Render gagal: x")), settings=settings)
+    run_render_job(
+        engine,
+        jid,
+        render=FakeRender(RenderError("RENDER_FAILED", "Render gagal: x")),
+        settings=settings,
+        probe=_fake_probe,
+    )
 
     assert _get(engine, Clip, cid).status == "render_failed"
     job = _get(engine, Job, jid)
@@ -134,48 +151,127 @@ def test_render_failure_marks_render_failed(engine, settings):
 def test_retryable_render_error_returns_clip_to_approved(engine, settings):
     _, cid, jid = _setup(engine, settings)
     err = AppError("DISK_FULL", "Disk penuh", retryable=True)
-    run_render_job(engine, jid, render=FakeRender(err), settings=settings)
+    run_render_job(engine, jid, render=FakeRender(err), settings=settings, probe=_fake_probe)
 
     assert _get(engine, Job, jid).status == "queued"
     assert _get(engine, Clip, cid).status == "approved"
 
 
-def test_render_multi_piece_rejected_until_s4(engine, settings):
+def test_render_multi_piece_succeeds_in_v2(engine, settings):
     with Session(engine) as s:
         p = Project()
         s.add(p)
         s.commit()
         other = p.id
+    other_dir = Path(settings.data_dir) / "projects" / other
+    other_dir.mkdir(parents=True, exist_ok=True)
+    (other_dir / "source.mp4").write_bytes(b"v")
+
     pieces = [{"project_id": other, "start": 0.0, "end": 3.0}, {"project_id": other, "start": 5.0, "end": 8.0}]
     _, cid, jid = _setup(engine, settings, pieces=pieces)
     fake = FakeRender()
-    run_render_job(engine, jid, render=fake, settings=settings)
+    run_render_job(engine, jid, render=fake, settings=settings, probe=_fake_probe)
 
-    assert fake.calls == []
-    assert _get(engine, Clip, cid).status == "render_failed"
-    job = _get(engine, Job, jid)
-    assert job.status == "failed" and job.error_code == "VALIDATION" and "S4" in job.error_message
+    assert len(fake.calls) == 1
+    spec, out_dir = fake.calls[0]
+    assert [(p.start, p.end) for p in spec.pieces] == [(0.0, 3.0), (5.0, 8.0)]
+    assert [(s.start, s.end, s.piece_index) for s in spec.segments] == [(0.0, 3.0, 0), (3.0, 6.0, 1)]
+    assert _get(engine, Clip, cid).status == "rendered"
+    assert _get(engine, Job, jid).status == "succeeded"
+    assert (out_dir / "captions.txt").is_file()
 
 
-def test_render_missing_source_fails_invalid_state(engine, settings):
+def test_render_missing_source_fails_invalid_state(engine, settings, monkeypatch):
     pid, cid, jid = _setup(engine, settings)
     (Path(settings.data_dir) / "projects" / pid / "source.mp4").unlink()
-    run_render_job(engine, jid, render=FakeRender(), settings=settings)
+    recorded: list[AppError] = []
+    real_fail_job = queue.fail_job
+
+    def spy_fail_job(session, job_id, err):
+        recorded.append(err)
+        return real_fail_job(session, job_id, err)
+
+    monkeypatch.setattr(queue, "fail_job", spy_fail_job)
+    run_render_job(engine, jid, render=FakeRender(), settings=settings, probe=_fake_probe)
 
     job = _get(engine, Job, jid)
     assert job.status == "failed" and job.error_code == "INVALID_STATE"
     assert job.error_message == "Video sumber sudah dihapus"
     assert _get(engine, Clip, cid).status == "render_failed"
+    assert len(recorded) == 1 and (recorded[0].code, recorded[0].status) == ("INVALID_STATE", 409)
 
 
-def test_render_rejects_unapproved_clip(engine, settings):
+def test_render_rejects_unapproved_clip(engine, settings, monkeypatch):
     _, cid, jid = _setup(engine, settings, status="proposed")
     fake = FakeRender()
-    run_render_job(engine, jid, render=fake, settings=settings)
+    recorded: list[AppError] = []
+    real_fail_job = queue.fail_job
+
+    def spy_fail_job(session, job_id, err):
+        recorded.append(err)
+        return real_fail_job(session, job_id, err)
+
+    monkeypatch.setattr(queue, "fail_job", spy_fail_job)
+    run_render_job(engine, jid, render=fake, settings=settings, probe=_fake_probe)
 
     assert fake.calls == []
     assert _get(engine, Job, jid).error_code == "INVALID_STATE"
     assert _get(engine, Clip, cid).status == "proposed"
+    assert len(recorded) == 1 and (recorded[0].code, recorded[0].status) == ("INVALID_STATE", 409)
+
+
+def test_wrapped_render_with_default_probe_fails_invalid_state_409_on_invalid_source(engine, settings, monkeypatch):
+    _, cid, jid = _setup(engine, settings)
+    fake = FakeRender()
+
+    def wrapped_render(spec, out_dir, on_progress=None):
+        return fake(spec, out_dir, on_progress=on_progress)
+
+    monkeypatch.setattr(render_job_mod, "_probe", lambda _path: {"streams": []})
+    recorded: list[AppError] = []
+    real_fail_job = queue.fail_job
+
+    def spy_fail_job(session, job_id, err):
+        recorded.append(err)
+        return real_fail_job(session, job_id, err)
+
+    monkeypatch.setattr(queue, "fail_job", spy_fail_job)
+    run_render_job(engine, jid, render=wrapped_render, settings=settings)
+
+    assert fake.calls == []
+    job = _get(engine, Job, jid)
+    assert job.status == "failed" and job.error_code == "INVALID_STATE"
+    assert _get(engine, Clip, cid).status == "render_failed"
+    assert len(recorded) == 1 and (recorded[0].code, recorded[0].status) == ("INVALID_STATE", 409)
+
+
+def test_render_job_writes_subs_and_captions_atomically(engine, settings, monkeypatch):
+    pid, cid, jid = _setup(engine, settings)
+    fsync_count = 0
+    replaced_targets: list[Path] = []
+    real_fsync = os.fsync
+    real_replace = os.replace
+
+    def spy_fsync(fd: int) -> None:
+        nonlocal fsync_count
+        fsync_count += 1
+        real_fsync(fd)
+
+    def spy_replace(src, dst) -> None:
+        replaced_targets.append(Path(dst))
+        real_replace(src, dst)
+
+    monkeypatch.setattr(os, "fsync", spy_fsync)
+    monkeypatch.setattr(os, "replace", spy_replace)
+
+    run_render_job(engine, jid, render=FakeRender(), settings=settings, probe=_fake_probe)
+
+    out_dir = Path(settings.data_dir) / "projects" / pid / "clips" / cid
+    assert out_dir / "subs.ass" in replaced_targets
+    assert out_dir / "captions.txt" in replaced_targets
+    assert fsync_count >= 2
+    assert not (out_dir / "subs.ass.tmp").exists()
+    assert not (out_dir / "captions.txt.tmp").exists()
 
 
 @pytest.mark.slow
@@ -213,11 +309,12 @@ def test_render_uses_range_file_and_local_times(engine, settings):
     (pdir / "meta.json").write_text(meta.model_dump_json(), encoding="utf-8")
 
     fake = FakeRender()
-    run_render_job(engine, jid, render=fake, settings=settings)
-    source, plan, _, _, _ = fake.calls[0]
-    assert source == pdir / "source_r1.mp4"
-    assert (plan.candidate.start, plan.candidate.end) == (5.0, 12.0)
-    assert plan.subtitles[0].start == 0.5 and plan.subtitles[0].end == 2.0
+    run_render_job(engine, jid, render=fake, settings=settings, probe=_fake_probe)
+    spec, out_dir = fake.calls[0]
+    assert spec.pieces[0].path == pdir / "source_r1.mp4"
+    assert (spec.pieces[0].start, spec.pieces[0].end) == (5.0, 12.0)
+    ass = (out_dir / "subs.ass").read_text(encoding="utf-8")
+    assert "0:00:00.50,0:00:02.00" in ass
 
 
 def test_render_legacy_project_still_works(engine, settings):
@@ -230,10 +327,10 @@ def test_render_legacy_project_still_works(engine, settings):
         encoding="utf-8",
     )
     fake = FakeRender()
-    run_render_job(engine, jid, render=fake, settings=settings)
-    source, plan, _, _, _ = fake.calls[0]
-    assert source == pdir / "source.mp4"
-    assert (plan.candidate.start, plan.candidate.end) == (2.0, 8.0)
+    run_render_job(engine, jid, render=fake, settings=settings, probe=_fake_probe)
+    spec, _ = fake.calls[0]
+    assert spec.pieces[0].path == pdir / "source.mp4"
+    assert (spec.pieces[0].start, spec.pieces[0].end) == (2.0, 8.0)
     assert _get(engine, Clip, cid).status == "rendered"
 
 
@@ -268,3 +365,98 @@ def test_render_range_project_real_ffmpeg(engine, settings, synthetic_video):
     stream = next(s for s in info["streams"] if s.get("width"))
     assert (stream["width"], stream["height"]) == (1080, 1920)
     assert float(info["format"]["duration"]) == pytest.approx(7.0, abs=1.0)
+
+
+def test_render_job_uses_v2_for_single_and_compilation_clips(engine, settings):
+    pid, cid, jid = _setup(engine, settings)
+    with Session(engine) as s:
+        p = s.get(Project, pid)
+        p.style = {"font_family": "Rubik Bold"}
+        s.add(p)
+        p2 = Project()
+        s.add(p2)
+        s.commit()
+        pid2 = p2.id
+        comp = Clip(
+            project_id=None,
+            kind="compilation",
+            origin="manual",
+            rank=1,
+            score=0,
+            hook_text="Hook kompilasi",
+            pieces=[{"project_id": pid, "start": 0.0, "end": 3.0}, {"project_id": pid2, "start": 1.0, "end": 4.0}],
+            layout_segments=[{"start": 0.0, "end": 6.0, "layout": "fit_solid", "params": {"color": "#123456"}}],
+            style={"font_family": "Anton"},
+            captions={"tiktok": {"title": "TT", "caption": "cap", "hashtags": ["#k"]}},
+            status="approved",
+        )
+        s.add(comp)
+        s.commit()
+        comp_id = comp.id
+        queue.enqueue(s, "render", None, comp_id)
+        comp_jid = queue.claim_next(s).id
+
+    p2_dir = Path(settings.data_dir) / "projects" / pid2
+    p2_dir.mkdir(parents=True, exist_ok=True)
+    (p2_dir / "source.mp4").write_bytes(b"v2")
+
+    fake_single = FakeRender()
+    run_render_job(engine, jid, render=fake_single, settings=settings, probe=_fake_probe)
+    s_spec, s_out = fake_single.calls[0]
+    assert s_out == Path(settings.data_dir) / "projects" / pid / "clips" / cid
+    assert "Style: Sub,Rubik," in (s_out / "subs.ass").read_text(encoding="utf-8")
+    assert (s_out / "captions.txt").is_file()
+
+    fake_comp = FakeRender()
+    run_render_job(engine, comp_jid, render=fake_comp, settings=settings, probe=_fake_probe)
+    c_spec, c_out = fake_comp.calls[0]
+    expected_comp_dir = Path(settings.data_dir) / "compilations" / comp_id
+    assert c_out == expected_comp_dir
+    assert len(c_spec.pieces) == 2
+    comp_ass = (expected_comp_dir / "subs.ass").read_text(encoding="utf-8")
+    assert "Style: Sub,Anton," in comp_ass
+    assert "Rubik" not in comp_ass
+    assert (expected_comp_dir / "captions.txt").is_file()
+    assert "TT" in (expected_comp_dir / "captions.txt").read_text(encoding="utf-8")
+
+    comp_db = _get(engine, Clip, comp_id)
+    assert comp_db.status == "rendered"
+    assert comp_db.output_path == str(expected_comp_dir / "final.mp4")
+    assert _get(engine, Job, comp_jid).status == "succeeded"
+
+
+@pytest.mark.slow
+def test_render_job_real_ffmpeg_with_new_layout(engine, settings, synthetic_video):
+    pid, cid, jid = _setup(engine, settings, source=synthetic_video)
+    with Session(engine) as s:
+        p = s.get(Project, pid)
+        p.style = {
+            "font_family": "Anton",
+            "subtitle": {"box": {"enabled": True, "color": "#000000", "opacity": 0.7, "padding": 16}},
+        }
+        s.add(p)
+        clip = s.get(Clip, cid)
+        clip.layout_segments = [{"start": 0.0, "end": 6.0, "layout": "fit_solid", "params": {"color": "#112233"}}]
+        clip.captions = {"tiktok": {"title": "Solid", "caption": "kotak", "hashtags": ["#s4"]}}
+        s.add(clip)
+        s.commit()
+
+    run_render_job(engine, jid, settings=settings)
+    job = _get(engine, Job, jid)
+    assert job.status == "succeeded", job.error_message
+    out_dir = Path(settings.data_dir) / "projects" / pid / "clips" / cid
+    final = out_dir / "final.mp4"
+    assert final.is_file()
+    assert (out_dir / "subs.ass").is_file()
+    assert "#s4" in (out_dir / "captions.txt").read_text(encoding="utf-8")
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height:format=duration", "-of", "json", str(final)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    info = json.loads(out.stdout)
+    vstream = next(s for s in info["streams"] if s.get("codec_type") == "video")
+    assert (vstream["width"], vstream["height"]) == (1080, 1920)
+    assert any(s.get("codec_type") == "audio" for s in info["streams"])
+    assert float(info["format"]["duration"]) == pytest.approx(6.0, abs=1.0)

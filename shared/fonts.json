@@ -1,0 +1,92 @@
+[
+  {
+    "family": "Montserrat ExtraBold",
+    "ass_family": "Montserrat ExtraBold",
+    "bold": false,
+    "file": "Montserrat-ExtraBold.ttf",
+    "license": "OFL-1.1",
+    "scripts": ["latin"],
+    "fallback": false
+  },
+  {
+    "family": "Poppins Black",
+    "ass_family": "Poppins Black",
+    "bold": false,
+    "file": "Poppins-Black.ttf",
+    "license": "OFL-1.1",
+    "scripts": ["latin"],
+    "fallback": false
+  },
+  {
+    "family": "Anton",
+    "ass_family": "Anton",
+    "bold": false,
+    "file": "Anton-Regular.ttf",
+    "license": "OFL-1.1",
+    "scripts": ["latin"],
+    "fallback": false
+  },
+  {
+    "family": "Bebas Neue",
+    "ass_family": "Bebas Neue",
+    "bold": false,
+    "file": "BebasNeue-Regular.ttf",
+    "license": "OFL-1.1",
+    "scripts": ["latin"],
+    "fallback": false
+  },
+  {
+    "family": "Archivo Black",
+    "ass_family": "Archivo Black",
+    "bold": false,
+    "file": "ArchivoBlack-Regular.ttf",
+    "license": "OFL-1.1",
+    "scripts": ["latin"],
+    "fallback": false
+  },
+  {
+    "family": "Rubik Bold",
+    "ass_family": "Rubik",
+    "bold": true,
+    "file": "Rubik-Bold.ttf",
+    "license": "OFL-1.1",
+    "scripts": ["latin"],
+    "fallback": false
+  },
+  {
+    "family": "Noto Sans KR",
+    "ass_family": "Noto Sans KR",
+    "bold": true,
+    "file": "NotoSansKR-Bold.ttf",
+    "license": "OFL-1.1",
+    "scripts": ["hangul"],
+    "fallback": true
+  },
+  {
+    "family": "Noto Sans JP",
+    "ass_family": "Noto Sans JP",
+    "bold": true,
+    "file": "NotoSansJP-Bold.ttf",
+    "license": "OFL-1.1",
+    "scripts": ["kana", "han"],
+    "fallback": true
+  },
+  {
+    "family": "Noto Sans SC",
+    "ass_family": "Noto Sans SC",
+    "bold": true,
+    "file": "NotoSansSC-Bold.ttf",
+    "license": "OFL-1.1",
+    "scripts": ["han"],
+    "fallback": true
+  },
+  {
+    "family": "Noto Sans Thai",
+    "ass_family": "Noto Sans Thai",
+    "bold": true,
+    "file": "NotoSansThai-Bold.ttf",
+    "license": "OFL-1.1",
+    "scripts": ["thai"],
+    "fallback": true
+  }
+]

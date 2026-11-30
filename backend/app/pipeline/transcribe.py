@@ -66,7 +66,8 @@ def transcribe(wav: Path, duration: float, out_dir: Path, transcriber: Transcrib
         or getattr(transcriber, "target_language", None)
         or "id"
     )
-    t = Transcript(language=used_lang, duration=duration, words=words, sentences=split_sentences(words))
+    t = Transcript(language=used_lang, duration=duration, words=words,
+                   sentences=split_sentences(words, language=used_lang))
     atomic_write_json(final, t.model_dump())
     return t
 
@@ -84,7 +85,7 @@ def merge_range_transcripts(parts: list[tuple[RangeFile, list[Word]]], pause_sec
         shifted = [w.model_copy(update={"start": round(w.start + rf.start, 3), "end": round(w.end + rf.start, 3)})
                    for w in local]
         offset = len(words)
-        for s in split_sentences(shifted, pause_sec):
+        for s in split_sentences(shifted, pause_sec, language=language):
             a, b = s.word_range
             sentences.append(s.model_copy(update={"i": len(sentences), "word_range": (a + offset, b + offset)}))
         words.extend(shifted)

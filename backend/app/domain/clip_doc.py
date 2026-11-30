@@ -6,7 +6,6 @@ can render it unchanged. Until S4 only single-piece clips, the ``face_crop``/``f
 layouts and the bundled font are supported; style fields the M1 renderer cannot express
 are ignored with one warning.
 """
-import logging
 from typing import Literal
 
 from pydantic import BaseModel
@@ -14,14 +13,13 @@ from pydantic import BaseModel
 from app.core.errors import AppError
 from app.core.models import Candidate, ClipPlan, Materials, PlatformCaption, SubtitleLine, Word
 from app.db.tables import Clip
+from app.domain.fonts import load_fonts
 from app.domain.layouts import LayoutSegment, to_reframe_segments
 from app.domain.style import effective_style
 from app.domain.timeline import Piece, output_duration
 
-log = logging.getLogger(__name__)
-
 CANVAS = {"width": 1080, "height": 1920}
-FONT_FILES = {"Montserrat ExtraBold": "Montserrat-ExtraBold.ttf"}
+FONT_FILES = {f.family: f.file for f in load_fonts() if not f.fallback}
 HOOK_MAX_CHARS_PER_LINE = 18
 
 
@@ -66,25 +64,10 @@ def subtitles_from_m1(lines: list[SubtitleLine]) -> list[dict]:
             for line in lines]
 
 
-def _ignored_fields(style: dict, clip: Clip) -> list[str]:
-    sub, hook = style["subtitle"], style["hook"]
-    checks = {
-        "subtitle.position.anchor": sub["position"]["anchor"] != "bottom",
-        "subtitle.box": sub["box"]["enabled"],
-        "subtitle.speaker_emoji": sub["speaker_emoji"],
-        "hook.position.anchor": hook["position"]["anchor"] != "top",
-        "hook.box": hook["box"]["enabled"],
-        "logo": style["logo"] is not None and style["logo"]["enabled"],
-        "background.type": style["background"]["type"] != "blur",
-        "overlays": bool(clip.overlays),
-    }
-    return [path for path, ignored in checks.items() if ignored]
-
-
 def _presets(style: dict) -> tuple[str, dict]:
     family = style["font_family"]
     if family not in FONT_FILES:
-        raise AppError("VALIDATION", f"Font {family} baru tersedia di S4")
+        raise AppError("VALIDATION", f"Font '{family}' tidak ada di katalog.")
     sub, hook = style["subtitle"], style["hook"]
     highlight = sub["mode"] == "highlight_word"
     name = "sorot_kata" if highlight else "klasik"
@@ -145,10 +128,6 @@ def to_clip_plan(clip: Clip, project_style: dict) -> tuple[ClipPlan, dict]:
     style = effective_style(project_style, clip.style_override)
     preset_name, presets = _presets(style)
     segments = to_reframe_segments([LayoutSegment.model_validate(s) for s in clip.layout_segments])
-
-    ignored = _ignored_fields(style, clip)
-    if ignored:
-        log.warning("Klip %s: field gaya diabaikan oleh renderer S1: %s", clip.id, ", ".join(ignored))
 
     sub, hook = style["subtitle"], style["hook"]
     hook_text = clip.hook_text if hook["enabled"] else ""

@@ -29,6 +29,14 @@ class Face:
     mouth_open: float  # jawOpen score, 0 when unknown
 
 
+@dataclass(frozen=True)
+class FaceBox:
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+
+
 def _activity(values: list[float]) -> float:
     return statistics.pstdev(values) if len(values) > 1 else 0.0
 
@@ -124,26 +132,52 @@ def detect_scenes(video: Path, start: float, end: float) -> list[tuple[float, fl
     return out or [(0.0, end - start)]
 
 
-class _FaceSampler:
-    def __init__(self, model_path: Path):
-        import mediapipe as mp
-        from mediapipe.tasks.python import BaseOptions, vision
+def _create_landmarker(model_path: Path, *, output_face_blendshapes: bool = True):
+    import mediapipe as mp
+    from mediapipe.tasks.python import BaseOptions, vision
 
-        self._mp = mp
-        opts = vision.FaceLandmarkerOptions(base_options=BaseOptions(model_asset_path=str(model_path)),
-                                            running_mode=vision.RunningMode.IMAGE, num_faces=4,
-                                            output_face_blendshapes=True)
-        self._lm = vision.FaceLandmarker.create_from_options(opts)
+    opts = vision.FaceLandmarkerOptions(
+        base_options=BaseOptions(model_asset_path=str(model_path)),
+        running_mode=vision.RunningMode.IMAGE,
+        num_faces=4,
+        output_face_blendshapes=output_face_blendshapes,
+    )
+    return mp, vision.FaceLandmarker.create_from_options(opts)
 
-    def faces(self, frame_bgr) -> list[Face]:
+
+class _BaseFaceLandmarker:
+    def __init__(self, model_path: Path, *, target_width: int, output_face_blendshapes: bool):
+        self._mp, self._lm = _create_landmarker(model_path, output_face_blendshapes=output_face_blendshapes)
+        self._target_width = target_width
+
+    def _detect(self, frame_bgr):
         import cv2
 
+        if frame_bgr is None or getattr(frame_bgr, "size", 0) == 0:
+            return None
         h, w = frame_bgr.shape[:2]
-        small = cv2.resize(frame_bgr, (640, round(640 * h / w)))
-        img = self._mp.Image(image_format=self._mp.ImageFormat.SRGB, data=cv2.cvtColor(small, cv2.COLOR_BGR2RGB))
-        res = self._lm.detect(img)
+        if h <= 0 or w <= 0:
+            return None
+        resized = cv2.resize(frame_bgr, (self._target_width, max(1, round(self._target_width * h / w))))
+        img = self._mp.Image(image_format=self._mp.ImageFormat.SRGB, data=cv2.cvtColor(resized, cv2.COLOR_BGR2RGB))
+        return self._lm.detect(img)
+
+    def close(self):
+        self._lm.close()
+
+
+class _FaceSampler(_BaseFaceLandmarker):
+    def __init__(self, model_path: Path):
+        super().__init__(model_path, target_width=640, output_face_blendshapes=True)
+
+    def faces(self, frame_bgr) -> list[Face]:
+        res = self._detect(frame_bgr)
+        if res is None:
+            return []
         out = []
         for i, pts in enumerate(res.face_landmarks):
+            if not pts:
+                continue
             xs = [p.x for p in pts]
             jaw = 0.0
             if res.face_blendshapes and i < len(res.face_blendshapes):
@@ -151,8 +185,30 @@ class _FaceSampler:
             out.append(Face(cx=(min(xs) + max(xs)) / 2, width=max(xs) - min(xs), mouth_open=jaw))
         return out
 
-    def close(self):
-        self._lm.close()
+
+class FaceBoxSampler(_BaseFaceLandmarker):
+    """Sample normalized face bounding boxes on frames resized to 1280 px wide."""
+
+    def __init__(self, model_path: Path):
+        super().__init__(model_path, target_width=1280, output_face_blendshapes=False)
+
+    def boxes(self, frame_bgr) -> list[FaceBox]:
+        res = self._detect(frame_bgr)
+        if res is None:
+            return []
+        out: list[FaceBox] = []
+        for pts in res.face_landmarks:
+            if not pts:
+                continue
+            xs = [p.x for p in pts]
+            ys = [p.y for p in pts]
+            x0 = max(0.0, min(1.0, min(xs)))
+            y0 = max(0.0, min(1.0, min(ys)))
+            x1 = max(0.0, min(1.0, max(xs)))
+            y1 = max(0.0, min(1.0, max(ys)))
+            if x1 > x0 and y1 > y0:
+                out.append(FaceBox(x0=x0, y0=y0, x1=x1, y1=y1))
+        return out
 
 
 def sample_faces(video: Path, abs_start: float, abs_end: float, sampler: _FaceSampler, n: int = 9) -> list[list[Face]]:

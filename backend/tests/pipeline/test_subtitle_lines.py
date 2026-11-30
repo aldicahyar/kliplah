@@ -170,3 +170,34 @@ def test_resolve_subtitle_source():
     assert resolve_subtitle_source("auto", None) == "whisper"
     assert resolve_subtitle_source(None, None) == "whisper"
 
+
+def test_clip_subtitle_lines_uses_language_for_cjk_original_and_translated():
+    ja_words = [
+        Word(w="これ", start=1.0, end=1.4, prob=0.9, approx=False),
+        Word(w="は", start=1.4, end=1.7, prob=0.9, approx=False),
+        Word(w="本", start=1.7, end=2.2, prob=0.9, approx=False),
+    ]
+    ja_t = Transcript(
+        language="ja",
+        duration=5.0,
+        words=ja_words,
+        sentences=[Sentence(i=0, start=1.0, end=2.2, text="これは本", word_range=(0, 3))],
+    )
+    plain_ja = clip_subtitle_lines(ja_t, None, 0.0, 5.0, max_words=4)
+    assert [line["text"] for line in plain_ja] == ["これは本"]
+
+    tr_id = Translation(language="id", source_language="ja", lines={"0": "ini buku"})
+    ja_to_id = clip_subtitle_lines(ja_t, tr_id, 0.0, 5.0, max_words=4)
+    assert [line["text"] for line in ja_to_id] == ["ini buku"]
+    assert [line["text_original"] for line in ja_to_id] == ["これは本"]
+
+    en_t = _english_transcript()
+    tr_zh = Translation(
+        language="zh",
+        source_language="en",
+        lines={"0": "第 一 行", "2": "第 三 行"},
+    )
+    en_to_zh = clip_subtitle_lines(en_t, tr_zh, 10.0, 18.0, max_words=4)
+    assert [line["text"] for line in en_to_zh] == ["第一行", "second line", "第三行"]
+    assert [line["text_original"] for line in en_to_zh] == ["first line", None, "third line"]
+

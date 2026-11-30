@@ -19,6 +19,7 @@ from app.domain.languages import (
     normalize_language,
     safe_normalize_language,
 )
+from app.domain.layouts import FACECAM_LAYOUTS
 from app.domain.profiles import profile_for
 from app.domain.ranges import normalize_ranges
 from app.pipeline.ingest import IngestError, parse_youtube_id, probe_youtube
@@ -29,7 +30,6 @@ from app.services.settings_store import MOMENT_SOURCES, get_app_settings
 from app.worker import queue
 
 UPDATABLE = ("style", "facecam_box", "keep_source", "content_type")
-FACECAM_LAYOUTS = ("facecam_gameplay", "facecam_full")
 # perkiraan dari uji nyata 2026-11-27 (i7-1355U, tanpa GPU)
 DOWNLOAD_SEC_PER_HOUR = 120.0
 ENCODE_FACTOR = 0.35

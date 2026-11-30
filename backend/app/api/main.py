@@ -10,7 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import routes_clips, routes_projects, routes_styles, routes_system
+from app.api import routes_assets, routes_clips, routes_compilations, routes_projects, routes_styles, routes_system
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.db.engine import get_engine, init_db
@@ -124,6 +124,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def _request_validation(_request: Request, exc: RequestValidationError) -> JSONResponse:
         return _error(422, "VALIDATION", _validation_message(exc))
 
-    for module in (routes_projects, routes_clips, routes_styles, routes_system):
+    for module in (routes_projects, routes_clips, routes_styles, routes_system, routes_assets, routes_compilations):
         app.include_router(module.router, prefix="/api")
     return app

@@ -2,7 +2,7 @@
 
 Aplikasi pribadi yang mengubah video panjang dari YouTube atau file lokal (podcast, stream, variety show, berita) menjadi klip vertikal 9:16 lengkap dengan hook dan subtitle, siap diunggah ke TikTok, Instagram Reels, dan YouTube Shorts. Semua proses berjalan **lokal** di laptop, tanpa GPU dan tanpa API berbayar. Momen menarik dipilih oleh Claude lewat langganan Anda sendiri (default) atau oleh model lokal lewat Ollama.
 
-Status: **S3 selesai: bahasa asing, terjemahan, & subtitle dua bahasa.** Backend sudah mendukung `probe`, unduhan per rentang waktu, cookies browser, subtitle YouTube lintas bahasa, Whisper multibahasa dengan deteksi bahasa otomatis dan keyakinan per kata (`prob`), terjemahan Indonesia lewat Ollama atau Claude manual (`export-translation` / `import-translation`), mode tampilan subtitle (`target`, `bilingual`, `original`), sinyal live chat + puncak suara, arahan `focus_prompt`, profil konten, dan model data v2. Website (review dan edit klip di browser) menyusul setelah tahap sistem S4.
+Status: **S4 selesai: mesin render v2, 7 layout, overlay, kompilasi, dan CLI/API.** Backend sudah mendukung `probe`, unduhan per rentang waktu, cookies browser, subtitle YouTube lintas bahasa, Whisper multibahasa dengan deteksi bahasa otomatis dan keyakinan per kata (`prob`), terjemahan Indonesia lewat Ollama atau Claude manual (`export-translation` / `import-translation`), mode tampilan subtitle (`target`, `bilingual`, `original`), sinyal live chat + puncak suara, arahan `focus_prompt`, profil konten, model data v2, serta **mesin render v2** (7 layout + segmen bebas, deteksi facecam, 6 font Latin + 4 font CJK/Thai, overlay label/panah/emoji, kompilasi multi-video, dan 3 pilihan hook). Website (review dan edit klip di browser) menyusul pada tahap W1–W4.
 
 ## Cara kerja singkat
 
@@ -126,6 +126,12 @@ uv run python -m app.cli run "D:\rekaman\episode1.mp4" --moments ollama --no-ren
 uv run python -m app.cli export-translation <project_id> --scope clips
 uv run python -m app.cli import-translation <project_id> terjemahan.json --part 1
 uv run python -m app.cli analyze <project_id> --llm-model gemma3:4b              # pilih momen ulang dengan Ollama
+uv run python -m app.cli facecam <project_id> --detect                           # deteksi otomatis kotak facecam
+uv run python -m app.cli clip-layout <clip_id> layout.json                       # atur segmen layout klip
+uv run python -m app.cli clip-style <clip_id> style.json                         # atur style_override klip
+uv run python -m app.cli compile pieces.json --render                            # buat & render kompilasi multi-video
+uv run python -m app.cli render <clip_id>                                        # render satu/banyak klip
+uv run python -m app.cli clip-materials <clip_id>                                # buat ulang 3 pilihan hook & caption
 uv run python -m app.cli bench-whisper "<link atau file>" --models small medium --seconds 300
 uv run python -m app.cli migrate-m1    # pindahkan hasil CLI M1 lama ke database (sekali, aman diulang)
 uv run python -m app.cli recover       # kembalikan job yang tertinggal ke antrean

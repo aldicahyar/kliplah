@@ -233,3 +233,56 @@ def list_clips(project_id: str, include_rejected: bool = Query(False),
 def create_manual_clip(project_id: str, body: ManualClip, engine: Engine = Depends(get_engine_dep),
                        settings: Settings = Depends(get_settings_dep)) -> dict:
     return dump(clips.create_manual(engine, project_id, body.start, body.end, settings=settings))
+
+
+@router.post("/{project_id}/facecam/detect")
+def detect_facecam_route(
+    project_id: str,
+    engine: Engine = Depends(get_engine_dep),
+    settings: Settings = Depends(get_settings_dep),
+) -> dict:
+    from app.pipeline import facecam as fc_pipeline
+
+    project, _ = projects.get_project(engine, project_id)
+    pdir = Path(settings.data_dir) / "projects" / project_id
+    video = pdir / "source.mp4"
+    start, end = 0.0, min(30.0, project.duration_sec or 30.0)
+    if not video.is_file():
+        r0 = pdir / "source_r0.mp4"
+        if r0.is_file():
+            video = r0
+            if project.ranges:
+                r_start, r_end = float(project.ranges[0][0]), float(project.ranges[0][1])
+                start, end = 0.0, min(30.0, max(1.0, r_end - r_start))
+        else:
+            raise AppError("NOT_FOUND", "Video sumber project tidak ditemukan.", status=404)
+
+    box = fc_pipeline.detect_facecam_box(video, start, end)
+    if box is not None:
+        projects.update_project(engine, project_id, {"facecam_box": box})
+    return {"facecam_box": box}
+
+
+@router.post("/{project_id}/rerender-all")
+def rerender_all_route(project_id: str, engine: Engine = Depends(get_engine_dep)) -> dict:
+    from sqlmodel import select
+    from app.db.engine import session_scope
+    from app.db.tables import Clip
+    from app.worker import queue
+
+    projects.get_project(engine, project_id)
+    queued: list[str] = []
+    with session_scope(engine) as s:
+        rows = list(
+            s.exec(
+                select(Clip).where(
+                    Clip.project_id == project_id,
+                    Clip.status == "rendered",
+                    Clip.needs_rerender == True,  # noqa: E712
+                )
+            ).all()
+        )
+        for clip in rows:
+            queue.enqueue(s, "render", clip.project_id, clip.id)
+            queued.append(clip.id)
+    return {"queued": queued}

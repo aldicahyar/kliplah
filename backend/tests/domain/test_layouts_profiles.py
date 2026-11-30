@@ -42,11 +42,20 @@ def test_reframe_roundtrip():
     assert [(s.start, s.end) for s in back] == [(0, 2.5), (2.5, 5), (5, 6)]
 
 
-def test_to_reframe_rejects_s4_layouts():
-    with pytest.raises(AppError) as exc:
-        to_reframe_segments([LayoutSegment(start=0, end=3, layout="facecam_full")])
-    assert exc.value.code == "VALIDATION"
-    assert "facecam_full" in exc.value.message and "S4" in exc.value.message
+def test_to_reframe_maps_all_layouts():
+    segs = [
+        LayoutSegment(start=0, end=2, layout="face_crop", params={"x": 0.3, "zoom": 1.2}),
+        LayoutSegment(start=2, end=4, layout="gameplay_full", params={"x": 0.7, "zoom": 1.5}),
+        LayoutSegment(start=4, end=6, layout="fit_blur"),
+        LayoutSegment(start=6, end=8, layout="fit_solid"),
+        LayoutSegment(start=8, end=10, layout="facecam_gameplay"),
+        LayoutSegment(start=10, end=12, layout="facecam_full"),
+        LayoutSegment(start=12, end=14, layout="stack"),
+    ]
+    back = to_reframe_segments(segs)
+    assert [s.mode for s in back] == ["track", "track", "wide", "wide", "wide", "wide", "wide"]
+    assert (back[0].x, back[0].zoom) == (0.3, 1.2)
+    assert (back[1].x, back[1].zoom) == (0.7, 1.5)
 
 
 def _seg(start, end, layout="face_crop"):
@@ -81,3 +90,187 @@ def test_normalize_layout_segments_empty_is_fit_blur():
 
     assert normalize_layout_segments([], 10.0) == [_seg(0.0, 10.0, "fit_blur")]
     assert normalize_layout_segments([_seg(30.0, 40.0)], 10.0) == [_seg(0.0, 10.0, "fit_blur")]
+
+
+def test_params_defaults_filled_and_ranges_enforced():
+    from app.domain.layouts import FACECAM_LAYOUTS, GameplayFullParams, CropParams, validate_layout_params
+
+    assert FACECAM_LAYOUTS == frozenset({"facecam_gameplay", "gameplay_full", "facecam_full"})
+    assert GameplayFullParams is CropParams
+
+    assert validate_layout_params("face_crop", {}) == {"x": 0.5, "zoom": 1.0}
+    assert validate_layout_params("fit_blur", {}) == {"y": 0.0, "scale": 1.0}
+    assert validate_layout_params("fit_solid", {}) == {"y": -0.15, "scale": 1.0, "color": None}
+    assert validate_layout_params("facecam_gameplay", {}) == {"split": 0.34, "game_x": 0.5}
+    assert validate_layout_params("gameplay_full", {}) == {"x": 0.5, "zoom": 1.0}
+    assert validate_layout_params("facecam_full", {}) == {}
+    assert validate_layout_params("stack", {"secondary": {"project_id": "p2", "start": 10}}) == {
+        "top": {"x": 0.5, "zoom": 1.0},
+        "bottom": {"x": 0.5, "zoom": 1.0},
+        "split": 0.5,
+        "secondary": {"project_id": "p2", "start": 10.0},
+    }
+
+    assert validate_layout_params("fit_solid", {"y": 0, "scale": 1.5, "color": "#1a2B3c"}) == {
+        "y": 0.0,
+        "scale": 1.5,
+        "color": "#1a2B3c",
+    }
+
+    bad_cases = [
+        ("face_crop", {"x": -0.01}, "x"),
+        ("face_crop", {"x": 1.01}, "x"),
+        ("face_crop", {"zoom": 0.99}, "zoom"),
+        ("face_crop", {"x": True}, "x"),
+        ("face_crop", {"x": "0.5"}, "x"),
+        ("face_crop", {"unknown": 1}, "unknown"),
+        ("fit_blur", {"y": -0.51}, "y"),
+        ("fit_blur", {"y": 0.51}, "y"),
+        ("fit_blur", {"scale": 0.49}, "scale"),
+        ("fit_blur", {"scale": 1.51}, "scale"),
+        ("fit_solid", {"color": "red"}, "color"),
+        ("fit_solid", {"color": "#FFF"}, "color"),
+        ("fit_solid", {"color": "#123456\n"}, "color"),
+        ("fit_solid", {"color": 123456}, "color"),
+        ("facecam_gameplay", {"split": 0.14}, "split"),
+        ("facecam_gameplay", {"split": 0.71}, "split"),
+        ("facecam_gameplay", {"game_x": -0.1}, "game_x"),
+        ("facecam_gameplay", {"game_x": 1.1}, "game_x"),
+        ("gameplay_full", {"x": 1.2}, "x"),
+        ("gameplay_full", {"zoom": 0.5}, "zoom"),
+        ("facecam_full", {"x": 0.5}, "x"),
+        ("stack", {}, "secondary"),
+        ("stack", {"secondary": {"project_id": "p2", "start": -0.1}}, "start"),
+        ("stack", {"secondary": {"project_id": "  ", "start": 0}}, "project_id"),
+        ("stack", {"split": 0.19, "secondary": {"project_id": "p2", "start": 0}}, "split"),
+        ("stack", {"split": 0.81, "secondary": {"project_id": "p2", "start": 0}}, "split"),
+        ("stack", {"top": {"x": 1.5}, "secondary": {"project_id": "p2", "start": 0}}, "x"),
+        ("stack", {"bottom": {"zoom": 0.5}, "secondary": {"project_id": "p2", "start": 0}}, "zoom"),
+    ]
+    for layout, params, field in bad_cases:
+        with pytest.raises(AppError) as exc:
+            validate_layout_params(layout, params)
+        assert exc.value.code == "VALIDATION", (layout, params)
+        assert exc.value.status == 422, (layout, params)
+        assert field in exc.value.message, (layout, params, exc.value.message)
+
+    with pytest.raises(AppError) as exc:
+        validate_layout_params("miring", {})
+    assert exc.value.code == "VALIDATION"
+
+
+def test_segments_split_at_piece_boundaries():
+    from app.domain.layouts import split_segments_at_pieces
+    from app.domain.timeline import Piece
+
+    pieces = [Piece(project_id="p1", start=0.0, end=10.0), Piece(project_id="p1", start=20.0, end=26.0)]
+    segs = [{"start": 0.0, "end": 16.0, "layout": "face_crop", "params": {"x": 0.4, "zoom": 1.2},
+             "piece_index": 0, "user_override": True}]
+    out = split_segments_at_pieces(segs, pieces)
+    assert out == [
+        {"start": 0.0, "end": 10.0, "layout": "face_crop", "params": {"x": 0.4, "zoom": 1.2},
+         "piece_index": 0, "user_override": True},
+        {"start": 10.0, "end": 16.0, "layout": "face_crop", "params": {"x": 0.4, "zoom": 1.2},
+         "piece_index": 1, "user_override": True},
+    ]
+    assert _tiles(out, 16.0)
+    out[0]["params"]["x"] = 0.9
+    assert out[1]["params"]["x"] == 0.4
+    assert segs[0]["params"]["x"] == 0.4
+
+
+def test_short_segments_are_merged():
+    from app.domain.layouts import split_segments_at_pieces
+    from app.domain.timeline import Piece
+
+    single = [Piece(project_id="p1", start=0.0, end=10.0)]
+    out_single = split_segments_at_pieces(
+        [_seg(0.0, 0.1, "fit_blur"), _seg(0.1, 10.0, "face_crop")],
+        single,
+    )
+    assert out_single == [_seg(0.0, 10.0, "face_crop")]
+    assert _tiles(out_single, 10.0)
+
+    # Boundary-adjacent 0.1 s slice in piece 0 must merge into piece 0 neighbor (not cross into piece 1)
+    two_pieces = [Piece(project_id="p1", start=0.0, end=10.0), Piece(project_id="p1", start=20.0, end=30.0)]
+    out_boundary = split_segments_at_pieces(
+        [_seg(0.0, 9.9, "face_crop"), _seg(9.9, 20.0, "fit_blur")],
+        two_pieces,
+    )
+    assert out_boundary == [
+        {**_seg(0.0, 10.0, "face_crop"), "piece_index": 0},
+        {**_seg(10.0, 20.0, "fit_blur"), "piece_index": 1},
+    ]
+    assert _tiles(out_boundary, 20.0)
+
+    # Exact 0.2 s segment (even with IEEE-754 10.2 - 10.0) is kept
+    out_exact = split_segments_at_pieces(
+        [_seg(0.0, 10.0, "face_crop"), _seg(10.0, 10.2, "fit_blur"), _seg(10.2, 20.0, "face_crop")],
+        two_pieces,
+    )
+    assert [(s["start"], s["end"], s["piece_index"]) for s in out_exact] == [
+        (0.0, 10.0, 0), (10.0, 10.2, 1), (10.2, 20.0, 1),
+    ]
+    assert _tiles(out_exact, 20.0)
+
+    # Piece itself < 0.2 s falls back to adjacent segment
+    tiny_piece = [
+        Piece(project_id="p1", start=0.0, end=10.0),
+        Piece(project_id="p1", start=20.0, end=20.1),
+        Piece(project_id="p1", start=30.0, end=40.0),
+    ]
+    out_tiny = split_segments_at_pieces([_seg(0.0, 20.1, "fit_blur")], tiny_piece)
+    assert all(round(s["end"] - s["start"], 3) >= 0.2 for s in out_tiny)
+    assert _tiles(out_tiny, 20.1)
+
+
+def test_facecam_layout_without_box_is_validation_error():
+    from app.domain.layouts import FACECAM_LAYOUTS, check_layout_requirements
+
+    for layout in sorted(FACECAM_LAYOUTS):
+        with pytest.raises(AppError) as exc:
+            check_layout_requirements(
+                [{"start": 0.0, "end": 5.0, "layout": layout, "params": {}, "piece_index": 0}],
+                [None],
+            )
+        assert exc.value.code == "VALIDATION"
+        assert exc.value.message == "Kotak facecam belum diatur untuk potongan ini. Atur atau deteksi dulu."
+
+
+def test_facecam_layout_allowed_when_piece_project_has_box():
+    from app.domain.layouts import check_layout_requirements
+
+    box = {"x": 0.7, "y": 0.7, "w": 0.2, "h": 0.25}
+    check_layout_requirements(
+        [
+            {"start": 0.0, "end": 5.0, "layout": "facecam_gameplay", "params": {}, "piece_index": 0},
+            {"start": 5.0, "end": 10.0, "layout": "fit_blur", "params": {}, "piece_index": 1},
+        ],
+        [box, None],
+    )
+    with pytest.raises(AppError) as exc:
+        check_layout_requirements(
+            [
+                {"start": 0.0, "end": 5.0, "layout": "facecam_gameplay", "params": {}, "piece_index": 0},
+                {"start": 5.0, "end": 10.0, "layout": "facecam_full", "params": {}, "piece_index": 1},
+            ],
+            [box, None],
+        )
+    assert exc.value.code == "VALIDATION"
+    assert exc.value.message == "Kotak facecam belum diatur untuk potongan ini. Atur atau deteksi dulu."
+
+
+def test_stack_without_secondary_is_validation_error():
+    from app.domain.layouts import check_layout_requirements, validate_layout_params
+
+    with pytest.raises(AppError) as exc:
+        check_layout_requirements(
+            [{"start": 0.0, "end": 5.0, "layout": "stack", "params": {}, "piece_index": 0}],
+            [None],
+        )
+    assert exc.value.code == "VALIDATION"
+
+    with pytest.raises(AppError) as exc2:
+        validate_layout_params("stack", {})
+    assert exc2.value.code == "VALIDATION"
+    assert "secondary" in exc2.value.message

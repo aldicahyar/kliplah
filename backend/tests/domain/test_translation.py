@@ -149,3 +149,31 @@ def test_original_text_between_uses_word_midpoints():
     assert original_text_between(t, 2.0, 3.0) == "right"
     assert original_text_between(t, 5.0, 6.0) == ""
     assert original_text_between(t, 2.0, 2.0) == ""
+
+
+def test_translated_view_text_for_chinese_has_no_spaces():
+    t = _sample_transcript()
+    tr = Translation(
+        language="zh",
+        source_language="en",
+        lines={"0": "你 好 世 界", "2": "早 上 好"},
+    )
+
+    view = translated_view(t, tr)
+    assert view.sentences[0].text == "你好世界"
+    assert view.sentences[1].text == "how are you?"
+    assert view.sentences[2].text == "早上好"
+
+
+def test_original_text_between_respects_no_space_languages():
+    ja_words = [
+        Word(w="これ", start=0.5, end=1.0),
+        Word(w="は", start=1.0, end=1.4),
+        Word(w="本", start=1.4, end=1.9),
+    ]
+    ja_t = Transcript(language="ja", duration=3.0, words=ja_words, sentences=[])
+    assert original_text_between(ja_t, 0.0, 2.0) == "これは本"
+
+    ko_words = [Word(w="안녕", start=0.5, end=1.0), Word(w="하세요", start=1.0, end=1.5)]
+    ko_t = Transcript(language="ko", duration=2.0, words=ko_words, sentences=[])
+    assert original_text_between(ko_t, 0.0, 2.0) == "안녕 하세요"

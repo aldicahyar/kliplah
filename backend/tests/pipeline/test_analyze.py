@@ -563,3 +563,140 @@ def test_find_moments_prompt_has_translation_note_when_translated(t, meta, tmp_p
     assert "machine-translated" in llm2.prompts[0] and "underlying moment" in llm2.prompts[0]
     assert llm2.prompts[0] != llm_untranslated.prompts[0]
     assert "{{" not in llm2.prompts[0] and "}}" not in llm2.prompts[0]
+
+
+def test_normalize_hooks_dedupes_trims_censors_and_caps_at_three():
+    from app.pipeline.analyze import normalize_hooks
+
+    raw = [
+        "",
+        "   ",
+        None,
+        123,
+        "  satu   dua   tiga ",
+        "SATU DUA TIGA",
+        "kata satu dua tiga empat lima enam tujuh delapan sembilan sepuluh",
+        "kata satu dua tiga empat lima enam tujuh delapan sebelas",
+        "Anjing beneran fuck banget",
+        "Alternatif keempat harus dibuang",
+    ]
+    assert normalize_hooks(raw) == [
+        "satu dua tiga",
+        "kata satu dua tiga empat lima enam tujuh",
+        "A***** beneran f*** banget",
+    ]
+    assert normalize_hooks(["   ", ""]) == []
+
+
+def test_write_materials_returns_three_hook_options(t):
+    from app.pipeline.llm_json import MATERIALS_SCHEMA, PROMPTS_DIR
+
+    assert b"\r" not in (PROMPTS_DIR / "write_materials.md").read_bytes()
+    assert MATERIALS_SCHEMA["properties"]["hooks"] == {"type": "array", "items": {"type": "string"}}
+    assert "hooks" in MATERIALS_SCHEMA["required"]
+
+    reply = json.dumps({
+        "hooks": [
+            "Gaji besar tetap bokek?",
+            "GAJI BESAR TETAP BOKEK?",
+            "Rahasia uang habis tiap akhir bulan terus menerus selamanya",
+            "Kenapa bonus selalu langsung ludes tanpa sisa, anjing",
+            "Alternatif keempat tidak ikut",
+        ],
+        **{p: {"title": "Judul", "caption": "Caption.", "hashtags": ["#podcast"]}
+           for p in ("tiktok", "reels", "shorts")},
+    })
+    llm = FakeLLM([reply])
+    m = write_materials(cand(t, 0, 9), t, llm)
+    assert "hooks" in llm.prompts[0].lower() and "3" in llm.prompts[0]
+    assert m.hook_options == [
+        "Gaji besar tetap bokek?",
+        "Rahasia uang habis tiap akhir bulan terus menerus",
+        "Kenapa bonus selalu langsung ludes tanpa sisa, a*****",
+    ]
+    assert m.hook == m.hook_options[0]
+    assert m.tiktok.hashtags == ["#podcast"]
+
+
+def test_write_materials_with_fewer_hooks_still_valid(t):
+    reply = json.dumps({
+        "hooks": ["Satu hook saja"],
+        **{p: {"title": "Judul", "caption": "Caption.", "hashtags": ["#a"]}
+           for p in ("tiktok", "reels", "shorts")},
+    })
+    m = write_materials(cand(t, 0, 9), t, FakeLLM([reply]))
+    assert m.hook_options == ["Satu hook saja"]
+    assert m.hook == "Satu hook saja"
+
+    # Legacy S1-S3 payload with "hook" only (no "hooks") still populates hook_options
+    m_legacy = write_materials(cand(t, 0, 9), t, FakeLLM([MATERIALS]))
+    assert m_legacy.hook == "Gaji besar tetap bokek?"
+    assert m_legacy.hook_options == ["Gaji besar tetap bokek?"]
+
+
+def test_import_external_reads_hooks_field_and_falls_back_to_hook(t, meta):
+    from app.pipeline.analyze import import_external
+
+    caps = {p: {"title": "Judul", "caption": "Caption.", "hashtags": ["#a"]}
+            for p in ("tiktok", "reels", "shorts")}
+    clip_hooks = {
+        "start_sentence": 0, "end_sentence": 7, "score": 90, "category": "hot_take", "reason": "r1",
+        "hooks": [
+            "  Hook   satu dua tiga empat lima enam tujuh delapan sembilan",
+            "HOOK SATU DUA TIGA EMPAT LIMA ENAM TUJUH",
+            "Anjing keren banget",
+            "Hook ketiga",
+            "Hook keempat",
+        ],
+        **caps,
+    }
+    clip_legacy = _ext_clip(10, 17, 80, "Hook lama fuck")
+    clip_empty_hooks = {
+        **_ext_clip(20, 27, 70, "Hook fallback"),
+        "hooks": [],
+    }
+    clip_blank_hooks = {
+        "start_sentence": 30, "end_sentence": 37, "score": 60, "category": "hook", "reason": "r4",
+        "hooks": ["   ", ""],
+        **caps,
+    }
+
+    out = import_external(
+        t, meta, {"clips": [clip_hooks, clip_legacy, clip_empty_hooks, clip_blank_hooks]},
+        max_clips=8, min_sec=30, max_sec=90,
+    )
+    assert len(out) == 4
+
+    c1, m1 = out[0]
+    assert m1.hook_options == [
+        "Hook satu dua tiga empat lima enam tujuh",
+        "A***** keren banget",
+        "Hook ketiga",
+    ]
+    assert c1.hook == m1.hook == m1.hook_options[0]
+
+    c2, m2 = out[1]
+    assert m2.hook_options == ["Hook lama f***"]
+    assert c2.hook == m2.hook == m2.hook_options[0]
+
+    c3, m3 = out[2]
+    assert m3.hook_options == ["Hook fallback"]
+    assert c3.hook == m3.hook == m3.hook_options[0]
+
+    c4, m4 = out[3]
+    assert m4.hook_options and c4.hook == m4.hook == m4.hook_options[0]
+
+
+def test_analyze_upgrades_legacy_materials_checkpoint_with_hook_options(t, meta, tmp_path):
+    from app.core.fs import atomic_write_json
+
+    ck_dir = tmp_path / "ck"
+    ck_dir.mkdir()
+    legacy_ck = ck_dir / "materials_fake_0_8.json"
+    atomic_write_json(legacy_ck, json.loads(MATERIALS))
+    llm = FakeLLM([found(0, 8, 70)])
+    out = analyze(t, meta, llm, max_clips=8, min_sec=30, max_sec=90, checkpoint_dir=ck_dir)
+    assert len(out) == 1
+    c, m = out[0]
+    assert c.hook == m.hook == "Gaji besar tetap bokek?"
+    assert m.hook_options == ["Gaji besar tetap bokek?"]

@@ -11,9 +11,9 @@ def _render_jobs(engine) -> list[Job]:
         return list(s.exec(select(Job).where(Job.type == "render")).all())
 
 
-def _seg(start, end, layout="face_crop", piece_index=0):
-    return {"start": start, "end": end, "layout": layout, "params": {}, "piece_index": piece_index,
-            "user_override": False}
+def _seg(start, end, layout="face_crop", piece_index=0, params=None):
+    return {"start": start, "end": end, "layout": layout, "params": {} if params is None else params,
+            "piece_index": piece_index, "user_override": False}
 
 
 def _tiles(segs: list[dict], duration: float) -> bool:
@@ -57,8 +57,8 @@ def test_patch_pieces_remaps_subtitles_and_fills_new_range(engine, settings, rea
     assert _no_overlap(out.subtitles)
     head = next(s for s in out.subtitles if s["end"] <= 6.0)
     assert head["words"] and head["words"][0]["start"] >= 0.0
-    assert out.layout_segments == [{"start": 0.0, "end": 24.0, "layout": "fit_blur", "params": {},
-                                    "piece_index": 0, "user_override": False}]
+    assert out.layout_segments == [{"start": 0.0, "end": 24.0, "layout": "fit_blur",
+                                    "params": {"y": 0.0, "scale": 1.0}, "piece_index": 0, "user_override": False}]
 
 
 def test_patch_pieces_disjoint_range_falls_back_to_fit_blur(engine, settings, ready_project, make_clip):
@@ -66,8 +66,8 @@ def test_patch_pieces_disjoint_range_falls_back_to_fit_blur(engine, settings, re
     clip = make_clip(12.0, 24.0)
     out = clips.patch_clip(engine, clip.id, {"pieces": [{"project_id": project.id, "start": 40.0, "end": 50.0}]},
                            settings=settings)
-    assert out.layout_segments == [{"start": 0.0, "end": 10.0, "layout": "fit_blur", "params": {},
-                                    "piece_index": 0, "user_override": False}]
+    assert out.layout_segments == [{"start": 0.0, "end": 10.0, "layout": "fit_blur",
+                                    "params": {"y": 0.0, "scale": 1.0}, "piece_index": 0, "user_override": False}]
     assert out.subtitles and all(0.0 <= s["start"] < s["end"] <= 10.0 for s in out.subtitles)
 
 
@@ -156,8 +156,8 @@ def test_create_manual_clip_has_manual_origin_and_subtitles(engine, settings, re
     assert clip.origin == "manual" and clip.status == "proposed"
     assert clip.score == 0 and clip.llm_score is None and clip.rank == 6
     assert clip.pieces == [{"project_id": project.id, "start": 30.0, "end": 45.5}]
-    assert clip.layout_segments == [{"start": 0.0, "end": 15.5, "layout": "fit_blur", "params": {},
-                                     "piece_index": 0, "user_override": False}]
+    assert clip.layout_segments == [{"start": 0.0, "end": 15.5, "layout": "fit_blur",
+                                     "params": {"y": 0.0, "scale": 1.0}, "piece_index": 0, "user_override": False}]
     assert clip.subtitles and all(0.0 <= s["start"] < s["end"] <= 15.5 for s in clip.subtitles)
     assert [s["id"] for s in clip.subtitles] == list(range(len(clip.subtitles)))
     assert clip.hook_text == "" and clip.hook_options == []
@@ -187,14 +187,21 @@ def test_patch_pieces_mid_segment_cut_keeps_layout_coverage(engine, settings, re
     new_pieces = [{"project_id": pid, "start": 12.0, "end": 13.0}, {"project_id": pid, "start": 20.0, "end": 24.0},
                   {"project_id": pid, "start": 14.0, "end": 16.0}]
     out = clips.patch_clip(engine, clip.id, {"pieces": new_pieces}, settings=settings)
-    assert out.layout_segments == [_seg(0.0, 5.0, "fit_blur", 0), _seg(5.0, 7.0, "face_crop", 2)]
+    assert out.layout_segments == [
+        _seg(0.0, 1.0, "fit_blur", 0, {"y": 0.0, "scale": 1.0}),
+        _seg(1.0, 5.0, "fit_blur", 1, {"y": 0.0, "scale": 1.0}),
+        _seg(5.0, 7.0, "face_crop", 2, {"x": 0.5, "zoom": 1.0}),
+    ]
     assert _tiles(out.layout_segments, 7.0)
 
 
 def test_patch_client_layout_segments_are_normalized(engine, make_clip):
     clip = make_clip(12.0, 24.0)
     out = clips.patch_clip(engine, clip.id, {"layout_segments": [_seg(1.0, 3.0), _seg(5.0, 40.0, "fit_blur")]})
-    assert out.layout_segments == [_seg(0.0, 5.0), _seg(5.0, 12.0, "fit_blur")]
+    assert out.layout_segments == [
+        _seg(0.0, 5.0, "face_crop", 0, {"x": 0.5, "zoom": 1.0}),
+        _seg(5.0, 12.0, "fit_blur", 0, {"y": 0.0, "scale": 1.0}),
+    ]
 
 
 def test_patch_client_items_rounded_and_clipped_to_output(engine, make_clip):
@@ -369,3 +376,169 @@ def test_clip_gap_fill_keeps_translation_and_original(engine, settings):
         "eng6a eng6b eng6c eng6d",
     ]
     assert all(s["source"] == "translated" for s in manual.subtitles)
+
+
+def test_patch_clip_accepts_new_layouts_with_valid_params(engine, settings, ready_project, make_clip):
+    from app.services import projects
+
+    project, _ = ready_project
+    projects.update_project(engine, project.id, {"facecam_box": {"x": 0.7, "y": 0.7, "w": 0.2, "h": 0.25}})
+    with Session(engine, expire_on_commit=False) as s:
+        sec = Project(status="ready", duration_sec=60.0)
+        s.add(sec)
+        s.commit()
+    clip = make_clip(0.0, 14.0)
+    segs = [
+        {"start": 0.0, "end": 2.0, "layout": "face_crop", "params": {}},
+        {"start": 2.0, "end": 4.0, "layout": "fit_blur", "params": {"y": 0.2}},
+        {"start": 4.0, "end": 6.0, "layout": "fit_solid", "params": {"color": "#112233"}},
+        {"start": 6.0, "end": 8.0, "layout": "facecam_gameplay", "params": {}},
+        {"start": 8.0, "end": 10.0, "layout": "gameplay_full", "params": {"zoom": 1.5}},
+        {"start": 10.0, "end": 12.0, "layout": "facecam_full", "params": {}},
+        {"start": 12.0, "end": 14.0, "layout": "stack", "params": {"secondary": {"project_id": sec.id, "start": 5}}},
+    ]
+    out = clips.patch_clip(engine, clip.id, {"layout_segments": segs}, settings=settings)
+    assert [s["layout"] for s in out.layout_segments] == [
+        "face_crop", "fit_blur", "fit_solid", "facecam_gameplay", "gameplay_full", "facecam_full", "stack",
+    ]
+    assert out.layout_segments[0]["params"] == {"x": 0.5, "zoom": 1.0}
+    assert out.layout_segments[1]["params"] == {"y": 0.2, "scale": 1.0}
+    assert out.layout_segments[2]["params"] == {"y": -0.15, "scale": 1.0, "color": "#112233"}
+    assert out.layout_segments[3]["params"] == {"split": 0.34, "game_x": 0.5}
+    assert out.layout_segments[4]["params"] == {"x": 0.5, "zoom": 1.5}
+    assert out.layout_segments[5]["params"] == {}
+    assert out.layout_segments[6]["params"] == {
+        "top": {"x": 0.5, "zoom": 1.0},
+        "bottom": {"x": 0.5, "zoom": 1.0},
+        "split": 0.5,
+        "secondary": {"project_id": sec.id, "start": 5.0},
+    }
+    assert _tiles(out.layout_segments, 14.0)
+
+
+def test_patch_clip_facecam_layout_without_box_rejected(engine, settings, ready_project, make_clip):
+    clip = make_clip(0.0, 10.0)
+    for layout in ("facecam_gameplay", "gameplay_full", "facecam_full"):
+        with pytest.raises(AppError) as e:
+            clips.patch_clip(engine, clip.id, {"layout_segments": [{"start": 0.0, "end": 10.0, "layout": layout}]},
+                             settings=settings)
+        assert e.value.code == "VALIDATION" and e.value.status == 422
+        assert e.value.message == "Kotak facecam belum diatur untuk potongan ini. Atur atau deteksi dulu."
+
+
+def test_patch_clip_compilation_facecam_checked_per_piece(engine, settings, ready_project):
+    from app.services import projects
+
+    p_with_box, _ = ready_project
+    projects.update_project(engine, p_with_box.id, {"facecam_box": {"x": 0.7, "y": 0.7, "w": 0.2, "h": 0.25}})
+    with Session(engine, expire_on_commit=False) as s:
+        p_no_box = Project(status="ready", duration_sec=60.0)
+        s.add(p_no_box)
+        s.commit()
+        comp = Clip(
+            project_id=None,
+            kind="compilation",
+            origin="manual",
+            rank=1,
+            score=0,
+            pieces=[
+                {"project_id": p_with_box.id, "start": 0.0, "end": 5.0},
+                {"project_id": p_no_box.id, "start": 0.0, "end": 5.0},
+            ],
+            layout_segments=[_seg(0.0, 10.0, "fit_blur")],
+        )
+        s.add(comp)
+        s.commit()
+
+    # Piece 0 has box, piece 1 uses fit_blur -> ok, and single segment crossing boundary is split
+    ok = clips.patch_clip(
+        engine,
+        comp.id,
+        {"layout_segments": [
+            {"start": 0.0, "end": 5.0, "layout": "facecam_gameplay"},
+            {"start": 5.0, "end": 10.0, "layout": "fit_blur"},
+        ]},
+        settings=settings,
+    )
+    assert [(s["piece_index"], s["layout"]) for s in ok.layout_segments] == [(0, "facecam_gameplay"), (1, "fit_blur")]
+
+    # Piece 1 without box using facecam_full -> rejected
+    with pytest.raises(AppError) as e:
+        clips.patch_clip(
+            engine,
+            comp.id,
+            {"layout_segments": [{"start": 0.0, "end": 10.0, "layout": "facecam_full"}]},
+            settings=settings,
+        )
+    assert e.value.code == "VALIDATION" and e.value.status == 422
+    assert e.value.message == "Kotak facecam belum diatur untuk potongan ini. Atur atau deteksi dulu."
+
+
+def test_stack_secondary_outside_ranges_rejected(engine, settings, ready_project, make_clip):
+    from app.core.models import VideoMeta
+
+    clip = make_clip(0.0, 12.0)
+
+    # Missing secondary in stack -> VALIDATION
+    with pytest.raises(AppError) as e_missing:
+        clips.patch_clip(engine, clip.id, {"layout_segments": [{"start": 0.0, "end": 12.0, "layout": "stack"}]},
+                         settings=settings)
+    assert e_missing.value.code == "VALIDATION" and e_missing.value.status == 422
+
+    # Nonexistent secondary project -> VALIDATION
+    with pytest.raises(AppError) as e_proj:
+        clips.patch_clip(
+            engine,
+            clip.id,
+            {"layout_segments": [
+                {"start": 0.0, "end": 12.0, "layout": "stack",
+                 "params": {"secondary": {"project_id": "tidak-ada", "start": 0.0}}},
+            ]},
+            settings=settings,
+        )
+    assert e_proj.value.code == "VALIDATION" and e_proj.value.status == 422
+
+    # Ranged secondary project: [0, 30] and [100, 150], total duration 300
+    with Session(engine, expire_on_commit=False) as s:
+        sec = Project(status="ready", duration_sec=300.0, ranges=[[0.0, 30.0], [100.0, 150.0]])
+        s.add(sec)
+        s.commit()
+    pdir = settings.data_dir / "projects" / sec.id
+    pdir.mkdir(parents=True, exist_ok=True)
+    meta = VideoMeta(
+        source_type="youtube",
+        project_id=sec.id,
+        title="Secondary",
+        duration=300.0,
+        ranges=[
+            {"index": 0, "start": 0.0, "end": 30.0, "file": "source_r0.mp4"},
+            {"index": 1, "start": 100.0, "end": 150.0, "file": "source_r1.mp4"},
+        ],
+    )
+    (pdir / "meta.json").write_text(meta.model_dump_json(), encoding="utf-8")
+
+    # Gap, range end, outside ranges, and >= duration_sec must all fail
+    for bad_start in (30.0, 50.0, 150.0, 200.0, 300.0, 350.0):
+        with pytest.raises(AppError) as e_bad:
+            clips.patch_clip(
+                engine,
+                clip.id,
+                {"layout_segments": [
+                    {"start": 0.0, "end": 12.0, "layout": "stack",
+                     "params": {"secondary": {"project_id": sec.id, "start": bad_start}}},
+                ]},
+                settings=settings,
+            )
+        assert e_bad.value.code == "VALIDATION" and e_bad.value.status == 422, bad_start
+
+    # Valid start with remaining range shorter than segment (27..30 = 3 s < 12 s) allowed for tpad (Spec 10.3)
+    ok = clips.patch_clip(
+        engine,
+        clip.id,
+        {"layout_segments": [
+            {"start": 0.0, "end": 12.0, "layout": "stack",
+             "params": {"secondary": {"project_id": sec.id, "start": 27.0}}},
+        ]},
+        settings=settings,
+    )
+    assert ok.layout_segments[0]["params"]["secondary"] == {"project_id": sec.id, "start": 27.0}

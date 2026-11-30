@@ -70,14 +70,27 @@ def save_as_template(clip_id: str, body: TemplateName, engine: Engine = Depends(
     return dump(styles.save_clip_as_template(engine, clip_id, body.name))
 
 
+@router.post("/{clip_id}/materials")
+def regenerate_materials_route(
+    clip_id: str,
+    engine: Engine = Depends(get_engine_dep),
+    settings: Settings = Depends(get_settings_dep),
+) -> dict:
+    from app.services.materials import regenerate_materials
+
+    return _with_style(engine, regenerate_materials(engine, clip_id, settings=settings))
+
+
 # ---------- files ----------
 
 @router.get("/{clip_id}/thumbnail")
 def thumbnail(clip_id: str, engine: Engine = Depends(get_engine_dep), settings: Settings = Depends(get_settings_dep)):
     clip = clips.get_clip(engine, clip_id)
-    path = None
     if clip.project_id is not None:
         path = Path(settings.data_dir) / "projects" / clip.project_id / "clips" / clip.id / "thumb.jpg"
+    else:
+        # compilation
+        path = Path(settings.data_dir) / "compilations" / clip.id / "thumb.jpg"
     return file_or_404(path, "thumbnail", media_type="image/jpeg")
 
 

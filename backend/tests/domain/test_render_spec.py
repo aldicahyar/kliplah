@@ -1,0 +1,553 @@
+import struct
+import zlib
+from pathlib import Path
+
+import pytest
+from sqlmodel import Session
+
+from app.core.config import Settings
+from app.core.errors import AppError
+from app.core.models import SubtitleLine, VideoMeta, Word
+from app.db.engine import get_engine, init_db
+from app.db.tables import Asset, Clip, Project
+from app.domain.clip_doc import subtitles_from_m1, to_clip_plan
+from app.domain.fonts import FONTS_DIR
+from app.domain.render_spec import DiskSourceResolver, clip_output_dir, compose_render_spec
+from app.domain.style import deep_merge, default_style
+from app.pipeline.overlays import EMOJI_DIR
+from app.pipeline.render import _layout, build_render_command
+from app.pipeline.render_v2 import LogoInput, PieceInput, PngOverlay, SecondaryInput, build_render_command_v2
+from app.pipeline.subtitles import build_ass, load_presets
+
+M1_LINES = [
+    SubtitleLine(
+        id=1,
+        start=0.2,
+        end=1.4,
+        text="halo semua apa kabar",
+        words=[
+            Word(w="halo", start=0.2, end=0.5),
+            Word(w="semua", start=0.5, end=0.8),
+            Word(w="apa", start=0.8, end=1.0),
+            Word(w="kabar", start=1.0, end=1.4),
+        ],
+    ),
+    SubtitleLine(
+        id=2,
+        start=1.6,
+        end=2.4,
+        text="baik sekali",
+        edited=True,
+        words=[Word(w="baik", start=1.6, end=1.9), Word(w="sekali", start=1.9, end=2.4)],
+    ),
+]
+
+M1_LIKE = {
+    "subtitle": {"size": 72, "outline_width": 6, "position": {"anchor": "bottom", "offset_y": 420}},
+    "hook": {"size": 84, "outline_width": 7, "duration": 3.0, "position": {"anchor": "top", "offset_y": 260}},
+}
+
+
+def _write_png(path: Path, width: int = 64, height: int = 64) -> Path:
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    row = b"\x00" + b"\xff\x00\x00\xff" * width
+    idat = zlib.compress(row * height)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", idat) + chunk(b"IEND", b""))
+    return path
+
+
+def _make_clip(**kw) -> Clip:
+    base = dict(
+        id="c1",
+        project_id="p1",
+        origin="ai",
+        rank=1,
+        score=80,
+        llm_score=8,
+        category="hot_take",
+        reason="opini tajam",
+        pieces=[{"project_id": "p1", "start": 10.0, "end": 40.0}],
+        layout_segments=[
+            {"start": 0.0, "end": 12.0, "layout": "face_crop", "params": {"x": 0.4, "zoom": 1.0}},
+            {"start": 12.0, "end": 30.0, "layout": "fit_blur"},
+        ],
+        hook_text="Ini rahasianya",
+        subtitles=subtitles_from_m1(M1_LINES),
+        captions={
+            "tiktok": {"title": "T", "caption": "cap tt", "hashtags": ["#a"]},
+            "reels": {"title": "R", "caption": "cap r", "hashtags": ["#b"]},
+            "shorts": {"title": "S", "caption": "cap s", "hashtags": ["#c"]},
+        },
+    )
+    base.update(kw)
+    return Clip(**base)
+
+
+class FakeResolver:
+    def __init__(
+        self,
+        *,
+        size: tuple[int, int] = (1920, 1080),
+        has_audio: bool = True,
+        boxes: dict[str, dict | None] | None = None,
+        secondaries: dict[tuple[str, float], SecondaryInput] | None = None,
+        source_root: Path = Path("media"),
+    ):
+        self.size = size
+        self.has_audio = has_audio
+        self.boxes = boxes or {}
+        self.secondaries = secondaries or {}
+        self.source_root = source_root
+        self.secondary_calls: list[tuple[str, float]] = []
+
+    def piece(self, project_id: str, start: float, end: float) -> PieceInput:
+        return PieceInput(
+            path=self.source_root / f"{project_id}.mp4",
+            start=start,
+            end=end,
+            width=self.size[0],
+            height=self.size[1],
+            has_audio=self.has_audio,
+        )
+
+    def secondary(self, project_id: str, start: float) -> SecondaryInput:
+        self.secondary_calls.append((project_id, start))
+        key = (project_id, start)
+        if key in self.secondaries:
+            return self.secondaries[key]
+        return SecondaryInput(path=self.source_root / f"{project_id}_sec.mp4", start=start, width=1280, height=720)
+
+    def facecam_box(self, project_id: str) -> dict | None:
+        return self.boxes.get(project_id)
+
+
+@pytest.fixture
+def settings(tmp_path):
+    return Settings(_env_file=None, data_dir=tmp_path)
+
+
+@pytest.fixture
+def engine(settings):
+    eng = get_engine(settings)
+    init_db(eng)
+    return eng
+
+
+def test_legacy_single_piece_clip_renders_same_layout_filters_as_m1(settings):
+    clip = _make_clip()
+    resolver = FakeResolver(size=(1920, 1080))
+    spec = compose_render_spec(clip, default_style(), resolver, settings)
+    plan, _ = to_clip_plan(clip, default_style())
+
+    src = resolver.piece("p1", 10.0, 40.0).path
+    m1_cmd = build_render_command(
+        src,
+        1920,
+        1080,
+        10.0,
+        40.0,
+        plan.reframe_segments,
+        spec.ass_path,
+        FONTS_DIR,
+        Path("m1.partial.mp4"),
+    )
+    v2_cmd = build_render_command_v2(spec, Path("v2.partial.mp4"))
+
+    m1_fc = m1_cmd[m1_cmd.index("-filter_complex") + 1]
+    v2_fc = v2_cmd[v2_cmd.index("-filter_complex") + 1]
+
+    for idx, seg in enumerate(plan.reframe_segments):
+        m1_layout_filter = _layout(idx, seg, 1920, 1080)
+        assert m1_layout_filter in m1_fc
+        assert m1_layout_filter in v2_fc
+
+
+@pytest.mark.parametrize("mode,m1_preset", [("line", "klasik"), ("highlight_word", "sorot_kata")])
+def test_default_style_ass_in_spec_matches_m1_bytes(settings, mode, m1_preset):
+    clip = _make_clip(style_override={"subtitle": {"mode": mode}})
+    m1_style = deep_merge(default_style(), M1_LIKE)
+    resolver = FakeResolver()
+
+    spec = compose_render_spec(clip, m1_style, resolver, settings)
+    assert spec.ass_path == clip_output_dir(clip, settings) / "subs.ass"
+    m1_ass = build_ass(M1_LINES, "Ini rahasianya", 3.0, m1_preset, load_presets())
+    assert spec.ass_path.read_text(encoding="utf-8") == m1_ass
+
+    # default_style() also matches M1 adapter build_ass bytes
+    clip_def = _make_clip(id="c_def", style_override={"subtitle": {"mode": mode}})
+    spec_def = compose_render_spec(clip_def, default_style(), resolver, settings)
+    plan_def, presets_def = to_clip_plan(clip_def, default_style())
+    assert spec_def.ass_path.read_text(encoding="utf-8") == build_ass(
+        plan_def.subtitles,
+        plan_def.materials.hook,
+        plan_def.hook_duration_sec,
+        plan_def.caption_preset,
+        presets_def,
+    )
+
+
+def test_style_override_changes_font_and_box_in_spec(settings):
+    clip = _make_clip(
+        style_override={
+            "font_family": "Anton",
+            "subtitle": {
+                "box": {"enabled": True, "color": "#112233", "opacity": 0.6, "padding": 22, "radius": 10},
+                "uppercase": True,
+            },
+            "hook": {"duration": "full"},
+        }
+    )
+    spec = compose_render_spec(clip, default_style(), FakeResolver(), settings)
+    assert spec.fonts_dir == FONTS_DIR
+    ass = spec.ass_path.read_text(encoding="utf-8")
+    assert "Style: Hook,Anton," in ass
+    assert "Style: Sub,Anton," in ass
+    # BorderStyle=3, OutlineColour=#112233 at 0.6 opacity (&H66332211), Outline=22
+    sub_style_line = next(l for l in ass.splitlines() if l.startswith("Style: Sub,"))
+    fields = sub_style_line[len("Style: ") :].split(",")
+    assert fields[1] == "Anton"
+    assert fields[5] == "&H66332211"
+    assert fields[15] == "3"
+    assert fields[16] == "22"
+    assert ",0:00:00.00,0:00:30.00,Hook," in ass
+    assert "HALO SEMUA APA KABAR" in ass
+
+
+def test_compilation_uses_clip_style_not_project_style(engine, settings):
+    with Session(engine) as s:
+        p1 = Project(youtube_url="https://youtu.be/dQw4w9WgXcQ", style={"font_family": "Rubik Bold"})
+        p2 = Project(youtube_url="https://youtu.be/dQw4w9WgXcQ", style={"font_family": "Bebas Neue"})
+        s.add(p1)
+        s.add(p2)
+        s.commit()
+        pid1, pid2 = p1.id, p2.id
+        comp = Clip(
+            id="comp1",
+            project_id=None,
+            kind="compilation",
+            origin="manual",
+            rank=1,
+            score=0,
+            pieces=[{"project_id": pid1, "start": 0.0, "end": 5.0}, {"project_id": pid2, "start": 2.0, "end": 7.0}],
+            layout_segments=[{"start": 0.0, "end": 10.0, "layout": "fit_solid"}],
+            style=deep_merge(default_style(), {"font_family": "Anton", "background": {"type": "solid", "color": "#223344"}}),
+            style_override={"subtitle": {"size": 88}},
+            hook_text="Kompilasi",
+        )
+        s.add(comp)
+        s.commit()
+
+    from app.services.styles import clip_base_style
+
+    with Session(engine) as s:
+        loaded_comp = s.get(Clip, "comp1")
+        base_style = clip_base_style(s, loaded_comp)
+
+    spec = compose_render_spec(loaded_comp, base_style, FakeResolver(), settings)
+    assert spec.ass_path == Path(settings.data_dir) / "compilations" / "comp1" / "subs.ass"
+    ass = spec.ass_path.read_text(encoding="utf-8")
+    assert "Style: Sub,Anton,88," in ass
+    assert "Rubik" not in ass
+    assert "Bebas" not in ass
+    assert len(spec.pieces) == 2
+    assert [(seg.start, seg.end, seg.piece_index) for seg in spec.segments] == [
+        (0.0, 5.0, 0),
+        (5.0, 10.0, 1),
+    ]
+    assert spec.segments[0].background == {"type": "solid", "color": "#223344"}
+
+
+def test_facecam_layout_without_box_is_validation_error(settings):
+    for layout in ("facecam_gameplay", "gameplay_full", "facecam_full"):
+        clip = _make_clip(layout_segments=[{"start": 0.0, "end": 30.0, "layout": layout}])
+        with pytest.raises(AppError) as exc:
+            compose_render_spec(clip, default_style(), FakeResolver(boxes={}), settings)
+        assert exc.value.code == "VALIDATION"
+        assert exc.value.status == 422
+        assert exc.value.message == "Kotak facecam belum diatur untuk potongan ini. Atur atau deteksi dulu."
+        assert not (clip_output_dir(clip, settings) / "subs.ass").exists()
+
+    # Multi-piece: piece 0 has box, piece 1 lacks box and requests facecam_full -> error
+    box = {"x": 0.7, "y": 0.7, "w": 0.2, "h": 0.25}
+    comp = _make_clip(
+        id="c_multi_fc",
+        project_id=None,
+        kind="compilation",
+        pieces=[{"project_id": "p_box", "start": 0.0, "end": 5.0}, {"project_id": "p_nobox", "start": 0.0, "end": 5.0}],
+        layout_segments=[
+            {"start": 0.0, "end": 5.0, "layout": "facecam_gameplay"},
+            {"start": 5.0, "end": 10.0, "layout": "facecam_full"},
+        ],
+    )
+    with pytest.raises(AppError) as exc2:
+        compose_render_spec(comp, default_style(), FakeResolver(boxes={"p_box": box}), settings)
+    assert exc2.value.code == "VALIDATION"
+    assert exc2.value.status == 422
+
+
+def test_stack_secondary_outside_ranges_is_validation_error(engine, settings):
+    with Session(engine) as s:
+        main_p = Project(status="ready", duration_sec=60.0)
+        sec_p = Project(status="ready", duration_sec=300.0, ranges=[[0.0, 30.0], [100.0, 150.0]])
+        s.add(main_p)
+        s.add(sec_p)
+        s.commit()
+        main_id, sec_id = main_p.id, sec_p.id
+
+    main_dir = Path(settings.data_dir) / "projects" / main_id
+    main_dir.mkdir(parents=True, exist_ok=True)
+    (main_dir / "source.mp4").write_bytes(b"v")
+
+    sec_dir = Path(settings.data_dir) / "projects" / sec_id
+    sec_dir.mkdir(parents=True, exist_ok=True)
+    (sec_dir / "source_r0.mp4").write_bytes(b"v0")
+    (sec_dir / "source_r1.mp4").write_bytes(b"v1")
+    meta = VideoMeta(
+        source_type="youtube",
+        project_id=sec_id,
+        title="Sec",
+        duration=300.0,
+        ranges=[
+            {"index": 0, "start": 0.0, "end": 30.0, "file": "source_r0.mp4"},
+            {"index": 1, "start": 100.0, "end": 150.0, "file": "source_r1.mp4"},
+        ],
+    )
+    (sec_dir / "meta.json").write_text(meta.model_dump_json(), encoding="utf-8")
+
+    def fake_probe(_path: Path) -> dict:
+        return {"streams": [{"codec_type": "video", "width": 1280, "height": 720}, {"codec_type": "audio"}]}
+
+    for bad_start in (30.0, 50.0, 150.0, 200.0, 300.0, 350.0):
+        clip = _make_clip(
+            id=f"c_bad_{bad_start}",
+            project_id=main_id,
+            pieces=[{"project_id": main_id, "start": 0.0, "end": 10.0}],
+            layout_segments=[
+                {
+                    "start": 0.0,
+                    "end": 10.0,
+                    "layout": "stack",
+                    "params": {"secondary": {"project_id": sec_id, "start": bad_start}},
+                }
+            ],
+        )
+        with Session(engine) as s:
+            resolver = DiskSourceResolver(s, settings, probe=fake_probe)
+            with pytest.raises(AppError) as exc:
+                compose_render_spec(clip, default_style(), resolver, settings, session=s)
+        assert exc.value.code == "VALIDATION"
+        assert exc.value.status == 422
+
+    # Valid secondary inside r1 (start=110.0 -> local 10.0) and deduplicated across two segments
+    ok_clip = _make_clip(
+        id="c_ok_stack",
+        project_id=main_id,
+        pieces=[
+            {"project_id": main_id, "start": 0.0, "end": 5.0},
+            {"project_id": main_id, "start": 10.0, "end": 15.0},
+        ],
+        layout_segments=[
+            {
+                "start": 0.0,
+                "end": 10.0,
+                "layout": "stack",
+                "params": {"secondary": {"project_id": sec_id, "start": 110.0}},
+            }
+        ],
+    )
+    with Session(engine) as s:
+        resolver = DiskSourceResolver(s, settings, probe=fake_probe)
+        spec = compose_render_spec(ok_clip, default_style(), resolver, settings, session=s)
+    assert spec.secondaries == [SecondaryInput(path=sec_dir / "source_r1.mp4", start=10.0, width=1280, height=720)]
+    assert [seg.secondary_index for seg in spec.segments] == [0, 0]
+
+
+def test_spec_includes_png_overlays_and_logo(engine, settings):
+    logo_path = _write_png(Path(settings.data_dir) / "assets" / "brand.png")
+    with Session(engine) as s:
+        p = Project(status="ready")
+        asset = Asset(id="logo-1", type="logo", path="assets/brand.png")
+        s.add(p)
+        s.add(asset)
+        s.commit()
+        pid = p.id
+
+    subs = [
+        {"id": 0, "start": 0.5, "end": 2.0, "text": "lucu", "speaker_emoji": "😂", "words": []},
+        {"id": 1, "start": 2.5, "end": 4.0, "text": "biasa", "speaker_emoji": None, "words": []},
+    ]
+    overlays = [
+        {"id": "ov1", "type": "label", "start": 0.5, "end": 2.0, "x": 0.5, "y": 0.25, "text": "Puncak"},
+        {"id": "ov2", "type": "arrow", "start": 1.0, "end": 3.0, "x": 0.3, "y": 0.6, "rotation": -20.0},
+        {"id": "ov3", "type": "emoji", "start": 1.5, "end": 3.5, "x": 0.7, "y": 0.4, "emoji": "🔥", "style": {"size": 180}},
+    ]
+    clip = _make_clip(
+        id="c_ov",
+        project_id=pid,
+        pieces=[{"project_id": pid, "start": 0.0, "end": 10.0}],
+        layout_segments=[{"start": 0.0, "end": 10.0, "layout": "fit_blur"}],
+        subtitles=subs,
+        overlays=overlays,
+    )
+    style = deep_merge(
+        default_style(),
+        {
+            "subtitle": {"speaker_emoji": True},
+            "logo": {"enabled": True, "asset_id": "logo-1", "anchor": "top-right", "size": 120, "opacity": 0.8},
+        },
+    )
+
+    with Session(engine) as s:
+        spec = compose_render_spec(clip, style, FakeResolver(), settings, session=s)
+
+    assert spec.logo == LogoInput(path=logo_path, anchor="top-right", size=120, opacity=0.8)
+    assert len(spec.png_overlays) == 2
+    assert spec.png_overlays[0] == PngOverlay(
+        path=EMOJI_DIR / "1f525.png", x=0.7, y=0.4, size=180, start=1.5, end=3.5, rotation=0.0
+    )
+    assert spec.png_overlays[1].path == EMOJI_DIR / "1f602.png"
+    assert spec.png_overlays[1].start == 0.5 and spec.png_overlays[1].end == 2.0
+
+    ass = spec.ass_path.read_text(encoding="utf-8")
+    assert "Style: Label," in ass
+    assert "Style: Arrow," in ass
+    assert ",Label," in ass and "Puncak" in ass
+    assert ",Arrow," in ass
+    assert "🔥" not in ass and "😂" not in ass
+
+
+def test_disk_resolver_handles_missing_file_out_of_range_and_silent_video(engine, settings):
+    with Session(engine) as s:
+        p_missing = Project(status="ready", duration_sec=30.0)
+        p_silent = Project(status="ready", duration_sec=30.0)
+        p_ranged = Project(status="ready", duration_sec=300.0, ranges=[[0.0, 20.0], [100.0, 120.0]])
+        s.add_all([p_missing, p_silent, p_ranged])
+        s.commit()
+        id_missing, id_silent, id_ranged = p_missing.id, p_silent.id, p_ranged.id
+
+    silent_dir = Path(settings.data_dir) / "projects" / id_silent
+    silent_dir.mkdir(parents=True, exist_ok=True)
+    (silent_dir / "source.mp4").write_bytes(b"v")
+
+    ranged_dir = Path(settings.data_dir) / "projects" / id_ranged
+    ranged_dir.mkdir(parents=True, exist_ok=True)
+    (ranged_dir / "source_r0.mp4").write_bytes(b"r0")
+    meta = VideoMeta(
+        source_type="youtube",
+        project_id=id_ranged,
+        title="R",
+        duration=300.0,
+        ranges=[
+            {"index": 0, "start": 0.0, "end": 20.0, "file": "source_r0.mp4"},
+            {"index": 1, "start": 100.0, "end": 120.0, "file": "source_r1.mp4"},
+        ],
+    )
+    (ranged_dir / "meta.json").write_text(meta.model_dump_json(), encoding="utf-8")
+
+    def silent_probe(_path: Path) -> dict:
+        return {"streams": [{"codec_type": "video", "width": 720, "height": 1280}], "format": {"duration": "25.0"}}
+
+    with Session(engine) as s:
+        resolver = DiskSourceResolver(s, settings, probe=silent_probe)
+
+        # Missing source.mp4 -> INVALID_STATE 409
+        with pytest.raises(AppError) as exc_missing:
+            resolver.piece(id_missing, 0.0, 5.0)
+        assert exc_missing.value.code == "INVALID_STATE"
+        assert exc_missing.value.status == 409
+        assert exc_missing.value.message == "Video sumber sudah dihapus"
+
+        # Past duration_sec -> VALIDATION 422
+        with pytest.raises(AppError) as exc_dur:
+            resolver.piece(id_silent, 10.0, 35.0)
+        assert exc_dur.value.code == "VALIDATION" and exc_dur.value.status == 422
+
+        # Out-of-range piece -> VALIDATION 422
+        with pytest.raises(AppError) as exc_rng:
+            resolver.piece(id_ranged, 50.0, 60.0)
+        assert exc_rng.value.code == "VALIDATION" and exc_rng.value.status == 422
+
+        # Silent video -> has_audio=False
+        pi = resolver.piece(id_silent, 1.0, 6.0)
+        assert pi == PieceInput(path=silent_dir / "source.mp4", start=1.0, end=6.0, width=720, height=1280, has_audio=False)
+
+
+def test_compose_render_spec_rejects_malformed_box_and_missing_logo_before_writing_ass(engine, settings):
+    with Session(engine) as s:
+        p = Project(status="ready")
+        s.add(p)
+        s.commit()
+        pid = p.id
+
+    bad_box_clip = _make_clip(
+        id="c_bad_box",
+        project_id=pid,
+        pieces=[{"project_id": pid, "start": 0.0, "end": 5.0}],
+        layout_segments=[{"start": 0.0, "end": 5.0, "layout": "facecam_full"}],
+    )
+    with pytest.raises(AppError) as exc_box:
+        compose_render_spec(
+            bad_box_clip,
+            default_style(),
+            FakeResolver(boxes={pid: {"x": 0.9, "y": 0.9, "w": 0.5, "h": 0.5}}),
+            settings,
+        )
+    assert exc_box.value.code == "VALIDATION" and exc_box.value.status == 422
+    assert not (clip_output_dir(bad_box_clip, settings) / "subs.ass").exists()
+
+    bad_logo_clip = _make_clip(
+        id="c_bad_logo",
+        project_id=pid,
+        pieces=[{"project_id": pid, "start": 0.0, "end": 5.0}],
+        layout_segments=[{"start": 0.0, "end": 5.0, "layout": "fit_blur"}],
+        style_override={"logo": {"enabled": True, "asset_id": "missing", "anchor": "top-left", "size": 80, "opacity": 1.0}},
+    )
+    with Session(engine) as s:
+        with pytest.raises(AppError) as exc_logo:
+            compose_render_spec(bad_logo_clip, default_style(), FakeResolver(), settings, session=s)
+    assert exc_logo.value.code == "VALIDATION" and exc_logo.value.status == 422
+    assert not (clip_output_dir(bad_logo_clip, settings) / "subs.ass").exists()
+
+
+def test_disk_resolver_invalid_state_errors_have_status_409(engine, settings):
+    with Session(engine) as s:
+        p_missing = Project(status="ready", duration_sec=30.0)
+        p_corrupt = Project(status="ready", duration_sec=30.0)
+        s.add_all([p_missing, p_corrupt])
+        s.commit()
+        id_missing, id_corrupt = p_missing.id, p_corrupt.id
+
+    corrupt_dir = Path(settings.data_dir) / "projects" / id_corrupt
+    corrupt_dir.mkdir(parents=True, exist_ok=True)
+    (corrupt_dir / "source.mp4").write_bytes(b"corrupt")
+
+    def audio_only_probe(_path: Path) -> dict:
+        return {"streams": [{"codec_type": "audio"}]}
+
+    with Session(engine) as s:
+        resolver = DiskSourceResolver(s, settings, probe=audio_only_probe)
+
+        for call in (
+            lambda: resolver.piece(id_missing, 0.0, 5.0),
+            lambda: resolver.secondary(id_missing, 1.0),
+            lambda: resolver.piece(id_corrupt, 0.0, 5.0),
+            lambda: resolver.secondary(id_corrupt, 1.0),
+        ):
+            with pytest.raises(AppError) as exc:
+                call()
+            assert (exc.value.code, exc.value.status) == ("INVALID_STATE", 409)
+
+        corrupt_clip = _make_clip(
+            id="c_corrupt_src",
+            project_id=id_corrupt,
+            pieces=[{"project_id": id_corrupt, "start": 0.0, "end": 5.0}],
+            layout_segments=[{"start": 0.0, "end": 5.0, "layout": "fit_blur"}],
+        )
+        with pytest.raises(AppError) as exc_compose:
+            compose_render_spec(corrupt_clip, default_style(), resolver, settings, session=s)
+        assert (exc_compose.value.code, exc_compose.value.status) == ("INVALID_STATE", 409)
+

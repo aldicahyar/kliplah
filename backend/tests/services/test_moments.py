@@ -364,14 +364,27 @@ def _foreign_project(engine, settings, n_sentences: int, lang: str = "en") -> tu
 
 
 def test_manual_prompt_unchanged_for_indonesian(engine, settings):
+    expected_s4 = (
+        S2_BASELINE_PROMPT_5
+        .replace(
+            "- hook: on-screen text for the first seconds, max 8 words, based on what is actually said. "
+            "Never promise something the clip does not contain.",
+            "- hooks: array of 3 distinct on-screen text alternatives for the first seconds, max 8 words each, "
+            "based on what is actually said. Never promise something the clip does not contain.",
+        )
+        .replace(
+            '      "hook": "teks hook maksimal 8 kata",',
+            '      "hooks": ["alternatif hook 1 (maks 8 kata)", "alternatif hook 2", "alternatif hook 3"],',
+        )
+    )
     pid = _project(engine, settings, 5)
     parts = export_parts(engine, pid, settings=settings)
     assert len(parts) == 1
-    assert parts[0]["text"] == S2_BASELINE_PROMPT_5
+    assert parts[0]["text"] == expected_s4
 
     pid_reg, _ = _foreign_project(engine, settings, 5, lang="id-ID")
     parts_reg = export_parts(engine, pid_reg, settings=settings)
-    assert parts_reg[0]["text"] == S2_BASELINE_PROMPT_5
+    assert parts_reg[0]["text"] == expected_s4
 
 
 def test_manual_prompt_foreign_requests_lines_and_indonesian_output(engine, settings):
@@ -442,4 +455,38 @@ def test_collect_translation_lines_ignores_empty_duplicate_n():
         {"lines": [{"n": 0, "text": "Halo"}, {"n": 1, "text": "   "}]},
         {"lines": [{"n": 0, "text": "   "}, {"n": 0, "text": ""}]},
     ]) == {0: "Halo"}
+
+
+def test_manual_prompt_requests_three_hooks_and_stays_identical_otherwise(engine, settings):
+    from app.pipeline.llm_json import PROMPTS_DIR, parse_llm_json
+
+    assert b"\r" not in (PROMPTS_DIR / "claude_manual.md").read_bytes()
+
+    pid = _project(engine, settings, 5)
+    parts = export_parts(engine, pid, settings=settings)
+    assert len(parts) == 1
+    actual_text = parts[0]["text"]
+
+    old_lines = S2_BASELINE_PROMPT_5.splitlines()
+    new_lines = actual_text.splitlines()
+    assert len(new_lines) == len(old_lines)
+
+    changed_indices = [i for i, (a, b) in enumerate(zip(old_lines, new_lines)) if a != b]
+    assert len(changed_indices) == 2
+
+    rule_idx, json_idx = changed_indices
+    assert old_lines[rule_idx].startswith("- hook:")
+    assert new_lines[rule_idx].startswith("- hooks:")
+    assert "3" in new_lines[rule_idx] and "8 words" in new_lines[rule_idx]
+
+    assert '"hook":' in old_lines[json_idx]
+    assert '"hooks":' in new_lines[json_idx]
+
+    json_block = actual_text.split("```json\n", 1)[1].split("\n```", 1)[0]
+    parsed = parse_llm_json(json_block)
+    assert parsed is not None
+    clip_example = parsed["clips"][0]
+    assert "hooks" in clip_example and isinstance(clip_example["hooks"], list)
+    assert len(clip_example["hooks"]) == 3
+    assert all(isinstance(h, str) and h.strip() for h in clip_example["hooks"])
 

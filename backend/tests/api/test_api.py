@@ -514,3 +514,171 @@ def test_api_translation_export_and_import_flow(client, engine, settings):
     )
     same = client.get(f"/api/projects/{p_id.id}/translation-export")
     assert same.status_code == 409 and same.json()["error"]["code"] == "INVALID_STATE"
+
+
+# ---------- S4 Task 13: assets, fonts, emoji, compilations, materials, facecam, rerender-all ----------
+
+def test_upload_logo_asset_and_serve_file(client):
+    png_data = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+    r = client.post("/api/assets", files={"file": ("logo.png", png_data, "image/png")})
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["id"] and body["type"] == "logo" and body["url"] == f"/api/assets/{body['id']}/file"
+
+    got = client.get(body["url"])
+    assert got.status_code == 200
+    assert got.content == png_data
+    assert got.headers["content-type"].startswith("image/png")
+
+
+def test_upload_asset_rejects_wrong_type_and_oversize(client):
+    bad_type = client.post("/api/assets", files={"file": ("notes.txt", b"hello", "text/plain")})
+    assert bad_type.status_code == 422
+    assert bad_type.json()["error"]["code"] == "VALIDATION"
+
+    too_big = client.post(
+        "/api/assets",
+        files={"file": ("big.png", b"\x89PNG" + b"\x00" * (5 * 1024 * 1024 + 1), "image/png")},
+    )
+    assert too_big.status_code == 422
+    assert too_big.json()["error"]["code"] == "VALIDATION"
+
+
+def test_fonts_endpoint_lists_catalog_and_serves_only_catalog_files(client):
+    r = client.get("/api/system/fonts")
+    assert r.status_code == 200
+    fonts = r.json()["fonts"]
+    assert len(fonts) > 0
+    first = fonts[0]
+    assert first["file_url"] == f"/api/system/fonts/{first['file']}"
+
+    ok = client.get(first["file_url"])
+    assert ok.status_code == 200
+    assert len(ok.content) > 0
+
+    missing = client.get("/api/system/fonts/nonexistent_font_xyz.ttf")
+    assert missing.status_code == 404
+
+
+def test_emoji_endpoint_lists_set_and_serves_only_catalog_files(client):
+    r = client.get("/api/system/emoji")
+    assert r.status_code == 200
+    items = r.json()["emoji"]
+    assert len(items) == 64
+    first = items[0]
+    assert first["file_url"] == f"/api/system/emoji/{first['file']}"
+
+    ok = client.get(first["file_url"])
+    assert ok.status_code == 200
+    assert len(ok.content) > 0
+
+    missing = client.get("/api/system/emoji/nonexistent_emoji.png")
+    assert missing.status_code == 404
+
+
+def test_api_create_and_list_compilations_and_thumbnail(client, engine, settings):
+    p1 = _add(engine, Project(status="ready", last_completed_stage="prepare", duration_sec=30.0))
+    p2 = _add(engine, Project(status="ready", last_completed_stage="prepare", duration_sec=30.0))
+    for p in (p1, p2):
+        d = settings.data_dir / "projects" / p.id
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "source.mp4").write_bytes(b"v")
+
+    r = client.post(
+        "/api/compilations",
+        json={
+            "pieces": [
+                {"project_id": p1.id, "start": 0.0, "end": 5.0},
+                {"project_id": p2.id, "start": 2.0, "end": 7.0},
+            ]
+        },
+    )
+    assert r.status_code == 201, r.text
+    comp = r.json()
+    assert comp["kind"] == "compilation" and comp["project_id"] is None
+
+    listed = client.get("/api/compilations")
+    assert listed.status_code == 200
+    assert any(item["id"] == comp["id"] for item in listed.json())
+
+    thumb_path = settings.data_dir / "compilations" / comp["id"] / "thumb.jpg"
+    thumb_path.parent.mkdir(parents=True, exist_ok=True)
+    thumb_path.write_bytes(b"\xff\xd8\xff\xe0")
+    thumb = client.get(f"/api/clips/{comp['id']}/thumbnail")
+    assert thumb.status_code == 200
+
+
+def test_api_clip_materials_regenerates_hooks(client, engine, monkeypatch):
+    from app.core.models import Materials, PlatformCaption
+    from app.services import materials as mat_svc
+
+    p = _add(engine, Project(status="ready", style=default_style()))
+    c = _add(
+        engine,
+        Clip(
+            project_id=p.id,
+            origin="ai",
+            rank=1,
+            score=80,
+            pieces=[{"project_id": p.id, "start": 0.0, "end": 10.0}],
+            subtitles=[{"id": 0, "start": 0.0, "end": 2.0, "text": "halo dunia", "words": []}],
+            hook_text="Lama",
+            hook_options=["Lama", "Dua", "Tiga"],
+            status="proposed",
+        ),
+    )
+
+    cap = PlatformCaption(title="Judul Baru", caption="Isi", hashtags=["#baru"])
+    mats = Materials(
+        hook="Hook Baru 1",
+        hook_options=["Hook Baru 1", "Hook Baru 2", "Hook Baru 3"],
+        tiktok=cap,
+        reels=cap,
+        shorts=cap,
+    )
+    monkeypatch.setattr(mat_svc, "generate_materials_from_text", lambda text, llm: mats)
+
+    r = client.post(f"/api/clips/{c.id}/materials")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["hook_options"] == ["Hook Baru 1", "Hook Baru 2", "Hook Baru 3"]
+    assert body["hook_text"] == "Hook Baru 1"
+
+
+def test_api_facecam_detect_saves_box(client, engine, settings, monkeypatch):
+    from app.pipeline import facecam as fc_pipeline
+
+    p = _add(engine, Project(status="ready", duration_sec=25.0))
+    pdir = settings.data_dir / "projects" / p.id
+    pdir.mkdir(parents=True, exist_ok=True)
+    (pdir / "source.mp4").write_bytes(b"v")
+
+    expected = {"x": 0.7, "y": 0.65, "w": 0.25, "h": 0.3}
+    monkeypatch.setattr(fc_pipeline, "detect_facecam_box", lambda video, start, end: expected)
+
+    r = client.post(f"/api/projects/{p.id}/facecam/detect")
+    assert r.status_code == 200, r.text
+    assert r.json() == {"facecam_box": expected}
+
+    got = client.get(f"/api/projects/{p.id}").json()
+    assert got["project"]["facecam_box"] == expected
+
+
+def test_api_rerender_all_queues_only_flagged_rendered_clips(client, engine):
+    p = _add(engine, Project(status="ready", style=default_style()))
+    c_flagged = _add(
+        engine,
+        Clip(project_id=p.id, origin="ai", rank=1, score=80, status="rendered", needs_rerender=True),
+    )
+    _add(
+        engine,
+        Clip(project_id=p.id, origin="ai", rank=2, score=75, status="rendered", needs_rerender=False),
+    )
+    _add(
+        engine,
+        Clip(project_id=p.id, origin="ai", rank=3, score=70, status="proposed", needs_rerender=True),
+    )
+
+    r = client.post(f"/api/projects/{p.id}/rerender-all")
+    assert r.status_code == 200, r.text
+    assert r.json() == {"queued": [c_flagged.id]}

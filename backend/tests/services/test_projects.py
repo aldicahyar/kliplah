@@ -180,10 +180,14 @@ def test_facecam_box_change_flags_rendered_facecam_clips(engine, ready_project, 
     facecam = make_clip(status="rendered", rank=1, layout_segments=[
         {"start": 0.0, "end": 12.0, "layout": "facecam_full", "params": {}, "piece_index": 0,
          "user_override": False}])
-    plain = make_clip(status="rendered", rank=2)
+    gameplay = make_clip(status="rendered", rank=2, layout_segments=[
+        {"start": 0.0, "end": 12.0, "layout": "gameplay_full", "params": {"x": 0.5, "zoom": 1.0}, "piece_index": 0,
+         "user_override": False}])
+    plain = make_clip(status="rendered", rank=3)
     projects.update_project(engine, project.id, {"facecam_box": {"x": 0.0, "y": 0.0, "w": 0.3, "h": 0.3}})
     with Session(engine) as s:
         assert s.get(Clip, facecam.id).needs_rerender is True
+        assert s.get(Clip, gameplay.id).needs_rerender is True
         assert s.get(Clip, plain.id).needs_rerender is False
 
 

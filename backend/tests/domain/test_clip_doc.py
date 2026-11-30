@@ -121,24 +121,25 @@ def test_to_clip_plan_rejects_multi_piece():
     assert exc.value.code == "VALIDATION" and "S4" in exc.value.message
 
 
-def test_to_clip_plan_rejects_s4_layout_and_font():
-    with pytest.raises(AppError) as exc:
-        to_clip_plan(make_clip(layout_segments=[{"start": 0, "end": 30, "layout": "stack"}]), default_style())
-    assert exc.value.code == "VALIDATION"
+def test_to_clip_plan_maps_s4_layout_and_rejects_bad_font():
+    plan, _ = to_clip_plan(make_clip(layout_segments=[{"start": 0, "end": 30, "layout": "stack"}]), default_style())
+    assert [s.mode for s in plan.reframe_segments] == ["wide"]
     with pytest.raises(AppError) as exc:
         to_clip_plan(make_clip(style_override={"font_family": "Inter Bold"}), default_style())
-    assert exc.value.code == "VALIDATION" and "Inter Bold" in exc.value.message and "S4" in exc.value.message
+    assert exc.value.code == "VALIDATION" and "font_family" in exc.value.message
 
 
-def test_to_clip_plan_warns_about_ignored_fields(caplog):
+def test_to_clip_plan_uses_catalog_font_file():
+    _, presets = to_clip_plan(make_clip(style_override={"font_family": "Rubik Bold"}), default_style())
+    assert presets["font"] == {"family": "Rubik Bold", "file": "Rubik-Bold.ttf"}
+
+
+def test_to_clip_plan_logs_no_ignored_field_warnings_in_s4(caplog):
     override = {"subtitle": {"box": {"enabled": True}, "position": {"anchor": "middle"}},
                 "background": {"type": "solid"}}
     with caplog.at_level(logging.WARNING, logger="app.domain.clip_doc"):
         to_clip_plan(make_clip(style_override=override), default_style())
-    msgs = [r.getMessage() for r in caplog.records]
-    assert len(msgs) == 1
-    for path in ("subtitle.box", "subtitle.position.anchor", "background.type"):
-        assert path in msgs[0]
+    assert caplog.records == []
 
 
 def test_to_clip_plan_no_warning_for_default_style(caplog):

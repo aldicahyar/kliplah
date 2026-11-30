@@ -5,6 +5,7 @@ from pydantic import BaseModel, ValidationError
 
 from app.core.fs import atomic_write_json, read_json
 from app.core.models import Sentence, Transcript, Word
+from app.pipeline.words import join_words
 from app.pipeline.youtube_subs import distribute_words
 
 
@@ -82,7 +83,7 @@ def translated_view(t: Transcript, tr: Translation) -> Transcript:
         if cleaned:
             tokens = cleaned.split()
             seg_words = distribute_words(tokens, s.start, s.end, approx=True) if tokens else []
-            text = cleaned
+            text = join_words(tokens, tr.language)
         else:
             seg_words = [w.model_copy() for w in t.words[a:b]]
             text = s.text
@@ -96,8 +97,8 @@ def translated_view(t: Transcript, tr: Translation) -> Transcript:
 
 
 def original_text_between(t: Transcript, start: float, end: float) -> str:
-    """Join original words whose midpoint falls inside ``[start, end)`` with spaces."""
-    return " ".join(
-        w.w for w in t.words
-        if start <= (w.start + w.end) / 2.0 < end
+    """Join original words whose midpoint falls inside ``[start, end)`` using language-appropriate spacing."""
+    return join_words(
+        [w.w for w in t.words if start <= (w.start + w.end) / 2.0 < end],
+        t.language,
     )

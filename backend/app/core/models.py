@@ -83,6 +83,7 @@ class PlatformCaption(BaseModel):
 
 class Materials(BaseModel):
     hook: str
+    hook_options: list[str] = []
     tiktok: PlatformCaption
     reels: PlatformCaption
     shorts: PlatformCaption

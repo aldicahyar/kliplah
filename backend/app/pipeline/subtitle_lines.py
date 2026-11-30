@@ -3,6 +3,7 @@ from app.core.models import Sentence, Transcript
 from app.domain.clip_doc import subtitles_from_m1
 from app.domain.translation import Translation, original_text_between, translated_view
 from app.pipeline.subtitles import EPS, group_lines
+from app.pipeline.words import join_words
 
 SUBTITLE_SOURCES = ("whisper", "youtube_manual", "youtube_auto")
 
@@ -39,14 +40,14 @@ def clip_subtitle_lines(
     ``text_original`` from overlapping source words, while untranslated sentences fall back to ``source``.
     """
     if tr is None or tr.language == t.language:
-        dicts = subtitles_from_m1(group_lines(t.words, start, end, max_words=max_words))
+        dicts = subtitles_from_m1(group_lines(t.words, start, end, max_words=max_words, language=t.language))
         if source != "whisper":
             for item in dicts:
                 item["source"] = source
         return dicts
 
     view = translated_view(t, tr)
-    m1_lines = group_lines(view.words, start, end, max_words=max_words)
+    m1_lines = group_lines(view.words, start, end, max_words=max_words, language=view.language)
     dicts = subtitles_from_m1(m1_lines)
     for line, item in zip(m1_lines, dicts):
         line_start = round(start + line.start, 3)
@@ -56,5 +57,6 @@ def clip_subtitle_lines(
             item["text_original"] = original_text_between(t, line_start, line_end) or None
         else:
             item["source"] = source
+            item["text"] = join_words([w.w for w in line.words], t.language)
             item["text_original"] = None
     return dicts

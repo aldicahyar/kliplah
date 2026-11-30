@@ -553,3 +553,276 @@ def test_prepare_indonesian_transcript_unchanged(engine, settings, monkeypatch):
             for item in expected:
                 item["source"] = expected_source
         assert clip.subtitles == expected
+
+
+def _setup_project_files(settings: Settings, pid: str, *, ranges: list[dict] | None = None) -> None:
+    d = Path(settings.data_dir) / "projects" / pid
+    tdir = d / "transcripts" / "small"
+    tdir.mkdir(parents=True, exist_ok=True)
+    if ranges:
+        for r in ranges:
+            (d / r["file"]).write_bytes(b"v")
+        t = make_transcript(12, each=5.0)
+        words = [w.model_copy(update={"start": round(w.start + 1800.0, 3), "end": round(w.end + 1800.0, 3)}) for w in t.words]
+        sents = [s.model_copy(update={"start": round(s.start + 1800.0, 3), "end": round(s.end + 1800.0, 3)}) for s in t.sentences]
+        t = t.model_copy(update={"duration": 2000.0, "words": words, "sentences": sents})
+        meta = VideoMeta(source_type="youtube", project_id=pid, title="Stream", duration=2000.0, ranges=ranges)
+    else:
+        (d / "source.mp4").write_bytes(b"v")
+        t = make_transcript(30)
+        meta = VideoMeta(source_type="youtube", project_id=pid, title="Judul", duration=t.duration)
+    (tdir / "transcript.json").write_text(t.model_dump_json(), encoding="utf-8")
+    (d / "silences.json").write_text("[]", encoding="utf-8")
+    (d / "meta.json").write_text(meta.model_dump_json(), encoding="utf-8")
+
+
+def test_prepare_detects_facecam_for_stream_profile_only(engine, settings):
+    with Session(engine) as s:
+        stream_p = Project(
+            youtube_url="https://youtu.be/dQw4w9WgXcQ",
+            content_type="stream",
+            ranges=[[1800, 1860], [3600, 3660]],
+        )
+        podcast_p = Project(youtube_url="https://youtu.be/dQw4w9WgXcQ", content_type="podcast")
+        s.add(stream_p)
+        s.add(podcast_p)
+        s.commit()
+        stream_id, podcast_id = stream_p.id, podcast_p.id
+
+    ranges_meta = [
+        {"index": 0, "start": 1800.0, "end": 1860.0, "file": "source_r0.mp4"},
+        {"index": 1, "start": 3600.0, "end": 3660.0, "file": "source_r1.mp4"},
+    ]
+    _setup_project_files(settings, stream_id, ranges=ranges_meta)
+    _setup_project_files(settings, podcast_id)
+
+    calls: list[tuple[str, float, float]] = []
+    detected = {"x": 0.78, "y": 0.7, "w": 0.2, "h": 0.28}
+
+    def fake_detect(video: Path, start: float, end: float) -> dict | None:
+        calls.append((video.name, start, end))
+        return detected
+
+    media = FakeMedia()
+    deps = PrepareDeps(settings=settings, reframe=media.reframe, thumbnail=media.thumbnail, facecam_detect=fake_detect)
+
+    build_clips_from_picks(engine, podcast_id, [_pick(0.0, 40.0, 80)], deps)
+    assert calls == []
+    with Session(engine) as s:
+        assert s.get(Project, podcast_id).facecam_box is None
+
+    build_clips_from_picks(engine, stream_id, [_pick(1805.0, 1835.0, 90)], deps)
+    assert calls == [("source_r0.mp4", 0.0, 60.0)]
+    with Session(engine) as s:
+        saved = s.get(Project, stream_id)
+        assert saved.facecam_box == detected
+        assert saved.facecam_box is not detected  # fresh copy persisted
+
+
+def test_prepare_default_facecam_detect_forwards_models_dir_and_updates_timestamp(engine, settings, monkeypatch):
+    from datetime import timedelta
+    from app.db.tables import utcnow
+    from app.worker import prepare
+
+    old_ts = utcnow() - timedelta(minutes=10)
+    with Session(engine) as s:
+        p = Project(youtube_url="https://youtu.be/dQw4w9WgXcQ", content_type="stream", updated_at=old_ts)
+        s.add(p)
+        s.commit()
+        pid = p.id
+    _setup_project_files(settings, pid)
+
+    seen = {}
+    detected = {"x": 0.78, "y": 0.708, "w": 0.22, "h": 0.264}
+
+    def fake_detect(video: Path, start: float, end: float, *, models_dir=None):
+        seen["args"] = (video.name, start, end, models_dir)
+        return detected
+
+    monkeypatch.setattr(prepare, "detect_facecam_box", fake_detect)
+    media = FakeMedia()
+    deps = PrepareDeps(settings=settings, reframe=media.reframe, thumbnail=media.thumbnail)
+    build_clips_from_picks(engine, pid, [_pick(0.0, 40.0, 90)], deps)
+
+    assert seen["args"] == ("source.mp4", 0.0, 180.0, settings.data_dir / "models")
+    with Session(engine) as s:
+        saved = s.get(Project, pid)
+        assert saved.facecam_box == detected
+        assert saved.updated_at > old_ts
+
+
+def test_prepare_never_overwrites_user_box(engine, settings):
+    user_box = {"x": 0.05, "y": 0.05, "w": 0.25, "h": 0.25}
+    with Session(engine) as s:
+        p = Project(youtube_url="https://youtu.be/dQw4w9WgXcQ", content_type="stream", facecam_box=user_box)
+        s.add(p)
+        s.commit()
+        pid = p.id
+    _setup_project_files(settings, pid)
+
+    def fail_detect(video: Path, start: float, end: float):
+        raise AssertionError("facecam_detect must not be called when user box is already set")
+
+    media = FakeMedia()
+    deps = PrepareDeps(settings=settings, reframe=media.reframe, thumbnail=media.thumbnail, facecam_detect=fail_detect)
+    build_clips_from_picks(engine, pid, [_pick(0.0, 40.0, 90)], deps)
+
+    with Session(engine) as s:
+        assert s.get(Project, pid).facecam_box == user_box
+
+
+def test_prepare_without_detection_keeps_box_none_and_does_not_fail(engine, settings, caplog):
+    with Session(engine) as s:
+        p1 = Project(youtube_url="https://youtu.be/dQw4w9WgXcQ", content_type="stream")
+        p2 = Project(youtube_url="https://youtu.be/dQw4w9WgXcQ", content_type="stream")
+        s.add(p1)
+        s.add(p2)
+        s.commit()
+        pid1, pid2 = p1.id, p2.id
+    _setup_project_files(settings, pid1)
+    _setup_project_files(settings, pid2)
+
+    media = FakeMedia()
+    deps_none = PrepareDeps(
+        settings=settings,
+        reframe=media.reframe,
+        thumbnail=media.thumbnail,
+        facecam_detect=lambda v, s, e: None,
+    )
+    ids1 = build_clips_from_picks(engine, pid1, [_pick(0.0, 40.0, 90)], deps_none)
+    assert len(ids1) == 1
+    with Session(engine) as s:
+        assert s.get(Project, pid1).facecam_box is None
+
+    def boom_detect(v, s, e):
+        raise RuntimeError("detector crashed")
+
+    deps_err = PrepareDeps(
+        settings=settings,
+        reframe=media.reframe,
+        thumbnail=media.thumbnail,
+        facecam_detect=boom_detect,
+    )
+    with caplog.at_level(logging.WARNING):
+        ids2 = build_clips_from_picks(engine, pid2, [_pick(0.0, 40.0, 90)], deps_err)
+    assert len(ids2) == 1
+    with Session(engine) as s:
+        assert s.get(Project, pid2).facecam_box is None
+    assert any(r.levelno == logging.WARNING for r in caplog.records)
+
+
+def test_prepare_stores_proposed_layout_segments_for_stream_clip(engine, settings, monkeypatch):
+    from app.pipeline.signals import Signals, save_signals
+    from app.worker import prepare
+
+    with Session(engine) as s:
+        stream_p = Project(youtube_url="https://youtu.be/dQw4w9WgXcQ", content_type="stream")
+        variety_p = Project(
+            youtube_url="https://youtu.be/dQw4w9WgXcQ",
+            content_type="variety",
+            style={"background": {"type": "solid", "color": "#102030"}},
+        )
+        s.add(stream_p)
+        s.add(variety_p)
+        s.commit()
+        stream_id, variety_id = stream_p.id, variety_p.id
+
+    _setup_project_files(settings, stream_id)
+    _setup_project_files(settings, variety_id)
+    stream_dir = Path(settings.data_dir) / "projects" / stream_id
+    save_signals(
+        stream_dir / "signals.json",
+        Signals(
+            chat=[{"start": 40.0, "end": 40.0, "value": 0.9}],
+            audio=[{"start": 55.0, "end": 57.0, "value": 0.85}],
+        ),
+    )
+
+    def fail_reframe(*args, **kwargs):
+        raise AssertionError("reframe_clip must be skipped for stream project with facecam_box")
+
+    monkeypatch.setattr(prepare, "reframe_clip", fail_reframe)
+    detected_box = {"x": 0.76, "y": 0.70, "w": 0.22, "h": 0.26}
+    media = FakeMedia()
+    stream_deps = PrepareDeps(
+        settings=settings,
+        reframe=None,
+        thumbnail=media.thumbnail,
+        facecam_detect=lambda v, s, e: detected_box,
+    )
+    ids = build_clips_from_picks(engine, stream_id, [_pick(30.0, 70.0, 90)], stream_deps)
+    assert len(ids) == 1
+    [stream_clip] = _clips(engine, stream_id)
+    piece = stream_clip.pieces[0]
+    dur = round(piece["end"] - piece["start"], 3)
+    assert piece["start"] > 0.0
+    assert stream_clip.layout_segments[0]["start"] == 0.0
+    assert stream_clip.layout_segments[-1]["end"] == dur
+    assert [seg["layout"] for seg in stream_clip.layout_segments] == [
+        "facecam_gameplay",
+        "facecam_full",
+        "facecam_gameplay",
+        "facecam_full",
+        "facecam_gameplay",
+    ]
+    assert stream_clip.layout_segments[1]["start"] == pytest.approx(round(40.0 - piece["start"] - 2.0, 3))
+    assert stream_clip.layout_segments[1]["end"] == pytest.approx(round(40.0 - piece["start"] + 2.0, 3))
+    assert stream_clip.layout_segments[3]["start"] == pytest.approx(round(56.0 - piece["start"] - 2.0, 3))
+    assert stream_clip.layout_segments[3]["end"] == pytest.approx(round(56.0 - piece["start"] + 2.0, 3))
+    assert all(seg["piece_index"] == 0 for seg in stream_clip.layout_segments)
+    assert stream_clip.layout_segments[0]["params"] == {"split": 0.34, "game_x": 0.5}
+    assert stream_clip.layout_segments[1]["params"] == {}
+
+    # Variety profile with solid background replaces wide/general fit_blur with fit_solid
+    variety_deps = PrepareDeps(
+        settings=settings,
+        reframe=lambda video, s, e: (
+            [
+                ReframeSegment(start=0.0, end=10.0, mode="track", x=0.4),
+                ReframeSegment(start=10.0, end=round(e - s, 3), mode="wide", x=0.5),
+            ],
+            "face_crop",
+        ),
+        thumbnail=media.thumbnail,
+    )
+    build_clips_from_picks(engine, variety_id, [_pick(0.0, 40.0, 85)], variety_deps)
+    [variety_clip] = _clips(engine, variety_id)
+    assert [seg["layout"] for seg in variety_clip.layout_segments] == ["face_crop", "fit_solid"]
+    assert variety_clip.layout_segments[1]["params"] == {"y": -0.15, "scale": 1.0, "color": None}
+
+
+def test_prepare_stores_hook_options_and_first_as_hook_text(engine, settings, project_id):
+    media = FakeMedia()
+    deps = PrepareDeps(settings=settings, reframe=media.reframe, thumbnail=media.thumbnail)
+    cap = PlatformCaption(title="judul", caption="isi", hashtags=["#a"])
+
+    c1 = Candidate(
+        start_sentence=0, end_sentence=1, start=0.0, end=40.0,
+        llm_score=90, category="hot_take", reason="alasan", hook="Hook 1", score=90,
+    )
+    m1 = Materials(
+        hook="Hook 1",
+        hook_options=["Hook 1", "Hook 2", "Hook 3"],
+        tiktok=cap, reels=cap, shorts=cap,
+    )
+
+    c2 = Candidate(
+        start_sentence=10, end_sentence=11, start=60.0, end=100.0,
+        llm_score=70, category="hook", reason="alasan 2", hook="Fallback hook", score=70,
+    )
+    m2 = Materials(
+        hook="Fallback hook",
+        tiktok=cap, reels=cap, shorts=cap,
+    )
+
+    build_clips_from_picks(engine, project_id, [(c1, m1), (c2, m2)], deps)
+    clips = _clips(engine, project_id)
+    assert len(clips) == 2
+
+    top, second = clips[0], clips[1]
+    assert top.hook_options == ["Hook 1", "Hook 2", "Hook 3"]
+    assert top.hook_text == "Hook 1"
+    assert second.hook_options == ["Fallback hook"]
+    assert second.hook_text == "Fallback hook"
+
+

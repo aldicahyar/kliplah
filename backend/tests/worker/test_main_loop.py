@@ -6,7 +6,7 @@ from app.db.engine import get_engine, init_db
 from app.db.tables import Clip, Job, Project
 from app.worker import main, queue
 from app.worker.render_job import run_render_job
-from tests.worker.test_render_job import FakeRender, _setup
+from tests.worker.test_render_job import FakeRender, _fake_probe, _setup
 
 
 @pytest.fixture
@@ -113,7 +113,7 @@ def test_startup_recovery_resets_stuck_rendering_clip(engine, settings, monkeypa
     assert _job(engine, jid).status == "running"
     fake = FakeRender()
     monkeypatch.setattr(main, "run_render_job",
-                        lambda eng, job_id, *, settings: run_render_job(eng, job_id, render=fake, settings=settings))
+                        lambda eng, job_id, *, settings: run_render_job(eng, job_id, render=fake, settings=settings, probe=_fake_probe))
 
     main.worker_main(settings, once=True)
 

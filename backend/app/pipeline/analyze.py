@@ -332,23 +332,68 @@ def normalize_scores(cands: list[Candidate]) -> list[Candidate]:
     return out
 
 
+def normalize_hooks(raw: list) -> list[str]:
+    """Keep up to 3 distinct, non-empty, censored hooks trimmed to at most 8 words each."""
+    if not isinstance(raw, list):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        words = item.split()[:8]
+        if not words:
+            continue
+        cleaned = censor_profanity(" ".join(words))
+        key = cleaned.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(cleaned)
+        if len(out) == 3:
+            break
+    return out
+
+
+def _extract_hook_options(data: dict, fallback: str = "") -> list[str]:
+    """Read normalized `hooks` array when non-empty, else fall back to legacy `hook` or `fallback`."""
+    raw_hooks = data.get("hooks") if isinstance(data, dict) else None
+    opts = normalize_hooks(raw_hooks) if isinstance(raw_hooks, list) else []
+    if not opts:
+        legacy = data.get("hook") if isinstance(data, dict) else None
+        candidate = legacy if isinstance(legacy, str) and legacy.strip() else fallback
+        if candidate:
+            opts = normalize_hooks([candidate])
+    return opts
+
+
 def _default_materials(t: Transcript, c: Candidate) -> Materials:
     hook = censor_profanity(" ".join(_clip_text(t, c.start_sentence, c.end_sentence).split()[:8]).rstrip(".,"))
     empty = PlatformCaption(title="", caption="", hashtags=[])
-    return Materials(hook=hook, tiktok=empty, reels=empty, shorts=empty)
+    return Materials(hook=hook, hook_options=[hook] if hook else [], tiktok=empty, reels=empty, shorts=empty)
+
+
+def generate_materials_from_text(clip_text: str, llm: LLMClient) -> Materials | None:
+    """Ask `llm` for hook alternatives and platform captions for `clip_text`, or None if invalid."""
+    prompt = render_prompt("write_materials", clip_text_json=json.dumps(clip_text, ensure_ascii=False))
+    data = _ask_json(llm, prompt, MATERIALS_SCHEMA, attempts=2)
+    if data is None:
+        return None
+    opts = _extract_hook_options(data)
+    if not opts:
+        log.warning("materials JSON did not match schema; using defaults")
+        return None
+    try:
+        caps = {p: PlatformCaption.model_validate(data.get(p)) for p in ("tiktok", "reels", "shorts")}
+    except ValidationError:
+        log.warning("materials JSON did not match schema; using defaults")
+        return None
+    return Materials(hook=opts[0], hook_options=opts, **caps)
 
 
 def _llm_materials(c: Candidate, t: Transcript, llm: LLMClient) -> Materials | None:
     """Materials from the LLM, or None when it never produced valid ones."""
-    text = json.dumps(_clip_text(t, c.start_sentence, c.end_sentence), ensure_ascii=False)
-    data = _ask_json(llm, render_prompt("write_materials", clip_text_json=text), MATERIALS_SCHEMA, attempts=2)
-    if data is not None:
-        try:
-            m = Materials.model_validate(data)
-            return m.model_copy(update={"hook": censor_profanity(m.hook)})
-        except ValidationError:
-            log.warning("materials JSON did not match schema; using defaults")
-    return None
+    return generate_materials_from_text(_clip_text(t, c.start_sentence, c.end_sentence), llm)
 
 
 def write_materials(c: Candidate, t: Transcript, llm: LLMClient) -> Materials:
@@ -386,12 +431,14 @@ def import_external(t: Transcript, meta: VideoMeta, raw: dict | list, max_clips:
             fitted.append((f, r))
     if not fitted:
         raise ValueError("Balasan tidak berisi klip yang valid (cek nomor kalimat dan durasinya).")
-    raw_by_span = {(c.start_sentence, c.end_sentence, c.hook): r for c, r in fitted}
+    raw_by_span: dict[tuple[int, int, str, int | None], dict] = {}
+    for c, r in fitted:
+        raw_by_span.setdefault((c.start_sentence, c.end_sentence, c.hook, c.llm_score), r)
     chosen = dedupe(select_top([c for c, _ in fitted], meta.heatmap, len(fitted),
                                signals=signals, content_type=content_type), t)[:max_clips]
     out = []
     for c in chosen:
-        r = raw_by_span.get((c.start_sentence, c.end_sentence, c.hook), {})
+        r = raw_by_span.get((c.start_sentence, c.end_sentence, c.hook, c.llm_score), {})
         default = _default_materials(t, c)
         caps = {}
         for p in ("tiktok", "reels", "shorts"):
@@ -399,8 +446,12 @@ def import_external(t: Transcript, meta: VideoMeta, raw: dict | list, max_clips:
                 caps[p] = PlatformCaption.model_validate(r.get(p))
             except ValidationError:
                 caps[p] = default.tiktok
-        hook = censor_profanity(c.hook or default.hook)
-        out.append((c.model_copy(update={"hook": hook}), Materials(hook=hook, **caps)))
+        opts = _extract_hook_options(r, fallback=c.hook or default.hook)
+        hook = opts[0] if opts else ""
+        out.append((
+            c.model_copy(update={"hook": hook}),
+            Materials(hook=hook, hook_options=opts, **caps),
+        ))
     return out
 
 
@@ -440,7 +491,10 @@ def analyze(t: Transcript, meta: VideoMeta, llm: LLMClient, max_clips: int, min_
         cached = read_json(ck)
         if cached is not None:
             m = Materials.model_validate(cached)
-            m = m.model_copy(update={"hook": censor_profanity(m.hook)})
+            m = m.model_copy(update={
+                "hook": censor_profanity(m.hook),
+                "hook_options": normalize_hooks(m.hook_options) if m.hook_options else [],
+            })
         else:
             try:
                 m = _llm_materials(c, t, llm)
@@ -451,7 +505,8 @@ def analyze(t: Transcript, meta: VideoMeta, llm: LLMClient, max_clips: int, min_
             else:
                 atomic_write_json(ck, m.model_dump())
         clean_hook = censor_profanity(m.hook or c.hook)
-        if clean_hook != m.hook:
-            m = m.model_copy(update={"hook": clean_hook})
+        hook_options = m.hook_options or ([clean_hook] if clean_hook else [])
+        if clean_hook != m.hook or hook_options != m.hook_options:
+            m = m.model_copy(update={"hook": clean_hook, "hook_options": hook_options})
         out.append((c.model_copy(update={"hook": clean_hook}), m))
     return out

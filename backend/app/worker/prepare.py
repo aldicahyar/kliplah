@@ -19,14 +19,17 @@ from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.core.fs import project_dir, read_json
 from app.core.models import ReframeSegment, Sentence, Transcript, VideoMeta
-from app.db.tables import Clip, Project
-from app.domain.layouts import from_reframe_segments, normalize_layout_segments
+from app.db.tables import Clip, Project, utcnow
+from app.domain.layouts import FACECAM_LAYOUTS, split_segments_at_pieces
 from app.domain.profiles import profile_for
 from app.domain.ranges import RangeFile, SourceMap
 from app.domain.style import effective_style
 from app.domain.timeline import Piece
 from app.domain.translation import Translation, load_translation, merge_lines, missing_sentences, save_translation
+from app.pipeline.facecam import detect_facecam_box
+from app.pipeline.layout_proposals import propose_layout_segments
 from app.pipeline.reframe import reframe_clip
+from app.pipeline.signals import load_signals
 from app.pipeline.snap import neighbor_bounds, snap_edges
 from app.pipeline.subtitle_lines import clip_subtitle_lines, resolve_subtitle_source
 from app.pipeline.subtitles import EPS
@@ -73,6 +76,7 @@ class PrepareDeps:
         [list[Sentence], str, str, Path, Settings, Callable[[float], None] | None],
         tuple[dict[int, str], list[int]],
     ] | None = None
+    facecam_detect: Callable[[Path, float, float], dict | None] | None = None
 
 
 def _load(d: Path, tdir: Path) -> tuple[VideoMeta, Transcript, list[tuple[float, float]]]:
@@ -164,13 +168,51 @@ def build_clips_from_picks(engine: Engine, project_id: str, picks: list[Pick], d
         tdir = transcript_dir(deps.settings, project)
         target_language = project.target_language
         project_source = project.transcript_source
-        max_sec = project.max_clip_sec or profile_for(project.content_type).max_sec
-        words_per_line = effective_style(project.style or {}, {})["subtitle"]["words_per_line"]
+        content_type = project.content_type
+        project_style = dict(project.style or {})
+        facecam_box = dict(project.facecam_box) if isinstance(project.facecam_box, dict) else project.facecam_box
+        profile = profile_for(content_type)
+        max_sec = project.max_clip_sec or profile.max_sec
+        words_per_line = effective_style(project_style, {})["subtitle"]["words_per_line"]
+        needs_facecam = facecam_box is None and any(
+            layout in FACECAM_LAYOUTS for layout in profile.default_layouts
+        )
 
     d = project_dir(deps.settings, project_id)
     meta, t, silences = _load(d, tdir)
+    signals = load_signals(d / "signals.json")
     smap = SourceMap.from_meta(meta, d, t)
     sub_source = resolve_subtitle_source(project_source, meta.transcript_source)
+
+    if needs_facecam and smap.files:
+        rf0 = smap.files[0]
+        src0 = smap.path(rf0)
+        local_end = smap.to_local(rf0, rf0.end)
+        try:
+            if deps.facecam_detect is None:
+                detected_box = detect_facecam_box(
+                    src0,
+                    0.0,
+                    local_end,
+                    models_dir=Path(deps.settings.data_dir) / "models",
+                )
+            else:
+                detected_box = deps.facecam_detect(src0, 0.0, local_end)
+        except Exception as e:
+            log.warning("Deteksi kotak facecam gagal untuk project %s: %s", project_id, e)
+            detected_box = None
+        if detected_box is not None:
+            with Session(engine) as session:
+                project = session.get(Project, project_id)
+                if project is not None and project.facecam_box is None:
+                    project.facecam_box = dict(detected_box)
+                    project.updated_at = utcnow()
+                    session.add(project)
+                    session.commit()
+                if project is not None and project.facecam_box is not None:
+                    facecam_box = dict(project.facecam_box)
+                elif facecam_box is None:
+                    facecam_box = dict(detected_box)
 
     by_time = sorted(picks, key=lambda p: p[0].start)
     spans = [(c.start, c.end) for c, _ in by_time]
@@ -194,21 +236,33 @@ def build_clips_from_picks(engine: Engine, project_id: str, picks: list[Pick], d
         src = smap.path(rf)
         ls = max(0.0, smap.to_local(rf, s))
         le = max(ls, smap.to_local(rf, e))
-        if deps.reframe is None:
-            segs, _ = reframe_clip(src, ls, le, models_dir=Path(deps.settings.data_dir) / "models")
-        else:
+        if deps.reframe is not None:
             segs, _ = deps.reframe(src, ls, le)
+        elif profile.key == "stream" and bool(facecam_box):
+            segs = []
+        else:
+            segs, _ = reframe_clip(src, ls, le, models_dir=Path(deps.settings.data_dir) / "models")
         cid = uuid.uuid4().hex
         thumb_loc[cid] = (src, max(0.0, smap.to_local(rf, s + min(1.0, (e - s) / 2))))
         piece = Piece(project_id=project_id, start=s, end=e)
+        proposed_layouts = propose_layout_segments(
+            content_type=content_type,
+            style=project_style,
+            facecam_box=facecam_box,
+            reframe=segs,
+            signals=signals,
+            clip_start=piece.start,
+            clip_end=piece.end,
+        )
+        hook_options = mats.hook_options or ([mats.hook] if mats.hook else [])
+        hook_text = hook_options[0] if hook_options else mats.hook
         clips.append(Clip(
             id=cid, project_id=project_id, kind="single", origin="fallback" if cand.no_ai else "ai",
             rank=0, score=cand.score, llm_score=cand.llm_score, heatmap_bonus=cand.heatmap_bonus,
             signal_bonus=cand.signal_bonus,
             category=cand.category or "", reason=cand.reason, pieces=[piece.model_dump()],
-            layout_segments=normalize_layout_segments(
-                [seg.model_dump() for seg in from_reframe_segments(segs)], round(e - s, 3)),
-            hook_text=mats.hook, hook_options=[mats.hook],
+            layout_segments=split_segments_at_pieces(proposed_layouts, [piece]),
+            hook_text=hook_text, hook_options=hook_options,
             subtitles=clip_subtitle_lines(t, tr, s, e, max_words=words_per_line, source=sub_source),
             captions={"tiktok": mats.tiktok.model_dump(), "reels": mats.reels.model_dump(),
                       "shorts": mats.shorts.model_dump()},

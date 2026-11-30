@@ -158,3 +158,20 @@ def test_bilingual_ass_falls_back_to_single_line_when_sanitized_original_blank(b
     subs_sorot = [l for l in ass_sorot.splitlines() if l.startswith("Dialogue") and ",Sub," in l]
     assert len(subs_sorot) == 2
     assert all(r"\N" not in s and r"\fs" not in s for s in subs_sorot)
+
+
+def test_group_lines_uses_language_join():
+    assert texts(group_lines(W("これ は ペン です"), 0.0, 10.0, language="ja")) == ["これはペンです"]
+    assert texts(group_lines(W("你 好 世 界"), 0.0, 10.0, language="zh")) == ["你好世界"]
+    assert texts(group_lines(W("สวัสดี ครับ"), 0.0, 10.0, language="th")) == ["สวัสดีครับ"]
+    assert texts(group_lines(W("안녕 하세요"), 0.0, 10.0, language="ko")) == ["안녕 하세요"]
+    assert texts(group_lines(W("halo semua"), 0.0, 10.0, language="id")) == ["halo semua"]
+
+
+def test_build_ass_hook_wraps_cjk_by_width():
+    jp_hook = "あいうえおかきくけこさしすせそたちつてとなにぬね"
+    ass = build_ass([], jp_hook, 3.0, "klasik", load_presets())
+    hooks = [l for l in ass.splitlines() if l.startswith("Dialogue") and ",Hook," in l]
+    assert len(hooks) == 1
+    payload = hooks[0].split(",", 9)[9]
+    assert payload.count("\\N") == 2

@@ -25,8 +25,13 @@ FIND_MOMENTS_SCHEMA = {
 
 MATERIALS_SCHEMA = {
     "type": "object",
-    "properties": {"hook": {"type": "string"}, "tiktok": _CAPTION, "reels": _CAPTION, "shorts": _CAPTION},
-    "required": ["hook", "tiktok", "reels", "shorts"],
+    "properties": {
+        "hooks": {"type": "array", "items": {"type": "string"}},
+        "tiktok": _CAPTION,
+        "reels": _CAPTION,
+        "shorts": _CAPTION,
+    },
+    "required": ["hooks", "tiktok", "reels", "shorts"],
 }
 
 

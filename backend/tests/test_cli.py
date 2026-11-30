@@ -111,11 +111,14 @@ class Pipeline:
                            translate=self.translate_prepare)
         build_clips_from_picks(engine, project_id, picks, deps)
 
-    def render(self, source, plan, out_dir, presets, fonts_dir, on_progress=None):
+    def render(self, spec, out_dir, on_progress=None):
         out_dir.mkdir(parents=True, exist_ok=True)
-        self.rendered.append(plan)
+        self.rendered.append(spec)
         (out_dir / "final.mp4").write_bytes(b"v")
         return out_dir / "final.mp4"
+
+    def probe(self, _path: Path) -> dict:
+        return {"streams": [{"codec_type": "video", "width": 1920, "height": 1080}, {"codec_type": "audio"}]}
 
     def deps(self, settings: Settings) -> ProcessDeps:
         return ProcessDeps(settings=settings, ingest=self.ingest, extract_audio=lambda a, b: b.write_bytes(b"w"),
@@ -130,8 +133,11 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(cli, "get_settings", lambda: settings)
     monkeypatch.setattr(settings_store, "get_settings", lambda: settings)
     monkeypatch.setattr(cli, "_process_deps", pipe.deps)
-    monkeypatch.setattr(worker_main_mod, "run_render_job",
-                        lambda eng, job_id, *, settings: run_render_job(eng, job_id, pipe.render, settings=settings))
+    monkeypatch.setattr(
+        worker_main_mod,
+        "run_render_job",
+        lambda eng, job_id, *, settings: run_render_job(eng, job_id, pipe.render, settings=settings, probe=pipe.probe),
+    )
     FakeTranscriber.calls = FakeOllama.prompts = 0
     return settings, pipe
 
@@ -749,3 +755,128 @@ def test_cli_export_translation_clips_scope_no_active_clips(env, tmp_path, capsy
     out_done = capsys.readouterr().out
     assert "Semua kalimat pada cakupan ini sudah diterjemahkan." in out_done
     assert "Project belum punya klip" not in out_done
+
+
+# ---------- S4 Task 13: facecam, clip-layout, clip-style, compile, render, clip-materials ----------
+
+def test_cli_facecam_box_detect_and_clear(env, monkeypatch, capsys):
+    settings, _ = env
+    assert cli.main(["run", URL, "--moments", "ollama", "--no-render"]) == 0
+    [project] = _projects(settings)
+    capsys.readouterr()
+
+    assert cli.main(["facecam", project.id, "--box", "0.1,0.1,0.3,0.4"]) == 0
+    assert _projects(settings)[0].facecam_box == {"x": 0.1, "y": 0.1, "w": 0.3, "h": 0.4}
+
+    assert cli.main(["facecam", project.id, "--clear"]) == 0
+    assert _projects(settings)[0].facecam_box is None
+
+    from app.pipeline import facecam as fc_pipeline
+
+    monkeypatch.setattr(
+        fc_pipeline,
+        "detect_facecam_box",
+        lambda video, start, end: {"x": 0.6, "y": 0.6, "w": 0.3, "h": 0.35},
+    )
+    assert cli.main(["facecam", project.id, "--detect"]) == 0
+    assert _projects(settings)[0].facecam_box == {"x": 0.6, "y": 0.6, "w": 0.3, "h": 0.35}
+
+
+def test_cli_clip_layout_and_style_from_json(env, tmp_path):
+    settings, _ = env
+    assert cli.main(["run", URL, "--moments", "ollama", "--no-render"]) == 0
+    [project] = _projects(settings)
+    [clip] = _clips(settings, project.id)
+    dur = round(clip.pieces[0]["end"] - clip.pieces[0]["start"], 3)
+
+    layout_file = tmp_path / "layout.json"
+    layout_file.write_text(
+        json.dumps([{"start": 0.0, "end": dur, "layout": "fit_solid"}]),
+        encoding="utf-8",
+    )
+    assert cli.main(["clip-layout", clip.id, str(layout_file)]) == 0
+    updated = _clips(settings, project.id)[0]
+    assert updated.layout_segments[0]["layout"] == "fit_solid"
+
+    style_file = tmp_path / "style.json"
+    style_file.write_text(json.dumps({"subtitle": {"size": 72}}), encoding="utf-8")
+    assert cli.main(["clip-style", clip.id, str(style_file)]) == 0
+    updated2 = _clips(settings, project.id)[0]
+    assert updated2.style_override["subtitle"]["size"] == 72
+
+
+def test_cli_compile_then_render(env, tmp_path, capsys):
+    settings, pipe = env
+    assert cli.main(["run", URL, "--moments", "ollama", "--no-render"]) == 0
+    assert cli.main(["run", URL, "--moments", "ollama", "--no-render"]) == 0
+    p1, p2 = _projects(settings)
+    capsys.readouterr()
+
+    comp_file = tmp_path / "pieces.json"
+    comp_file.write_text(
+        json.dumps(
+            {
+                "pieces": [
+                    {"project_id": p1.id, "start": 0.0, "end": 5.0},
+                    {"project_id": p2.id, "start": 0.0, "end": 5.0},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert cli.main(["compile", str(comp_file)]) == 0
+    out = capsys.readouterr().out
+    assert "Compilation ID:" in out
+    with Session(_db(settings)) as s:
+        [comp] = s.exec(select(Clip).where(Clip.kind == "compilation")).all()
+
+    assert cli.main(["render", comp.id]) == 0
+    render_out = capsys.readouterr().out
+    with Session(_db(settings)) as s:
+        comp_after = s.get(Clip, comp.id)
+    assert comp_after.status == "rendered"
+    assert comp_after.output_path in render_out
+    assert Path(comp_after.output_path).is_file()
+    assert len(pipe.rendered) == 1
+
+
+def test_cli_render_runs_job_and_prints_path(env, capsys):
+    settings, pipe = env
+    assert cli.main(["run", URL, "--moments", "ollama", "--no-render"]) == 0
+    [project] = _projects(settings)
+    [clip] = _clips(settings, project.id)
+    capsys.readouterr()
+
+    assert cli.main(["render", clip.id]) == 0
+    out = capsys.readouterr().out
+    rendered = _clips(settings, project.id)[0]
+    assert rendered.status == "rendered"
+    assert rendered.output_path in out
+    assert Path(rendered.output_path).is_file()
+    assert len(pipe.rendered) == 1
+
+
+def test_cli_clip_materials(env, monkeypatch, capsys):
+    from app.core.models import Materials, PlatformCaption
+    from app.services import materials as mat_svc
+
+    settings, _ = env
+    assert cli.main(["run", URL, "--moments", "ollama", "--no-render"]) == 0
+    [project] = _projects(settings)
+    [clip] = _clips(settings, project.id)
+    capsys.readouterr()
+
+    cap = PlatformCaption(title="Judul", caption="Cap", hashtags=["#a"])
+    mats = Materials(
+        hook="Hook Baru CLI",
+        hook_options=["Hook Baru CLI", "Alt 2", "Alt 3"],
+        tiktok=cap,
+        reels=cap,
+        shorts=cap,
+    )
+    monkeypatch.setattr(mat_svc, "generate_materials_from_text", lambda text, llm: mats)
+
+    assert cli.main(["clip-materials", clip.id]) == 0
+    out = capsys.readouterr().out
+    assert "Hook Baru CLI" in out
+    assert _clips(settings, project.id)[0].hook_text == "Hook Baru CLI"

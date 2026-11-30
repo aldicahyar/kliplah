@@ -198,3 +198,24 @@ def test_transcript_never_spans_two_ranges():
     assert [s.i for s in t.sentences] == [0, 1]
     assert t.sentences[-1].word_range == (seam, len(t.words))
     assert t.words[seam].start == 111.0
+
+
+def test_transcribe_and_merge_range_pass_language_to_split_sentences(tmp_path):
+    class JaTranscriber:
+        def transcribe_chunk(self, wav, start, end):
+            return [
+                Word(w="これ", start=start + 0.1, end=start + 0.3),
+                Word(w="は", start=start + 0.3, end=start + 0.5),
+                Word(w="テスト", start=start + 0.5, end=start + 0.8),
+            ]
+
+    t = transcribe(Path("a.wav"), 600, tmp_path, JaTranscriber(), "small", [], language="ja")
+    assert [s.text for s in t.sentences] == ["これはテスト"]
+
+    merged = merge_range_transcripts(
+        [(_rf(0, 10.0, 20.0), [Word(w="你", start=0.1, end=0.3), Word(w="好", start=0.3, end=0.5)])],
+        2.0,
+        "zh",
+        30.0,
+    )
+    assert [s.text for s in merged.sentences] == ["你好"]

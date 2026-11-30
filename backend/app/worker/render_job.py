@@ -1,7 +1,4 @@
-"""The `render` job: one approved v2 clip -> `projects/<pid>/clips/<clip_id>/final.mp4` via the M1 renderer.
-
-The v2 clip document is turned into an M1 `ClipPlan` by `to_clip_plan` (single-piece only until S4).
-"""
+"""The `render` job: one approved v2 clip -> ``final.mp4`` + ``captions.txt`` via the v2 renderer."""
 import logging
 from collections.abc import Callable
 from pathlib import Path
@@ -9,20 +6,22 @@ from pathlib import Path
 from sqlalchemy import Engine
 from sqlmodel import Session
 
-from app.core.config import BACKEND_DIR, Settings, get_settings
+from app.core.config import Settings, get_settings
 from app.core.errors import AppError
-from app.core.fs import read_json
-from app.core.models import VideoMeta
-from app.db.tables import Clip, Job, Project, utcnow
-from app.domain.clip_doc import to_clip_plan
-from app.domain.ranges import SourceMap
-from app.pipeline.render import render_clip
+from app.core.fs import atomic_write_text
+from app.db.tables import Clip, Job, utcnow
+from app.domain.clip_doc import _caption
+from app.domain.fonts import FONTS_DIR
+from app.domain.render_spec import DiskSourceResolver, clip_output_dir, compose_render_spec
+from app.domain.style import deep_merge, default_style
+from app.pipeline.render import _probe
+from app.pipeline.render_v2 import render_clip_v2
+from app.services.styles import clip_base_style
 from app.worker import queue
 from app.worker.process import to_app_error
 
 log = logging.getLogger("kliplah.render")
 
-FONTS_DIR = BACKEND_DIR / "assets" / "fonts"
 RENDERABLE = ("approved", "rendered", "render_failed")  # rendered = re-render, render_failed = manual retry
 PROGRESS_STEP = 0.01
 
@@ -55,9 +54,23 @@ def _progress_writer(engine: Engine, job_id: str, duration: float) -> Callable[[
     return on_progress
 
 
-def run_render_job(engine: Engine, job_id: str, render: Render = render_clip, *,
-                   settings: Settings | None = None) -> None:
-    """Render the claimed job's clip. The job ends succeeded, failed, or queued again for a retry."""
+def _captions_text(captions: dict) -> str:
+    out: list[str] = []
+    for name, key in (("TIKTOK", "tiktok"), ("INSTAGRAM REELS", "reels"), ("YOUTUBE SHORTS", "shorts")):
+        cap = _caption(captions, key)
+        out += [f"=== {name} ===", f"Judul: {cap.title}", cap.caption, " ".join(cap.hashtags), ""]
+    return "\n".join(out)
+
+
+def run_render_job(
+    engine: Engine,
+    job_id: str,
+    render: Render = render_clip_v2,
+    *,
+    settings: Settings | None = None,
+    probe: Callable[[Path], dict] | None = None,
+) -> None:
+    """Render the claimed job's clip via v2. Ends succeeded, failed, or queued again for a retry."""
     settings = settings or get_settings()
     with Session(engine, expire_on_commit=False) as session:
         job = session.get(Job, job_id)
@@ -68,35 +81,35 @@ def run_render_job(engine: Engine, job_id: str, render: Render = render_clip, *,
             queue.fail_job(session, job_id, AppError("NOT_FOUND", f"Klip {job.clip_id} tidak ditemukan", status=404))
             return
         if clip.status not in RENDERABLE:
-            queue.fail_job(session, job_id, AppError(
-                "INVALID_STATE", f"Klip berstatus '{clip.status}' tidak bisa dirender; setujui klip dulu."))
+            queue.fail_job(
+                session,
+                job_id,
+                AppError(
+                    "INVALID_STATE",
+                    f"Klip berstatus '{clip.status}' tidak bisa dirender; setujui klip dulu.",
+                    status=409,
+                ),
+            )
             return
 
         try:
             _set_clip(session, clip, status="rendering")
             queue.set_progress(session, job_id, "render", 0.0)
-            project = session.get(Project, clip.project_id) if clip.project_id else None
-            if project is None:
-                raise AppError("VALIDATION", "Render klip kompilasi tersedia di S4")
-            pdir = Path(settings.data_dir) / "projects" / project.id
-            plan, presets = to_clip_plan(clip, project.style or {})
-            meta_raw = read_json(pdir / "meta.json")
-            if meta_raw and meta_raw.get("ranges"):
-                smap = SourceMap.from_meta(VideoMeta.model_validate(meta_raw), pdir)
-                rf = smap.locate_span(plan.candidate.start, plan.candidate.end)
-                if rf is None:
-                    raise AppError("VALIDATION", "Bagian video ini belum diunduh (di luar rentang project).")
-                source = smap.path(rf)
-                ls = max(0.0, smap.to_local(rf, plan.candidate.start))
-                le = max(ls, smap.to_local(rf, plan.candidate.end))
-                plan = plan.model_copy(update={"candidate": plan.candidate.model_copy(update={"start": ls, "end": le})})
-            else:
-                source = pdir / "source.mp4"
-            if not source.exists():
-                raise AppError("INVALID_STATE", "Video sumber sudah dihapus")
-            duration = plan.candidate.end - plan.candidate.start
-            out = render(source, plan, pdir / "clips" / clip.id, presets, FONTS_DIR,
-                         on_progress=_progress_writer(engine, job_id, duration))
+            style_base = deep_merge(default_style(), clip_base_style(session, clip) or {})
+            effective_probe = probe or _probe
+
+            resolver = DiskSourceResolver(session, settings, probe=effective_probe)
+            out_dir = clip_output_dir(clip, settings)
+            spec = compose_render_spec(
+                clip,
+                style_base,
+                resolver,
+                settings,
+                session=session,
+                ass_path=out_dir / "subs.ass",
+            )
+            out = render(spec, out_dir, on_progress=_progress_writer(engine, job_id, spec.duration))
+            atomic_write_text(out_dir / "captions.txt", _captions_text(clip.captions))
             _set_clip(session, clip, status="rendered", output_path=str(out), needs_rerender=False)
             queue.finish_job(session, job_id)
         except Exception as e:

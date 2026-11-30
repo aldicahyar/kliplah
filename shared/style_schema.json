@@ -272,6 +272,14 @@
   "properties": {
     "font_family": {
       "default": "Montserrat ExtraBold",
+      "enum": [
+        "Montserrat ExtraBold",
+        "Poppins Black",
+        "Anton",
+        "Bebas Neue",
+        "Archivo Black",
+        "Rubik Bold"
+      ],
       "title": "Font Family",
       "type": "string"
     },
