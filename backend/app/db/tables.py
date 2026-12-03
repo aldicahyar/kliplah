@@ -98,9 +98,11 @@ class Clip(SQLModel, table=True):
     hook_options: list = Field(default_factory=list, sa_column=_json(nullable=False))
     subtitles: list = Field(default_factory=list, sa_column=_json(nullable=False))
     captions: dict = Field(default_factory=dict, sa_column=_json(nullable=False))
-    status: str = Field(default="proposed", index=True)  # proposed|approved|rejected|rendering|rendered|render_failed
+    platform_uploads: dict = Field(default_factory=dict, sa_column=_json(nullable=False))
+    status: str = Field(default="proposed", index=True)  # proposed|ready|approved|rejected|rendering|rendered|render_failed
     needs_rerender: bool = False
     output_path: str | None = None
+    generated_by_model: str | None = None
     created_at: datetime = _ts()
     updated_at: datetime = _ts()
 

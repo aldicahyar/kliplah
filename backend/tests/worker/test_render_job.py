@@ -460,3 +460,35 @@ def test_render_job_real_ffmpeg_with_new_layout(engine, settings, synthetic_vide
     assert (vstream["width"], vstream["height"]) == (1080, 1920)
     assert any(s.get("codec_type") == "audio" for s in info["streams"])
     assert float(info["format"]["duration"]) == pytest.approx(6.0, abs=1.0)
+
+
+def test_render_job_from_ready_and_retry_restores_prev_status(engine, settings):
+    for orig_status in ("ready", "rendered"):
+        _, cid, jid = _setup(engine, settings, status=orig_status)
+        with Session(engine) as s:
+            j = s.get(Job, jid)
+            j.resume_cursor = {"existing": "keep"}
+            s.add(j)
+            s.commit()
+
+        err = AppError("DISK_FULL", "Disk penuh", retryable=True)
+        run_render_job(engine, jid, render=FakeRender(err), settings=settings, probe=_fake_probe)
+
+        job = _get(engine, Job, jid)
+        assert job.status == "queued"
+        assert job.resume_cursor["prev_clip_status"] == orig_status
+        assert job.resume_cursor["existing"] == "keep"
+        assert _get(engine, Clip, cid).status == orig_status
+
+
+def test_render_job_from_ready_permanent_failure_marks_render_failed(engine, settings):
+    _, cid, jid = _setup(engine, settings, status="ready")
+    run_render_job(
+        engine,
+        jid,
+        render=FakeRender(RenderError("RENDER_FAILED", "Render gagal: x")),
+        settings=settings,
+        probe=_fake_probe,
+    )
+    assert _get(engine, Job, jid).status == "failed"
+    assert _get(engine, Clip, cid).status == "render_failed"

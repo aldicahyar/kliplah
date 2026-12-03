@@ -1,0 +1,377 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AppRoutes } from "../App";
+import type { ClipCrossItem, ClipCrossListResponse } from "../api/clips";
+import type { RenderQueueStatus } from "../api/system";
+
+const HEALTHY_SYSTEM = {
+  ffmpeg: true,
+  ffmpeg_has_libass: true,
+  ollama: true,
+  ollama_model: true,
+  whisper_model_cached: true,
+  disk_free_gb: 24.5,
+  data_dir: "C:/kliplah-data",
+  db: true,
+};
+
+function makeRenderQueue(overrides: Partial<RenderQueueStatus> = {}): RenderQueueStatus {
+  return {
+    paused: false,
+    queued_count: 0,
+    running_count: 0,
+    ready_count: 2,
+    running_clip_id: null,
+    avg_render_sec: null,
+    sample_count: 0,
+    fallback_min_sec: 14,
+    fallback_max_sec: 70,
+    ...overrides,
+  };
+}
+
+function makeClip(overrides: Partial<ClipCrossItem> = {}): ClipCrossItem {
+  return {
+    id: "clip-1",
+    project_id: "proj-1",
+    kind: "single",
+    origin: "ai",
+    rank: 1,
+    score: 92,
+    llm_score: 90,
+    heatmap_bonus: 2,
+    signal_bonus: 0,
+    category: "kontras",
+    reason: "Pernyataan pembuka langsung mematahkan anggapan umum soal modal awal.",
+    pieces: [{ start_sec: 120, end_sec: 168 }],
+    layout_segments: [],
+    style_override: {},
+    style: null,
+    overlays: [],
+    hook_text: "Modal besar justru bikin tim lambat?",
+    hook_options: ["Modal besar justru bikin tim lambat?"],
+    subtitles: [],
+    captions: {},
+    platform_uploads: {
+      tiktok: { uploaded: false, uploaded_at: null },
+      reels: { uploaded: false, uploaded_at: null },
+      shorts: { uploaded: false, uploaded_at: null },
+    },
+    status: "ready",
+    needs_rerender: false,
+    output_path: null,
+    created_at: "2026-11-30T06:00:00Z",
+    updated_at: "2026-11-30T06:00:00Z",
+    duration_sec: 48,
+    project_title: "Wawancara Pendiri Startup Lokal",
+    project_content_type: "podcast",
+    active_render_job: null,
+    ...overrides,
+  };
+}
+
+function makeClipList(
+  items: ClipCrossItem[],
+  overrides: Partial<ClipCrossListResponse> = {},
+): ClipCrossListResponse {
+  return {
+    items,
+    total: items.length,
+    page: 1,
+    page_size: 20,
+    status_counts: {
+      proposed: 0,
+      ready: items.length,
+      approved: 0,
+      rendering: 0,
+      rendered: 0,
+      render_failed: 0,
+      rejected: 0,
+    },
+    ...overrides,
+  };
+}
+
+function jsonResponse(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function renderReadyPage() {
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+      },
+    },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/siap-render"]}>
+        <AppRoutes />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe("ReadyRenderPage (/siap-render)", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("displays fallback 14–70s estimate when sample_count is 0 and historical avg_render_sec when sample_count > 0", async () => {
+    const clips = [
+      makeClip({ id: "clip-1", hook_text: "Klip satu" }),
+      makeClip({ id: "clip-2", hook_text: "Klip dua" }),
+    ];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.includes("/api/system/render-queue")) {
+        return jsonResponse(makeRenderQueue({ sample_count: 0, avg_render_sec: null }));
+      }
+      if (url.includes("/api/clips")) return jsonResponse(makeClipList(clips));
+      return jsonResponse({}, 404);
+    });
+
+    const { unmount } = renderReadyPage();
+
+    expect(await screen.findByRole("heading", { name: "Siap render" })).toBeInTheDocument();
+    expect(await screen.findByText(/2 klip siap dirender/i)).toBeInTheDocument();
+
+    const fallbackBtn = await screen.findByRole("button", { name: /Render semua/i });
+    expect(fallbackBtn).toHaveClass("btn-signal");
+    expect(fallbackBtn).toHaveTextContent(/28 detik–2 menit 20 detik/i);
+    expect(screen.getAllByRole("button", { name: /Render klip ini/i })[0]).toHaveTextContent(/14–70 detik/i);
+
+    unmount();
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.includes("/api/system/render-queue")) {
+        return jsonResponse(makeRenderQueue({ sample_count: 5, avg_render_sec: 25 }));
+      }
+      if (url.includes("/api/clips")) return jsonResponse(makeClipList(clips));
+      return jsonResponse({}, 404);
+    });
+
+    renderReadyPage();
+
+    expect(await screen.findByText(/2 klip siap dirender/i)).toBeInTheDocument();
+    const avgBtn = await screen.findByRole("button", { name: /Render semua/i });
+    expect(avgBtn).toHaveTextContent(/±50 detik/i);
+    expect(screen.getAllByRole("button", { name: /Render klip ini/i })[0]).toHaveTextContent(/±25 detik/i);
+  });
+
+  it("calls bulkClips directly when N <= 10, and requires ConfirmBar when N = 11", async () => {
+    const user = userEvent.setup();
+    const twoClips = [
+      makeClip({ id: "clip-1", hook_text: "Klip satu" }),
+      makeClip({ id: "clip-2", hook_text: "Klip dua" }),
+    ];
+
+    const bulkPayloads: Array<{ ids: string[]; action: string }> = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.includes("/api/system/render-queue")) return jsonResponse(makeRenderQueue());
+      if (url.includes("/api/clips/bulk") && init?.method === "POST") {
+        bulkPayloads.push(JSON.parse(String(init.body)));
+        return jsonResponse({ ok: ["clip-1", "clip-2"], failed: [] });
+      }
+      if (url.includes("/api/clips")) return jsonResponse(makeClipList(twoClips));
+      return jsonResponse({}, 404);
+    });
+
+    const { unmount } = renderReadyPage();
+
+    const directBtn = await screen.findByRole("button", { name: /Render semua/i });
+    await user.click(directBtn);
+
+    await waitFor(() => {
+      expect(bulkPayloads).toHaveLength(1);
+    });
+    expect(bulkPayloads[0]).toEqual({ ids: ["clip-1", "clip-2"], action: "render" });
+    expect(screen.queryByRole("region", { name: /konfirmasi/i })).not.toBeInTheDocument();
+
+    unmount();
+
+    const elevenClips = Array.from({ length: 11 }, (_, idx) =>
+      makeClip({ id: `clip-${idx + 1}`, hook_text: `Klip ${idx + 1}` }),
+    );
+    const elevenBulkPayloads: Array<{ ids: string[]; action: string }> = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.includes("/api/system/render-queue")) return jsonResponse(makeRenderQueue());
+      if (url.includes("/api/clips/bulk") && init?.method === "POST") {
+        elevenBulkPayloads.push(JSON.parse(String(init.body)));
+        return jsonResponse({ ok: elevenClips.map((c) => c.id), failed: [] });
+      }
+      if (url.includes("/api/clips")) return jsonResponse(makeClipList(elevenClips));
+      return jsonResponse({}, 404);
+    });
+
+    renderReadyPage();
+
+    const heavyBtn = await screen.findByRole("button", { name: /Render semua/i });
+    await user.click(heavyBtn);
+
+    // Must NOT call bulkClips before confirmation
+    expect(elevenBulkPayloads).toHaveLength(0);
+
+    const confirmRegion = await screen.findByRole("region", { name: /konfirmasi/i });
+    expect(confirmRegion).toHaveTextContent(/11/);
+
+    // Only one yellow .btn-signal on screen
+    expect(document.querySelectorAll(".btn-signal")).toHaveLength(1);
+
+    const confirmBtn = within(confirmRegion).getByRole("button", { name: /ya, lanjutkan/i });
+    expect(confirmBtn).not.toHaveClass("btn-signal");
+    await user.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(elevenBulkPayloads).toHaveLength(1);
+    });
+    expect(elevenBulkPayloads[0].action).toBe("render");
+    expect(elevenBulkPayloads[0].ids).toHaveLength(11);
+  });
+
+  it("toggles pause/resume render queue and syncs AppShell rail indicator", async () => {
+    const user = userEvent.setup();
+    let paused = false;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.includes("/api/system/render-queue/pause") && init?.method === "POST") {
+        paused = true;
+        return jsonResponse(makeRenderQueue({ paused: true }));
+      }
+      if (url.includes("/api/system/render-queue/resume") && init?.method === "POST") {
+        paused = false;
+        return jsonResponse(makeRenderQueue({ paused: false }));
+      }
+      if (url.includes("/api/system/render-queue")) {
+        return jsonResponse(makeRenderQueue({ paused }));
+      }
+      if (url.includes("/api/clips")) {
+        return jsonResponse(makeClipList([makeClip({ id: "clip-1" })]));
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderReadyPage();
+
+    const rail = screen.getByRole("complementary");
+    expect(await within(rail).findByText("ANTREAN RENDER: AKTIF")).toBeInTheDocument();
+
+    const pauseBtn = await screen.findByRole("button", { name: "Jeda antrean" });
+    await user.click(pauseBtn);
+
+    expect(await within(rail).findByText("ANTREAN RENDER: DIJEDA")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Lanjutkan antrean" })).toBeInTheDocument();
+
+    const railResumeBtn = within(rail).getByRole("button", { name: "Lanjutkan" });
+    await user.click(railResumeBtn);
+
+    expect(await within(rail).findByText("ANTREAN RENDER: AKTIF")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Jeda antrean" })).toBeInTheDocument();
+  });
+
+  it("supports per-clip Render klip ini, Tolak, and loading/error/empty states", async () => {
+    const user = userEvent.setup();
+    const renderCalls: string[] = [];
+    const rejectCalls: string[] = [];
+    let currentClips: ClipCrossItem[] = [
+      makeClip({ id: "clip-1", hook_text: "Klip siap satu" }),
+      makeClip({
+        id: "clip-2",
+        hook_text: "Klip sedang antre",
+        active_render_job: {
+          id: "job-1",
+          status: "queued",
+          progress: 0,
+          error_code: null,
+          error_message: null,
+        },
+      }),
+    ];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.includes("/api/system/render-queue")) return jsonResponse(makeRenderQueue());
+      if (url.includes("/api/clips/clip-1/render") && init?.method === "POST") {
+        renderCalls.push("clip-1");
+        return jsonResponse({ ...currentClips[0], status: "rendering" });
+      }
+      if (url.includes("/api/clips/clip-1/reject") && init?.method === "POST") {
+        rejectCalls.push("clip-1");
+        currentClips = currentClips.filter((c) => c.id !== "clip-1");
+        return jsonResponse({ ...makeClip({ id: "clip-1" }), status: "rejected" });
+      }
+      if (url.includes("/api/clips")) return jsonResponse(makeClipList(currentClips));
+      return jsonResponse({}, 404);
+    });
+
+    const { unmount } = renderReadyPage();
+
+    expect(await screen.findByText("Klip siap satu")).toBeInTheDocument();
+    expect(screen.getByText("SIAP RENDER")).toBeInTheDocument();
+    expect(screen.getByText("DALAM ANTREAN RENDER")).toBeInTheDocument();
+
+    const renderButtons = screen.getAllByRole("button", { name: /Render klip ini/i });
+    expect(renderButtons[0]).toBeEnabled();
+    expect(renderButtons[1]).toBeDisabled();
+
+    await user.click(renderButtons[0]);
+    await waitFor(() => {
+      expect(renderCalls).toEqual(["clip-1"]);
+    });
+
+    const rejectButtons = screen.getAllByRole("button", { name: "Tolak" });
+    await user.click(rejectButtons[0]);
+    await waitFor(() => {
+      expect(rejectCalls).toEqual(["clip-1"]);
+    });
+
+    unmount();
+
+    // Empty state
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.includes("/api/system/render-queue")) return jsonResponse(makeRenderQueue());
+      if (url.includes("/api/clips")) return jsonResponse(makeClipList([]));
+      return jsonResponse({}, 404);
+    });
+
+    const { unmount: unmountEmpty } = renderReadyPage();
+    expect(await screen.findByText(/BELUM ADA KLIP SIAP RENDER/i)).toBeInTheDocument();
+    unmountEmpty();
+
+    // Error state
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.includes("/api/system/render-queue")) return jsonResponse(makeRenderQueue());
+      if (url.includes("/api/clips")) {
+        return jsonResponse({ error: { code: "DB_ERR", message: "Basis data sibuk." } }, 500);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderReadyPage();
+    expect(await screen.findByText(/Basis data sibuk\./i)).toBeInTheDocument();
+  });
+});

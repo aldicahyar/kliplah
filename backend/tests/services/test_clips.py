@@ -542,3 +542,126 @@ def test_stack_secondary_outside_ranges_rejected(engine, settings, ready_project
         settings=settings,
     )
     assert ok.layout_segments[0]["params"]["secondary"] == {"project_id": sec.id, "start": 27.0}
+
+
+def test_normalize_platform_uploads():
+    assert clips.normalize_platform_uploads(None) == {
+        "tiktok": {"uploaded": False, "uploaded_at": None},
+        "reels": {"uploaded": False, "uploaded_at": None},
+        "shorts": {"uploaded": False, "uploaded_at": None},
+    }
+    assert clips.normalize_platform_uploads({"tiktok": {"uploaded": True, "uploaded_at": "2026-11-30T00:00:00+00:00"}}) == {
+        "tiktok": {"uploaded": True, "uploaded_at": "2026-11-30T00:00:00+00:00"},
+        "reels": {"uploaded": False, "uploaded_at": None},
+        "shorts": {"uploaded": False, "uploaded_at": None},
+    }
+
+
+def test_ready_transitions_and_idempotency(engine, make_clip):
+    clip = make_clip(status="proposed")
+    out = clips.ready(engine, clip.id)
+    assert out.status == "ready"
+    assert _render_jobs(engine) == []
+
+    # Idempotent when already ready (still no render job)
+    out2 = clips.ready(engine, clip.id)
+    assert out2.status == "ready"
+    assert _render_jobs(engine) == []
+
+    # Invalid statuses raise 409 INVALID_STATE
+    for bad_status, r in (("rejected", 2), ("approved", 3), ("rendering", 4), ("rendered", 5), ("render_failed", 6)):
+        c = make_clip(rank=r, status=bad_status)
+        with pytest.raises(AppError) as e:
+            clips.ready(engine, c.id)
+        assert e.value.code == "INVALID_STATE" and e.value.status == 409
+
+
+def test_render_queues_job_without_mutating_status(engine, make_clip):
+    ready_clip = make_clip(rank=1, status="ready")
+    out = clips.render(engine, ready_clip.id)
+    assert out.status == "ready"
+    assert [j.clip_id for j in _render_jobs(engine)] == [ready_clip.id]
+
+    for valid_status, r in (("approved", 2), ("rendered", 3), ("render_failed", 4)):
+        c = make_clip(rank=r, status=valid_status)
+        out_c = clips.render(engine, c.id)
+        assert out_c.status == valid_status
+
+    for bad_status, r in (("proposed", 5), ("rejected", 6), ("rendering", 7)):
+        c = make_clip(rank=r, status=bad_status)
+        with pytest.raises(AppError) as e:
+            clips.render(engine, c.id)
+        assert e.value.code == "INVALID_STATE" and e.value.status == 409
+
+
+def test_bulk_ready_and_render(engine, make_clip):
+    p1 = make_clip(rank=1, status="proposed")
+    r1 = make_clip(rank=2, status="ready")
+    rej = make_clip(rank=3, status="rejected")
+    out_ready = clips.bulk(engine, [p1.id, r1.id, rej.id], "ready")
+    assert out_ready == {"ok": [p1.id, r1.id], "errors": {rej.id: "INVALID_STATE"}}
+    assert _render_jobs(engine) == []
+    assert clips.get_clip(engine, p1.id).status == "ready"
+
+    p2 = make_clip(rank=4, status="proposed")
+    ren = make_clip(rank=5, status="rendered")
+    out_render = clips.bulk(engine, [p1.id, p2.id, ren.id], "render")
+    assert out_render == {"ok": [p1.id, ren.id], "errors": {p2.id: "INVALID_STATE"}}
+    assert sorted(j.clip_id for j in _render_jobs(engine)) == sorted([p1.id, ren.id])
+    assert clips.get_clip(engine, p1.id).status == "ready"
+
+
+def test_reject_below_all_and_scoped(engine, ready_project, make_clip):
+    p1, _ = ready_project
+    with Session(engine) as s:
+        p2 = Project(status="ready")
+        s.add(p2)
+        s.commit()
+        p2_id = p2.id
+
+    c1_low = make_clip(rank=1, status="proposed")
+    c1_high = make_clip(rank=2, status="proposed")
+    c1_ready_low = make_clip(rank=3, status="ready")
+    with Session(engine) as s:
+        for cid, sc in ((c1_low.id, 40), (c1_high.id, 75), (c1_ready_low.id, 30)):
+            row = s.get(Clip, cid)
+            row.score = sc
+            s.add(row)
+        c2_low = Clip(project_id=p2_id, origin="ai", rank=1, score=25, status="proposed")
+        s.add(c2_low)
+        s.commit()
+        c2_low_id = c2_low.id
+
+    # Scoped to p1
+    count1 = clips.reject_below(engine, 60, project_id=p1.id)
+    assert count1 == 1
+    assert clips.get_clip(engine, c1_low.id).status == "rejected"
+    assert clips.get_clip(engine, c1_high.id).status == "proposed"
+    assert clips.get_clip(engine, c1_ready_low.id).status == "ready"
+    assert clips.get_clip(engine, c2_low_id).status == "proposed"
+
+    # Global (all projects)
+    count2 = clips.reject_below(engine, 60)
+    assert count2 == 1
+    assert clips.get_clip(engine, c2_low_id).status == "rejected"
+    assert clips.get_clip(engine, c1_high.id).status == "proposed"
+
+
+def test_update_platform_uploads(engine, make_clip):
+    clip = make_clip(status="rendered")
+    assert clip.needs_rerender is False
+
+    updated = clips.update_platform_uploads(engine, clip.id, "tiktok", True)
+    assert updated.needs_rerender is False
+    assert updated.platform_uploads["tiktok"]["uploaded"] is True
+    assert updated.platform_uploads["tiktok"]["uploaded_at"] is not None
+    assert updated.platform_uploads["reels"] == {"uploaded": False, "uploaded_at": None}
+    assert updated.platform_uploads["shorts"] == {"uploaded": False, "uploaded_at": None}
+
+    cleared = clips.update_platform_uploads(engine, clip.id, "tiktok", False)
+    assert cleared.needs_rerender is False
+    assert cleared.platform_uploads["tiktok"] == {"uploaded": False, "uploaded_at": None}
+
+    with pytest.raises(AppError) as e:
+        clips.update_platform_uploads(engine, clip.id, "youtube", True)
+    assert e.value.code == "VALIDATION" and e.value.status == 422

@@ -250,3 +250,45 @@ def test_regenerate_materials_rejects_clip_that_started_rendering_during_llm(eng
         assert saved.hook_options == ["Hook awal"]
         assert saved.captions == old_captions
         assert saved.needs_rerender is False
+
+
+def test_regenerate_materials_uses_task_router_for_api_project_and_updates_model(
+    engine, settings, ready_project, make_clip, monkeypatch
+):
+    from app.db.tables import Project
+    from app.providers.llm import TaskLLMRouter
+
+    project, _ = ready_project
+    with Session(engine) as s:
+        proj = s.get(Project, project.id)
+        assert proj is not None
+        proj.moment_source = "api"
+        s.add(proj)
+        s.commit()
+
+    clip = make_clip(hook_text="Lama", hook_options=["Lama"])
+
+    class StubProvider:
+        model_label = "gemini:gemini-2.5-flash"
+        model = "gemini:gemini-2.5-flash"
+
+        def complete_json(self, prompt, schema):
+            return _new_materials_json("Hook Gemini 1", "Hook Gemini 2")
+
+    seen_tasks: list[str] = []
+
+    def fake_build_task_router(task, s, routing=None, *, ollama_client=None):
+        seen_tasks.append(task)
+        return TaskLLMRouter([StubProvider()])
+
+    monkeypatch.setattr("app.services.ai_providers.build_task_router", fake_build_task_router)
+
+    updated = materials_service.regenerate_materials(engine, clip.id, settings=settings)
+
+    assert seen_tasks == ["materials"]
+    assert updated.generated_by_model == "gemini:gemini-2.5-flash"
+    with Session(engine) as s:
+        saved = s.get(Clip, clip.id)
+        assert saved is not None
+        assert saved.generated_by_model == "gemini:gemini-2.5-flash"
+

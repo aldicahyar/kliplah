@@ -8,17 +8,42 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import Engine, text
 
 from app.api.deps import file_or_404, get_engine_dep, get_settings_dep
+from app.api.schemas import (
+    ERROR_RESPONSES,
+    AiProvidersOut,
+    AiRoutingIn,
+    EmojiListOut,
+    FontsOut,
+    HealthOut,
+    LanguagesOut,
+    PlatformLimitsIn,
+    PlatformLimitsOut,
+    ProfileItemOut,
+    RenderQueueStatusOut,
+    SettingsOut,
+    StyleSchemaOut,
+)
 from app.core.config import BACKEND_DIR, REPO_DIR, Settings
 from app.core.errors import AppError
 from app.db.engine import session_scope
 from app.domain.languages import LOW_CONFIDENCE_PROB, load_languages
 from app.domain.profiles import load_profiles
-from app.services.settings_store import get_app_settings, put_app_settings
+from app.services import ai_providers
+from app.services.render_queue import render_queue_status
+from app.services.settings_store import (
+    get_ai_routing,
+    get_app_settings,
+    get_platform_duration_limits,
+    put_ai_routing,
+    put_app_settings,
+    put_platform_duration_limits,
+    set_render_paused,
+)
 from scripts import check_setup
 
 log = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/system", tags=["system"])
+router = APIRouter(prefix="/system", tags=["system"], responses=ERROR_RESPONSES)
 
 SHARED_DIR = REPO_DIR / "shared"
 
@@ -54,7 +79,7 @@ def _tools(settings: Settings) -> dict[str, Any]:
         return {}
 
 
-@router.get("/health")
+@router.get("/health", response_model=HealthOut)
 def health(engine: Engine = Depends(get_engine_dep), settings: Settings = Depends(get_settings_dep)) -> dict:
     tools = _tools(settings)
     return {
@@ -69,7 +94,7 @@ def health(engine: Engine = Depends(get_engine_dep), settings: Settings = Depend
     }
 
 
-@router.get("/style-schema")
+@router.get("/style-schema", response_model=StyleSchemaOut)
 def style_schema() -> dict:
     def read(name: str) -> Any:
         return json.loads((SHARED_DIR / name).read_text(encoding="utf-8"))
@@ -77,12 +102,12 @@ def style_schema() -> dict:
     return {"schema": read("style_schema.json"), "default": read("style_default.json")}
 
 
-@router.get("/profiles")
+@router.get("/profiles", response_model=dict[str, ProfileItemOut])
 def profiles() -> dict:
     return {key: p.model_dump() for key, p in load_profiles().items()}
 
 
-@router.get("/languages")
+@router.get("/languages", response_model=LanguagesOut)
 def languages() -> dict:
     return {
         "languages": [
@@ -93,21 +118,80 @@ def languages() -> dict:
     }
 
 
-@router.get("/settings")
+@router.get("/settings", response_model=SettingsOut)
 def get_settings_route(engine: Engine = Depends(get_engine_dep),
                        settings: Settings = Depends(get_settings_dep)) -> dict:
     with session_scope(engine) as s:
         return get_app_settings(s, settings=settings)
 
 
-@router.put("/settings")
+@router.put("/settings", response_model=SettingsOut)
 def put_settings_route(patch: dict[str, Any], engine: Engine = Depends(get_engine_dep),
                        settings: Settings = Depends(get_settings_dep)) -> dict:
     with session_scope(engine) as s:
         return put_app_settings(s, patch, settings=settings)
 
 
-@router.get("/fonts")
+def _ai_providers_response(settings: Settings, routing: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "providers": ai_providers.provider_statuses(settings),
+        "routing": {
+            "moments": routing["moments"],
+            "materials": routing["materials"],
+            "translate": routing["translate"],
+        },
+        "paid_provider_enabled": bool(routing["paid_provider_enabled"]),
+    }
+
+
+@router.get("/ai-providers", response_model=AiProvidersOut)
+def get_ai_providers_route(engine: Engine = Depends(get_engine_dep),
+                           settings: Settings = Depends(get_settings_dep)) -> dict:
+    with session_scope(engine) as s:
+        routing = get_ai_routing(s)
+    return _ai_providers_response(settings, routing)
+
+
+@router.put("/ai-providers", response_model=AiProvidersOut)
+def put_ai_providers_route(body: AiRoutingIn, engine: Engine = Depends(get_engine_dep),
+                           settings: Settings = Depends(get_settings_dep)) -> dict:
+    with session_scope(engine) as s:
+        routing = put_ai_routing(s, body.model_dump(exclude_none=True))
+    return _ai_providers_response(settings, routing)
+
+
+@router.get("/platform-limits", response_model=PlatformLimitsOut)
+def get_platform_limits_route(engine: Engine = Depends(get_engine_dep)) -> dict:
+    with session_scope(engine) as s:
+        return get_platform_duration_limits(s)
+
+
+@router.put("/platform-limits", response_model=PlatformLimitsOut)
+def put_platform_limits_route(body: PlatformLimitsIn, engine: Engine = Depends(get_engine_dep)) -> dict:
+    with session_scope(engine) as s:
+        return put_platform_duration_limits(s, body.model_dump(exclude_none=True))
+
+
+@router.get("/render-queue", response_model=RenderQueueStatusOut)
+def get_render_queue(engine: Engine = Depends(get_engine_dep)) -> dict:
+    return render_queue_status(engine)
+
+
+@router.post("/render-queue/pause", response_model=RenderQueueStatusOut)
+def pause_render_queue(engine: Engine = Depends(get_engine_dep)) -> dict:
+    with session_scope(engine) as s:
+        set_render_paused(s, True)
+    return render_queue_status(engine)
+
+
+@router.post("/render-queue/resume", response_model=RenderQueueStatusOut)
+def resume_render_queue(engine: Engine = Depends(get_engine_dep)) -> dict:
+    with session_scope(engine) as s:
+        set_render_paused(s, False)
+    return render_queue_status(engine)
+
+
+@router.get("/fonts", response_model=FontsOut)
 def list_fonts() -> dict:
     fonts = json.loads((SHARED_DIR / "fonts.json").read_text(encoding="utf-8"))
     return {"fonts": [{**f, "file_url": f"/api/system/fonts/{f['file']}"} for f in fonts]}
@@ -121,7 +205,7 @@ def font_file(file: str):
     return file_or_404(BACKEND_DIR / "assets" / "fonts" / file, "font", media_type="font/ttf")
 
 
-@router.get("/emoji")
+@router.get("/emoji", response_model=EmojiListOut)
 def list_emoji() -> dict:
     items = json.loads((BACKEND_DIR / "app" / "data" / "emoji_set.json").read_text(encoding="utf-8"))
     return {"emoji": [{**e, "file_url": f"/api/system/emoji/{e['file']}"} for e in items]}

@@ -13,12 +13,14 @@ from app.core.config import Settings
 from app.core.errors import AppError
 
 DB_FILENAME = "kliplah.db"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 4
 
 # Statements that bring a database from version ``v - 1`` to ``v``. Fresh databases are created
 # directly at SCHEMA_VERSION by ``create_all`` and never run these.
 MIGRATIONS: dict[int, list[str]] = {
     2: ["ALTER TABLE clip ADD COLUMN signal_bonus INTEGER NOT NULL DEFAULT 0"],
+    3: ["ALTER TABLE clip ADD COLUMN platform_uploads TEXT NOT NULL DEFAULT '{}'"],
+    4: ["ALTER TABLE clip ADD COLUMN generated_by_model TEXT"],
 }
 
 _ADD_COLUMN = re.compile(r"ALTER TABLE (\w+) ADD COLUMN (\w+)", re.IGNORECASE)

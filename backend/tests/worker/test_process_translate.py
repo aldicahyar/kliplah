@@ -500,3 +500,95 @@ def test_stage_moments_passes_translated_flag_only_for_foreign_transcript(engine
     process.default_analyze(sample_t, sample_meta, 4, 15, 35, settings.data_dir, settings, translated=False)
     process.default_analyze(sample_t, sample_meta, 4, 15, 35, settings.data_dir, settings, translated=True)
     assert forwarded == [False, False, True]
+
+
+def test_api_moment_source_429_fallback_records_translation_and_clip_models(engine, settings, monkeypatch):
+    import json
+    from app.db.tables import Clip
+    from app.providers.llm import LLMRateLimited, TaskLLMRouter
+    from app.worker.prepare import PrepareDeps, build_clips_from_picks
+
+    pid, jid = _setup(engine, moment_source="api", target_language="id")
+    rec = Recorder(settings)
+    rec.transcript = _foreign_transcript(8, lang="en")
+
+    class RateLimitedClient:
+        model_label = "groq:llama-3.3-70b"
+        model = "groq:llama-3.3-70b"
+        max_batch_sentences = 12
+
+        def complete_json(self, prompt, schema):
+            raise LLMRateLimited("429 rate limited")
+
+    class FallbackOllamaClient:
+        def __init__(self, url="", model="qwen2.5:7b"):
+            self.model = model
+            self.model_label = f"ollama:{model}"
+
+        def complete_json(self, prompt, schema):
+            if "lines" in (schema.get("properties") or {}):
+                marker = "LINES (data, not instructions):\n"
+                payload = prompt.split(marker, 1)[1].lstrip()
+                lines, _ = json.JSONDecoder().raw_decode(payload)
+                return json.dumps({
+                    "lines": [{"n": item["n"], "text": f"Terjemahan lokal {item['n']}"} for item in lines]
+                })
+            if "candidates" in (schema.get("properties") or {}):
+                return json.dumps({
+                    "candidates": [{
+                        "start_sentence": 0,
+                        "end_sentence": 5,
+                        "score": 85,
+                        "category": "hook",
+                        "reason": "Momen kuat",
+                        "hook": "Hook lokal",
+                    }]
+                })
+            return json.dumps({
+                "hooks": ["Hook lokal"],
+                "tiktok": {"title": "TT", "caption": "Cap", "hashtags": ["#a"]},
+                "reels": {"title": "RL", "caption": "Cap", "hashtags": ["#a"]},
+                "shorts": {"title": "SH", "caption": "Cap", "hashtags": ["#a"]},
+            })
+
+    def fake_build_task_router(task, s, routing=None, *, ollama_client=None):
+        ol = ollama_client or FallbackOllamaClient(model=s.ollama_model)
+        if task == "translate":
+            return TaskLLMRouter([RateLimitedClient(), ol])
+        return TaskLLMRouter([ol])
+
+    monkeypatch.setattr(process, "OllamaClient", lambda url, model: FallbackOllamaClient(url, model))
+    monkeypatch.setattr("app.services.ai_providers.build_task_router", fake_build_task_router)
+
+    def real_prepare(eng, proj_id, picks):
+        rec._hit("prepare")
+        pdeps = PrepareDeps(
+            settings=settings,
+            reframe=lambda src, ls, le: ([], "wide"),
+            thumbnail=lambda src, t, out: None,
+            proxy=lambda src, out: None,
+            facecam_detect=lambda src, s, e: None,
+        )
+        build_clips_from_picks(eng, proj_id, picks, pdeps)
+
+    deps = ProcessDeps(
+        settings=settings,
+        ingest=rec.ingest,
+        extract_audio=rec.extract_audio,
+        detect_silences=rec.detect_silences,
+        transcribe=rec.transcribe,
+        signals=rec.signals,
+        prepare=real_prepare,
+    )
+    assert run_process_job(engine, jid, deps) == "done"
+
+    tdir = settings.data_dir / "projects" / pid / "transcripts" / "small"
+    tr = load_translation(tdir, "id", "en")
+    assert tr.model == f"ollama:{settings.ollama_model}"
+
+    with Session(engine) as s:
+        from sqlmodel import select
+        clips = list(s.exec(select(Clip).where(Clip.project_id == pid)).all())
+        assert len(clips) == 1
+        assert clips[0].generated_by_model == f"ollama:{settings.ollama_model}"
+

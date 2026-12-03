@@ -53,6 +53,15 @@ def _model_name(llm: LLMClient) -> str:
     return str(getattr(llm, "model", "llm")).replace(":", "-").replace("/", "-")
 
 
+def _effective_model(llm: LLMClient | None) -> str:
+    return str(
+        getattr(llm, "last_model", None)
+        or getattr(llm, "model_label", None)
+        or getattr(llm, "model", None)
+        or "llm"
+    )
+
+
 def profile_criteria_line(content_type: str) -> str:
     profile = profile_for(content_type)
     return f"Untuk konten jenis {profile.label}, utamakan: {', '.join(profile.criteria)}."
@@ -458,9 +467,10 @@ def import_external(t: Transcript, meta: VideoMeta, raw: dict | list, max_clips:
 def analyze(t: Transcript, meta: VideoMeta, llm: LLMClient, max_clips: int, min_sec: int, max_sec: int,
             checkpoint_dir: Path, *, signals: Signals | None = None, content_type: str = "general",
             focus_prompt: str | None = None, source_map: SourceMap | None = None,
-            translated: bool = False) -> list[tuple[Candidate, Materials]]:
+            translated: bool = False, materials_llm: LLMClient | None = None) -> list[tuple[Candidate, Materials]]:
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
     windows = make_windows(t.sentences, topic_boundaries(t.sentences))
+    mat_llm = materials_llm if materials_llm is not None else llm
     llm_ok = True
     try:
         raw = find_candidates(t, windows, llm, min_sec, max_sec, checkpoint_dir=checkpoint_dir,
@@ -468,6 +478,7 @@ def analyze(t: Transcript, meta: VideoMeta, llm: LLMClient, max_clips: int, min_
     except LLMUnavailable as e:
         log.warning("LLM unavailable, using topic fallback: %s", e)
         raw, llm_ok = [], False
+    moments_model = _effective_model(llm) if llm_ok else "fallback:no_ai"
     fitted: list[Candidate] = []
     for c in raw:
         f = fit_duration(c, t, min_sec, max_sec, source_map=source_map)
@@ -482,31 +493,40 @@ def analyze(t: Transcript, meta: VideoMeta, llm: LLMClient, max_clips: int, min_
         chosen = fallback_candidates(t, meta.heatmap, min_sec=min_sec, max_sec=max_sec, n=max_clips,
                                      signals=signals, content_type=content_type, source_map=source_map)
         llm_ok = False if not raw else llm_ok
+        if not llm_ok:
+            moments_model = "fallback:no_ai"
     out = []
     for c in chosen:
         if c.no_ai or not llm_ok:
-            out.append((c, _default_materials(t, c)))
+            out.append((c.model_copy(update={"generated_by_model": "fallback:no_ai"}), _default_materials(t, c)))
             continue
-        ck = checkpoint_dir / f"materials_{_model_name(llm)}_{c.start_sentence}_{c.end_sentence}.json"
+        ck = checkpoint_dir / f"materials_{_model_name(mat_llm)}_{c.start_sentence}_{c.end_sentence}.json"
         cached = read_json(ck)
+        mat_model: str | None = None
         if cached is not None:
             m = Materials.model_validate(cached)
             m = m.model_copy(update={
                 "hook": censor_profanity(m.hook),
                 "hook_options": normalize_hooks(m.hook_options) if m.hook_options else [],
             })
+            mat_model = _effective_model(mat_llm)
         else:
             try:
-                m = _llm_materials(c, t, llm)
+                m = _llm_materials(c, t, mat_llm)
             except LLMUnavailable:
                 m = None
             if m is None:
                 m = _default_materials(t, c)  # not cached: a later run retries the LLM
             else:
+                mat_model = _effective_model(mat_llm)
                 atomic_write_json(ck, m.model_dump())
+        if mat_model is None or mat_model == moments_model:
+            gen_model = moments_model
+        else:
+            gen_model = f"{moments_model} / {mat_model}"
         clean_hook = censor_profanity(m.hook or c.hook)
         hook_options = m.hook_options or ([clean_hook] if clean_hook else [])
         if clean_hook != m.hook or hook_options != m.hook_options:
             m = m.model_copy(update={"hook": clean_hook, "hook_options": hook_options})
-        out.append((c.model_copy(update={"hook": clean_hook}), m))
+        out.append((c.model_copy(update={"hook": clean_hook, "generated_by_model": gen_model}), m))
     return out

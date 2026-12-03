@@ -1,0 +1,360 @@
+import { useState } from "react";
+import {
+  useBulkClips,
+  useClips,
+  useRejectClip,
+  useRenderClip,
+  type ClipCrossItem,
+} from "../api/clips";
+import {
+  usePauseRenderQueue,
+  usePlatformLimits,
+  useRenderQueue,
+  useResumeRenderQueue,
+  type RenderQueueStatus,
+} from "../api/system";
+import { AppShell } from "../components/AppShell";
+import { ClipEntry } from "../components/ClipEntry";
+import { ConfirmBar } from "../components/ConfirmBar";
+import { StatusNotice } from "../components/StatusNotice";
+
+const PAGE_SIZE = 20;
+const HEAVY_BATCH_THRESHOLD = 10;
+const DEFAULT_FALLBACK_MIN_SEC = 14;
+const DEFAULT_FALLBACK_MAX_SEC = 70;
+
+function formatDurationEstimate(totalSeconds: number): string {
+  const rounded = Math.max(0, Math.round(totalSeconds));
+  if (rounded < 60) {
+    return `${rounded} detik`;
+  }
+  const minutes = Math.floor(rounded / 60);
+  const seconds = rounded % 60;
+  return seconds > 0 ? `${minutes} menit ${seconds} detik` : `${minutes} menit`;
+}
+
+export function formatRenderEstimate(
+  count: number,
+  renderQueue?: RenderQueueStatus | null,
+): string {
+  if (count <= 0) {
+    return "0 detik";
+  }
+
+  const hasHistorical =
+    renderQueue != null &&
+    renderQueue.sample_count > 0 &&
+    typeof renderQueue.avg_render_sec === "number" &&
+    Number.isFinite(renderQueue.avg_render_sec) &&
+    renderQueue.avg_render_sec > 0;
+
+  if (hasHistorical) {
+    return `±${formatDurationEstimate(count * (renderQueue.avg_render_sec as number))}`;
+  }
+
+  const minPerClip = renderQueue?.fallback_min_sec ?? DEFAULT_FALLBACK_MIN_SEC;
+  const maxPerClip = renderQueue?.fallback_max_sec ?? DEFAULT_FALLBACK_MAX_SEC;
+  const minTotal = Math.round(count * minPerClip);
+  const maxTotal = Math.round(count * maxPerClip);
+
+  if (minTotal < 60 && maxTotal <= 70) {
+    return `±${minTotal}–${maxTotal} detik`;
+  }
+
+  return `±${formatDurationEstimate(minTotal)}–${formatDurationEstimate(maxTotal)}`;
+}
+
+function getClipRenderStatusLabel(
+  clip: ClipCrossItem,
+  renderQueue?: RenderQueueStatus | null,
+): string {
+  if (
+    clip.active_render_job &&
+    (clip.active_render_job.status === "queued" || clip.active_render_job.status === "running")
+  ) {
+    return "DALAM ANTREAN RENDER";
+  }
+  if (renderQueue?.paused) {
+    return "ANTREAN DIJEDA";
+  }
+  return "SIAP RENDER";
+}
+
+/** Editorial Ready Render page (`/siap-render`) with queue load safeguard and time estimation. */
+export function ReadyRenderPage() {
+  const [page, setPage] = useState<number>(1);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [confirmHeavyBatch, setConfirmHeavyBatch] = useState<boolean>(false);
+  const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
+
+  const initialQueueQuery = useRenderQueue({ refetchInterval: false });
+  const platformLimitsQuery = usePlatformLimits();
+  const queueHasActive =
+    (initialQueueQuery.data?.queued_count ?? 0) > 0 ||
+    (initialQueueQuery.data?.running_count ?? 0) > 0;
+
+  const clipsQuery = useClips(
+    {
+      status: "ready,approved",
+      sort: "score_desc",
+      page,
+      page_size: PAGE_SIZE,
+    },
+    { refetchInterval: queueHasActive ? 2000 : false },
+  );
+
+  const items = clipsQuery.data?.items ?? [];
+  const total = clipsQuery.data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const anyClipActive = items.some((clip) => Boolean(clip.active_render_job));
+
+  const renderQueueQuery = useRenderQueue({
+    refetchInterval: queueHasActive || anyClipActive ? 2000 : 3000,
+  });
+
+  const renderQueue = renderQueueQuery.data ?? initialQueueQuery.data ?? null;
+  const isPaused = renderQueue?.paused ?? false;
+
+  const bulkMutation = useBulkClips();
+  const renderClipMutation = useRenderClip();
+  const rejectClipMutation = useRejectClip();
+  const pauseQueueMutation = usePauseRenderQueue();
+  const resumeQueueMutation = useResumeRenderQueue();
+
+  const renderableIds = items
+    .filter((clip) => !clip.active_render_job)
+    .map((clip) => clip.id);
+  const renderableCount = renderableIds.length;
+
+  const totalEstimateLabel = formatRenderEstimate(renderableCount, renderQueue);
+  const singleEstimateLabel = formatRenderEstimate(1, renderQueue);
+
+  const anyMutationPending =
+    bulkMutation.isPending ||
+    renderClipMutation.isPending ||
+    rejectClipMutation.isPending;
+
+  const queueTogglePending =
+    pauseQueueMutation.isPending || resumeQueueMutation.isPending;
+
+  const activeError =
+    clipsQuery.error?.message ||
+    renderQueueQuery.error?.message ||
+    bulkMutation.error?.message ||
+    renderClipMutation.error?.message ||
+    rejectClipMutation.error?.message ||
+    pauseQueueMutation.error?.message ||
+    resumeQueueMutation.error?.message ||
+    null;
+
+  const handleToggleSelect = (clipId: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(clipId) ? prev.filter((id) => id !== clipId) : [...prev, clipId],
+    );
+  };
+
+  const executeRenderAll = () => {
+    if (renderableCount === 0) return;
+    setFeedbackNotice(null);
+    bulkMutation.mutate(
+      { ids: renderableIds, action: "render" },
+      {
+        onSuccess: (res) => {
+          setConfirmHeavyBatch(false);
+          setSelectedIds([]);
+          setFeedbackNotice(`${res.ok.length} klip dimasukkan ke antrean render.`);
+        },
+      },
+    );
+  };
+
+  const handleRenderAllClick = () => {
+    if (renderableCount === 0) return;
+    if (renderableCount > HEAVY_BATCH_THRESHOLD) {
+      setConfirmHeavyBatch(true);
+      return;
+    }
+    executeRenderAll();
+  };
+
+  const handleToggleQueuePause = () => {
+    setFeedbackNotice(null);
+    if (isPaused) {
+      resumeQueueMutation.mutate(undefined, {
+        onSuccess: () => {
+          setFeedbackNotice("Antrean render dilanjutkan.");
+        },
+      });
+    } else {
+      pauseQueueMutation.mutate(undefined, {
+        onSuccess: () => {
+          setFeedbackNotice("Antrean render dijeda sementara.");
+        },
+      });
+    }
+  };
+
+  const handleRenderSingle = (clipId: string) => {
+    setFeedbackNotice(null);
+    renderClipMutation.mutate(clipId, {
+      onSuccess: () => {
+        setFeedbackNotice("Klip dimasukkan ke antrean render.");
+      },
+    });
+  };
+
+  const handleRejectSingle = (clipId: string) => {
+    setFeedbackNotice(null);
+    rejectClipMutation.mutate(clipId, {
+      onSuccess: () => {
+        setSelectedIds((prev) => prev.filter((id) => id !== clipId));
+        setFeedbackNotice("Klip dipindahkan ke arsip ditolak.");
+      },
+    });
+  };
+
+  const queueSummarySentence = isPaused
+    ? "Antrean render dijeda."
+    : renderQueue && (renderQueue.queued_count > 0 || renderQueue.running_count > 0)
+      ? `${renderQueue.queued_count + renderQueue.running_count} klip sedang diproses atau mengantre.`
+      : "Antrean render aktif.";
+
+  return (
+    <AppShell
+      summary="Klip yang sudah disetujui dan siap masuk proses render lokal FFmpeg."
+    >
+      <header className="section-head">
+        <div>
+          <h1>Siap render</h1>
+          <p className="section-deck">
+            {clipsQuery.isLoading
+              ? "Memuat daftar klip siap render."
+              : `${total} klip siap dirender. ${queueSummarySentence}`}
+          </p>
+        </div>
+
+        <div className="ready-toolbar">
+          <button
+            type="button"
+            className="btn-outline"
+            disabled={queueTogglePending}
+            onClick={handleToggleQueuePause}
+          >
+            {isPaused ? "Lanjutkan antrean" : "Jeda antrean"}
+          </button>
+
+          <button
+            type="button"
+            className="btn-signal"
+            disabled={renderableCount === 0 || anyMutationPending}
+            onClick={handleRenderAllClick}
+          >
+            {`Render semua (${renderableCount} klip · perkiraan ${totalEstimateLabel})`}
+          </button>
+        </div>
+      </header>
+
+      {confirmHeavyBatch ? (
+        <ConfirmBar
+          title="PENGAMAN BEBAN ANTREAN RENDER"
+          ariaLabel="Konfirmasi render massal"
+          message={`Anda akan memasukkan ${renderableCount} klip ke antrean render (perkiraan ${totalEstimateLabel}). Proses render di latar belakang akan memakai CPU secara intensif. Lanjutkan?`}
+          confirmLabel="Ya, lanjutkan render"
+          cancelLabel="Batal"
+          pending={bulkMutation.isPending}
+          onConfirm={executeRenderAll}
+          onCancel={() => setConfirmHeavyBatch(false)}
+        />
+      ) : null}
+
+      {activeError ? (
+        <StatusNotice role="alert" title="GAGAL MEMPROSES ANTREAN RENDER" message={activeError} />
+      ) : null}
+
+      {feedbackNotice ? (
+        <StatusNotice role="status" title="PEMBARUAN ANTREAN RENDER" message={feedbackNotice} />
+      ) : null}
+
+      {clipsQuery.isLoading ? (
+        <p className="standfirst">Memuat daftar siap render...</p>
+      ) : items.length === 0 ? (
+        <StatusNotice
+          role="status"
+          title="BELUM ADA KLIP SIAP RENDER"
+          message="Belum ada klip yang disetujui untuk dirender. Tinjau usulan klip terlebih dahulu."
+        />
+      ) : (
+        <div className="clip-list">
+          {items.map((clip) => {
+            const isQueuedOrRunning = Boolean(clip.active_render_job);
+            const statusLabel = getClipRenderStatusLabel(clip, renderQueue);
+
+            return (
+              <ClipEntry
+                key={clip.id}
+                variant="compact"
+                clip={clip}
+                selected={selectedIds.includes(clip.id)}
+                onToggleSelect={handleToggleSelect}
+                platformLimits={platformLimitsQuery.data}
+                metaExtra={<span className="caps">{statusLabel}</span>}
+                actions={
+                  <>
+                    <button
+                      type="button"
+                      className="link-act"
+                      disabled={isQueuedOrRunning || anyMutationPending}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRenderSingle(clip.id);
+                      }}
+                    >
+                      {`Render klip ini (${singleEstimateLabel})`}
+                    </button>
+                    <button
+                      type="button"
+                      className="link-act is-sub"
+                      disabled={anyMutationPending}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRejectSingle(clip.id);
+                      }}
+                    >
+                      Tolak
+                    </button>
+                  </>
+                }
+              />
+            );
+          })}
+        </div>
+      )}
+
+      {total > PAGE_SIZE ? (
+        <footer className="review-footer">
+          <div className="pagination-bar">
+            <button
+              type="button"
+              className="link-act"
+              disabled={page <= 1 || clipsQuery.isFetching}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              Sebelumnya
+            </button>
+            <span className="tabular key-footnote">
+              {`Halaman ${page} dari ${totalPages}`}
+            </span>
+            <button
+              type="button"
+              className="link-act"
+              disabled={page >= totalPages || clipsQuery.isFetching}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            >
+              Berikutnya
+            </button>
+          </div>
+        </footer>
+      ) : null}
+    </AppShell>
+  );
+}

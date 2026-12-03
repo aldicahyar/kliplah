@@ -10,13 +10,28 @@ from pydantic import BaseModel
 from sqlalchemy import Engine
 
 from app.api.deps import dump, file_or_404, get_engine_dep, get_settings_dep
+from app.api.schemas import (
+    ERROR_RESPONSES,
+    ClipOut,
+    FacecamDetectOut,
+    JobOut,
+    MomentsImportOut,
+    MomentsPartOut,
+    ProbeOut,
+    ProjectCreatedOut,
+    ProjectDetailOut,
+    ProjectOut,
+    ProjectSummaryOut,
+    RerenderAllOut,
+    TranslationImportOut,
+)
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.fs import read_json
 from app.services import clips, moments, projects, translation
 from app.worker.process import transcript_dir
 
-router = APIRouter(prefix="/projects", tags=["projects"])
+router = APIRouter(prefix="/projects", tags=["projects"], responses=ERROR_RESPONSES)
 
 
 class ProjectOptions(BaseModel):
@@ -57,7 +72,7 @@ def _created(engine: Engine, project) -> dict:
     return {"project": dump(project), "job": dump(job)}
 
 
-@router.post("/probe")
+@router.post("/probe", response_model=ProbeOut)
 def probe_project(body: ProbeRequest, engine: Engine = Depends(get_engine_dep),
                   settings: Settings = Depends(get_settings_dep)) -> dict:
     return projects.probe(
@@ -73,7 +88,7 @@ def probe_project(body: ProbeRequest, engine: Engine = Depends(get_engine_dep),
     )
 
 
-@router.post("", status_code=201)
+@router.post("", status_code=201, response_model=ProjectCreatedOut)
 def create_project(body: ProjectCreate, engine: Engine = Depends(get_engine_dep),
                    settings: Settings = Depends(get_settings_dep)) -> dict:
     project = projects.create_project(engine, **body.model_dump(), settings=settings)
@@ -92,7 +107,7 @@ def _parse_ranges(raw: str | None) -> list | None:
     return value
 
 
-@router.post("/upload", status_code=201)
+@router.post("/upload", status_code=201, response_model=ProjectCreatedOut)
 def upload_project(file: UploadFile = File(...), content_type: str | None = Form(None),
                    ranges: str | None = Form(None), focus_prompt: str | None = Form(None),
                    source_language: str | None = Form(None), target_language: str = Form("id"),
@@ -119,12 +134,13 @@ def upload_project(file: UploadFile = File(...), content_type: str | None = Form
     return _created(engine, project)
 
 
-@router.get("")
+@router.get("", response_model=list[ProjectSummaryOut])
 def list_projects(engine: Engine = Depends(get_engine_dep)) -> list[dict]:
-    return [dump(p) for p in projects.list_projects(engine)]
+    items = projects.list_projects(engine)
+    return projects.enrich_project_summaries(engine, items)
 
 
-@router.get("/{project_id}")
+@router.get("/{project_id}", response_model=ProjectDetailOut)
 def get_project(project_id: str, engine: Engine = Depends(get_engine_dep),
                 settings: Settings = Depends(get_settings_dep)) -> dict:
     project, job = projects.get_project(engine, project_id)
@@ -136,12 +152,12 @@ def get_project(project_id: str, engine: Engine = Depends(get_engine_dep),
     return {"project": dump(project), "active_job": dump(job), "ranges": ranges}
 
 
-@router.patch("/{project_id}")
+@router.patch("/{project_id}", response_model=ProjectOut)
 def update_project(project_id: str, patch: dict[str, Any], engine: Engine = Depends(get_engine_dep)) -> dict:
     return dump(projects.update_project(engine, project_id, patch))
 
 
-@router.post("/{project_id}/retry")
+@router.post("/{project_id}/retry", response_model=ProjectCreatedOut)
 def retry_project(project_id: str, engine: Engine = Depends(get_engine_dep)) -> dict:
     return _created(engine, projects.retry_project(engine, project_id))
 
@@ -162,13 +178,13 @@ async def _read_utf8_body(request: Request) -> str:
 
 # ---------- Claude-manual moments ----------
 
-@router.get("/{project_id}/moments-export")
+@router.get("/{project_id}/moments-export", response_model=list[MomentsPartOut])
 def moments_export(project_id: str, engine: Engine = Depends(get_engine_dep),
                    settings: Settings = Depends(get_settings_dep)) -> list[dict]:
     return moments.export_parts(engine, project_id, settings=settings)
 
 
-@router.post("/{project_id}/moments-import")
+@router.post("/{project_id}/moments-import", response_model=MomentsImportOut)
 async def moments_import(project_id: str, request: Request, part: int = Query(1),
                          engine: Engine = Depends(get_engine_dep),
                          settings: Settings = Depends(get_settings_dep)) -> dict:
@@ -176,7 +192,7 @@ async def moments_import(project_id: str, request: Request, part: int = Query(1)
     return moments.import_part(engine, project_id, part, await _read_utf8_body(request), settings=settings)
 
 
-@router.post("/{project_id}/moments-finish")
+@router.post("/{project_id}/moments-finish", response_model=JobOut)
 def moments_finish(project_id: str, allow_missing: bool = Query(False), engine: Engine = Depends(get_engine_dep),
                    settings: Settings = Depends(get_settings_dep)) -> dict:
     return dump(moments.finish_moments(engine, project_id, allow_missing=allow_missing, settings=settings))
@@ -184,14 +200,14 @@ def moments_finish(project_id: str, allow_missing: bool = Query(False), engine: 
 
 # ---------- Claude-manual translation ----------
 
-@router.get("/{project_id}/translation-export")
+@router.get("/{project_id}/translation-export", response_model=list[MomentsPartOut])
 def translation_export(project_id: str, scope: Literal["clips", "all"] = Query("clips"),
                        engine: Engine = Depends(get_engine_dep),
                        settings: Settings = Depends(get_settings_dep)) -> list[dict]:
     return translation.export_translation(engine, project_id, scope=scope, settings=settings)
 
 
-@router.post("/{project_id}/translation-import")
+@router.post("/{project_id}/translation-import", response_model=TranslationImportOut)
 async def translation_import(project_id: str, request: Request, part: int = Query(1),
                              engine: Engine = Depends(get_engine_dep),
                              settings: Settings = Depends(get_settings_dep)) -> dict:
@@ -223,19 +239,19 @@ def transcript(project_id: str, engine: Engine = Depends(get_engine_dep),
 
 # ---------- clips of a project ----------
 
-@router.get("/{project_id}/clips")
+@router.get("/{project_id}/clips", response_model=list[ClipOut])
 def list_clips(project_id: str, include_rejected: bool = Query(False),
                engine: Engine = Depends(get_engine_dep)) -> list[dict]:
     return [dump(c) for c in clips.list_clips(engine, project_id, include_rejected=include_rejected)]
 
 
-@router.post("/{project_id}/clips", status_code=201)
+@router.post("/{project_id}/clips", status_code=201, response_model=ClipOut)
 def create_manual_clip(project_id: str, body: ManualClip, engine: Engine = Depends(get_engine_dep),
                        settings: Settings = Depends(get_settings_dep)) -> dict:
     return dump(clips.create_manual(engine, project_id, body.start, body.end, settings=settings))
 
 
-@router.post("/{project_id}/facecam/detect")
+@router.post("/{project_id}/facecam/detect", response_model=FacecamDetectOut)
 def detect_facecam_route(
     project_id: str,
     engine: Engine = Depends(get_engine_dep),
@@ -263,7 +279,7 @@ def detect_facecam_route(
     return {"facecam_box": box}
 
 
-@router.post("/{project_id}/rerender-all")
+@router.post("/{project_id}/rerender-all", response_model=RerenderAllOut)
 def rerender_all_route(project_id: str, engine: Engine = Depends(get_engine_dep)) -> dict:
     from sqlmodel import select
     from app.db.engine import session_scope

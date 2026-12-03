@@ -1,0 +1,50 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { ToastProvider } from "./components/Toast";
+import { ProjectsPage } from "./pages/ProjectsPage";
+import { ReadyRenderPage } from "./pages/ReadyRenderPage";
+import { RejectedPage } from "./pages/RejectedPage";
+import { RenderedPage } from "./pages/RenderedPage";
+import { ReviewQueuePage } from "./pages/ReviewQueuePage";
+import { SettingsPage } from "./pages/SettingsPage";
+
+export function createAppQueryClient() {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: 1,
+        refetchOnWindowFocus: false,
+      },
+    },
+  });
+}
+
+const defaultQueryClient = createAppQueryClient();
+
+export function AppRoutes() {
+  return (
+    <Routes>
+      <Route path="/" element={<ProjectsPage />} />
+      <Route path="/tinjau" element={<ReviewQueuePage />} />
+      <Route path="/siap-render" element={<ReadyRenderPage />} />
+      <Route path="/selesai" element={<RenderedPage />} />
+      <Route path="/ditolak" element={<RejectedPage />} />
+      <Route path="/pengaturan" element={<SettingsPage />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
+export function App() {
+  return (
+    <QueryClientProvider client={defaultQueryClient}>
+      <ToastProvider>
+        <BrowserRouter>
+          <AppRoutes />
+        </BrowserRouter>
+      </ToastProvider>
+    </QueryClientProvider>
+  );
+}
+
+export default App;

@@ -8,7 +8,7 @@ from app.core.errors import AppError
 from app.db.tables import AppSetting
 from app.domain.profiles import profile_for
 
-MOMENT_SOURCES = ("claude_manual", "ollama")
+MOMENT_SOURCES = ("claude_manual", "ollama", "api")
 COOKIE_BROWSERS = ("", "chrome", "edge", "firefox", "brave", "opera", "vivaldi")
 
 
@@ -62,3 +62,162 @@ def put_app_settings(session: Session, patch: dict[str, Any], *, settings: Setti
         session.add(row)
     session.commit()
     return get_app_settings(session, settings=settings)
+
+
+RENDER_PAUSED_KEY = "render_paused"
+
+
+def is_render_paused(session: Session) -> bool:
+    """Return whether the render queue is currently paused (default False)."""
+    row = session.get(AppSetting, RENDER_PAUSED_KEY, populate_existing=True)
+    if row is not None and isinstance(row.value, dict):
+        return bool(row.value.get("value", False))
+    return False
+
+
+def set_render_paused(session: Session, paused: bool) -> bool:
+    """Persist the render queue pause state in a dedicated AppSetting row."""
+    row = session.get(AppSetting, RENDER_PAUSED_KEY) or AppSetting(key=RENDER_PAUSED_KEY)
+    row.value = {"value": bool(paused)}
+    session.add(row)
+    session.commit()
+    return bool(paused)
+
+
+AI_ROUTING_KEY = "ai_routing"
+AI_ROUTING_TASKS = ("moments", "materials", "translate")
+VALID_AI_PROVIDERS = ("gemini", "groq", "openrouter", "paid", "ollama")
+
+
+def default_ai_routing() -> dict[str, Any]:
+    return {
+        "moments": ["gemini", "ollama"],
+        "materials": ["groq", "gemini", "ollama"],
+        "translate": ["groq", "gemini", "ollama"],
+        "paid_provider_enabled": False,
+    }
+
+
+def _validate_ai_chain(task: str, chain: Any) -> list[str]:
+    if not isinstance(chain, list) or not chain or not all(isinstance(p, str) for p in chain):
+        raise AppError("VALIDATION", f"Rantai provider '{task}' harus berupa daftar non-kosong.", status=422)
+    unknown = [p for p in chain if p not in VALID_AI_PROVIDERS]
+    if unknown:
+        raise AppError("VALIDATION", f"Provider tidak dikenal pada '{task}': {', '.join(unknown)}.", status=422)
+    if len(set(chain)) != len(chain):
+        raise AppError("VALIDATION", f"Rantai provider '{task}' tidak boleh mengandung duplikat.", status=422)
+    if task == "moments" and "groq" in chain:
+        raise AppError("VALIDATION", "Provider 'groq' dilarang untuk task 'moments' karena batas token gratis.", status=422)
+    if chain[-1] != "ollama":
+        raise AppError("VALIDATION", f"Rantai provider '{task}' harus diakhiri dengan 'ollama'.", status=422)
+    return list(chain)
+
+
+def get_ai_routing(session: Session) -> dict[str, Any]:
+    """Return the persisted AI provider routing configuration or defaults."""
+    out = default_ai_routing()
+    row = session.get(AppSetting, AI_ROUTING_KEY, populate_existing=True)
+    if row is not None and isinstance(row.value, dict):
+        saved = row.value.get("value")
+        if isinstance(saved, dict):
+            for task in AI_ROUTING_TASKS:
+                if isinstance(saved.get(task), list):
+                    out[task] = list(saved[task])
+            if isinstance(saved.get("paid_provider_enabled"), bool):
+                out["paid_provider_enabled"] = saved["paid_provider_enabled"]
+    return out
+
+
+def put_ai_routing(session: Session, payload: dict[str, Any]) -> dict[str, Any]:
+    """Validate and persist AI provider routing configuration."""
+    if not isinstance(payload, dict):
+        raise AppError("VALIDATION", "Konfigurasi routing AI harus berupa objek.", status=422)
+    allowed_keys = set(AI_ROUTING_TASKS) | {"paid_provider_enabled"}
+    unknown = sorted(set(payload) - allowed_keys)
+    if unknown:
+        raise AppError("VALIDATION", f"Field routing AI tidak dikenal: {', '.join(unknown)}.", status=422)
+
+    merged = get_ai_routing(session)
+    for task in AI_ROUTING_TASKS:
+        if task in payload:
+            merged[task] = _validate_ai_chain(task, payload[task])
+    if "paid_provider_enabled" in payload:
+        val = payload["paid_provider_enabled"]
+        if not isinstance(val, bool):
+            raise AppError("VALIDATION", "'paid_provider_enabled' harus bernilai boolean.", status=422)
+        merged["paid_provider_enabled"] = val
+
+    row = session.get(AppSetting, AI_ROUTING_KEY) or AppSetting(key=AI_ROUTING_KEY)
+    row.value = {"value": merged}
+    session.add(row)
+    session.commit()
+    return get_ai_routing(session)
+
+
+PLATFORM_LIMITS_KEY = "platform_duration_limits"
+PLATFORM_KEYS = ("tiktok", "reels", "shorts")
+
+
+def default_platform_duration_limits() -> dict[str, dict[str, Any]]:
+    return {
+        "tiktok": {"max_sec": 60, "estimated": True, "note": "perkiraan, cek ulang"},
+        "reels": {"max_sec": 90, "estimated": True, "note": "perkiraan, cek ulang"},
+        "shorts": {"max_sec": 60, "estimated": True, "note": "perkiraan, cek ulang"},
+    }
+
+
+def _normalize_limit_entry(platform: str, raw: Any, *, default_estimated: bool = False) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise AppError("VALIDATION", f"Batas durasi '{platform}' harus berupa objek.", status=422)
+    max_sec = raw.get("max_sec")
+    if not isinstance(max_sec, int) or isinstance(max_sec, bool) or max_sec < 1:
+        raise AppError("VALIDATION", f"max_sec untuk '{platform}' harus bilangan bulat minimal 1.", status=422)
+    estimated = raw.get("estimated", default_estimated)
+    if not isinstance(estimated, bool):
+        raise AppError("VALIDATION", f"estimated untuk '{platform}' harus bernilai boolean.", status=422)
+    note = raw.get("note", "")
+    if note is None:
+        note = ""
+    if not isinstance(note, str):
+        raise AppError("VALIDATION", f"note untuk '{platform}' harus berupa string.", status=422)
+    return {"max_sec": max_sec, "estimated": estimated, "note": note}
+
+
+def get_platform_duration_limits(session: Session) -> dict[str, dict[str, Any]]:
+    """Return normalized platform duration limits for tiktok, reels, and shorts."""
+    out = default_platform_duration_limits()
+    row = session.get(AppSetting, PLATFORM_LIMITS_KEY, populate_existing=True)
+    if row is not None and isinstance(row.value, dict):
+        saved = row.value.get("value")
+        if isinstance(saved, dict):
+            for platform in PLATFORM_KEYS:
+                if platform in saved:
+                    try:
+                        out[platform] = _normalize_limit_entry(
+                            platform,
+                            saved[platform],
+                            default_estimated=out[platform]["estimated"],
+                        )
+                    except AppError:
+                        pass
+    return out
+
+
+def put_platform_duration_limits(session: Session, payload: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Validate and persist platform duration limits under 'platform_duration_limits'."""
+    if not isinstance(payload, dict):
+        raise AppError("VALIDATION", "Payload batas durasi platform harus berupa objek.", status=422)
+    unknown = sorted(set(payload) - set(PLATFORM_KEYS))
+    if unknown:
+        raise AppError("VALIDATION", f"Platform tidak dikenal: {', '.join(unknown)}.", status=422)
+
+    merged = get_platform_duration_limits(session)
+    for platform in PLATFORM_KEYS:
+        if platform in payload:
+            merged[platform] = _normalize_limit_entry(platform, payload[platform], default_estimated=False)
+
+    row = session.get(AppSetting, PLATFORM_LIMITS_KEY) or AppSetting(key=PLATFORM_LIMITS_KEY)
+    row.value = {"value": merged}
+    session.add(row)
+    session.commit()
+    return get_platform_duration_limits(session)

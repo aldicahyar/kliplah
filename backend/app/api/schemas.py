@@ -1,0 +1,426 @@
+"""Pydantic response schemas for OpenAPI generation and route type safety."""
+from datetime import datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
+
+
+class ErrorDetailOut(BaseModel):
+    code: str
+    message: str
+
+
+class ErrorEnvelopeOut(BaseModel):
+    error: ErrorDetailOut
+
+
+ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
+    400: {"model": ErrorEnvelopeOut},
+    404: {"model": ErrorEnvelopeOut},
+    409: {"model": ErrorEnvelopeOut},
+    422: {"model": ErrorEnvelopeOut},
+    500: {"model": ErrorEnvelopeOut},
+}
+
+
+class JobOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    type: str
+    project_id: str | None
+    clip_id: str | None
+    status: str
+    stage: str | None
+    progress: float
+    attempts: int
+    resume_cursor: dict[str, Any] | None
+    error_code: str | None
+    error_message: str | None
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+
+
+class ProjectErrorOut(BaseModel):
+    code: str
+    message: str
+
+
+class ClipCountsOut(BaseModel):
+    proposed: int
+    ready: int
+    approved: int
+    rendering: int
+    rendered: int
+    render_failed: int
+    rejected: int
+
+
+class ProjectOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    source_type: str
+    youtube_url: str | None
+    video_id: str | None
+    original_filename: str | None
+    title: str | None
+    channel: str | None
+    duration_sec: float | None
+    has_heatmap: bool
+    content_type: str
+    ranges: list[list[float]] | None
+    focus_prompt: str | None
+    source_language: str | None
+    target_language: str
+    transcript_source: str
+    moment_source: str
+    max_clips: int
+    min_clip_sec: int
+    max_clip_sec: int
+    style: dict[str, Any]
+    style_template_id: str | None
+    facecam_box: dict[str, float] | None
+    signals_available: dict[str, Any]
+    status: str
+    last_completed_stage: str | None
+    whisper_model: str
+    keep_source: bool
+    source_deleted_at: datetime | None
+    last_activity_at: datetime
+    first_opened_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ProjectSummaryOut(ProjectOut):
+    active_job: JobOut | None
+    last_error: ProjectErrorOut | None
+    clip_counts: ClipCountsOut
+
+
+class ProjectCreatedOut(BaseModel):
+    project: ProjectOut
+    job: JobOut
+
+
+class ProjectRangeOut(BaseModel):
+    index: int
+    start: float
+    end: float
+
+
+class ProjectDetailOut(BaseModel):
+    project: ProjectOut
+    active_job: JobOut | None
+    ranges: list[ProjectRangeOut]
+
+
+class ProbeSubtitlePlanOut(BaseModel):
+    source: str
+    language: str | None
+    needs_translation: bool | None
+
+
+class ProbeEstimateOut(BaseModel):
+    process_minutes: int
+    breakdown: dict[str, int]
+    disk_gb: float
+
+
+class ProbeOut(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    title: str
+    channel: str | None
+    duration: float
+    chapters: list[dict[str, Any]]
+    has_heatmap: bool
+    subtitles: dict[str, list[str]]
+    has_live_chat: bool
+    transcript_source_auto: str
+    source_language_hint: str | None
+    subtitle_plan: ProbeSubtitlePlanOut
+    translation_engine: str
+    estimate: ProbeEstimateOut
+    warnings: list[str]
+
+
+class MomentsPartOut(BaseModel):
+    part: int
+    of: int
+    filename: str
+    text: str
+
+
+class MomentsImportOut(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    imported: list[int]
+    missing: list[int]
+
+
+class TranslationImportOut(BaseModel):
+    merged: int
+    refreshed: list[str]
+    skipped: list[str]
+
+
+class ClipOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    project_id: str | None
+    kind: str
+    origin: str
+    rank: int
+    score: int
+    llm_score: int | None
+    heatmap_bonus: int
+    signal_bonus: int
+    category: str
+    reason: str
+    pieces: list[dict[str, Any]]
+    layout_segments: list[dict[str, Any]]
+    style_override: dict[str, Any]
+    style: dict[str, Any] | None
+    overlays: list[dict[str, Any]]
+    hook_text: str
+    hook_options: list[str]
+    subtitles: list[dict[str, Any]]
+    captions: dict[str, Any]
+    platform_uploads: dict[str, Any] = Field(default_factory=dict)
+    status: str
+    needs_rerender: bool
+    output_path: str | None
+    generated_by_model: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ClipWithStyleOut(ClipOut):
+    effective_style: dict[str, Any]
+
+
+class BulkActionOut(BaseModel):
+    ok: list[str]
+    errors: dict[str, str]
+
+
+class StyleTemplateOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    name: str
+    is_default: bool
+    style: dict[str, Any]
+    created_at: datetime
+    updated_at: datetime
+
+
+class HealthOut(BaseModel):
+    ffmpeg: bool
+    ffmpeg_has_libass: bool
+    ollama: bool
+    ollama_model: bool
+    whisper_model_cached: bool
+    disk_free_gb: float
+    data_dir: str
+    db: bool
+
+
+class StyleSchemaOut(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    schema_doc: dict[str, Any] = Field(alias="schema")
+    default: dict[str, Any]
+
+
+class ProfileItemOut(BaseModel):
+    key: str
+    label: str
+    min_sec: int
+    max_sec: int
+    default_layouts: list[str]
+    criteria: list[str]
+    signals: list[str]
+
+
+class LanguageItemOut(BaseModel):
+    code: str
+    name_id: str
+    name_en: str
+    whisper: bool
+
+
+class LanguagesOut(BaseModel):
+    languages: list[LanguageItemOut]
+    low_confidence_prob: float
+
+
+class SettingsOut(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    moment_source: str
+    max_clips: int
+    content_type: str
+    cookies_browser: str
+    encode_threads: int
+    range_max_height: int
+
+
+class FontItemOut(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    family: str
+    ass_family: str
+    bold: bool
+    file: str
+    license: str
+    scripts: list[str]
+    fallback: bool
+    file_url: str
+
+
+class FontsOut(BaseModel):
+    fonts: list[FontItemOut]
+
+
+class EmojiItemOut(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    emoji: str
+    codepoints: str
+    file: str
+    file_url: str
+
+
+class EmojiListOut(BaseModel):
+    emoji: list[EmojiItemOut]
+
+
+class FacecamDetectOut(BaseModel):
+    facecam_box: dict[str, float] | None
+
+
+class RerenderAllOut(BaseModel):
+    queued: list[str]
+
+
+class PlatformUploadStateOut(BaseModel):
+    uploaded: bool
+    uploaded_at: str | None = None
+
+
+class PlatformUploadsOut(BaseModel):
+    tiktok: PlatformUploadStateOut
+    reels: PlatformUploadStateOut
+    shorts: PlatformUploadStateOut
+
+
+class ActiveRenderJobOut(BaseModel):
+    id: str
+    status: str
+    progress: float
+    error_code: str | None = None
+    error_message: str | None = None
+
+
+class ClipCrossItemOut(ClipOut):
+    duration_sec: float
+    project_title: str | None = None
+    project_content_type: str | None = None
+    platform_uploads: PlatformUploadsOut
+    active_render_job: ActiveRenderJobOut | None = None
+
+
+class ClipCrossListOut(BaseModel):
+    items: list[ClipCrossItemOut]
+    total: int
+    page: int
+    page_size: int
+    status_counts: ClipCountsOut
+
+
+class BulkClipsIn(BaseModel):
+    ids: list[str]
+    action: Literal["ready", "approve", "reject", "restore", "render"]
+
+
+class PlatformUploadPatchIn(BaseModel):
+    platform: Literal["tiktok", "reels", "shorts"]
+    uploaded: bool
+    uploaded_at: str | None = None
+
+
+class RejectBelowIn(BaseModel):
+    min_score: int = Field(ge=0, le=100)
+    project_id: str | None = None
+
+
+class RejectBelowOut(BaseModel):
+    rejected_count: int
+
+
+class RenderQueueStatusOut(BaseModel):
+    paused: bool
+    queued_count: int
+    running_count: int
+    ready_count: int
+    running_clip_id: str | None = None
+    avg_render_sec: float | None = None
+    sample_count: int
+    fallback_min_sec: int = 14
+    fallback_max_sec: int = 70
+
+
+class AiProviderStatusOut(BaseModel):
+    id: Literal["gemini", "groq", "openrouter", "paid", "ollama"]
+    label: str
+    configured: bool
+    model: str
+    free_tier_note: str
+
+
+class AiRoutingOut(BaseModel):
+    moments: list[str]
+    materials: list[str]
+    translate: list[str]
+
+
+class AiProvidersOut(BaseModel):
+    providers: list[AiProviderStatusOut]
+    routing: AiRoutingOut
+    paid_provider_enabled: bool
+
+
+class AiRoutingIn(BaseModel):
+    moments: list[str] | None = None
+    materials: list[str] | None = None
+    translate: list[str] | None = None
+    paid_provider_enabled: bool | None = None
+
+
+class PlatformLimitEntryOut(BaseModel):
+    max_sec: int
+    estimated: bool
+    note: str
+
+
+class PlatformLimitEntryIn(BaseModel):
+    max_sec: StrictInt = Field(ge=1)
+    estimated: bool = False
+    note: str = ""
+
+
+class PlatformLimitsOut(BaseModel):
+    tiktok: PlatformLimitEntryOut
+    reels: PlatformLimitEntryOut
+    shorts: PlatformLimitEntryOut
+
+
+class PlatformLimitsIn(BaseModel):
+    tiktok: PlatformLimitEntryIn | None = None
+    reels: PlatformLimitEntryIn | None = None
+    shorts: PlatformLimitEntryIn | None = None

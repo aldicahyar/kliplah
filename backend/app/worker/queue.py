@@ -50,14 +50,17 @@ def _is_due(job: Job, current: datetime) -> bool:
     return not raw or datetime.fromisoformat(raw) <= current
 
 
-def claim_next(session: Session, project_id: str | None = None) -> Job | None:
+def claim_next(session: Session, project_id: str | None = None, *, allow_render: bool = True) -> Job | None:
     """Atomically claim the next runnable job: render first, then oldest created_at.
 
     `project_id` limits the claim to that project's jobs (the synchronous CLI), keeping the same order.
+    When `allow_render` is False, queued render jobs are skipped while non-render jobs still run.
     """
     query = select(Job).where(Job.status == "queued")
     if project_id is not None:
         query = query.where(Job.project_id == project_id)
+    if not allow_render:
+        query = query.where(Job.type != "render")
     candidates = session.exec(
         query
         .order_by(case((Job.type == "render", 0), else_=1), Job.created_at)
@@ -79,8 +82,10 @@ def claim_next(session: Session, project_id: str | None = None) -> Job | None:
     return None
 
 
-def has_queued_render(session: Session) -> bool:
-    """True if a queued render job is claimable now (backed-off renders are ignored)."""
+def has_queued_render(session: Session, *, allow_render: bool = True) -> bool:
+    """True if a queued render job is claimable now (backed-off renders and paused queues are ignored)."""
+    if not allow_render:
+        return False
     renders = session.exec(
         select(Job).where(Job.status == "queued", Job.type == "render")
         .execution_options(populate_existing=True)

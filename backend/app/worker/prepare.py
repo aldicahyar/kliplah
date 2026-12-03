@@ -33,9 +33,10 @@ from app.pipeline.signals import load_signals
 from app.pipeline.snap import neighbor_bounds, snap_edges
 from app.pipeline.subtitle_lines import clip_subtitle_lines, resolve_subtitle_source
 from app.pipeline.subtitles import EPS
-from app.providers.llm import LLMUnavailable
+from app.pipeline.translate import translate_sentences
+from app.providers.llm import LLMClient, LLMUnavailable
 from app.services.translation import needs_translation
-from app.worker.process import Pick, default_translate, transcript_dir
+from app.worker.process import Pick, _build_task_llm, _effective_model, default_translate, transcript_dir
 
 log = logging.getLogger(__name__)
 
@@ -123,6 +124,9 @@ def _ensure_clip_translations(
     target_language: str,
     spans: list[tuple[float, float]],
     deps: PrepareDeps,
+    *,
+    moment_source: str = "ollama",
+    engine: Engine | None = None,
 ) -> Translation | None:
     """Translate missing sentences overlapping `spans` and persist them; fall back gracefully on failure."""
     if not needs_translation(t.language, target_language):
@@ -132,11 +136,15 @@ def _ensure_clip_translations(
     missing = missing_sentences(t, tr, indices=needed)
     if not missing:
         return tr
-    translate_fn = default_translate if deps.translate is None else deps.translate
+    used_llm: LLMClient | None = None
     try:
-        translated, failed = _call_translate(
-            translate_fn, missing, t.language, target_language, tdir / "checkpoints", deps.settings
-        )
+        if deps.translate is None:
+            used_llm = _build_task_llm("translate", moment_source, deps.settings, engine=engine)
+            translated, failed = translate_sentences(missing, t.language, target_language, used_llm, tdir / "checkpoints")
+        else:
+            translated, failed = _call_translate(
+                deps.translate, missing, t.language, target_language, tdir / "checkpoints", deps.settings
+            )
     except LLMUnavailable as e:
         log.warning(
             "Ollama tidak tersedia saat menerjemahkan subtitle klip untuk project %s (%s); teks asli dipakai.",
@@ -144,7 +152,10 @@ def _ensure_clip_translations(
             e,
         )
         return tr
-    if merge_lines(tr, translated, valid={s.i for s in missing}) > 0:
+    changed = merge_lines(tr, translated, valid={s.i for s in missing})
+    if used_llm is not None and translated:
+        tr.model = _effective_model(used_llm)
+    if changed > 0 or (used_llm is not None and translated):
         save_translation(tdir, tr)
     if failed:
         log.warning(
@@ -168,6 +179,7 @@ def build_clips_from_picks(engine: Engine, project_id: str, picks: list[Pick], d
         tdir = transcript_dir(deps.settings, project)
         target_language = project.target_language
         project_source = project.transcript_source
+        moment_source = project.moment_source
         content_type = project.content_type
         project_style = dict(project.style or {})
         facecam_box = dict(project.facecam_box) if isinstance(project.facecam_box, dict) else project.facecam_box
@@ -228,7 +240,10 @@ def build_clips_from_picks(engine: Engine, project_id: str, picks: list[Pick], d
                           max_len=max_sec + SNAP_SLACK)
         prepared.append(((cand, mats), rf, s, e))
 
-    tr = _ensure_clip_translations(t, tdir, project_id, target_language, [(s, e) for _, _, s, e in prepared], deps)
+    tr = _ensure_clip_translations(
+        t, tdir, project_id, target_language, [(s, e) for _, _, s, e in prepared], deps,
+        moment_source=moment_source, engine=engine,
+    )
 
     clips: list[Clip] = []
     thumb_loc: dict[str, tuple[Path, float]] = {}
@@ -266,6 +281,7 @@ def build_clips_from_picks(engine: Engine, project_id: str, picks: list[Pick], d
             subtitles=clip_subtitle_lines(t, tr, s, e, max_words=words_per_line, source=sub_source),
             captions={"tiktok": mats.tiktok.model_dump(), "reels": mats.reels.model_dump(),
                       "shorts": mats.shorts.model_dump()},
+            generated_by_model=cand.generated_by_model,
             status="proposed"))
     clips.sort(key=lambda c: c.score, reverse=True)
     for rank, c in enumerate(clips, 1):

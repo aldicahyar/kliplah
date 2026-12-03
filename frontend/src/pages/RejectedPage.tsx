@@ -1,0 +1,200 @@
+import { useState } from "react";
+import { useBulkClips, useClips, useRestoreClip } from "../api/clips";
+import { useProjects } from "../api/projects";
+import { usePlatformLimits } from "../api/system";
+import { AppShell } from "../components/AppShell";
+import { ClipEntry } from "../components/ClipEntry";
+import { StatusNotice } from "../components/StatusNotice";
+
+const PAGE_SIZE = 20;
+
+/** Editorial Rejected Archive page (`/ditolak`) with strikethrough muted ink and restore actions. */
+export function RejectedPage() {
+  const [projectId, setProjectId] = useState<string>("");
+  const [page, setPage] = useState<number>(1);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
+
+  const projectsQuery = useProjects({ refetchInterval: false });
+  const platformLimitsQuery = usePlatformLimits();
+  const clipsQuery = useClips({
+    status: "rejected",
+    project_id: projectId || null,
+    sort: "created_desc",
+    page,
+    page_size: PAGE_SIZE,
+  });
+
+  const restoreMutation = useRestoreClip();
+  const bulkMutation = useBulkClips();
+
+  const items = clipsQuery.data?.items ?? [];
+  const total = clipsQuery.data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  const anyMutationPending = restoreMutation.isPending || bulkMutation.isPending;
+
+  const activeError =
+    clipsQuery.error?.message ||
+    restoreMutation.error?.message ||
+    bulkMutation.error?.message ||
+    null;
+
+  const handleToggleSelect = (clipId: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(clipId) ? prev.filter((id) => id !== clipId) : [...prev, clipId],
+    );
+  };
+
+  const handleRestoreSingle = (clipId: string) => {
+    setFeedbackNotice(null);
+    restoreMutation.mutate(clipId, {
+      onSuccess: () => {
+        setSelectedIds((prev) => prev.filter((id) => id !== clipId));
+        setFeedbackNotice("Klip dipulihkan ke antrean tinjau.");
+      },
+    });
+  };
+
+  const handleBulkRestore = () => {
+    if (selectedIds.length === 0) return;
+    setFeedbackNotice(null);
+    bulkMutation.mutate(
+      { ids: selectedIds, action: "restore" },
+      {
+        onSuccess: (res) => {
+          setSelectedIds([]);
+          setFeedbackNotice(`${res.ok.length} klip dipulihkan ke antrean tinjau.`);
+        },
+      },
+    );
+  };
+
+  const sidebarExtra = (
+    <div className="filter-rail">
+      <div className="rail-field">
+        <label htmlFor="filter-project" className="caps">
+          Project
+        </label>
+        <select
+          id="filter-project"
+          className="rail-select"
+          value={projectId}
+          onChange={(e) => {
+            setProjectId(e.target.value);
+            setPage(1);
+            setSelectedIds([]);
+          }}
+        >
+          <option value="">Semua project</option>
+          {(projectsQuery.data ?? []).map((proj) => (
+            <option key={proj.id} value={proj.id}>
+              {proj.title}
+            </option>
+          ))}
+        </select>
+      </div>
+    </div>
+  );
+
+  return (
+    <AppShell
+      summary="Arsip klip yang disingkirkan dari antrean tinjau dan dapat dipulihkan kapan saja."
+      sidebarExtra={sidebarExtra}
+    >
+      <header className="section-head">
+        <div>
+          <h1>Ditolak</h1>
+          <p className="section-deck">
+            {clipsQuery.isLoading
+              ? "Memuat arsip klip ditolak."
+              : `${total} klip berada di arsip ditolak.`}
+          </p>
+        </div>
+
+        <div className="review-toolbar">
+          <button
+            type="button"
+            className="btn-outline"
+            disabled={selectedIds.length === 0 || anyMutationPending}
+            onClick={handleBulkRestore}
+          >
+            Pulihkan terpilih ke antrean tinjau
+          </button>
+        </div>
+      </header>
+
+      {activeError ? (
+        <StatusNotice role="alert" title="GAGAL MEMUAT ARSIP DITOLAK" message={activeError} />
+      ) : null}
+
+      {feedbackNotice ? (
+        <StatusNotice role="status" title="PEMBARUAN ARSIP" message={feedbackNotice} />
+      ) : null}
+
+      {clipsQuery.isLoading ? (
+        <p className="standfirst">Memuat arsip klip ditolak...</p>
+      ) : items.length === 0 ? (
+        <StatusNotice
+          role="status"
+          title="ARSIP DITOLAK KOSONG"
+          message="Belum ada klip yang ditolak."
+        />
+      ) : (
+        <div className="clip-list">
+          {items.map((clip) => (
+            <ClipEntry
+              key={clip.id}
+              variant="compact"
+              rejected
+              clip={clip}
+              selected={selectedIds.includes(clip.id)}
+              onToggleSelect={handleToggleSelect}
+              platformLimits={platformLimitsQuery.data}
+              metaExtra={<span className="caps">DITOLAK</span>}
+              actions={
+                <button
+                  type="button"
+                  className="link-act"
+                  disabled={anyMutationPending}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleRestoreSingle(clip.id);
+                  }}
+                >
+                  Pulihkan ke antrean tinjau
+                </button>
+              }
+            />
+          ))}
+        </div>
+      )}
+
+      {total > PAGE_SIZE ? (
+        <footer className="review-footer">
+          <div className="pagination-bar">
+            <button
+              type="button"
+              className="link-act"
+              disabled={page <= 1 || clipsQuery.isFetching}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              Sebelumnya
+            </button>
+            <span className="tabular key-footnote">
+              {`Halaman ${page} dari ${totalPages}`}
+            </span>
+            <button
+              type="button"
+              className="link-act"
+              disabled={page >= totalPages || clipsQuery.isFetching}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            >
+              Berikutnya
+            </button>
+          </div>
+        </footer>
+      ) : null}
+    </AppShell>
+  );
+}

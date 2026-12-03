@@ -44,7 +44,7 @@ from app.pipeline.youtube_subs import (
     parse_json3,
     resolve_subtitle_plan,
 )
-from app.providers.llm import LLMUnavailable, OllamaClient
+from app.providers.llm import LLMClient, LLMUnavailable, OllamaClient
 from app.providers.transcriber import FasterWhisperTranscriber
 from app.services.settings_store import get_app_settings
 from app.worker import queue
@@ -137,6 +137,32 @@ def default_transcribe(wav: Path, duration: float, tdir: Path, whisper_model: st
     )
     return transcribe(wav, duration, tdir, transcriber, whisper_model, corrections,
                       on_progress=on_progress, language=language)
+
+
+def _effective_model(llm: LLMClient | None) -> str:
+    return str(
+        getattr(llm, "last_model", None)
+        or getattr(llm, "model_label", None)
+        or getattr(llm, "model", None)
+        or "llm"
+    )
+
+
+def _build_task_llm(
+    task: str,
+    moment_source: str,
+    settings: Settings,
+    engine: Engine | None = None,
+) -> LLMClient:
+    ollama = OllamaClient(settings.ollama_url, settings.ollama_model)
+    if moment_source != "api":
+        return ollama
+    from app.services.ai_providers import build_task_router
+    from app.services.settings_store import get_ai_routing
+
+    with session_scope(engine or get_engine(settings)) as s:
+        routing = get_ai_routing(s)
+    return build_task_router(task, settings, routing, ollama_client=ollama)
 
 
 def default_translate(
@@ -415,7 +441,7 @@ class _Run:
         )
 
     def stage_translate(self) -> None:
-        if self.project.moment_source != "ollama" or not self.needs_translation:
+        if self.project.moment_source not in ("ollama", "api") or not self.needs_translation:
             return
         source = self.transcript.language
         target = self.project.target_language
@@ -424,15 +450,27 @@ class _Run:
         if not missing:
             queue.set_progress(self.session, self.job_id, "translate", 1.0)
             return
+        used_llm: LLMClient | None = None
         try:
-            translated, failed = self.deps.translate(
-                missing,
-                source,
-                target,
-                self.tdir / "checkpoints",
-                self.settings,
-                lambda p: queue.set_progress(self.session, self.job_id, "translate", p),
-            )
+            if self.deps.translate is default_translate:
+                used_llm = _build_task_llm("translate", self.project.moment_source, self.settings, engine=self.engine)
+                translated, failed = translate_sentences(
+                    missing,
+                    source,
+                    target,
+                    used_llm,
+                    self.tdir / "checkpoints",
+                    on_progress=lambda p: queue.set_progress(self.session, self.job_id, "translate", p),
+                )
+            else:
+                translated, failed = self.deps.translate(
+                    missing,
+                    source,
+                    target,
+                    self.tdir / "checkpoints",
+                    self.settings,
+                    lambda p: queue.set_progress(self.session, self.job_id, "translate", p),
+                )
         except LLMUnavailable as e:
             raise AppError(
                 "OLLAMA_UNAVAILABLE",
@@ -440,6 +478,8 @@ class _Run:
                 retryable=True,
             ) from e
         merge_lines(tr, translated, valid={s.i for s in self.transcript.sentences})
+        if used_llm is not None and translated:
+            tr.model = _effective_model(used_llm)
         save_translation(self.tdir, tr)
         queue.set_progress(self.session, self.job_id, "translate", 1.0)
         if failed:
@@ -474,15 +514,28 @@ class _Run:
             if self.needs_translation
             else self.transcript
         )
-        extra = _accepted_kwargs(
-            self.deps.analyze,
-            signals=sigs,
-            content_type=p.content_type,
-            focus_prompt=p.focus_prompt,
-            source_map=smap,
-            translated=self.needs_translation,
-        )
-        picks = self.deps.analyze(t, self.meta, p.max_clips, min_sec, max_sec, ck, self.settings, **extra)
+        if self.deps.analyze is default_analyze:
+            moments_llm = _build_task_llm("moments", p.moment_source, self.settings, engine=self.engine)
+            materials_llm = (
+                _build_task_llm("materials", p.moment_source, self.settings, engine=self.engine)
+                if p.moment_source == "api"
+                else moments_llm
+            )
+            picks = analyze(
+                t, self.meta, moments_llm, p.max_clips, min_sec, max_sec, ck,
+                signals=sigs, content_type=p.content_type, focus_prompt=p.focus_prompt,
+                source_map=smap, translated=self.needs_translation, materials_llm=materials_llm,
+            )
+        else:
+            extra = _accepted_kwargs(
+                self.deps.analyze,
+                signals=sigs,
+                content_type=p.content_type,
+                focus_prompt=p.focus_prompt,
+                source_map=smap,
+                translated=self.needs_translation,
+            )
+            picks = self.deps.analyze(t, self.meta, p.max_clips, min_sec, max_sec, ck, self.settings, **extra)
         save_picks(self.dir / "picks.json", picks)
 
     def stage_prepare(self) -> None:
@@ -498,7 +551,7 @@ class _Run:
         for i in range(start, len(STAGES)):
             stage = STAGES[i]
             queue.set_progress(self.session, self.job_id, stage, 0.0)
-            if stage == "moments" and self.project.moment_source != "ollama":
+            if stage == "moments" and self.project.moment_source not in ("ollama", "api"):
                 if self.project.moment_source != "claude_manual":
                     raise AppError("VALIDATION", f"Sumber momen '{self.project.moment_source}' tidak dikenal.")
                 self.save_project(status="awaiting_moments")  # picks arrive via import (Task 7)
@@ -506,8 +559,13 @@ class _Run:
                 return "paused"
             getattr(self, f"stage_{stage}")()
             self.save_project(last_completed_stage=stage)
-            if i < len(STAGES) - 1 and queue.has_queued_render(self.session):
-                return "yield"
+            if i < len(STAGES) - 1:
+                from app.services import settings_store
+
+                if queue.has_queued_render(
+                    self.session, allow_render=not settings_store.is_render_paused(self.session)
+                ):
+                    return "yield"
         self.save_project(status="ready")
         queue.finish_job(self.session, self.job_id)
         return "done"

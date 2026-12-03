@@ -22,7 +22,7 @@ from app.worker.process import to_app_error
 
 log = logging.getLogger("kliplah.render")
 
-RENDERABLE = ("approved", "rendered", "render_failed")  # rendered = re-render, render_failed = manual retry
+RENDERABLE = ("ready", "approved", "rendered", "render_failed")  # rendered = re-render, render_failed = manual retry
 PROGRESS_STEP = 0.01
 
 Render = Callable[..., Path]
@@ -93,6 +93,9 @@ def run_render_job(
             return
 
         try:
+            if clip.status != "rendering":
+                job.resume_cursor = {**(job.resume_cursor or {}), "prev_clip_status": clip.status}
+                session.add(job)
             _set_clip(session, clip, status="rendering")
             queue.set_progress(session, job_id, "render", 0.0)
             style_base = deep_merge(default_style(), clip_base_style(session, clip) or {})
@@ -116,7 +119,13 @@ def run_render_job(
             log.exception("render job %s failed", job_id)
             session.rollback()
             queue.fail_job(session, job_id, to_app_error(e))
-            retrying = session.get(Job, job_id, populate_existing=True).status == "queued"
+            refreshed_job = session.get(Job, job_id, populate_existing=True)
+            retrying = refreshed_job.status == "queued"
             clip = session.get(Clip, clip.id, populate_existing=True)
+            if retrying:
+                prev = (refreshed_job.resume_cursor or {}).get("prev_clip_status")
+                target_status = prev if prev in RENDERABLE else "approved"
+            else:
+                target_status = "render_failed"
             # output_path is kept: a failed re-render leaves the previous final.mp4 valid in place
-            _set_clip(session, clip, status="approved" if retrying else "render_failed")
+            _set_clip(session, clip, status=target_status)

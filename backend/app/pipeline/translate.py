@@ -16,6 +16,7 @@ from app.providers.llm import LLMClient, LLMTimeout
 log = logging.getLogger(__name__)
 
 BATCH_SIZE = 40
+MAX_CAPPED_BATCH_CHARS = 6000
 MAX_EXPANSION = 4.0
 MAX_EXPANSION_PAD = 20
 _BRACKET_TAG_RE = re.compile(r"\[[^\]]*\]|\([^)]*\)|\{[^}]*\}")
@@ -172,6 +173,30 @@ def _ask_valid_batch(
     return None
 
 
+def _iter_batches(sentences: list[Sentence], llm: LLMClient) -> list[list[Sentence]]:
+    """Split sentences into batches respecting ``llm.max_batch_sentences`` and char budget when capped."""
+    max_batch = getattr(llm, "max_batch_sentences", None)
+    batch_size = min(BATCH_SIZE, max_batch or BATCH_SIZE)
+    if max_batch is None:
+        return [sentences[start : start + batch_size] for start in range(0, len(sentences), batch_size)]
+
+    batches: list[list[Sentence]] = []
+    current: list[Sentence] = []
+    current_chars = 0
+    for s in sentences:
+        s_len = len(s.text)
+        if current and (len(current) >= batch_size or current_chars + s_len > MAX_CAPPED_BATCH_CHARS):
+            batches.append(current)
+            current = [s]
+            current_chars = s_len
+        else:
+            current.append(s)
+            current_chars += s_len
+    if current:
+        batches.append(current)
+    return batches
+
+
 def translate_sentences(
     sentences: list[Sentence],
     source: str,
@@ -246,8 +271,8 @@ def translate_sentences(
 
     all_translations: dict[int, str] = {}
     all_failed: list[int] = []
-    for start in range(0, total, BATCH_SIZE):
-        ok, fail = run_batch(sentences[start : start + BATCH_SIZE])
+    for batch in _iter_batches(sentences, llm):
+        ok, fail = run_batch(batch)
         all_translations.update(ok)
         all_failed.extend(fail)
 

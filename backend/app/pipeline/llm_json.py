@@ -7,6 +7,7 @@ from app.core.models import CATEGORIES
 
 PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts"
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)
+_FENCE_BLOCK = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
 
 _CAPTION = {"type": "object", "properties": {"title": {"type": "string"}, "caption": {"type": "string"},
                                              "hashtags": {"type": "array", "items": {"type": "string"}}},
@@ -36,19 +37,32 @@ MATERIALS_SCHEMA = {
 
 
 def parse_llm_json(text: str) -> dict | None:
-    for attempt in (text, _FENCE.sub("", text.strip())):
+    if not isinstance(text, str):
+        return None
+    candidates = [text, _FENCE.sub("", text.strip())]
+    candidates.extend(m.group(1).strip() for m in _FENCE_BLOCK.finditer(text))
+    for attempt in candidates:
         try:
             v = json.loads(attempt)
             return v if isinstance(v, dict) else None
         except (json.JSONDecodeError, TypeError):
             pass
-    a, b = text.find("{"), text.rfind("}")
-    if a != -1 and b > a:
+    decoder = json.JSONDecoder()
+    a = text.find("{")
+    if a != -1:
         try:
-            v = json.loads(text[a: b + 1])
-            return v if isinstance(v, dict) else None
+            v, _ = decoder.raw_decode(text, a)
+            if isinstance(v, dict):
+                return v
         except json.JSONDecodeError:
-            return None
+            pass
+        b = text.rfind("}")
+        if b > a:
+            try:
+                v = json.loads(text[a: b + 1])
+                return v if isinstance(v, dict) else None
+            except json.JSONDecodeError:
+                return None
     return None
 
 

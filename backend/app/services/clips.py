@@ -9,7 +9,7 @@ from collections.abc import Callable
 from typing import Any
 
 from pydantic import BaseModel
-from sqlalchemy import Engine
+from sqlalchemy import Engine, update
 from sqlmodel import Session, select
 
 from app.core.config import Settings, get_settings
@@ -39,9 +39,25 @@ from app.worker.process import transcript_dir
 PATCHABLE = ("pieces", "layout_segments", "style_override", "overlays", "subtitles", "hook_text", "captions")
 RERENDER_FIELDS = ("pieces", "layout_segments", "style_override", "overlays", "subtitles", "hook_text")
 PLATFORMS = ("tiktok", "reels", "shorts")
+VALID_CLIP_STATUSES = ("proposed", "ready", "approved", "rejected", "rendering", "rendered", "render_failed")
+VALID_CLIP_SORTS = ("score_desc", "created_desc", "rank_asc")
+READYABLE = ("proposed", "ready")
 APPROVABLE = ("proposed", "rendered", "render_failed", "approved")
-RENDERABLE = ("approved", "rendered", "render_failed")
+RENDERABLE = ("ready", "approved", "rendered", "render_failed")
 _EPS = 0.0005
+
+
+def normalize_platform_uploads(raw: dict | None) -> dict[str, dict[str, str | bool | None]]:
+    """Return a complete per-platform upload status dict for tiktok, reels, and shorts."""
+    data = raw or {}
+    out: dict[str, dict[str, str | bool | None]] = {}
+    for p in PLATFORMS:
+        entry = data.get(p) if isinstance(data.get(p), dict) else {}
+        out[p] = {
+            "uploaded": bool(entry.get("uploaded", False)),
+            "uploaded_at": entry.get("uploaded_at"),
+        }
+    return out
 
 
 # ---------- reads ----------
@@ -58,6 +74,143 @@ def list_clips(engine: Engine, project_id: str, include_rejected: bool = False) 
 def get_clip(engine: Engine, clip_id: str) -> Clip:
     with session_scope(engine) as s:
         return fetch(s, Clip, clip_id, "Klip")
+
+
+def _clip_duration_sec(clip: Clip) -> float:
+    total = 0.0
+    for p in clip.pieces or []:
+        if isinstance(p, dict):
+            total += max(0.0, float(p.get("end", 0.0)) - float(p.get("start", 0.0)))
+    return round(max(0.0, total), 2)
+
+
+def _matches_upload_filter(uploads: dict[str, dict[str, str | bool | None]],
+                           platform: str | None, uploaded: bool | None) -> bool:
+    if uploaded is None:
+        return True
+    if platform:
+        return bool(uploads[platform]["uploaded"]) is uploaded
+    if uploaded:
+        return all(bool(uploads[p]["uploaded"]) for p in PLATFORMS)
+    return any(not bool(uploads[p]["uploaded"]) for p in PLATFORMS)
+
+
+def list_clips_cross(
+    engine: Engine,
+    *,
+    status: str | None = None,
+    project_id: str | None = None,
+    min_score: int | None = None,
+    platform: str | None = None,
+    uploaded: bool | None = None,
+    sort: str = "score_desc",
+    page: int = 1,
+    page_size: int = 25,
+) -> dict[str, Any]:
+    """List clips across projects with filtering, sorting, pagination, status counts, and metadata enrichment."""
+    statuses: list[str] = []
+    if status is not None and status.strip() != "":
+        statuses = [part.strip() for part in status.split(",") if part.strip()]
+        invalid = [part for part in statuses if part not in VALID_CLIP_STATUSES]
+        if not statuses or invalid:
+            raise err("VALIDATION", f"Status klip tidak valid: {', '.join(invalid) or status}.")
+    elif status is not None and status != "":
+        raise err("VALIDATION", "Parameter 'status' tidak boleh kosong.")
+
+    if min_score is not None and not 0 <= min_score <= 100:
+        raise err("VALIDATION", "Parameter 'min_score' harus antara 0 sampai 100.")
+    norm_platform = platform.strip() if isinstance(platform, str) and platform.strip() else None
+    if norm_platform is not None and norm_platform not in PLATFORMS:
+        raise err("VALIDATION", f"Platform harus salah satu dari: {', '.join(PLATFORMS)}.")
+    if sort not in VALID_CLIP_SORTS:
+        raise err("VALIDATION", f"Urutan harus salah satu dari: {', '.join(VALID_CLIP_SORTS)}.")
+    if page < 1:
+        raise err("VALIDATION", "Parameter 'page' minimal 1.")
+    if not 1 <= page_size <= 100:
+        raise err("VALIDATION", "Parameter 'page_size' harus antara 1 sampai 100.")
+
+    with session_scope(engine) as s:
+        counts_q = select(Clip.status)
+        if project_id:
+            counts_q = counts_q.where(Clip.project_id == project_id)
+        status_counts = {st: 0 for st in VALID_CLIP_STATUSES}
+        for st in s.exec(counts_q).all():
+            if st in status_counts:
+                status_counts[st] += 1
+
+        q = select(Clip)
+        if statuses:
+            q = q.where(Clip.status.in_(statuses))
+        if project_id:
+            q = q.where(Clip.project_id == project_id)
+        if min_score is not None:
+            q = q.where(Clip.score >= min_score)
+
+        if sort == "score_desc":
+            q = q.order_by(Clip.score.desc(), Clip.rank.asc(), Clip.created_at.desc())
+        elif sort == "created_desc":
+            q = q.order_by(Clip.created_at.desc(), Clip.rank.asc())
+        else:
+            q = q.order_by(Clip.rank.asc(), Clip.score.desc(), Clip.created_at.desc())
+
+        all_clips = list(s.exec(q).all())
+
+        filtered: list[tuple[Clip, dict[str, dict[str, str | bool | None]]]] = []
+        for clip in all_clips:
+            uploads = normalize_platform_uploads(clip.platform_uploads)
+            if _matches_upload_filter(uploads, norm_platform, uploaded):
+                filtered.append((clip, uploads))
+
+        total = len(filtered)
+        start_idx = (page - 1) * page_size
+        page_rows = filtered[start_idx:start_idx + page_size]
+
+        project_ids = {c.project_id for c, _ in page_rows if c.project_id}
+        projects_by_id: dict[str, Project] = {}
+        if project_ids:
+            for proj in s.exec(select(Project).where(Project.id.in_(project_ids))).all():
+                projects_by_id[proj.id] = proj
+
+        clip_ids = [c.id for c, _ in page_rows]
+        active_jobs_by_clip: dict[str, dict[str, Any]] = {}
+        if clip_ids:
+            active_jobs = s.exec(
+                select(Job)
+                .where(
+                    Job.clip_id.in_(clip_ids),
+                    Job.type == "render",
+                    Job.status.in_(queue.ACTIVE_STATUSES),
+                )
+                .order_by(Job.created_at.desc())
+            ).all()
+            for job in active_jobs:
+                if job.clip_id and job.clip_id not in active_jobs_by_clip:
+                    active_jobs_by_clip[job.clip_id] = {
+                        "id": job.id,
+                        "status": job.status,
+                        "progress": job.progress,
+                        "error_code": job.error_code,
+                        "error_message": job.error_message,
+                    }
+
+        items: list[dict[str, Any]] = []
+        for clip, uploads in page_rows:
+            proj = projects_by_id.get(clip.project_id) if clip.project_id else None
+            data = clip.model_dump(mode="json")
+            data["duration_sec"] = _clip_duration_sec(clip)
+            data["project_title"] = proj.title if proj else None
+            data["project_content_type"] = proj.content_type if proj else None
+            data["platform_uploads"] = uploads
+            data["active_render_job"] = active_jobs_by_clip.get(clip.id)
+            items.append(data)
+
+        return {
+            "items": items,
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "status_counts": status_counts,
+        }
 
 
 # ---------- transcript-based subtitles ----------
@@ -351,6 +504,14 @@ def _set_status(session: Session, clip: Clip, status: str) -> None:
     session.add(clip)
 
 
+def _ready(session: Session, clip: Clip) -> None:
+    if clip.status not in READYABLE:
+        raise err("INVALID_STATE", f"Klip berstatus '{clip.status}' tidak bisa ditandai siap.")
+    if clip.status == "ready":
+        return
+    _set_status(session, clip, "ready")
+
+
 def _approve(session: Session, clip: Clip) -> None:
     if clip.status not in APPROVABLE:
         raise err("INVALID_STATE", f"Klip berstatus '{clip.status}' tidak bisa disetujui.")
@@ -383,7 +544,7 @@ def _render(session: Session, clip: Clip) -> None:
 
 
 ACTIONS: dict[str, Callable[[Session, Clip], None]] = {
-    "approve": _approve, "reject": _reject, "restore": _restore, "render": _render}
+    "ready": _ready, "approve": _approve, "reject": _reject, "restore": _restore, "render": _render}
 
 
 def _act(engine: Engine, clip_id: str, action: Callable[[Session, Clip], None]) -> Clip:
@@ -391,6 +552,14 @@ def _act(engine: Engine, clip_id: str, action: Callable[[Session, Clip], None]) 
         clip = fetch(s, Clip, clip_id, "Klip")
         action(s, clip)
         return clip
+
+
+def ready(engine: Engine, clip_id: str) -> Clip:
+    return _act(engine, clip_id, _ready)
+
+
+def render(engine: Engine, clip_id: str) -> Clip:
+    return _act(engine, clip_id, _render)
 
 
 def approve(engine: Engine, clip_id: str) -> Clip:
@@ -403,6 +572,40 @@ def reject(engine: Engine, clip_id: str) -> Clip:
 
 def restore(engine: Engine, clip_id: str) -> Clip:
     return _act(engine, clip_id, _restore)
+
+
+def reject_below(engine: Engine, min_score: int, project_id: str | None = None) -> int:
+    """Reject all `proposed` clips with `score < min_score` (optionally scoped to `project_id`) in one transaction."""
+    with session_scope(engine) as s:
+        stmt = (
+            update(Clip)
+            .where(Clip.status == "proposed", Clip.score < min_score)
+            .values(status="rejected", updated_at=utcnow())
+            .execution_options(synchronize_session=False)
+        )
+        if project_id is not None:
+            stmt = stmt.where(Clip.project_id == project_id)
+        return s.exec(stmt).rowcount
+
+
+def update_platform_uploads(
+    engine: Engine, clip_id: str, platform: str, uploaded: bool, uploaded_at: str | None = None
+) -> Clip:
+    """Update upload status for a single platform without marking `needs_rerender`."""
+    if platform not in PLATFORMS:
+        raise err("VALIDATION", f"Platform harus salah satu dari: {', '.join(PLATFORMS)}.")
+    with session_scope(engine) as s:
+        clip = fetch(s, Clip, clip_id, "Klip")
+        uploads = normalize_platform_uploads(clip.platform_uploads)
+        resolved_at = uploaded_at if uploaded_at is not None else (utcnow().isoformat() if uploaded else None)
+        uploads[platform] = {
+            "uploaded": bool(uploaded),
+            "uploaded_at": resolved_at if uploaded else None,
+        }
+        clip.platform_uploads = uploads
+        clip.updated_at = utcnow()
+        s.add(clip)
+        return clip
 
 
 def bulk(engine: Engine, ids: list[str], action: str) -> dict:

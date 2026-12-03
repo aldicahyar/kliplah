@@ -73,6 +73,7 @@ class Candidate(BaseModel):
     signal_bonus: int = 0
     score: int = 0
     no_ai: bool = False
+    generated_by_model: str | None = None
 
 
 class PlatformCaption(BaseModel):

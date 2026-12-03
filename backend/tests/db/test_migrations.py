@@ -68,29 +68,84 @@ def _make_v1_db(data_dir) -> None:
         con.close()
 
 
+def _make_v2_db(data_dir) -> None:
+    _make_v1_db(data_dir)
+    con = sqlite3.connect(data_dir / DB_FILENAME)
+    try:
+        con.execute("ALTER TABLE clip ADD COLUMN signal_bonus INTEGER NOT NULL DEFAULT 0")
+        con.execute("UPDATE schema_version SET version = 2")
+        con.commit()
+    finally:
+        con.close()
+
+
+def _make_v3_db(data_dir) -> None:
+    _make_v2_db(data_dir)
+    con = sqlite3.connect(data_dir / DB_FILENAME)
+    try:
+        con.execute("ALTER TABLE clip ADD COLUMN platform_uploads TEXT NOT NULL DEFAULT '{}'")
+        con.execute("UPDATE schema_version SET version = 3")
+        con.commit()
+    finally:
+        con.close()
+
+
 def test_schema_version_constants():
-    assert SCHEMA_VERSION == 2
+    assert SCHEMA_VERSION == 4
     assert MIGRATIONS[2] == ["ALTER TABLE clip ADD COLUMN signal_bonus INTEGER NOT NULL DEFAULT 0"]
+    assert MIGRATIONS[3] == ["ALTER TABLE clip ADD COLUMN platform_uploads TEXT NOT NULL DEFAULT '{}'"]
+    assert MIGRATIONS[4] == ["ALTER TABLE clip ADD COLUMN generated_by_model TEXT"]
 
 
-def test_new_db_created_at_v2(tmp_path):
+def test_new_db_created_at_v4(tmp_path):
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [2]
-    assert "signal_bonus" in _clip_columns(engine)
+    assert _versions(engine) == [4]
+    cols = _clip_columns(engine)
+    assert "signal_bonus" in cols
+    assert "platform_uploads" in cols
+    assert "generated_by_model" in cols
 
 
-def test_v1_db_migrates_to_v2_keeping_rows(tmp_path):
+def test_v1_db_migrates_to_v4_keeping_rows(tmp_path):
     _make_v1_db(tmp_path)
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [2]
+    assert _versions(engine) == [4]
     with engine.connect() as conn:
-        row = conn.execute(text("SELECT id, score, heatmap_bonus, signal_bonus FROM clip")).one()
-    assert tuple(row) == ("c1", 80, 5, 0)
+        row = conn.execute(
+            text("SELECT id, score, heatmap_bonus, signal_bonus, platform_uploads, generated_by_model FROM clip")
+        ).one()
+    assert tuple(row) == ("c1", 80, 5, 0, "{}", None)
     with session_scope(engine) as s:
         clip = s.get(Clip, "c1")
-        assert (clip.score, clip.heatmap_bonus, clip.signal_bonus) == (80, 5, 0)
+        assert (clip.score, clip.heatmap_bonus, clip.signal_bonus, clip.platform_uploads, clip.generated_by_model) == (
+            80, 5, 0, {}, None
+        )
+
+
+def test_v2_db_migrates_to_v4_keeping_rows(tmp_path):
+    _make_v2_db(tmp_path)
+    engine = get_engine(Settings(data_dir=tmp_path))
+    init_db(engine)
+    assert _versions(engine) == [4]
+    with session_scope(engine) as s:
+        clip = s.get(Clip, "c1")
+        assert (clip.score, clip.heatmap_bonus, clip.signal_bonus, clip.platform_uploads, clip.generated_by_model) == (
+            80, 5, 0, {}, None
+        )
+
+
+def test_v3_db_migrates_to_v4_keeping_rows(tmp_path):
+    _make_v3_db(tmp_path)
+    engine = get_engine(Settings(data_dir=tmp_path))
+    init_db(engine)
+    assert _versions(engine) == [4]
+    with session_scope(engine) as s:
+        clip = s.get(Clip, "c1")
+        assert (clip.score, clip.heatmap_bonus, clip.signal_bonus, clip.platform_uploads, clip.generated_by_model) == (
+            80, 5, 0, {}, None
+        )
 
 
 def test_migration_is_idempotent(tmp_path):
@@ -98,8 +153,11 @@ def test_migration_is_idempotent(tmp_path):
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
     init_db(engine)
-    assert _versions(engine) == [2]
-    assert "signal_bonus" in _clip_columns(engine)
+    assert _versions(engine) == [4]
+    cols = _clip_columns(engine)
+    assert "signal_bonus" in cols
+    assert "platform_uploads" in cols
+    assert "generated_by_model" in cols
 
 
 def test_failed_migration_rolls_back_column_and_version(tmp_path, monkeypatch):
@@ -152,11 +210,13 @@ def test_concurrent_init_db_on_v1_both_succeed(tmp_path):
         t.join(timeout=30)
     try:
         assert errors == []
-        assert _versions(engines[0]) == [2]
+        assert _versions(engines[0]) == [4]
         cols = []
         with engines[0].connect() as conn:
             cols = [r[1] for r in conn.execute(text("PRAGMA table_info(clip)"))]
         assert cols.count("signal_bonus") == 1
+        assert cols.count("platform_uploads") == 1
+        assert cols.count("generated_by_model") == 1
     finally:
         for e in engines:
             e.dispose()

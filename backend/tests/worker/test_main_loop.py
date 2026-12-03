@@ -163,3 +163,21 @@ def test_recover_startup_counts_jobs_and_clips(engine, settings):
     assert _job(engine, jid).status == "queued"
     with Session(engine) as s:
         assert s.get(Clip, cid).status == "approved"
+
+
+def test_recover_startup_restores_prev_clip_status(engine, settings):
+    for prev_status in ("ready", "rendered"):
+        _, cid, jid = _setup(engine, settings, status=prev_status)
+        with Session(engine) as s:
+            job = s.get(Job, jid)
+            job.resume_cursor = {"prev_clip_status": prev_status}
+            clip = s.get(Clip, cid)
+            clip.status = "rendering"
+            s.add(job)
+            s.add(clip)
+            s.commit()
+            assert main.recover_startup(s) == (1, 1)
+        assert _job(engine, jid).status == "queued"
+        with Session(engine) as s:
+            assert s.get(Clip, cid).status == prev_status
+            queue.finish_job(s, jid)

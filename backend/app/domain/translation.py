@@ -14,6 +14,7 @@ class Translation(BaseModel):
 
     language: str
     source_language: str
+    model: str | None = None
     lines: dict[str, str] = {}
 
 

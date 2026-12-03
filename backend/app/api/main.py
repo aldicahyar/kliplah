@@ -19,7 +19,7 @@ from app.services.styles import ensure_default_template
 
 log = logging.getLogger(__name__)
 
-CORS_ORIGINS = ["http://localhost:5173"]
+CORS_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
 
 def _error(status: int, code: str, message: str) -> JSONResponse:

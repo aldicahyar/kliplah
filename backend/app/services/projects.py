@@ -6,7 +6,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Engine
+from sqlalchemy import Engine, func
 from sqlmodel import Session, col, select
 
 from app.core.config import Settings, get_settings
@@ -30,6 +30,15 @@ from app.services.settings_store import MOMENT_SOURCES, get_app_settings
 from app.worker import queue
 
 UPDATABLE = ("style", "facecam_box", "keep_source", "content_type")
+CLIP_COUNT_STATUSES = (
+    "proposed",
+    "ready",
+    "approved",
+    "rendering",
+    "rendered",
+    "render_failed",
+    "rejected",
+)
 # perkiraan dari uji nyata 2026-11-27 (i7-1355U, tanpa GPU)
 DOWNLOAD_SEC_PER_HOUR = 120.0
 ENCODE_FACTOR = 0.35
@@ -282,6 +291,81 @@ def create_project(engine: Engine, *, url: str | None = None, upload_path: Path 
 def list_projects(engine: Engine) -> list[Project]:
     with session_scope(engine) as s:
         return list(s.exec(select(Project).order_by(col(Project.created_at).desc())).all())
+
+
+def _active_jobs_by_project(session: Session, project_ids: list[str]) -> dict[str, Job]:
+    """Return one active job per project, preferring `running` over `queued`."""
+    rows = session.exec(
+        select(Job)
+        .where(col(Job.project_id).in_(project_ids), col(Job.status).in_(queue.ACTIVE_STATUSES))
+        .order_by(Job.created_at)
+    ).all()
+    grouped: dict[str, list[Job]] = {}
+    for job in rows:
+        if job.project_id is not None:
+            grouped.setdefault(job.project_id, []).append(job)
+    return {
+        pid: next((j for j in jobs if j.status == "running"), jobs[0])
+        for pid, jobs in grouped.items()
+    }
+
+
+def _last_errors_by_project(session: Session, failed_ids: list[str]) -> dict[str, dict[str, str]]:
+    """Return the latest failed `process` job error dict for each project in `failed_ids`."""
+    if not failed_ids:
+        return {}
+    rows = session.exec(
+        select(Job)
+        .where(
+            col(Job.project_id).in_(failed_ids),
+            Job.type == "process",
+            Job.status == "failed",
+        )
+        .order_by(func.coalesce(Job.finished_at, Job.created_at).desc(), col(Job.created_at).desc())
+    ).all()
+    errors: dict[str, dict[str, str]] = {}
+    for job in rows:
+        if job.project_id is not None and job.project_id not in errors:
+            errors[job.project_id] = {
+                "code": job.error_code or "UNKNOWN",
+                "message": job.error_message or "",
+            }
+    return errors
+
+
+def _clip_counts_by_project(session: Session, project_ids: list[str]) -> dict[str, dict[str, int]]:
+    """Return per-status clip counts initialized to 0 for all known statuses."""
+    counts = {pid: {st: 0 for st in CLIP_COUNT_STATUSES} for pid in project_ids}
+    rows = session.exec(
+        select(Clip.project_id, Clip.status, func.count())
+        .where(col(Clip.project_id).in_(project_ids))
+        .group_by(Clip.project_id, Clip.status)
+    ).all()
+    for pid, status, cnt in rows:
+        if pid in counts and status in counts[pid]:
+            counts[pid][status] = int(cnt)
+    return counts
+
+
+def enrich_project_summaries(engine: Engine, items: list[Project]) -> list[dict]:
+    """Attach batched `active_job`, `last_error`, and `clip_counts` to `Project` rows without N+1 queries."""
+    if not items:
+        return []
+    ids = [p.id for p in items]
+    failed_ids = [p.id for p in items if p.status == "failed"]
+    with session_scope(engine) as s:
+        active_jobs = _active_jobs_by_project(s, ids)
+        last_errors = _last_errors_by_project(s, failed_ids)
+        clip_counts = _clip_counts_by_project(s, ids)
+        return [
+            {
+                **p.model_dump(mode="json"),
+                "active_job": None if (job := active_jobs.get(p.id)) is None else job.model_dump(mode="json"),
+                "last_error": last_errors.get(p.id),
+                "clip_counts": clip_counts[p.id],
+            }
+            for p in items
+        ]
 
 
 def _active_job(session: Session, project_id: str) -> Job | None:

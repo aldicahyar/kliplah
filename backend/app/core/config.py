@@ -2,6 +2,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -29,6 +30,24 @@ class Settings(BaseSettings):
     default_moment_source: str = "claude_manual"
     api_host: str = "127.0.0.1"
     api_port: int = 8000
+
+    # Optional external AI providers (one key per provider in backend/.env only)
+    gemini_api_key: str | None = Field(default=None, repr=False)
+    gemini_model: str = "gemini-2.5-flash"
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
+
+    groq_api_key: str | None = Field(default=None, repr=False)
+    groq_model: str = "openai/gpt-oss-120b"
+    groq_base_url: str = "https://api.groq.com/openai/v1"
+
+    openrouter_api_key: str | None = Field(default=None, repr=False)
+    openrouter_model: str = "openrouter/free"
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+
+    paid_ai_base_url: str | None = None
+    paid_ai_api_key: str | None = Field(default=None, repr=False)
+    paid_ai_model: str | None = None
+    paid_ai_name: str = "Berbayar Opsional"
 
 
 @lru_cache

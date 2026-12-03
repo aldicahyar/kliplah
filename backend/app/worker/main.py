@@ -6,16 +6,17 @@ import logging
 import time
 from collections.abc import Callable
 
-from sqlalchemy import Engine, update
-from sqlmodel import Session
+from sqlalchemy import Engine
+from sqlmodel import Session, select
 
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.db.engine import get_engine, init_db
-from app.db.tables import Clip, utcnow
+from app.db.tables import Clip, Job, utcnow
+from app.services import settings_store
 from app.worker import queue
 from app.worker.process import ProcessDeps, run_process_job, to_app_error
-from app.worker.render_job import run_render_job
+from app.worker.render_job import RENDERABLE, run_render_job
 
 log = logging.getLogger("kliplah.worker")
 
@@ -41,7 +42,7 @@ def run_next(engine: Engine, settings: Settings, process_deps: ProcessDeps | Non
              project_id: str | None = None) -> bool:
     """Claim and run one job (of `project_id` only, when given); False when nothing was runnable."""
     with Session(engine) as s:
-        job = queue.claim_next(s, project_id)
+        job = queue.claim_next(s, project_id, allow_render=not settings_store.is_render_paused(s))
         if job is None:
             return False
         job_id, job_type, attempt = job.id, job.type, job.attempts
@@ -59,16 +60,25 @@ def run_next(engine: Engine, settings: Settings, process_deps: ProcessDeps | Non
 
 
 def recover_startup(session: Session) -> tuple[int, int]:
-    """Return jobs left `running` to `queued` and clips left `rendering` to `approved`: (jobs, clips).
+    """Return jobs left `running` to `queued` and clips left `rendering` to their prior status: (jobs, clips).
 
     Only safe when no worker is running: it cannot tell a crashed job from one another process is working on.
     """
     recovered = queue.recover_stale(session)
-    stuck = session.exec(update(Clip).where(Clip.status == "rendering")
-                         .values(status="approved", updated_at=utcnow())
-                         .execution_options(synchronize_session=False)).rowcount
+    stuck_clips = session.exec(select(Clip).where(Clip.status == "rendering")).all()
+    now_ts = utcnow()
+    for clip in stuck_clips:
+        latest_job = session.exec(
+            select(Job)
+            .where(Job.clip_id == clip.id, Job.type == "render")
+            .order_by(Job.created_at.desc())
+        ).first()
+        prev = (latest_job.resume_cursor or {}).get("prev_clip_status") if latest_job else None
+        clip.status = prev if prev in RENDERABLE else "approved"
+        clip.updated_at = now_ts
+        session.add(clip)
     session.commit()
-    return recovered, stuck
+    return recovered, len(stuck_clips)
 
 
 def worker_main(settings: Settings, *, once: bool = False, sleep: Callable[[float], None] = time.sleep,

@@ -1,0 +1,852 @@
+import { useEffect, useId, useMemo, useState, type DragEvent, type FormEvent } from "react";
+import { ApiError } from "../api/client";
+import {
+  useAiProviders,
+  usePauseRenderQueue,
+  usePlatformLimits,
+  useProfiles,
+  useRenderQueue,
+  useResumeRenderQueue,
+  useSystemSettings,
+  useUpdateAiProviders,
+  useUpdatePlatformLimits,
+  useUpdateSystemSettings,
+  type AiProvidersResponse,
+  type PlatformLimits,
+  type SystemSettings,
+} from "../api/system";
+import { AppShell } from "../components/AppShell";
+import { EditorialCheckbox } from "../components/EditorialCheckbox";
+import { EditorialDropdown } from "../components/EditorialDropdown";
+import { LiquidButton } from "../components/LiquidButton";
+import { StatusNotice } from "../components/StatusNotice";
+import { useToast } from "../components/Toast";
+
+type TaskKey = "moments" | "materials" | "translate";
+type PlatformKey = "tiktok" | "reels" | "shorts";
+
+interface SettingsDraft {
+  moment_source: string;
+  max_clips: string;
+  content_type: string;
+  cookies_browser: string;
+  encode_threads: string;
+  range_max_height: string;
+}
+
+interface RoutingDraft {
+  moments: string[];
+  materials: string[];
+  translate: string[];
+  paid_provider_enabled: boolean;
+}
+
+type PlatformLimitsDraft = {
+  [K in PlatformKey]: {
+    max_sec: string;
+    estimated: boolean;
+    note: string;
+  };
+};
+
+const MOMENT_SOURCE_OPTIONS = [
+  { value: "claude_manual", label: "Claude Manual (salin & tempel lokal)" },
+  { value: "ollama", label: "Ollama Lokal" },
+  { value: "api", label: "Rantai Penyedia AI (.env)" },
+] as const;
+
+const TASK_LABELS: Record<TaskKey, string> = {
+  moments: "Deteksi Momen",
+  materials: "Ringkasan & Materi",
+  translate: "Terjemahan Subtitel",
+};
+
+const PLATFORM_LABELS: Record<PlatformKey, string> = {
+  tiktok: "TikTok",
+  reels: "Instagram Reels",
+  shorts: "YouTube Shorts",
+};
+
+const PLATFORM_KEYS: PlatformKey[] = ["tiktok", "reels", "shorts"];
+const TASK_KEYS: TaskKey[] = ["moments", "materials", "translate"];
+
+function toSettingsDraft(data: SystemSettings): SettingsDraft {
+  return {
+    moment_source: data.moment_source ?? "claude_manual",
+    max_clips: String(Number.isFinite(data.max_clips) ? data.max_clips : 5),
+    content_type: data.content_type ?? "general",
+    cookies_browser: data.cookies_browser ?? "",
+    encode_threads: String(Number.isFinite(data.encode_threads) ? data.encode_threads : 4),
+    range_max_height: String(Number.isFinite(data.range_max_height) ? data.range_max_height : 720),
+  };
+}
+
+function toRoutingDraft(data: AiProvidersResponse): RoutingDraft {
+  return {
+    moments: data.routing.moments.filter((id) => id !== "groq"),
+    materials: [...data.routing.materials],
+    translate: [...data.routing.translate],
+    paid_provider_enabled: Boolean(data.paid_provider_enabled),
+  };
+}
+
+function toPlatformLimitsDraft(data: PlatformLimits): PlatformLimitsDraft {
+  return {
+    tiktok: {
+      max_sec: String(data.tiktok.max_sec),
+      estimated: data.tiktok.estimated,
+      note: data.tiktok.note,
+    },
+    reels: {
+      max_sec: String(data.reels.max_sec),
+      estimated: data.reels.estimated,
+      note: data.reels.note,
+    },
+    shorts: {
+      max_sec: String(data.shorts.max_sec),
+      estimated: data.shorts.estimated,
+      note: data.shorts.note,
+    },
+  };
+}
+
+function parsePositiveInt(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    return null;
+  }
+  const value = Number.parseInt(trimmed, 10);
+  return Number.isFinite(value) && value >= 1 ? value : null;
+}
+
+function moveRoutingItem(list: string[], index: number, delta: -1 | 1): string[] {
+  const targetIndex = index + delta;
+  if (index < 0 || index >= list.length || targetIndex < 0 || targetIndex >= list.length) {
+    return list;
+  }
+  if (list[index] === "ollama" || list[targetIndex] === "ollama") {
+    return list;
+  }
+  const next = [...list];
+  const current = next[index];
+  next[index] = next[targetIndex];
+  next[targetIndex] = current;
+  return next;
+}
+
+function reorderRoutingItem(list: string[], fromIndex: number, toIndex: number): string[] {
+  if (
+    fromIndex < 0 ||
+    fromIndex >= list.length ||
+    toIndex < 0 ||
+    toIndex >= list.length ||
+    fromIndex === toIndex
+  ) {
+    return list;
+  }
+  if (list[fromIndex] === "ollama" || list[toIndex] === "ollama") {
+    return list;
+  }
+  const next = [...list];
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, moved);
+  return next;
+}
+
+function arraysEqual(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((item, index) => item === b[index]);
+}
+
+function extractErrorMessage(err: unknown): string {
+  if (err instanceof ApiError && err.message.trim()) {
+    return err.message;
+  }
+  if (err instanceof Error && err.message.trim()) {
+    return err.message;
+  }
+  return "Gagal menyimpan pengaturan.";
+}
+
+/** Editorial Settings page (`/pengaturan`) for pipeline, AI provider routing, and platform duration limits. */
+export function SettingsPage() {
+  const formId = useId();
+  const { pushToast } = useToast();
+  const settingsQuery = useSystemSettings();
+  const aiProvidersQuery = useAiProviders();
+  const platformLimitsQuery = usePlatformLimits();
+  const profilesQuery = useProfiles();
+  const renderQueueQuery = useRenderQueue({ refetchInterval: 3000 });
+
+  const updateSettingsMutation = useUpdateSystemSettings();
+  const updateAiProvidersMutation = useUpdateAiProviders();
+  const updatePlatformLimitsMutation = useUpdatePlatformLimits();
+  const pauseQueueMutation = usePauseRenderQueue();
+  const resumeQueueMutation = useResumeRenderQueue();
+
+  const [settingsDraft, setSettingsDraft] = useState<SettingsDraft | null>(null);
+  const [routingDraft, setRoutingDraft] = useState<RoutingDraft | null>(null);
+  const [limitsDraft, setLimitsDraft] = useState<PlatformLimitsDraft | null>(null);
+
+  const [settingsDirty, setSettingsDirty] = useState(false);
+  const [routingDirty, setRoutingDirty] = useState(false);
+  const [limitsDirty, setLimitsDirty] = useState(false);
+
+  const [isSaving, setIsSaving] = useState(false);
+  const [dragState, setDragState] = useState<{ task: TaskKey; index: number } | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ task: TaskKey; index: number } | null>(null);
+
+  const notifySuccess = (message: string, title = "Pembaruan pengaturan") => {
+    pushToast({ title, message, tone: "success" });
+  };
+
+  const notifyError = (message: string, title = "Gagal menyimpan pengaturan") => {
+    pushToast({ title, message, tone: "error" });
+  };
+
+  useEffect(() => {
+    if (settingsQuery.data && !settingsDirty) {
+      setSettingsDraft(toSettingsDraft(settingsQuery.data));
+    }
+  }, [settingsQuery.data, settingsDirty]);
+
+  useEffect(() => {
+    if (aiProvidersQuery.data && !routingDirty) {
+      setRoutingDraft(toRoutingDraft(aiProvidersQuery.data));
+    }
+  }, [aiProvidersQuery.data, routingDirty]);
+
+  useEffect(() => {
+    if (platformLimitsQuery.data && !limitsDirty) {
+      setLimitsDraft(toPlatformLimitsDraft(platformLimitsQuery.data));
+    }
+  }, [platformLimitsQuery.data, limitsDirty]);
+
+  const providerLabelMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const provider of aiProvidersQuery.data?.providers ?? []) {
+      map.set(provider.id, provider.label);
+    }
+    return map;
+  }, [aiProvidersQuery.data]);
+
+  const contentTypeOptions = useMemo(() => {
+    const entries = Object.values(profilesQuery.data ?? {});
+    const options =
+      entries.length > 0
+        ? entries.map((profile) => ({
+            value: profile.key,
+            label: profile.label || profile.key,
+          }))
+        : [
+            { value: "general", label: "Umum" },
+            { value: "podcast", label: "Podcast" },
+            { value: "gaming", label: "Gaming" },
+            { value: "tutorial", label: "Tutorial" },
+          ];
+    if (
+      settingsDraft?.content_type &&
+      !options.some((opt) => opt.value === settingsDraft.content_type)
+    ) {
+      options.push({
+        value: settingsDraft.content_type,
+        label: settingsDraft.content_type,
+      });
+    }
+    return options;
+  }, [profilesQuery.data, settingsDraft?.content_type]);
+
+  const isLoadingInitial =
+    (settingsQuery.isLoading || aiProvidersQuery.isLoading || platformLimitsQuery.isLoading) &&
+    (!settingsDraft || !routingDraft || !limitsDraft);
+
+  const loadError =
+    settingsQuery.error || aiProvidersQuery.error || platformLimitsQuery.error || null;
+
+  const isQueuePaused = renderQueueQuery.data?.paused ?? false;
+  const isQueueMutating = pauseQueueMutation.isPending || resumeQueueMutation.isPending;
+
+  const handleToggleQueue = () => {
+    if (isQueuePaused) {
+      resumeQueueMutation.mutate(undefined, {
+        onSuccess: () => notifySuccess("Antrean render dilanjutkan."),
+        onError: (err) => notifyError(extractErrorMessage(err)),
+      });
+    } else {
+      pauseQueueMutation.mutate(undefined, {
+        onSuccess: () => notifySuccess("Antrean render dijeda sementara."),
+        onError: (err) => notifyError(extractErrorMessage(err)),
+      });
+    }
+  };
+
+  const handleMoveProvider = (task: TaskKey, index: number, delta: -1 | 1) => {
+    setRoutingDraft((prev) => {
+      if (!prev) return prev;
+      const updated = moveRoutingItem(prev[task], index, delta);
+      if (arraysEqual(updated, prev[task])) {
+        return prev;
+      }
+      setRoutingDirty(true);
+      return {
+        ...prev,
+        [task]: updated,
+      };
+    });
+  };
+
+  const handleReorderProvider = (task: TaskKey, fromIndex: number, toIndex: number) => {
+    setRoutingDraft((prev) => {
+      if (!prev) return prev;
+      const updated = reorderRoutingItem(prev[task], fromIndex, toIndex);
+      if (arraysEqual(updated, prev[task])) {
+        return prev;
+      }
+      setRoutingDirty(true);
+      return {
+        ...prev,
+        [task]: updated,
+      };
+    });
+  };
+
+  const handleSaveLimitsOnly = async () => {
+    if (!limitsDraft) return;
+    const parsedLimits = {} as Record<
+      PlatformKey,
+      { max_sec: number; estimated: boolean; note: string }
+    >;
+    for (const key of PLATFORM_KEYS) {
+      const parsedSec = parsePositiveInt(limitsDraft[key].max_sec);
+      if (parsedSec === null) {
+        notifyError(`Batas detik ${PLATFORM_LABELS[key]} harus minimal 1 detik.`);
+        return;
+      }
+      parsedLimits[key] = {
+        max_sec: parsedSec,
+        estimated: limitsDraft[key].estimated,
+        note: limitsDraft[key].note,
+      };
+    }
+
+    setIsSaving(true);
+    try {
+      const savedLimits = await updatePlatformLimitsMutation.mutateAsync({
+        tiktok: parsedLimits.tiktok,
+        reels: parsedLimits.reels,
+        shorts: parsedLimits.shorts,
+      });
+      setLimitsDraft(toPlatformLimitsDraft(savedLimits));
+      setLimitsDirty(false);
+      notifySuccess("Batas durasi platform tersimpan.");
+    } catch (err) {
+      notifyError(extractErrorMessage(err));
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!settingsDraft || !routingDraft || !limitsDraft) {
+      return;
+    }
+
+    const parsedMaxClips = parsePositiveInt(settingsDraft.max_clips);
+    const parsedEncodeThreads = parsePositiveInt(settingsDraft.encode_threads);
+    const parsedRangeMaxHeight = parsePositiveInt(settingsDraft.range_max_height);
+
+    if (
+      parsedMaxClips === null ||
+      parsedEncodeThreads === null ||
+      parsedRangeMaxHeight === null
+    ) {
+      notifyError("Nilai numerik pengaturan pipeline harus minimal 1.");
+      return;
+    }
+
+    const parsedLimits = {} as Record<
+      PlatformKey,
+      { max_sec: number; estimated: boolean; note: string }
+    >;
+    for (const key of PLATFORM_KEYS) {
+      const parsedSec = parsePositiveInt(limitsDraft[key].max_sec);
+      if (parsedSec === null) {
+        notifyError(`Batas detik ${PLATFORM_LABELS[key]} harus minimal 1 detik.`);
+        return;
+      }
+      parsedLimits[key] = {
+        max_sec: parsedSec,
+        estimated: limitsDraft[key].estimated,
+        note: limitsDraft[key].note,
+      };
+    }
+
+    setIsSaving(true);
+    try {
+      if (settingsDirty) {
+        const savedSettings = await updateSettingsMutation.mutateAsync({
+          moment_source: settingsDraft.moment_source,
+          max_clips: parsedMaxClips,
+          content_type: settingsDraft.content_type,
+          cookies_browser: settingsDraft.cookies_browser,
+          encode_threads: parsedEncodeThreads,
+          range_max_height: parsedRangeMaxHeight,
+        });
+        setSettingsDraft(toSettingsDraft(savedSettings));
+        setSettingsDirty(false);
+      }
+
+      if (routingDirty) {
+        const savedProviders = await updateAiProvidersMutation.mutateAsync({
+          moments: routingDraft.moments,
+          materials: routingDraft.materials,
+          translate: routingDraft.translate,
+          paid_provider_enabled: routingDraft.paid_provider_enabled,
+        });
+        setRoutingDraft(toRoutingDraft(savedProviders));
+        setRoutingDirty(false);
+      }
+
+      if (limitsDirty) {
+        const savedLimits = await updatePlatformLimitsMutation.mutateAsync({
+          tiktok: parsedLimits.tiktok,
+          reels: parsedLimits.reels,
+          shorts: parsedLimits.shorts,
+        });
+        setLimitsDraft(toPlatformLimitsDraft(savedLimits));
+        setLimitsDirty(false);
+      }
+
+      notifySuccess("Pengaturan tersimpan.");
+    } catch (err) {
+      notifyError(extractErrorMessage(err));
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <AppShell summary="Konfigurasi pipeline lokal, status penyedia AI di .env, dan batas durasi platform.">
+      <header className="section-head">
+        <div>
+          <h1>Pengaturan</h1>
+          <p className="section-deck">
+            Konfigurasi pipeline lokal, rantai penyedia AI dari .env, dan batas durasi platform.
+          </p>
+        </div>
+      </header>
+
+      {isLoadingInitial ? (
+        <p className="standfirst">Memuat konfigurasi sistem...</p>
+      ) : loadError && (!settingsDraft || !routingDraft || !limitsDraft) ? (
+        <StatusNotice
+          title="Gagal memuat pengaturan"
+          message={extractErrorMessage(loadError)}
+          role="alert"
+          action={
+            <LiquidButton
+              variant="outline"
+              onClick={() => {
+                void settingsQuery.refetch();
+                void aiProvidersQuery.refetch();
+                void platformLimitsQuery.refetch();
+              }}
+            >
+              Coba muat ulang
+            </LiquidButton>
+          }
+        />
+      ) : settingsDraft && routingDraft && limitsDraft ? (
+        <form className="settings-form" onSubmit={handleSubmit} noValidate>
+          <section className="settings-section" aria-labelledby={`${formId}-pipeline-heading`}>
+            <div className="settings-section-head">
+              <div>
+                <h2 id={`${formId}-pipeline-heading`}>Pengaturan Pipeline &amp; Antrean Render</h2>
+                <p className="section-deck">
+                  Parameter pemrosesan video lokal dan kendali cepat antrean render FFmpeg.
+                </p>
+              </div>
+              <div className="settings-queue-box">
+                <span className="caps">
+                  {isQueuePaused ? "ANTREAN RENDER: DIJEDA" : "ANTREAN RENDER: AKTIF"}
+                </span>
+                <LiquidButton
+                  variant="outline"
+                  disabled={isQueueMutating}
+                  onClick={handleToggleQueue}
+                >
+                  {isQueuePaused ? "Lanjutkan antrean render" : "Jeda antrean render"}
+                </LiquidButton>
+              </div>
+            </div>
+
+            <div className="form-grid">
+              <div className="form-field">
+                <label className="caps" htmlFor={`${formId}-moment-source`}>
+                  Sumber deteksi momen
+                </label>
+                <EditorialDropdown
+                  id={`${formId}-moment-source`}
+                  ariaLabel="Sumber deteksi momen"
+                  value={settingsDraft.moment_source}
+                  options={[...MOMENT_SOURCE_OPTIONS]}
+                  onChange={(nextValue) => {
+                    setSettingsDirty(true);
+                    setSettingsDraft((prev) =>
+                      prev ? { ...prev, moment_source: nextValue } : prev,
+                    );
+                  }}
+                />
+              </div>
+
+              <div className="form-field">
+                <label className="caps" htmlFor={`${formId}-max-clips`}>
+                  Maksimum klip per proyek
+                </label>
+                <input
+                  id={`${formId}-max-clips`}
+                  type="number"
+                  min={1}
+                  className="editorial-input tabular"
+                  value={settingsDraft.max_clips}
+                  onChange={(event) => {
+                    setSettingsDirty(true);
+                    setSettingsDraft((prev) =>
+                      prev ? { ...prev, max_clips: event.target.value } : prev,
+                    );
+                  }}
+                />
+              </div>
+
+              <div className="form-field">
+                <label className="caps" htmlFor={`${formId}-content-type`}>
+                  Jenis konten bawaan
+                </label>
+                <EditorialDropdown
+                  id={`${formId}-content-type`}
+                  ariaLabel="Jenis konten bawaan"
+                  value={settingsDraft.content_type}
+                  options={contentTypeOptions}
+                  onChange={(nextValue) => {
+                    setSettingsDirty(true);
+                    setSettingsDraft((prev) =>
+                      prev ? { ...prev, content_type: nextValue } : prev,
+                    );
+                  }}
+                />
+              </div>
+
+              <div className="form-field">
+                <label className="caps" htmlFor={`${formId}-cookies-browser`}>
+                  Browser cookies yt-dlp
+                </label>
+                <input
+                  id={`${formId}-cookies-browser`}
+                  type="text"
+                  className="editorial-input"
+                  value={settingsDraft.cookies_browser}
+                  onChange={(event) => {
+                    setSettingsDirty(true);
+                    setSettingsDraft((prev) =>
+                      prev ? { ...prev, cookies_browser: event.target.value } : prev,
+                    );
+                  }}
+                />
+              </div>
+
+              <div className="form-field">
+                <label className="caps" htmlFor={`${formId}-encode-threads`}>
+                  Thread encode FFmpeg
+                </label>
+                <input
+                  id={`${formId}-encode-threads`}
+                  type="number"
+                  min={1}
+                  className="editorial-input tabular"
+                  value={settingsDraft.encode_threads}
+                  onChange={(event) => {
+                    setSettingsDirty(true);
+                    setSettingsDraft((prev) =>
+                      prev ? { ...prev, encode_threads: event.target.value } : prev,
+                    );
+                  }}
+                />
+              </div>
+
+              <div className="form-field">
+                <label className="caps" htmlFor={`${formId}-range-max-height`}>
+                  Tinggi maksimum segmen (px)
+                </label>
+                <input
+                  id={`${formId}-range-max-height`}
+                  type="number"
+                  min={1}
+                  className="editorial-input tabular"
+                  value={settingsDraft.range_max_height}
+                  onChange={(event) => {
+                    setSettingsDirty(true);
+                    setSettingsDraft((prev) =>
+                      prev ? { ...prev, range_max_height: event.target.value } : prev,
+                    );
+                  }}
+                />
+              </div>
+            </div>
+          </section>
+
+          <section className="settings-section" aria-labelledby={`${formId}-ai-heading`}>
+            <div className="settings-section-head">
+              <div>
+                <h2 id={`${formId}-ai-heading`}>Penyedia AI &amp; Rantai Tugas</h2>
+                <p className="section-deck">
+                  Kunci API dikelola secara eksklusif di file .env backend. Atur urutan cadangan per
+                  jenis tugas.
+                </p>
+              </div>
+            </div>
+
+            <div className="provider-list">
+              {(aiProvidersQuery.data?.providers ?? []).map((provider) => (
+                <div key={provider.id} className="provider-row">
+                  <div className="provider-main">
+                    <span className="provider-name">{provider.label}</span>
+                    <span className="provider-model tabular">{provider.model}</span>
+                  </div>
+                  <div className="provider-meta">
+                    <span className="caps">
+                      {provider.configured ? "TERKONFIGURASI DI .ENV" : "BELUM DIATUR"}
+                    </span>
+                    <span className="provider-note">{provider.free_tier_note}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="routing-grid">
+              {TASK_KEYS.map((taskKey) => {
+                const chain = routingDraft[taskKey];
+                return (
+                  <section
+                    key={taskKey}
+                    className="routing-card"
+                    aria-label={`Rantai tugas ${TASK_LABELS[taskKey]}`}
+                  >
+                    <h3 className="caps">{TASK_LABELS[taskKey]}</h3>
+                    {taskKey === "moments" ? (
+                      <p className="routing-hint">
+                        Groq dikecualikan dari Deteksi Momen karena batas konteks ringkas.
+                      </p>
+                    ) : null}
+                    <div className="routing-list">
+                      {chain.map((providerId, index) => {
+                        const isOllama = providerId === "ollama";
+                        const label = providerLabelMap.get(providerId) ?? providerId;
+                        const isDragging =
+                          dragState?.task === taskKey && dragState.index === index;
+                        const isDropTarget =
+                          dropTarget?.task === taskKey &&
+                          dropTarget.index === index &&
+                          !isOllama &&
+                          dragState?.index !== index;
+                        return (
+                          <div
+                            key={`${taskKey}-${providerId}`}
+                            draggable={!isOllama}
+                            tabIndex={!isOllama ? 0 : undefined}
+                            aria-label={
+                              isOllama
+                                ? `${label} (ujung rantai)`
+                                : `${label}, seret atau tekan panah atas/bawah untuk mengubah urutan`
+                            }
+                            onKeyDown={(event) => {
+                              if (isOllama) return;
+                              if (event.key === "ArrowUp") {
+                                event.preventDefault();
+                                handleMoveProvider(taskKey, index, -1);
+                              } else if (event.key === "ArrowDown") {
+                                event.preventDefault();
+                                handleMoveProvider(taskKey, index, 1);
+                              }
+                            }}
+                            onDragStart={(event: DragEvent<HTMLDivElement>) => {
+                              if (isOllama) {
+                                event.preventDefault();
+                                return;
+                              }
+                              event.dataTransfer.effectAllowed = "move";
+                              event.dataTransfer.setData("text/plain", `${taskKey}:${index}`);
+                              setDragState({ task: taskKey, index });
+                            }}
+                            onDragOver={(event: DragEvent<HTMLDivElement>) => {
+                              if (
+                                isOllama ||
+                                !dragState ||
+                                dragState.task !== taskKey ||
+                                dragState.index === index
+                              ) {
+                                return;
+                              }
+                              event.preventDefault();
+                              event.dataTransfer.dropEffect = "move";
+                              setDropTarget({ task: taskKey, index });
+                            }}
+                            onDrop={(event: DragEvent<HTMLDivElement>) => {
+                              event.preventDefault();
+                              if (dragState && dragState.task === taskKey && !isOllama) {
+                                handleReorderProvider(taskKey, dragState.index, index);
+                              }
+                              setDragState(null);
+                              setDropTarget(null);
+                            }}
+                            onDragEnd={() => {
+                              setDragState(null);
+                              setDropTarget(null);
+                            }}
+                            className={`routing-row routing-item ${
+                              isDragging ? "is-dragging" : ""
+                            } ${isDropTarget ? "is-drop-target" : ""}`.trim()}
+                          >
+                            <span className="routing-provider routing-name-wrap">
+                              {!isOllama ? (
+                                <span className="routing-grip" aria-hidden="true">
+                                  ⋮⋮
+                                </span>
+                              ) : null}
+                              <span>
+                                {label}
+                                {isOllama ? " (ujung rantai)" : ""}
+                              </span>
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+
+            <EditorialCheckbox
+              className="settings-paid-toggle"
+              checked={routingDraft.paid_provider_enabled}
+              label="Aktifkan penyedia berbayar opsional di ujung rantai (sebelum Ollama)"
+              onChange={(checked) => {
+                setRoutingDirty(true);
+                setRoutingDraft((prev) =>
+                  prev ? { ...prev, paid_provider_enabled: checked } : prev,
+                );
+              }}
+            />
+          </section>
+
+          <section className="settings-section" aria-labelledby={`${formId}-limits-heading`}>
+            <div className="settings-section-head">
+              <div>
+                <h2 id={`${formId}-limits-heading`}>Batas Durasi per Platform</h2>
+                <p className="section-deck">
+                  Batas durasi klip vertikal untuk penandaan peringatan pada halaman Siap Render dan
+                  Selesai Render.
+                </p>
+              </div>
+              <div className="limits-actions-bar">
+                <LiquidButton
+                  variant="outline"
+                  disabled={isSaving || !limitsDirty}
+                  onClick={() => void handleSaveLimitsOnly()}
+                >
+                  Simpan batas durasi
+                </LiquidButton>
+              </div>
+            </div>
+
+            <table className="limits-table">
+              <thead>
+                <tr>
+                  <th scope="col" className="caps">Platform</th>
+                  <th scope="col" className="caps">Batas Saat Ini</th>
+                  <th scope="col" className="caps">Status</th>
+                  <th scope="col" className="caps">Ubah Batas (detik)</th>
+                  <th scope="col" className="caps">Verifikasi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {PLATFORM_KEYS.map((platformKey) => {
+                  const entry = limitsDraft[platformKey];
+                  const savedEntry = platformLimitsQuery.data?.[platformKey];
+                  const displayMaxSec = savedEntry?.max_sec ?? entry.max_sec;
+                  return (
+                    <tr key={platformKey}>
+                      <td>
+                        <div className="limits-platform">{PLATFORM_LABELS[platformKey]}</div>
+                        {entry.note ? <div className="limits-note">{entry.note}</div> : null}
+                      </td>
+                      <td className="tabular limits-current">{displayMaxSec} detik</td>
+                      <td className="caps">
+                        {entry.estimated ? "perkiraan, cek ulang" : "terverifikasi"}
+                      </td>
+                      <td>
+                        <input
+                          type="number"
+                          min={1}
+                          aria-label={`Batas detik ${PLATFORM_LABELS[platformKey]}`}
+                          className="editorial-input tabular limits-input"
+                          value={entry.max_sec}
+                          onWheel={(event) => event.currentTarget.blur()}
+                          onChange={(event) => {
+                            setLimitsDirty(true);
+                            setLimitsDraft((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    [platformKey]: {
+                                      ...prev[platformKey],
+                                      max_sec: event.target.value,
+                                    },
+                                  }
+                                : prev,
+                            );
+                          }}
+                        />
+                      </td>
+                      <td>
+                        <EditorialCheckbox
+                          checked={!entry.estimated}
+                          label="Sudah diverifikasi"
+                          onChange={(checked) => {
+                            setLimitsDirty(true);
+                            setLimitsDraft((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    [platformKey]: {
+                                      ...prev[platformKey],
+                                      estimated: !checked,
+                                    },
+                                  }
+                                : prev,
+                            );
+                          }}
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </section>
+
+          <div className="settings-actions">
+            <LiquidButton
+              type="submit"
+              variant="signal"
+              className="settings-save-btn"
+              disabled={isSaving}
+            >
+              {isSaving ? "Menyimpan..." : "Simpan pengaturan"}
+            </LiquidButton>
+          </div>
+        </form>
+      ) : null}
+    </AppShell>
+  );
+}

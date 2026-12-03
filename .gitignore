@@ -15,5 +15,7 @@ __pycache__/
 # Node
 node_modules/
 dist/
+# Frontend local Fontshare ITF FFL binaries (do not redistribute in public git)
+frontend/public/fonts/**/*.woff2
 # Dokumen perencanaan buatan AI (PRD, desain, rencana) - hanya disimpan lokal
 docs/

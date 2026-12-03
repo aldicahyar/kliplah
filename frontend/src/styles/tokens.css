@@ -1,0 +1,46 @@
+/* Token Desain Editorial Ruang Redaksi 60/30/10 — Pasir, Olive & Kuning Sinyal */
+
+:root {
+  --font-display: 'Erode', Georgia, serif;
+  --font-body: 'Gambetta', Georgia, serif;
+  --font-ui: 'General Sans', system-ui, sans-serif;
+  --font-tabular: 'Recia', Georgia, serif;
+  --layout-max-w: 1380px;
+}
+
+/* Mode Gelap (DEFAULT): Olive Sangat Gelap 60% + Olive Gelap 30% + Pasir & Kuning Sinyal 10% */
+:root,
+.theme-dark {
+  --surface-main: #1C1D14;
+  --surface-sub: #24261A;
+  --surface-side: #282A1D;
+  --ink: #DED0B0;
+  --ink-soft: #C5B695;
+  --ink-muted: #A89D81;
+  --side-ink: #DED0B0;
+  --side-muted: #A89D81;
+  --rule: #3D402C;
+  --rule-strong: #DED0B0;
+  --side-rule: #454832;
+  --accent: #FFD21F;
+  --accent-ink: #1C1D14;
+  color-scheme: dark;
+}
+
+/* Mode Terang: Pasir Hangat 60% + Olive 30% + Kuning Sinyal 10% */
+.theme-light {
+  --surface-main: #D8C7A3;
+  --surface-sub: #CEBC96;
+  --surface-side: #525535;
+  --ink: #26261A;
+  --ink-soft: #383827;
+  --ink-muted: #494A35;
+  --side-ink: #F3EAD5;
+  --side-muted: #E2D6BA;
+  --rule: #B2A17D;
+  --rule-strong: #26261A;
+  --side-rule: #74784E;
+  --accent: #FFD21F;
+  --accent-ink: #26261A;
+  color-scheme: light;
+}
