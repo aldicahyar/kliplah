@@ -310,12 +310,82 @@ def test_probe_without_subtitle_fields(monkeypatch, tmp_path, info):
     assert meta.subtitles == {"manual": [], "auto": []} and meta.has_live_chat is False and meta.chapters == []
 
 
-def test_ingest_file_rejects_ranges(tmp_path):
+def test_ingest_file_supports_ranges(monkeypatch, tmp_path):
     video = tmp_path / "upload.mp4"
     video.write_bytes(b"tiny")
-    with pytest.raises(IngestError) as e:
-        ingest.ingest_file(video, Settings(_env_file=None, data_dir=tmp_path / "data"), ranges=[[0, 60]])
-    assert e.value.code == "VALIDATION" and str(e.value) == "Rentang untuk file unggahan belum didukung"
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        if cmd[0] == "ffprobe":
+            class Out:
+                stdout = json.dumps({"format": {"duration": "120.0"}})
+            return Out()
+        out_path = Path(cmd[-1])
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(b"cut")
+        return None
+
+    monkeypatch.setattr(ingest.subprocess, "run", fake_run)
+    monkeypatch.setattr(ingest, "ensure_disk_space", lambda d, s: None)
+    monkeypatch.setattr(ingest, "probe_duration", lambda p: 120.0 if p == video else 30.0)
+    src, meta = ingest.ingest_file(video, Settings(_env_file=None, data_dir=tmp_path / "data"), ranges=[[10, 40]])
+    assert src.name == "source_r0.mp4"
+    assert src.exists()
+    assert len(meta.ranges) == 1
+    assert meta.ranges[0]["file"] == "source_r0.mp4"
+    assert any("ffmpeg" in c[0] for c in calls)
+
+
+def test_heatmap_peak_ranges_merges_pads_and_limits():
+    pts = [
+        ingest.HeatPoint(start=10, end=20, value=0.4),
+        ingest.HeatPoint(start=30, end=35, value=0.8),
+        ingest.HeatPoint(start=42, end=48, value=0.9),  # gap 7s <= 15s -> merges with 30..35
+        ingest.HeatPoint(start=100, end=105, value=0.95),  # short 5s -> padded +/-10s -> 92.5..112.5 or 90..115
+        ingest.HeatPoint(start=200, end=220, value=0.7),
+        ingest.HeatPoint(start=300, end=320, value=0.72),
+        ingest.HeatPoint(start=400, end=420, value=0.75),
+        ingest.HeatPoint(start=500, end=520, value=0.68),  # 6th peak, dropped (max 5)
+    ]
+    peaks = ingest.heatmap_peak_ranges(pts, duration=600.0)
+    assert len(peaks) == 5
+    # Chronological order
+    assert [p["start"] for p in peaks] == sorted(p["start"] for p in peaks)
+    # 500..520 (0.68) was weakest of 6 so dropped; 30..48 merged to 30..48 with peak 0.9
+    assert peaks[0] == {"start": 30.0, "end": 48.0, "peak": 0.9}
+    assert peaks[1]["end"] - peaks[1]["start"] >= 15.0
+    assert ingest.heatmap_peak_ranges([ingest.HeatPoint(start=0, end=10, value=0.3)], 100.0) == []
+
+
+def test_probe_media_file_parses_ffprobe(monkeypatch, tmp_path):
+    video = tmp_path / "Podcast Episode 1.mp4"
+    video.write_bytes(b"v")
+
+    class Out:
+        stdout = json.dumps(
+            {
+                "format": {"duration": "321.5", "tags": {"title": "Judul Tertanam"}},
+                "streams": [
+                    {"codec_type": "video", "width": 1920, "height": 1080},
+                    {"codec_type": "audio", "codec_name": "aac"},
+                ],
+                "chapters": [
+                    {"start_time": "0.0", "end_time": "120.0", "tags": {"title": "Pembuka"}},
+                ],
+            }
+        )
+
+    monkeypatch.setattr(ingest.subprocess, "run", lambda *a, **kw: Out())
+    info = ingest.probe_media_file(video, fallback_title="Podcast Episode 1")
+    assert info == {
+        "title": "Judul Tertanam",
+        "duration": 321.5,
+        "width": 1920,
+        "height": 1080,
+        "has_audio": True,
+        "chapters": [{"start": 0.0, "end": 120.0, "title": "Pembuka"}],
+    }
 
 
 def test_cached_meta_with_zero_duration_uses_none(tmp_path, info):
@@ -479,3 +549,429 @@ def test_meta_from_info_reads_language_hint(info):
 
     info["language"] = "zz"
     assert meta_from_info(info).language is None
+
+
+def test_ingest_youtube_emits_early_meta_before_download_and_sets_project_id(monkeypatch, tmp_path, info):
+    info["id"] = "dQw4w9WgXcQ"
+    info["title"] = "Judul Awal"
+    info["channel"] = "Kanal Awal"
+    info["duration"] = 3612
+    seen: list[tuple[str, object]] = []
+
+    class _EarlyMetaYDL(_DownloadingYDL):
+        def download(self, urls):
+            seen.append(("download", len(seen)))
+            super().download(urls)
+
+    _EarlyMetaYDL.info = info
+    monkeypatch.setattr(ingest, "YoutubeDL", _EarlyMetaYDL)
+    monkeypatch.setattr(ingest, "ensure_disk_space", lambda p, n: None)
+    s = Settings(_env_file=None, data_dir=tmp_path)
+
+    src, meta = ingest_youtube(
+        "https://youtu.be/dQw4w9WgXcQ",
+        s,
+        project_id="proj-early",
+        on_meta=lambda m: seen.append(("meta", m)),
+    )
+    assert src.exists()
+    assert seen[0][0] == "meta" and seen[1][0] == "download"
+    early = seen[0][1]
+    assert early.project_id == "proj-early"
+    assert early.title == "Judul Awal"
+    assert early.channel == "Kanal Awal"
+    assert early.duration == 3612.0
+    assert early.video_id == "dQw4w9WgXcQ"
+    assert meta.project_id == "proj-early"
+
+
+def test_ingest_youtube_full_two_stream_progress_and_merge_hooks(monkeypatch, tmp_path, info):
+    info["id"] = "dQw4w9WgXcQ"
+    info["requested_formats"] = [
+        {"format_id": "137", "filesize": 1000},
+        {"format_id": "140", "filesize": 200},
+    ]
+    seen_opts: list[dict] = []
+
+    class _HookYDL(_DownloadingYDL):
+        def download(self, urls):
+            seen_opts.append(self.opts)
+            ph = self.opts["progress_hooks"][0]
+            pp = self.opts["postprocessor_hooks"][0]
+            ph({"status": "downloading", "downloaded_bytes": 500, "total_bytes": 1000, "speed": 100.0,
+                "info_dict": {"format_id": "137"}})
+            # Jitter/regression must be clamped monotonically
+            ph({"status": "downloading", "downloaded_bytes": 200, "total_bytes": 1000, "speed": 100.0,
+                "info_dict": {"format_id": "137"}})
+            ph({"status": "finished", "downloaded_bytes": 1000, "info_dict": {"format_id": "137"}})
+            ph({"status": "downloading", "downloaded_bytes": 100, "total_bytes_estimate": 200, "speed": 100.0,
+                "info_dict": {"format_id": "140"}})
+            ph({"status": "finished", "downloaded_bytes": 200, "info_dict": {"format_id": "140"}})
+            pp({"status": "started"})
+            pp({"status": "finished"})
+            super().download(urls)
+
+    _HookYDL.info = info
+    monkeypatch.setattr(ingest, "YoutubeDL", _HookYDL)
+    monkeypatch.setattr(ingest, "ensure_disk_space", lambda p, n: None)
+    s = Settings(_env_file=None, data_dir=tmp_path)
+    events: list[tuple[float, dict | None]] = []
+
+    ingest_youtube("https://youtu.be/dQw4w9WgXcQ", s, on_progress=lambda f, d: events.append((f, d)))
+
+    assert "progress_hooks" in seen_opts[0] and "postprocessor_hooks" in seen_opts[0]
+    assert events == [
+        (0.3958, {"phase": "downloading", "downloaded_bytes": 500, "total_bytes": 1200, "speed_bps": 100.0, "eta_sec": 7}),
+        (0.3958, {"phase": "downloading", "downloaded_bytes": 500, "total_bytes": 1200, "speed_bps": 100.0, "eta_sec": 7}),
+        (0.7917, {"phase": "downloading", "downloaded_bytes": 1000, "total_bytes": 1200, "speed_bps": 100.0, "eta_sec": 0}),
+        (0.8708, {"phase": "downloading", "downloaded_bytes": 1100, "total_bytes": 1200, "speed_bps": 100.0, "eta_sec": 1}),
+        (0.95, {"phase": "downloading", "downloaded_bytes": 1200, "total_bytes": 1200, "speed_bps": 100.0, "eta_sec": 0}),
+        (0.95, {"phase": "merging"}),
+        (0.99, {"phase": "merging"}),
+    ]
+    assert ytdl_base_opts(s)["noprogress"] is True
+
+
+def test_ingest_youtube_full_single_stream_progress_and_missing_totals(monkeypatch, tmp_path, info):
+    info["id"] = "dQw4w9WgXcQ"
+    info.pop("requested_formats", None)
+    info.pop("filesize", None)
+    info.pop("filesize_approx", None)
+
+    class _SingleHookYDL(_DownloadingYDL):
+        def download(self, urls):
+            ph = self.opts["progress_hooks"][0]
+            pp = self.opts["postprocessor_hooks"][0]
+            ph({"status": "downloading", "downloaded_bytes": 256, "total_bytes": None, "eta": None,
+                "filename": "source.mp4"})
+            ph({"status": "downloading", "downloaded_bytes": 500, "total_bytes": 1000, "speed": 125.0,
+                "filename": "source.mp4"})
+            ph({"status": "finished", "downloaded_bytes": 1000, "filename": "source.mp4"})
+            pp({"status": "processing"})
+            pp({"status": "finished"})
+            super().download(urls)
+
+    _SingleHookYDL.info = info
+    monkeypatch.setattr(ingest, "YoutubeDL", _SingleHookYDL)
+    monkeypatch.setattr(ingest, "ensure_disk_space", lambda p, n: None)
+    s = Settings(_env_file=None, data_dir=tmp_path)
+    events: list[tuple[float, dict | None]] = []
+
+    ingest_youtube("https://youtu.be/dQw4w9WgXcQ", s, on_progress=lambda f, d: events.append((f, d)))
+
+    assert events == [
+        (0.0, {"phase": "downloading", "downloaded_bytes": 256, "total_bytes": None, "speed_bps": None, "eta_sec": None}),
+        (0.475, {"phase": "downloading", "downloaded_bytes": 500, "total_bytes": 1000, "speed_bps": 125.0, "eta_sec": 4}),
+        (0.95, {"phase": "downloading", "downloaded_bytes": 1000, "total_bytes": 1000, "speed_bps": 125.0, "eta_sec": 0}),
+        (0.95, {"phase": "merging"}),
+        (0.99, {"phase": "merging"}),
+    ]
+
+
+def test_ingest_youtube_range_progress_with_hooks_and_resume_cache(monkeypatch, tmp_path, info):
+    info["id"] = "dQw4w9WgXcQ"
+    d = tmp_path / "projects" / "dQw4w9WgXcQ"
+    d.mkdir(parents=True)
+    # First range already exists on disk (resumed)
+    (d / "source_r0.mp4").write_bytes(b"cached")
+    seen_range_opts: list[dict] = []
+
+    class _RangeHookYDL(_DownloadingYDL):
+        def download(self, urls):
+            seen_range_opts.append(self.opts)
+            ph = self.opts["progress_hooks"][0]
+            pp = self.opts["postprocessor_hooks"][0]
+            ph({"status": "downloading", "downloaded_bytes": 500, "total_bytes": 1000, "speed": 125.0})
+            ph({"status": "finished", "downloaded_bytes": 1000})
+            pp({"status": "finished"})
+            super().download(urls)
+
+    _RangeHookYDL.info = info
+    monkeypatch.setattr(ingest, "YoutubeDL", _RangeHookYDL)
+    monkeypatch.setattr(ingest, "ensure_disk_space", lambda p, n: None)
+    s = Settings(_env_file=None, data_dir=tmp_path)
+    events: list[tuple[float, dict | None]] = []
+
+    ingest_youtube(
+        "https://youtu.be/dQw4w9WgXcQ",
+        s,
+        ranges=[[60, 120], [1800, 1900]],
+        on_progress=lambda f, d: events.append((f, d)),
+    )
+
+    assert len(seen_range_opts) == 1
+    assert "progress_hooks" in seen_range_opts[0] and "postprocessor_hooks" in seen_range_opts[0]
+    assert events[0] == (0.5, {"phase": "range", "part": 1, "total_parts": 2})
+    assert events[1] == (0.5, {"phase": "range", "part": 2, "total_parts": 2})
+    assert events[2][1]["phase"] == "range" and events[2][1]["part"] == 2 and events[2][1]["total_parts"] == 2
+    assert events[2][1]["downloaded_bytes"] == 500 and events[2][1]["total_bytes"] == 1000
+    assert events[2][1]["speed_bps"] == 125.0 and events[2][1]["eta_sec"] == 4
+    assert 0.5 < events[2][0] < 0.99
+    assert events[-1] == (0.99, {"phase": "range", "part": 2, "total_parts": 2})
+    # Monotonic and capped <= 0.99
+    fracs = [f for f, _ in events]
+    assert fracs == sorted(fracs) and all(f <= 0.99 for f in fracs)
+
+
+def test_ingest_youtube_audio_first_then_large_video_does_not_freeze_at_85(monkeypatch, tmp_path, info):
+    """P-13 reproduction: small ~30MB audio first, then ~690MB video must rise smoothly 0 -> 0.95."""
+    audio_size = 30 * 1024 * 1024
+    video_size = 690 * 1024 * 1024
+    total_size = audio_size + video_size
+    info["id"] = "dQw4w9WgXcQ"
+    # requested_formats lists video (137) first, audio (140) second — yt-dlp downloads audio first
+    info["requested_formats"] = [
+        {"format_id": "137", "filesize": video_size},
+        {"format_id": "140", "filesize": audio_size},
+    ]
+
+    class _P13YDL(_DownloadingYDL):
+        def download(self, urls):
+            ph = self.opts["progress_hooks"][0]
+            pp = self.opts["postprocessor_hooks"][0]
+            ph({"status": "downloading", "downloaded_bytes": 15 * 1024 * 1024, "total_bytes": audio_size,
+                "speed": 5_000_000.0, "info_dict": {"format_id": "140"}})
+            ph({"status": "finished", "downloaded_bytes": audio_size, "total_bytes": audio_size,
+                "info_dict": {"format_id": "140"}})
+            ph({"status": "downloading", "downloaded_bytes": 345 * 1024 * 1024, "total_bytes_estimate": 699 * 1024 * 1024,
+                "speed": 10_000_000.0, "info_dict": {"format_id": "137"}})
+            ph({"status": "downloading", "downloaded_bytes": 673 * 1024 * 1024, "total_bytes_estimate": 692 * 1024 * 1024,
+                "speed": 10_000_000.0, "info_dict": {"format_id": "137"}})
+            ph({"status": "finished", "downloaded_bytes": video_size, "total_bytes": video_size,
+                "info_dict": {"format_id": "137"}})
+            pp({"status": "finished"})
+            super().download(urls)
+
+    _P13YDL.info = info
+    monkeypatch.setattr(ingest, "YoutubeDL", _P13YDL)
+    monkeypatch.setattr(ingest, "ensure_disk_space", lambda p, n: None)
+    s = Settings(_env_file=None, data_dir=tmp_path)
+    events: list[tuple[float, dict | None]] = []
+
+    ingest_youtube("https://youtu.be/dQw4w9WgXcQ", s, on_progress=lambda f, d: events.append((f, d)))
+
+    dl_events = [(f, d) for f, d in events if d and d.get("phase") == "downloading"]
+    # Audio finished (30 / 720 MB * 0.95 ~= 0.0396), NOT 0.85!
+    assert dl_events[1][0] < 0.1
+    # Video at 345 MB must have aggregate downloaded_bytes = 375 MB and locked total = 720 MB
+    assert dl_events[2][1]["downloaded_bytes"] == audio_size + 345 * 1024 * 1024
+    assert dl_events[2][1]["total_bytes"] == total_size
+    assert dl_events[3][1]["total_bytes"] == total_size
+    assert dl_events[2][0] < dl_events[3][0] < 0.95
+    assert dl_events[4][0] == 0.95
+
+
+def test_ingest_youtube_video_first_then_audio_matches_aggregate_total(monkeypatch, tmp_path, info):
+    """Stream order (video first vs audio first) must produce the same locked total and 0.95 ceiling."""
+    audio_size = 30 * 1024 * 1024
+    video_size = 690 * 1024 * 1024
+    total_size = audio_size + video_size
+    info["id"] = "dQw4w9WgXcQ"
+    info["requested_formats"] = [
+        {"format_id": "137", "filesize_approx": video_size},
+        {"format_id": "140", "filesize_approx": audio_size},
+    ]
+
+    class _VideoFirstYDL(_DownloadingYDL):
+        def download(self, urls):
+            ph = self.opts["progress_hooks"][0]
+            ph({"status": "downloading", "downloaded_bytes": 345 * 1024 * 1024, "total_bytes": video_size,
+                "speed": 10_000_000.0, "info_dict": {"format_id": "137"}})
+            ph({"status": "finished", "downloaded_bytes": video_size, "info_dict": {"format_id": "137"}})
+            ph({"status": "downloading", "downloaded_bytes": 15 * 1024 * 1024, "total_bytes": audio_size,
+                "speed": 5_000_000.0, "info_dict": {"format_id": "140"}})
+            ph({"status": "finished", "downloaded_bytes": audio_size, "info_dict": {"format_id": "140"}})
+            super().download(urls)
+
+    _VideoFirstYDL.info = info
+    monkeypatch.setattr(ingest, "YoutubeDL", _VideoFirstYDL)
+    monkeypatch.setattr(ingest, "ensure_disk_space", lambda p, n: None)
+    s = Settings(_env_file=None, data_dir=tmp_path)
+    events: list[tuple[float, dict | None]] = []
+
+    ingest_youtube("https://youtu.be/dQw4w9WgXcQ", s, on_progress=lambda f, d: events.append((f, d)))
+
+    dl_events = [(f, d) for f, d in events if d and d.get("phase") == "downloading"]
+    assert all(d["total_bytes"] == total_size for _, d in dl_events)
+    assert dl_events[1][0] == round((video_size / total_size) * 0.95, 4)
+    assert dl_events[3][0] == 0.95
+    assert dl_events[3][1]["downloaded_bytes"] == total_size
+
+
+def test_download_tracker_unknown_total_keeps_zero_frac_and_emits_bytes():
+    events: list[tuple[float, dict | None]] = []
+    tracker = ingest._DownloadProgressTracker(lambda f, d: events.append((f, d)))
+    tracker.configure_full({"requested_formats": [{"format_id": "137"}, {"format_id": "140"}]})
+
+    tracker.progress_hook({"status": "downloading", "downloaded_bytes": 5_000_000, "info_dict": {"format_id": "140"}})
+    tracker.progress_hook({"status": "downloading", "downloaded_bytes": 12_000_000, "info_dict": {"format_id": "140"}})
+
+    assert [f for f, _ in events] == [0.0, 0.0]
+    assert events[0][1]["total_bytes"] is None and events[0][1]["downloaded_bytes"] == 5_000_000
+    assert events[1][1]["total_bytes"] is None and events[1][1]["downloaded_bytes"] == 12_000_000
+    assert events[1][1]["eta_sec"] is None
+
+
+def test_download_tracker_locks_fluctuating_estimate_and_computes_5s_moving_speed_eta():
+    now = [0.0]
+    events: list[tuple[float, dict | None]] = []
+    tracker = ingest._DownloadProgressTracker(
+        lambda f, d: events.append((f, d)),
+        clock=lambda: now[0],
+        speed_window_sec=5.0,
+    )
+    tracker.configure_full({"filesize_approx": 1000})
+
+    # t=0s: speed 100 B/s
+    tracker.progress_hook({"status": "downloading", "downloaded_bytes": 100, "total_bytes_estimate": 1200, "speed": 100.0})
+    # t=3s: speed 200 B/s -> 5s avg = 150 B/s, remaining = 700 -> ETA = round(700/150) = 5
+    now[0] = 3.0
+    tracker.progress_hook({"status": "downloading", "downloaded_bytes": 300, "total_bytes_estimate": 900, "speed": 200.0})
+    # t=6s: t=0s sample expires; window has [200, 400] -> avg = 300 B/s, remaining = 400 -> ETA = round(400/300) = 1
+    now[0] = 6.0
+    tracker.progress_hook({"status": "downloading", "downloaded_bytes": 600, "total_bytes_estimate": 850, "speed": 400.0})
+
+    assert all(d["total_bytes"] == 1000 for _, d in events)
+    assert [f for f, _ in events] == sorted(f for f, _ in events)
+    assert events[0][1]["speed_bps"] == 100.0 and events[0][1]["eta_sec"] == 9
+    assert events[1][1]["speed_bps"] == 150.0 and events[1][1]["eta_sec"] == 5
+    assert events[2][1]["speed_bps"] == 300.0 and events[2][1]["eta_sec"] == 1
+
+
+def test_download_tracker_range_multi_part_uses_moving_speed_and_aggregate_eta():
+    now = [0.0]
+    events: list[tuple[float, dict | None]] = []
+    tracker = ingest._DownloadProgressTracker(
+        lambda f, d: events.append((f, d)),
+        clock=lambda: now[0],
+        speed_window_sec=5.0,
+    )
+    ph1, pp1 = tracker.range_hooks(0, 2)
+    ph2, pp2 = tracker.range_hooks(1, 2)
+
+    ph1({"status": "downloading", "downloaded_bytes": 500, "total_bytes": 1000, "speed": 100.0})
+    ph1({"status": "finished", "downloaded_bytes": 1000})
+    pp1({"status": "finished"})
+
+    now[0] = 2.0
+    ph2({"status": "downloading", "downloaded_bytes": 250, "total_bytes": 1000, "speed": 300.0})
+    ph2({"status": "finished", "downloaded_bytes": 1000})
+    pp2({"status": "finished"})
+
+    # Part 2 downloading uses moving average of (100, 300) = 200.0, remaining 750 -> eta 4s
+    p2_dl = next(d for _, d in events if d and d.get("part") == 2 and d.get("downloaded_bytes") == 250)
+    assert p2_dl["speed_bps"] == 200.0
+    assert p2_dl["eta_sec"] == 4
+    assert p2_dl["total_bytes"] == 1000
+    fracs = [f for f, _ in events]
+    assert fracs == sorted(fracs) and events[-1][0] == 0.99
+
+
+def test_probe_media_file_rejects_audio_only_and_zero_duration_images(monkeypatch, tmp_path):
+    """C-03: non-video (e.g. MP3) and duration <= 0 (e.g. PNG) must raise IngestError VALIDATION."""
+    f = tmp_path / "sample.bin"
+    f.write_bytes(b"data")
+
+    for payload in (
+        {"format": {"duration": "120.0"}, "streams": [{"codec_type": "audio"}]},
+        {"format": {"duration": "0.0"}, "streams": [{"codec_type": "video", "codec_name": "png", "width": 100, "height": 100}]},
+    ):
+        class Out:
+            stdout = json.dumps(payload)
+
+        monkeypatch.setattr(ingest.subprocess, "run", lambda *a, **kw: Out())
+        with pytest.raises(IngestError) as exc:
+            ingest.probe_media_file(f)
+        assert exc.value.code == "VALIDATION"
+
+
+def test_ingest_file_writes_part_and_cleans_up_on_ffmpeg_failure(monkeypatch, tmp_path):
+    """C-02: ingest_file cuts to .part, cleans up on CalledProcessError, and maps error code."""
+    video = tmp_path / "upload.mp4"
+    video.write_bytes(b"tiny")
+    data_dir = tmp_path / "data"
+    seen_out_args: list[str] = []
+
+    def fail_run(cmd, **kwargs):
+        out_arg = Path(cmd[-1])
+        seen_out_args.append(out_arg.name)
+        out_arg.parent.mkdir(parents=True, exist_ok=True)
+        out_arg.write_bytes(b"partial-junk")
+        raise ingest.subprocess.CalledProcessError(1, cmd)
+
+    monkeypatch.setattr(ingest.subprocess, "run", fail_run)
+    monkeypatch.setattr(ingest, "ensure_disk_space", lambda d, s: None)
+    monkeypatch.setattr(ingest, "probe_duration", lambda p: 120.0)
+
+    with pytest.raises(IngestError) as exc:
+        ingest.ingest_file(video, Settings(_env_file=None, data_dir=data_dir), project_id="p-c02", ranges=[[10, 40]])
+
+    assert exc.value.code == "FFMPEG_ERROR"
+    assert seen_out_args == ["source_r0.mp4.part"]
+    pdir = data_dir / "projects" / "p-c02"
+    assert not (pdir / "source_r0.mp4").exists()
+    assert not (pdir / "source_r0.mp4.part").exists()
+
+
+def test_estimate_stream_bytes_prefers_exact_then_approx_then_tbr():
+    assert ingest.estimate_stream_bytes({"filesize": 100, "filesize_approx": 200}, 10) == 100
+    assert ingest.estimate_stream_bytes({"filesize_approx": 200}, 10) == 200
+    assert ingest.estimate_stream_bytes({"tbr": 800}, 10) == 1_000_000
+    assert ingest.estimate_stream_bytes({}, 10) is None
+
+
+def test_estimate_download_bytes_sums_video_and_audio():
+    info = {
+        "duration": 10,
+        "requested_formats": [{"format_id": "v", "tbr": 800}, {"format_id": "a", "filesize": 50}],
+    }
+    assert ingest.estimate_download_bytes(info) == 1_000_050
+
+
+def test_aggregator_uses_estimate_from_first_hook_and_never_jumps():
+    info = {
+        "duration": 10,
+        "requested_formats": [{"format_id": "v", "tbr": 800}, {"format_id": "a", "filesize": 50}],
+    }
+    agg = ingest._StreamAggregator.from_info(info)
+    frac, dl, total = agg.update(
+        {
+            "status": "downloading",
+            "info_dict": {"format_id": "v"},
+            "downloaded_bytes": 500_025,
+            "total_bytes_estimate": 9_999_999,
+        }
+    )
+    assert dl == 500_025
+    assert total == 1_000_050
+    assert abs(frac - 0.95 * 500_025 / 1_000_050) < 1e-6
+
+
+def test_probe_youtube_uses_download_selector_and_reports_size(monkeypatch):
+    seen_opts: list[dict] = []
+    fake_info = {
+        "id": "dQw4w9WgXcQ",
+        "title": "Demo",
+        "duration": 10.0,
+        "requested_formats": [{"format_id": "v", "tbr": 800}, {"format_id": "a", "filesize": 50}],
+    }
+
+    class _FakeProbeYDL:
+        def __init__(self, opts):
+            seen_opts.append(opts)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def extract_info(self, url, download=False):
+            return fake_info
+
+    monkeypatch.setattr(ingest, "YoutubeDL", _FakeProbeYDL)
+    s = Settings(_env_file=None)
+    meta = ingest.probe_youtube("https://youtu.be/dQw4w9WgXcQ", s)
+    assert seen_opts[0]["format"] == ingest.video_format_selector(s.max_video_height)
+    assert meta.estimated_bytes == 1_000_050
+

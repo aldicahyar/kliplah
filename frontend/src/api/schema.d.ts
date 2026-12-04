@@ -39,6 +39,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/probe-file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Probe File Project
+         * @description Inspect a selected local video file using ffprobe without creating a project.
+         */
+        post: operations["probe_file_project_api_projects_probe_file_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/upload": {
         parameters: {
             query?: never;
@@ -78,6 +98,40 @@ export interface paths {
         patch: operations["update_project_api_projects__project_id__patch"];
         trace?: never;
     };
+    "/api/projects/{project_id}/clip-bounds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Clip Bounds */
+        patch: operations["update_clip_bounds_api_projects__project_id__clip_bounds_patch"];
+        trace?: never;
+    };
+    "/api/projects/{project_id}/reanalyze-moments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reanalyze Moments */
+        post: operations["reanalyze_moments_api_projects__project_id__reanalyze_moments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/retry": {
         parameters: {
             query?: never;
@@ -89,6 +143,23 @@ export interface paths {
         put?: never;
         /** Retry Project */
         post: operations["retry_project_api_projects__project_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Project */
+        post: operations["cancel_project_api_projects__project_id__cancel_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -893,6 +964,10 @@ export interface components {
             error_code?: string | null;
             /** Error Message */
             error_message?: string | null;
+            /** Started At */
+            started_at?: string | null;
+            /** Last Progress At */
+            last_progress_at?: string | null;
         };
         /** AiProviderStatusOut */
         AiProviderStatusOut: {
@@ -938,6 +1013,11 @@ export interface components {
             /** Translate */
             translate: string[];
         };
+        /** Body_probe_file_project_api_projects_probe_file_post */
+        Body_probe_file_project_api_projects_probe_file_post: {
+            /** File */
+            file: string;
+        };
         /** Body_upload_asset_api_assets_post */
         Body_upload_asset_api_assets_post: {
             /** File */
@@ -975,6 +1055,10 @@ export interface components {
             max_clip_sec?: number | null;
             /** Style Template Id */
             style_template_id?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Duration Sec */
+            duration_sec?: number | null;
         };
         /** BulkActionOut */
         BulkActionOut: {
@@ -994,6 +1078,13 @@ export interface components {
              * @enum {string}
              */
             action: "ready" | "approve" | "reject" | "restore" | "render";
+        };
+        /** ClipBoundsPatchIn */
+        ClipBoundsPatchIn: {
+            /** Min Clip Sec */
+            min_clip_sec: number;
+            /** Max Clip Sec */
+            max_clip_sec: number;
         };
         /** ClipCountsOut */
         ClipCountsOut: {
@@ -1397,6 +1488,16 @@ export interface components {
             created_at: string;
             /** Started At */
             started_at: string | null;
+            /** Stage Started At */
+            stage_started_at: string | null;
+            /** Last Progress At */
+            last_progress_at: string | null;
+            /** Progress Detail */
+            progress_detail: {
+                [key: string]: unknown;
+            } | null;
+            /** Cancel Requested At */
+            cancel_requested_at?: string | null;
             /** Finished At */
             finished_at: string | null;
         };
@@ -1417,6 +1518,25 @@ export interface components {
             languages: components["schemas"]["LanguageItemOut"][];
             /** Low Confidence Prob */
             low_confidence_prob: number;
+        };
+        /** LocalProbeOut */
+        LocalProbeOut: {
+            /** Filename */
+            filename: string;
+            /** Title */
+            title: string;
+            /** Duration */
+            duration: number;
+            /** Width */
+            width?: number | null;
+            /** Height */
+            height?: number | null;
+            /** Has Audio */
+            has_audio: boolean;
+            /** Chapters */
+            chapters?: {
+                [key: string]: unknown;
+            }[];
         };
         /** ManualClip */
         ManualClip: {
@@ -1531,6 +1651,10 @@ export interface components {
             }[];
             /** Has Heatmap */
             has_heatmap: boolean;
+            /** Heatmap Ranges */
+            heatmap_ranges?: {
+                [key: string]: unknown;
+            }[];
             /** Subtitles */
             subtitles: {
                 [key: string]: string[];
@@ -1545,6 +1669,8 @@ export interface components {
             /** Translation Engine */
             translation_engine: string;
             estimate: components["schemas"]["ProbeEstimateOut"];
+            /** Estimated Download Bytes */
+            estimated_download_bytes?: number | null;
             /** Warnings */
             warnings: string[];
         } & {
@@ -1628,11 +1754,23 @@ export interface components {
             style_template_id?: string | null;
             /** Url */
             url: string;
+            /** Title */
+            title?: string | null;
+            /** Channel */
+            channel?: string | null;
+            /** Duration Sec */
+            duration_sec?: number | null;
         };
         /** ProjectCreatedOut */
         ProjectCreatedOut: {
             project: components["schemas"]["ProjectOut"];
             job: components["schemas"]["JobOut"];
+        };
+        /** ProjectCancelOut */
+        ProjectCancelOut: {
+            project: components["schemas"]["ProjectOut"];
+            /** State */
+            state: "cancelled" | "cancelling";
         };
         /** ProjectDetailOut */
         ProjectDetailOut: {
@@ -1706,6 +1844,10 @@ export interface components {
             status: string;
             /** Last Completed Stage */
             last_completed_stage: string | null;
+            /** Stage Timings */
+            stage_timings: {
+                [key: string]: number;
+            } | null;
             /** Whisper Model */
             whisper_model: string;
             /** Keep Source */
@@ -1797,6 +1939,10 @@ export interface components {
             status: string;
             /** Last Completed Stage */
             last_completed_stage: string | null;
+            /** Stage Timings */
+            stage_timings: {
+                [key: string]: number;
+            } | null;
             /** Whisper Model */
             whisper_model: string;
             /** Keep Source */
@@ -1823,6 +1969,13 @@ export interface components {
             active_job: components["schemas"]["JobOut"] | null;
             last_error: components["schemas"]["ProjectErrorOut"] | null;
             clip_counts: components["schemas"]["ClipCountsOut"];
+        };
+        /** ReanalyzeMomentsOut */
+        ReanalyzeMomentsOut: {
+            project: components["schemas"]["ProjectOut"];
+            job: components["schemas"]["JobOut"];
+            /** Replaceable Clip Count */
+            replaceable_clip_count: number;
         };
         /** RejectBelowIn */
         RejectBelowIn: {
@@ -2176,6 +2329,75 @@ export interface operations {
             };
         };
     };
+    probe_file_project_api_projects_probe_file_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_probe_file_project_api_projects_probe_file_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalProbeOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
     upload_project_api_projects_upload_post: {
         parameters: {
             query?: never;
@@ -2450,7 +2672,7 @@ export interface operations {
             };
         };
     };
-    retry_project_api_projects__project_id__retry_post: {
+    update_clip_bounds_api_projects__project_id__clip_bounds_patch: {
         parameters: {
             query?: never;
             header?: never;
@@ -2459,7 +2681,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClipBoundsPatchIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -2467,7 +2693,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProjectCreatedOut"];
+                    "application/json": components["schemas"]["ProjectOut"];
                 };
             };
             /** @description Bad Request */
@@ -2508,6 +2734,162 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    reanalyze_moments_api_projects__project_id__reanalyze_moments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReanalyzeMomentsOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    retry_project_api_projects__project_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectCreatedOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    [name: string]: components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    cancel_project_api_projects__project_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectCancelOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -48,6 +48,7 @@ class VideoMeta(BaseModel):
     transcript_source: str | None = None  # source actually used
     language: str | None = None  # hint from yt-dlp info["language"], normalized
     source_language: str | None = None  # transcript language actually used
+    estimated_bytes: int | None = None
 
 
 class Window(BaseModel):

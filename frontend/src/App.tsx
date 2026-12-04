@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { AppShellLayout } from "./components/AppShell";
 import { ToastProvider } from "./components/Toast";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { ReadyRenderPage } from "./pages/ReadyRenderPage";
@@ -24,12 +25,14 @@ const defaultQueryClient = createAppQueryClient();
 export function AppRoutes() {
   return (
     <Routes>
-      <Route path="/" element={<ProjectsPage />} />
-      <Route path="/tinjau" element={<ReviewQueuePage />} />
-      <Route path="/siap-render" element={<ReadyRenderPage />} />
-      <Route path="/selesai" element={<RenderedPage />} />
-      <Route path="/ditolak" element={<RejectedPage />} />
-      <Route path="/pengaturan" element={<SettingsPage />} />
+      <Route element={<AppShellLayout />}>
+        <Route path="/" element={<ProjectsPage />} />
+        <Route path="/tinjau" element={<ReviewQueuePage />} />
+        <Route path="/siap-render" element={<ReadyRenderPage />} />
+        <Route path="/selesai" element={<RenderedPage />} />
+        <Route path="/ditolak" element={<RejectedPage />} />
+        <Route path="/pengaturan" element={<SettingsPage />} />
+      </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

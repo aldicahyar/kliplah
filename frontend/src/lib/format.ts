@@ -8,6 +8,7 @@ export const PROJECT_STATUS_LABELS: Record<string, string> = {
   awaiting_moments: "MENUNGGU MOMEN",
   ready: "SIAP",
   failed: "GAGAL",
+  cancelled: "DIBATALKAN",
 };
 
 export const STAGE_LABELS: Record<string, string> = {
@@ -182,13 +183,128 @@ const CLIP_COUNT_SEGMENTS: Array<{ key: keyof ClipCounts; label: string }> = [
   { key: "rejected", label: "ditolak" },
 ];
 
+const PROCESSING_STAGE_SUMMARIES: Record<string, string> = {
+  audio: "Sedang mengekstrak audio dan jeda.",
+  transcribe: "Sedang membuat transkrip.",
+  translate: "Sedang menerjemahkan transkrip.",
+  signals: "Sedang membaca sinyal video.",
+  moments: "Sedang mencari momen klip.",
+  prepare: "Sedang menyiapkan pratinjau dan thumbnail klip.",
+};
+
+export interface ClipCountsContext {
+  status?: string;
+  activeStage?: string | null;
+  sourceType?: string;
+}
+
+/** Format stage or job elapsed seconds as compact Indonesian `s`, `mNs`, or `jMMm`. */
+export function formatStageDuration(sec: number): string {
+  const total = Math.max(0, Math.floor(Number.isFinite(sec) ? sec : 0));
+  if (total < 60) {
+    return `${total}s`;
+  }
+  if (total < 3600) {
+    return `${Math.floor(total / 60)}m${total % 60}s`;
+  }
+  const hours = Math.floor(total / 3600);
+  const minutes = String(Math.floor((total % 3600) / 60)).padStart(2, "0");
+  return `${hours}j${minutes}m`;
+}
+
+/** Format byte size into human-readable MB or GB. */
+export function formatBytesMb(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) {
+    return "0 MB";
+  }
+  const gb = 1024 ** 3;
+  const mb = 1024 ** 2;
+  if (bytes >= gb) {
+    return `${(bytes / gb).toFixed(1)} GB`;
+  }
+  if (bytes >= 10 * mb) {
+    return `${Math.round(bytes / mb)} MB`;
+  }
+  return `${(bytes / mb).toFixed(1)} MB`;
+}
+
+/** Format download speed in bytes/sec as Indonesian KB/dtk or MB/dtk, or "mengukur..." when unavailable. */
+export function formatDownloadSpeed(speedBps: number | null | undefined): string {
+  if (typeof speedBps !== "number" || !Number.isFinite(speedBps) || speedBps <= 0) {
+    return "mengukur...";
+  }
+  const mb = 1024 ** 2;
+  if (speedBps >= mb) {
+    return `${(speedBps / mb).toFixed(1).replace(".", ",")} MB/dtk`;
+  }
+  return `${Math.max(1, Math.round(speedBps / 1024))} KB/dtk`;
+}
+
+/** Parse ISO timestamp and return clamped elapsed whole seconds since `isoString`, or `null`. */
+export function formatElapsedSince(
+  isoString: string | null | undefined,
+  nowMs: number,
+): number | null {
+  if (!isoString) {
+    return null;
+  }
+  const ms = Date.parse(isoString);
+  if (Number.isNaN(ms) || !Number.isFinite(nowMs)) {
+    return null;
+  }
+  return Math.max(0, Math.floor((nowMs - ms) / 1000));
+}
+
+/** Format an Indonesian stall warning when elapsed time since progress exceeds 60 seconds. */
+export function formatStallNotice(
+  lastProgressAt: string | null | undefined,
+  fallbackAt: string | null | undefined,
+  nowMs: number,
+): string | null {
+  const ts = lastProgressAt || fallbackAt;
+  const elapsed = formatElapsedSince(ts, nowMs);
+  if (elapsed !== null && elapsed > 60) {
+    return `Tidak ada kemajuan sejak ${formatStageDuration(elapsed)} lalu`;
+  }
+  return null;
+}
+
+function formatEmptyClipCountsContext(context: ClipCountsContext): string {
+  switch (context.status) {
+    case "queued":
+      return "Menunggu antrean proses.";
+    case "awaiting_moments":
+      return "Menunggu impor daftar momen.";
+    case "failed":
+      return "Proses berhenti sebelum klip dibuat.";
+    case "ready":
+      return "Tidak ada klip yang memenuhi batas durasi.";
+    case "processing": {
+      if (context.activeStage === "ingest") {
+        return context.sourceType === "upload"
+          ? "Sedang menyiapkan video unggahan."
+          : "Sedang mengunduh video.";
+      }
+      if (context.activeStage && context.activeStage in PROCESSING_STAGE_SUMMARIES) {
+        return PROCESSING_STAGE_SUMMARIES[context.activeStage];
+      }
+      return "Sedang memproses video.";
+    }
+    default:
+      return "Belum ada klip yang dibuat.";
+  }
+}
+
 /** Format clip counts into natural Indonesian summary prose. */
-export function formatClipCountsSentence(counts: ClipCounts): string {
+export function formatClipCountsSentence(
+  counts: ClipCounts,
+  context?: ClipCountsContext,
+): string {
   const parts = CLIP_COUNT_SEGMENTS.filter(({ key }) => counts[key] > 0).map(
     ({ key, label }) => `${counts[key]} ${label}`,
   );
   if (parts.length === 0) {
-    return "Belum ada klip yang dibuat.";
+    return context ? formatEmptyClipCountsContext(context) : "Belum ada klip yang dibuat.";
   }
   return `${parts.join(" · ")}.`;
 }

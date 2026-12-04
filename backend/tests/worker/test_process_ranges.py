@@ -140,3 +140,47 @@ def test_default_ingest_passes_ranges_and_cookies_browser(engine, settings, monk
         "url": "https://youtu.be/dQw4w9WgXcQ", "project_id": pid, "ranges": [[1800.0, 1830.0]],
         "cookies_browser": "firefox", "encode_threads": 2, "range_max_height": 480,
     }
+
+
+def test_ranged_ingest_progress_detail_flushes_part_changes_and_records_timing(engine, settings, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    t = datetime(2026, 12, 1, 12, 0, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(process.queue, "now", lambda: t)
+    monkeypatch.setattr(process.time, "monotonic", lambda: 10.0)  # frozen so only part/delta changes flush
+
+    def advance(sec: float):
+        nonlocal t
+        t = t + timedelta(seconds=sec)
+
+    pid, jid = _setup(engine, moment_source="claude_manual", ranges=[[1800, 1830], [3600, 3640]], whisper_model="small")
+    rec = RangeRecorder(settings, engine, (pid, jid))
+    seen_details: list[tuple[float, dict | None]] = []
+
+    def ranged_ingest_with_progress(project, s, on_progress=None, on_meta=None):
+        assert on_progress is not None
+        on_progress(0.0, {"phase": "range", "part": 1, "total_parts": 2})
+        seen_details.append((_rows(engine, pid, jid)[1].progress, _rows(engine, pid, jid)[1].progress_detail))
+        on_progress(0.5, {"phase": "range", "part": 1, "total_parts": 2})
+        seen_details.append((_rows(engine, pid, jid)[1].progress, _rows(engine, pid, jid)[1].progress_detail))
+        # Same frac=0.5 and frozen monotonic clock, but part changed 1 -> 2: MUST flush immediately
+        on_progress(0.5, {"phase": "range", "part": 2, "total_parts": 2})
+        seen_details.append((_rows(engine, pid, jid)[1].progress, _rows(engine, pid, jid)[1].progress_detail))
+        on_progress(0.99, {"phase": "range", "part": 2, "total_parts": 2})
+        seen_details.append((_rows(engine, pid, jid)[1].progress, _rows(engine, pid, jid)[1].progress_detail))
+        advance(4.25)
+        return rec.ingest(project, s)
+
+    deps = rec.deps()
+    deps.ingest = ranged_ingest_with_progress
+    assert run_process_job(engine, jid, deps) == "paused"
+
+    assert seen_details == [
+        (0.0, {"phase": "range", "part": 1, "total_parts": 2}),
+        (0.5, {"phase": "range", "part": 1, "total_parts": 2}),
+        (0.5, {"phase": "range", "part": 2, "total_parts": 2}),
+        (0.99, {"phase": "range", "part": 2, "total_parts": 2}),
+    ]
+    p, j = _rows(engine, pid, jid)
+    assert p.stage_timings["ingest"] == 4.25
+    assert j.progress_detail is None

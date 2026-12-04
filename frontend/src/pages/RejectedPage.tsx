@@ -1,15 +1,21 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useBulkClips, useClips, useRestoreClip } from "../api/clips";
 import { useProjects } from "../api/projects";
 import { usePlatformLimits } from "../api/system";
 import { AppShell } from "../components/AppShell";
 import { ClipEntry } from "../components/ClipEntry";
+import { EditorialDropdown } from "../components/EditorialDropdown";
 import { StatusNotice } from "../components/StatusNotice";
+import { resolveProjectSearchTitle } from "../lib/search";
+import { useHighlightScroll, useLocateHighlightPage } from "../lib/useHighlightScroll";
 
 const PAGE_SIZE = 20;
 
 /** Editorial Rejected Archive page (`/ditolak`) with strikethrough muted ink and restore actions. */
 export function RejectedPage() {
+  const [searchParams] = useSearchParams();
+  const highlightId = searchParams.get("highlight");
   const [projectId, setProjectId] = useState<string>("");
   const [page, setPage] = useState<number>(1);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -30,6 +36,26 @@ export function RejectedPage() {
 
   const items = clipsQuery.data?.items ?? [];
   const total = clipsQuery.data?.total ?? 0;
+
+  const highlightQueryParams = useMemo(
+    () => ({
+      status: "rejected",
+      project_id: projectId || null,
+      sort: "created_desc",
+    }),
+    [projectId],
+  );
+  useLocateHighlightPage({
+    highlightId,
+    items,
+    page,
+    pageSize: PAGE_SIZE,
+    total,
+    isLoading: clipsQuery.isLoading,
+    queryParams: highlightQueryParams,
+    setPage,
+  });
+  useHighlightScroll("clip", highlightId, items);
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   const anyMutationPending = restoreMutation.isPending || bulkMutation.isPending;
@@ -76,23 +102,24 @@ export function RejectedPage() {
         <label htmlFor="filter-project" className="caps">
           Project
         </label>
-        <select
+        <EditorialDropdown
           id="filter-project"
-          className="rail-select"
+          variant="rail"
+          ariaLabel="Project"
           value={projectId}
-          onChange={(e) => {
-            setProjectId(e.target.value);
+          options={[
+            { value: "", label: "Semua project" },
+            ...(projectsQuery.data ?? []).map((proj) => ({
+              value: proj.id,
+              label: resolveProjectSearchTitle(proj),
+            })),
+          ]}
+          onChange={(nextValue) => {
+            setProjectId(nextValue);
             setPage(1);
             setSelectedIds([]);
           }}
-        >
-          <option value="">Semua project</option>
-          {(projectsQuery.data ?? []).map((proj) => (
-            <option key={proj.id} value={proj.id}>
-              {proj.title}
-            </option>
-          ))}
-        </select>
+        />
       </div>
     </div>
   );
@@ -148,6 +175,7 @@ export function RejectedPage() {
               variant="compact"
               rejected
               clip={clip}
+              highlighted={highlightId === clip.id}
               selected={selectedIds.includes(clip.id)}
               onToggleSelect={handleToggleSelect}
               platformLimits={platformLimitsQuery.data}

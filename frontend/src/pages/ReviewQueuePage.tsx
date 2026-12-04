@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   useBulkClips,
   useClips,
@@ -12,7 +13,10 @@ import { useProjects } from "../api/projects";
 import { usePlatformLimits } from "../api/system";
 import { AppShell } from "../components/AppShell";
 import { ClipEntry } from "../components/ClipEntry";
+import { EditorialDropdown } from "../components/EditorialDropdown";
 import { StatusNotice } from "../components/StatusNotice";
+import { useHighlightScroll, useLocateHighlightPage } from "../lib/useHighlightScroll";
+import { resolveProjectSearchTitle } from "../lib/search";
 
 const PAGE_SIZE = 20;
 
@@ -27,7 +31,10 @@ function isEditableElement(target: EventTarget | null): boolean {
   if (tag === "input" || tag === "textarea" || tag === "select") {
     return true;
   }
-  return target.isContentEditable;
+  if (target.isContentEditable) {
+    return true;
+  }
+  return Boolean(target.closest('.ed-dropdown, [role="listbox"], .search-morph'));
 }
 
 /** Editorial review queue (`/tinjau`) for proposed clips across projects. */
@@ -35,11 +42,18 @@ export function ReviewQueuePage() {
   const [projectId, setProjectId] = useState<string>("");
   const [minScore, setMinScore] = useState<number>(0);
   const [page, setPage] = useState<number>(1);
+  const [searchParams] = useSearchParams();
+  const highlightId = searchParams.get("highlight");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [focusedClipId, setFocusedClipId] = useState<string | null>(null);
   const [lastAction, setLastAction] = useState<LastAction | null>(null);
   const [confirmRejectBelow, setConfirmRejectBelow] = useState<boolean>(false);
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
+  const [hookErrorState, setHookErrorState] = useState<{ clipId: string; message: string } | null>(
+    null,
+  );
+  const [previewClipId, setPreviewClipId] = useState<string | null>(null);
+  const [playToggleSeq, setPlayToggleSeq] = useState<number>(0);
 
   const projectsQuery = useProjects({ refetchInterval: false });
   const platformLimitsQuery = usePlatformLimits();
@@ -63,14 +77,55 @@ export function ReviewQueuePage() {
   const total = clipsQuery.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
+  const projectMap = useMemo(() => {
+    const map = new Map<string, { ranges: number[][] | null; style: Record<string, unknown> }>();
+    for (const p of projectsQuery.data ?? []) {
+      map.set(p.id, {
+        ranges: (p.ranges as number[][] | null | undefined) ?? null,
+        style: (p.style as Record<string, unknown> | undefined) ?? {},
+      });
+    }
+    return map;
+  }, [projectsQuery.data]);
+
+  const highlightQueryParams = useMemo(
+    () => ({
+      status: "proposed",
+      project_id: projectId || null,
+      min_score: minScore > 0 ? minScore : null,
+      sort: "score_desc",
+    }),
+    [minScore, projectId],
+  );
+  useLocateHighlightPage({
+    highlightId,
+    items,
+    page,
+    pageSize: PAGE_SIZE,
+    total,
+    isLoading: clipsQuery.isLoading,
+    queryParams: highlightQueryParams,
+    setPage,
+  });
+  useHighlightScroll("clip", highlightId, items);
+
+  useEffect(() => {
+    if (highlightId) {
+      setFocusedClipId(null);
+    }
+  }, [highlightId]);
+
   // Keep focusedClipId aligned with current page items
   const resolvedFocusedId = useMemo(() => {
     if (items.length === 0) return null;
     if (focusedClipId && items.some((c) => c.id === focusedClipId)) {
       return focusedClipId;
     }
+    if (highlightId && items.some((c) => c.id === highlightId)) {
+      return highlightId;
+    }
     return items[0].id;
-  }, [items, focusedClipId]);
+  }, [focusedClipId, highlightId, items]);
 
   const handleToggleSelect = useCallback((clipId: string) => {
     setSelectedIds((prev) =>
@@ -146,8 +201,10 @@ export function ReviewQueuePage() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (isEditableElement(event.target)) return;
+      if (document.querySelector('[role="listbox"], .search-morph.is-open')) return;
 
       const key = event.key.toLowerCase();
       if (key === "j" || event.key === "ArrowDown") {
@@ -183,12 +240,30 @@ export function ReviewQueuePage() {
       if (key === "z" && lastAction) {
         event.preventDefault();
         handleUndo();
+        return;
+      }
+
+      if ((event.code === "Space" || event.key === " ") && resolvedFocusedId) {
+        const el = event.target instanceof HTMLElement ? event.target : null;
+        const onActivePreviewButton =
+          previewClipId === resolvedFocusedId &&
+          el?.closest(".clip-thumb-trigger, .clip-source-controls button") !== null;
+        if (el?.closest("button, a, [role='button'], summary") && !onActivePreviewButton) {
+          return;
+        }
+        event.preventDefault();
+        if (previewClipId === resolvedFocusedId) {
+          setPlayToggleSeq((n) => n + 1);
+        } else {
+          setPreviewClipId(resolvedFocusedId);
+          setPlayToggleSeq(0);
+        }
       }
     };
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [items, resolvedFocusedId, lastAction, handleReady, handleReject, handleUndo]);
+  }, [items, resolvedFocusedId, lastAction, previewClipId, handleReady, handleReject, handleUndo]);
 
   const activeError =
     clipsQuery.error?.message ||
@@ -206,23 +281,24 @@ export function ReviewQueuePage() {
         <label htmlFor="filter-project" className="caps">
           Project
         </label>
-        <select
+        <EditorialDropdown
           id="filter-project"
-          className="rail-select"
+          variant="rail"
+          ariaLabel="Project"
           value={projectId}
-          onChange={(e) => {
-            setProjectId(e.target.value);
+          options={[
+            { value: "", label: "Semua project" },
+            ...(projectsQuery.data ?? []).map((proj) => ({
+              value: proj.id,
+              label: resolveProjectSearchTitle(proj),
+            })),
+          ]}
+          onChange={(nextValue) => {
+            setProjectId(nextValue);
             setPage(1);
             setSelectedIds([]);
           }}
-        >
-          <option value="">Semua project</option>
-          {(projectsQuery.data ?? []).map((proj) => (
-            <option key={proj.id} value={proj.id}>
-              {proj.title}
-            </option>
-          ))}
-        </select>
+        />
       </div>
 
       <div className="rail-field">
@@ -328,53 +404,78 @@ export function ReviewQueuePage() {
         />
       ) : (
         <div className="clip-list">
-          {items.map((clip, index) => (
-            <ClipEntry
-              key={clip.id}
-              variant={index === 0 ? "lead" : "compact"}
-              clip={clip}
-              selected={selectedIds.includes(clip.id)}
-              onToggleSelect={handleToggleSelect}
-              focused={clip.id === resolvedFocusedId}
-              onFocus={setFocusedClipId}
-              hookDisabled={hookMutation.isPending}
-              platformLimits={platformLimitsQuery.data}
-              onHookChange={(clipId, hookText) => {
-                hookMutation.mutate({ clipId, hookText });
-              }}
-              actions={
-                <>
-                  <button
-                    type="button"
-                    className="link-act"
-                    disabled={readyMutation.isPending}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleReady(clip.id);
-                    }}
-                  >
-                    Setuju ke siap render
-                  </button>
-                  <button
-                    type="button"
-                    className="link-act is-sub"
-                    disabled={rejectMutation.isPending}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleReject(clip.id);
-                    }}
-                  >
-                    Tolak
-                  </button>
-                </>
-              }
-            />
-          ))}
+          {items.map((clip, index) => {
+            const projMeta = clip.project_id ? projectMap.get(clip.project_id) : undefined;
+            return (
+              <ClipEntry
+                key={clip.id}
+                variant={index === 0 ? "lead" : "compact"}
+                clip={clip}
+                selected={selectedIds.includes(clip.id)}
+                onToggleSelect={handleToggleSelect}
+                focused={clip.id === resolvedFocusedId}
+                highlighted={highlightId === clip.id}
+                onFocus={setFocusedClipId}
+                hookDisabled={hookMutation.isPending}
+                hookError={hookErrorState?.clipId === clip.id ? hookErrorState.message : null}
+                previewEnabled
+                projectRanges={projMeta?.ranges ?? null}
+                projectStyle={projMeta?.style ?? null}
+                isPreviewOpen={previewClipId === clip.id}
+                playToggleSeq={previewClipId === clip.id ? playToggleSeq : 0}
+                onTogglePreview={(clipId) => {
+                  setPreviewClipId((prev) => (prev === clipId ? null : clipId));
+                  setPlayToggleSeq(0);
+                }}
+                platformLimits={platformLimitsQuery.data}
+                onHookChange={(clipId, hookText) => {
+                  setHookErrorState(null);
+                  hookMutation.mutate(
+                    { clipId, hookText },
+                    {
+                      onError: (err) => {
+                        setHookErrorState({
+                          clipId,
+                          message: err instanceof Error ? err.message : "Gagal menyimpan pilihan hook.",
+                        });
+                      },
+                    },
+                  );
+                }}
+                actions={
+                  <>
+                    <button
+                      type="button"
+                      className="link-act"
+                      disabled={readyMutation.isPending}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleReady(clip.id);
+                      }}
+                    >
+                      Setuju ke siap render
+                    </button>
+                    <button
+                      type="button"
+                      className="link-act is-sub"
+                      disabled={rejectMutation.isPending}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleReject(clip.id);
+                      }}
+                    >
+                      Tolak
+                    </button>
+                  </>
+                }
+              />
+            );
+          })}
         </div>
       )}
 
       <footer className="review-footer">
-        <p className="key-footnote">J/K pindah · A setuju · X tolak · Z batalkan</p>
+        <p className="key-footnote">J/K pindah · Spasi putar/jeda · A setuju · X tolak · Z batalkan</p>
 
         {total > PAGE_SIZE ? (
           <div className="pagination-bar">

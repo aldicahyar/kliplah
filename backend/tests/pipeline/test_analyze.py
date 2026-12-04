@@ -700,3 +700,79 @@ def test_analyze_upgrades_legacy_materials_checkpoint_with_hook_options(t, meta,
     c, m = out[0]
     assert c.hook == m.hook == "Gaji besar tetap bokek?"
     assert m.hook_options == ["Gaji besar tetap bokek?"]
+
+
+def test_find_candidates_reports_window_progress_for_completed_cached_and_skipped(t, tmp_path):
+    from app.core.fs import atomic_write_json
+
+    windows = [
+        Window(index=0, start_sentence=0, end_sentence=12),
+        Window(index=1, start_sentence=13, end_sentence=25),
+        Window(index=2, start_sentence=26, end_sentence=39),
+    ]
+    # Pre-seed window 0 checkpoint so window 0 is cached, window 1 fails JSON (skipped), window 2 succeeds
+    ck_0 = tmp_path / "analyze_fake_30-90_0.json"
+    atomic_write_json(ck_0, [{
+        "start_sentence": 0, "end_sentence": 7, "start": t.sentences[0].start, "end": t.sentences[7].end,
+        "llm_score": 65, "category": "hook", "reason": "cached", "hook": "cached hook",
+    }])
+    llm = FakeLLM(["bad", "bad", "bad", found(0, 7, 75)])
+    events: list[tuple[float, dict | None]] = []
+
+    out = find_candidates(
+        t, windows, llm, 30, 90, checkpoint_dir=tmp_path,
+        on_progress=lambda frac, detail: events.append((frac, detail)),
+    )
+
+    assert len(out) == 2
+    assert events == [
+        (0.0, {"phase": "windows", "part": 1, "total_parts": 3}),
+        (0.3333, {"phase": "windows", "part": 1, "total_parts": 3}),
+        (0.3333, {"phase": "windows", "part": 2, "total_parts": 3}),
+        (0.6667, {"phase": "windows", "part": 2, "total_parts": 3}),
+        (0.6667, {"phase": "windows", "part": 3, "total_parts": 3}),
+        (1.0, {"phase": "windows", "part": 3, "total_parts": 3}),
+    ]
+
+    empty_events: list[tuple[float, dict | None]] = []
+    assert find_candidates(t, [], FakeLLM([]), 30, 90, on_progress=lambda f, d: empty_events.append((f, d))) == []
+    assert empty_events == []
+
+
+def test_analyze_reports_windows_then_materials_progress(meta, tmp_path):
+    long_t = make_transcript(90, each=6.0)  # 540 s -> 2 windows
+    long_meta = meta.model_copy(update={"duration": long_t.duration})
+    llm = FakeLLM([found(0, 8, 70), found(0, 8, 75), MATERIALS, MATERIALS])
+    events: list[tuple[float, dict | None]] = []
+
+    out = analyze(
+        long_t, long_meta, llm, max_clips=2, min_sec=30, max_sec=90, checkpoint_dir=tmp_path / "norm",
+        on_progress=lambda frac, detail: events.append((frac, detail)),
+    )
+
+    assert len(out) == 2
+    assert events == [
+        (0.0, {"phase": "windows", "part": 1, "total_parts": 2}),
+        (0.425, {"phase": "windows", "part": 1, "total_parts": 2}),
+        (0.425, {"phase": "windows", "part": 2, "total_parts": 2}),
+        (0.85, {"phase": "windows", "part": 2, "total_parts": 2}),
+        (0.85, {"phase": "materials", "part": 1, "total_parts": 2}),
+        (0.92, {"phase": "materials", "part": 1, "total_parts": 2}),
+        (0.92, {"phase": "materials", "part": 2, "total_parts": 2}),
+        (0.99, {"phase": "materials", "part": 2, "total_parts": 2}),
+    ]
+
+    # Fallback mode (RaisingLLM) must still emit start and end materials progress
+    fb_events: list[tuple[float, dict | None]] = []
+    fb_out = analyze(
+        long_t, long_meta, RaisingLLM(), max_clips=2, min_sec=30, max_sec=90, checkpoint_dir=tmp_path / "fb",
+        on_progress=lambda frac, detail: fb_events.append((frac, detail)),
+    )
+    assert len(fb_out) == 2
+    assert fb_events[0] == (0.0, {"phase": "windows", "part": 1, "total_parts": 2})
+    assert fb_events[-4:] == [
+        (0.85, {"phase": "materials", "part": 1, "total_parts": 2}),
+        (0.92, {"phase": "materials", "part": 1, "total_parts": 2}),
+        (0.92, {"phase": "materials", "part": 2, "total_parts": 2}),
+        (0.99, {"phase": "materials", "part": 2, "total_parts": 2}),
+    ]

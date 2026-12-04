@@ -117,7 +117,7 @@ export function useLanguages() {
 export function useStyleTemplates() {
   return useQuery({
     queryKey: SYSTEM_KEYS.styleTemplates,
-    queryFn: ({ signal }) => apiFetch<StyleTemplate[]>("/api/styles", { signal }),
+    queryFn: ({ signal }) => apiFetch<StyleTemplate[]>("/api/style-templates", { signal }),
     staleTime: 60_000,
   });
 }

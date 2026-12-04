@@ -374,4 +374,31 @@ describe("ReadyRenderPage (/siap-render)", () => {
     renderReadyPage();
     expect(await screen.findByText(/Basis data sibuk\./i)).toBeInTheDocument();
   });
+
+  it("highlights matching clip via ?highlight= query parameter", async () => {
+    const clips = [
+      makeClip({ id: "clip-r1", hook_text: "Siap Normal" }),
+      makeClip({ id: "clip-r2", hook_text: "Siap Sorotan" }),
+    ];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.includes("/api/system/render-queue")) return jsonResponse(makeRenderQueue());
+      if (url.includes("/api/clips")) return jsonResponse(makeClipList(clips));
+      return jsonResponse({}, 404);
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/siap-render?highlight=clip-r2"]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    const heading = await screen.findByRole("heading", { name: "Siap Sorotan" });
+    expect(heading.closest("article")).toHaveAttribute("data-highlighted", "true");
+    expect(heading.closest("article")).toHaveClass("is-search-highlighted");
+  });
 });

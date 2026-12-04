@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, apiFetch, apiText, apiUpload } from "../api/client";
+import { CLIP_KEYS, useUpdateClipHook, type ClipCrossListResponse } from "../api/clips";
 import {
   PROJECT_KEYS,
   useCreateProject,
@@ -15,9 +16,13 @@ import {
   PROJECT_STATUS_LABELS,
   STAGE_LABELS,
   STAGES_ORDER,
+  formatBytesMb,
   formatClipCountsSentence,
   formatClipDuration,
+  formatElapsedSince,
   formatRangeLabel,
+  formatStageDuration,
+  formatStallNotice,
   formatTimecode,
   parseHmsToSeconds,
   parseRangePairs,
@@ -212,6 +217,117 @@ describe("lib/format", () => {
     expect(sentence).toContain("3 selesai render");
     expect(sentence.endsWith(".")).toBe(true);
   });
+
+  it("formats stage durations across seconds, minutes, and hours (j)", () => {
+    expect(formatStageDuration(0)).toBe("0s");
+    expect(formatStageDuration(45)).toBe("45s");
+    expect(formatStageDuration(45.9)).toBe("45s");
+    expect(formatStageDuration(-5)).toBe("0s");
+    expect(formatStageDuration(Number.NaN)).toBe("0s");
+    expect(formatStageDuration(60)).toBe("1m0s");
+    expect(formatStageDuration(61)).toBe("1m1s");
+    expect(formatStageDuration(120)).toBe("2m0s");
+    expect(formatStageDuration(3600)).toBe("1j00m");
+    expect(formatStageDuration(3725)).toBe("1j02m");
+  });
+
+  it("formats byte sizes in MB and GB", () => {
+    expect(formatBytesMb(0)).toBe("0 MB");
+    expect(formatBytesMb(-100)).toBe("0 MB");
+    expect(formatBytesMb(Number.NaN)).toBe("0 MB");
+    expect(formatBytesMb(2.5 * 1024 ** 2)).toBe("2.5 MB");
+    expect(formatBytesMb(10 * 1024 ** 2)).toBe("10 MB");
+    expect(formatBytesMb(125.6 * 1024 ** 2)).toBe("126 MB");
+    expect(formatBytesMb(1.5 * 1024 ** 3)).toBe("1.5 GB");
+  });
+
+  it("computes elapsed seconds and stall notices only after > 60 seconds", () => {
+    const nowMs = Date.parse("2026-12-03T10:01:00Z");
+
+    expect(formatElapsedSince(null, nowMs)).toBeNull();
+    expect(formatElapsedSince(undefined, nowMs)).toBeNull();
+    expect(formatElapsedSince("bukan-tanggal", nowMs)).toBeNull();
+    expect(formatElapsedSince("2026-12-03T10:00:00Z", nowMs)).toBe(60);
+    expect(formatElapsedSince("2026-12-03T10:05:00Z", nowMs)).toBe(0);
+
+    expect(formatStallNotice("2026-12-03T10:00:00Z", null, nowMs)).toBeNull();
+    expect(formatStallNotice("2026-12-03T09:59:59Z", null, nowMs)).toBe(
+      "Tidak ada kemajuan sejak 1m1s lalu",
+    );
+    expect(formatStallNotice(null, "2026-12-03T09:58:00Z", nowMs)).toBe(
+      "Tidak ada kemajuan sejak 3m0s lalu",
+    );
+    expect(formatStallNotice(null, null, nowMs)).toBeNull();
+  });
+
+  it("formats contextual empty clip count prose by project status and active stage", () => {
+    const emptyCounts = {
+      proposed: 0,
+      ready: 0,
+      approved: 0,
+      rendering: 0,
+      rendered: 0,
+      render_failed: 0,
+      rejected: 0,
+    };
+
+    expect(formatClipCountsSentence(emptyCounts, { status: "queued" })).toBe(
+      "Menunggu antrean proses.",
+    );
+    expect(formatClipCountsSentence(emptyCounts, { status: "awaiting_moments" })).toBe(
+      "Menunggu impor daftar momen.",
+    );
+    expect(formatClipCountsSentence(emptyCounts, { status: "failed" })).toBe(
+      "Proses berhenti sebelum klip dibuat.",
+    );
+    expect(formatClipCountsSentence(emptyCounts, { status: "ready" })).toBe(
+      "Tidak ada klip yang memenuhi batas durasi.",
+    );
+    expect(
+      formatClipCountsSentence(emptyCounts, {
+        status: "processing",
+        activeStage: "ingest",
+        sourceType: "youtube",
+      }),
+    ).toBe("Sedang mengunduh video.");
+    expect(
+      formatClipCountsSentence(emptyCounts, {
+        status: "processing",
+        activeStage: "ingest",
+        sourceType: "upload",
+      }),
+    ).toBe("Sedang menyiapkan video unggahan.");
+    expect(
+      formatClipCountsSentence(emptyCounts, { status: "processing", activeStage: "audio" }),
+    ).toBe("Sedang mengekstrak audio dan jeda.");
+    expect(
+      formatClipCountsSentence(emptyCounts, { status: "processing", activeStage: "transcribe" }),
+    ).toBe("Sedang membuat transkrip.");
+    expect(
+      formatClipCountsSentence(emptyCounts, { status: "processing", activeStage: "translate" }),
+    ).toBe("Sedang menerjemahkan transkrip.");
+    expect(
+      formatClipCountsSentence(emptyCounts, { status: "processing", activeStage: "signals" }),
+    ).toBe("Sedang membaca sinyal video.");
+    expect(
+      formatClipCountsSentence(emptyCounts, { status: "processing", activeStage: "moments" }),
+    ).toBe("Sedang mencari momen klip.");
+    expect(
+      formatClipCountsSentence(emptyCounts, { status: "processing", activeStage: "prepare" }),
+    ).toBe("Sedang menyiapkan pratinjau dan thumbnail klip.");
+    expect(
+      formatClipCountsSentence(emptyCounts, { status: "processing", activeStage: null }),
+    ).toBe("Sedang memproses video.");
+    expect(formatClipCountsSentence(emptyCounts, { status: "other" })).toBe(
+      "Belum ada klip yang dibuat.",
+    );
+    expect(
+      formatClipCountsSentence(
+        { ...emptyCounts, ready: 2 },
+        { status: "processing", activeStage: "prepare" },
+      ),
+    ).toBe("2 siap render.");
+  });
 });
 
 describe("api/projects & api/system hooks", () => {
@@ -298,8 +414,11 @@ describe("api/projects & api/system hooks", () => {
           status: 200,
         });
       }
-      if (url === "/api/styles") {
-        return new Response(JSON.stringify([]), { status: 200 });
+      if (url === "/api/style-templates") {
+        return new Response(JSON.stringify([{ id: "tpl-def", name: "Default", is_default: true }]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
       }
       return new Response("Not Found", { status: 404 });
     });
@@ -318,5 +437,59 @@ describe("api/projects & api/system hooks", () => {
       expect(l.current.isSuccess).toBe(true);
       expect(s.current.isSuccess).toBe(true);
     });
+    expect(s.current.data).toEqual([{ id: "tpl-def", name: "Default", is_default: true }]);
+  });
+
+  it("useUpdateClipHook rolls back only target clip hook_text on error and invalidates onSettled (B-09)", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(JSON.stringify({ error: { code: "CONFLICT", message: "Konflik" } }), {
+        status: 409,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const listKey = CLIP_KEYS.list({ status: "proposed", page: 1 });
+    client.setQueryData<ClipCrossListResponse>(listKey, {
+      items: [
+        { id: "c-1", hook_text: "Hook Lama", status: "proposed" } as ClipCrossListResponse["items"][number],
+        { id: "c-2", hook_text: "Hook Dua", status: "proposed" } as ClipCrossListResponse["items"][number],
+      ],
+      total: 2,
+      page: 1,
+      page_size: 20,
+      status_counts: {
+        proposed: 2,
+        ready: 0,
+        approved: 0,
+        rendering: 0,
+        rendered: 0,
+        render_failed: 0,
+        rejected: 0,
+      },
+    });
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries");
+    const wrapper = createWrapper(client);
+    const { result } = renderHook(() => useUpdateClipHook(), { wrapper });
+
+    let pending: Promise<unknown>;
+    await act(async () => {
+      pending = result.current.mutateAsync({ clipId: "c-1", hookText: "Hook Baru" }).catch(() => {});
+      // Simulate another clip (c-2) being approved concurrently before c-1 fails
+      client.setQueryData<ClipCrossListResponse>(listKey, (old) =>
+        old
+          ? {
+              ...old,
+              items: old.items.map((it) => (it.id === "c-2" ? { ...it, status: "ready" } : it)),
+            }
+          : old,
+      );
+      await pending;
+    });
+
+    const after = client.getQueryData<ClipCrossListResponse>(listKey)!;
+    expect(after.items.find((i) => i.id === "c-1")?.hook_text).toBe("Hook Lama");
+    expect(after.items.find((i) => i.id === "c-2")?.status).toBe("ready");
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: CLIP_KEYS.all });
   });
 });

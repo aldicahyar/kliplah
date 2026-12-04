@@ -456,7 +456,7 @@ describe("SettingsPage (/pengaturan)", () => {
     const dropdownTrigger = screen.getByRole("button", { name: "Sumber deteksi momen" });
     await user.click(dropdownTrigger);
     const listbox = screen.getByRole("listbox", { name: "Sumber deteksi momen" });
-    await user.click(within(listbox).getByRole("button", { name: /Ollama Lokal/i }));
+    await user.click(within(listbox).getByRole("option", { name: /Ollama Lokal/i }));
     expect(dropdownTrigger).toHaveTextContent("Ollama Lokal");
 
     // Drag & drop reorder on Deteksi Momen (Google Gemini <-> OpenRouter)

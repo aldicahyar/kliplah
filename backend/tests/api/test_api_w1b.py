@@ -160,6 +160,8 @@ def test_cross_clips_filters_sorting_pagination_and_enrichment(client, engine):
         "progress": 0.45,
         "error_code": None,
         "error_message": None,
+        "started_at": None,
+        "last_progress_at": None,
     }
 
     # Comma-separated status + project_id + min_score
@@ -193,6 +195,39 @@ def test_cross_clips_filters_sorting_pagination_and_enrichment(client, engine):
     r = client.get("/api/clips", params={"sort": "rank_asc"})
     assert r.status_code == 200
     assert [it["id"] for it in r.json()["items"]][:2] == ["c3", "c2"]
+
+
+def test_cross_clips_active_render_job_exposes_timestamps(client, engine):
+    _make_project(engine, "p1", title="Proj", content_type="podcast")
+    _make_clip(engine, "c1", "p1", status="rendering")
+    t_start = datetime(2026, 12, 3, 10, 0, 0, tzinfo=timezone.utc)
+    t_prog = datetime(2026, 12, 3, 10, 0, 15, tzinfo=timezone.utc)
+    _add(
+        engine,
+        Job(
+            id="j_render_ts",
+            type="render",
+            project_id="p1",
+            clip_id="c1",
+            status="running",
+            progress=0.5,
+            started_at=t_start,
+            last_progress_at=t_prog,
+        ),
+    )
+
+    r = client.get("/api/clips")
+    assert r.status_code == 200, r.text
+    item = r.json()["items"][0]
+    assert item["active_render_job"] == {
+        "id": "j_render_ts",
+        "status": "running",
+        "progress": 0.5,
+        "error_code": None,
+        "error_message": None,
+        "started_at": "2026-12-03T10:00:00Z",
+        "last_progress_at": "2026-12-03T10:00:15Z",
+    }
 
 
 def test_cross_clips_validation_errors(client):
@@ -361,3 +396,30 @@ def test_s1_s4_invariants_health_and_settings_keys(client):
     settings_resp = client.get("/api/system/settings")
     assert settings_resp.status_code == 200
     assert len(settings_resp.json()) == 6
+
+
+def test_patch_clip_hook_text_persists_across_cross_list_fetch(client, engine):
+    _make_project(engine, "p_hook", title="Project Hook")
+    _add(
+        engine,
+        Clip(
+            id="c_hook",
+            project_id="p_hook",
+            origin="ai",
+            rank=1,
+            score=85,
+            status="proposed",
+            pieces=[{"project_id": "p_hook", "start": 10.0, "end": 42.5}],
+            hook_text="Hook ketiga awal",
+            hook_options=["Hook pertama", "Hook kedua pilihan", "Hook ketiga awal"],
+        ),
+    )
+
+    patch_resp = client.patch("/api/clips/c_hook", json={"hook_text": "Hook kedua pilihan"})
+    assert patch_resp.status_code == 200, patch_resp.text
+    assert patch_resp.json()["hook_text"] == "Hook kedua pilihan"
+
+    list_resp = client.get("/api/clips", params={"status": "proposed", "project_id": "p_hook"})
+    assert list_resp.status_code == 200, list_resp.text
+    assert list_resp.json()["items"][0]["hook_text"] == "Hook kedua pilihan"
+

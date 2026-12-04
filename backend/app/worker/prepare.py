@@ -13,13 +13,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from sqlalchemy import Engine
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.core.fs import project_dir, read_json
 from app.core.models import ReframeSegment, Sentence, Transcript, VideoMeta
-from app.db.tables import Clip, Project, utcnow
+from app.db.tables import Clip, Job, Project, utcnow
 from app.domain.layouts import FACECAM_LAYOUTS, split_segments_at_pieces
 from app.domain.profiles import profile_for
 from app.domain.ranges import RangeFile, SourceMap
@@ -36,6 +36,7 @@ from app.pipeline.subtitles import EPS
 from app.pipeline.translate import translate_sentences
 from app.providers.llm import LLMClient, LLMUnavailable
 from app.services.translation import needs_translation
+from app.worker import queue
 from app.worker.process import Pick, _build_task_llm, _effective_model, default_translate, transcript_dir
 
 log = logging.getLogger(__name__)
@@ -167,7 +168,7 @@ def _ensure_clip_translations(
 
 
 def build_clips_from_picks(engine: Engine, project_id: str, picks: list[Pick], deps: PrepareDeps) -> list[str]:
-    """Replace the project's `proposed` clips with clips built from `picks`; returns the new clip ids.
+    """Replace the project's `proposed` and `ready` clips with clips built from `picks`; returns the new clip ids.
 
     Clips the user already acted on (approved, rendering, rendered, render_failed, rejected) are kept as they are.
     New clips are ranked 1..N by score among themselves.
@@ -288,15 +289,39 @@ def build_clips_from_picks(engine: Engine, project_id: str, picks: list[Pick], d
         c.rank = rank
     thumbs = [(c.id, *thumb_loc[c.id]) for c in clips]
 
+    deletable_ids: list[str] = []
     with Session(engine) as session:
-        stale = session.exec(select(Clip).where(Clip.project_id == project_id, Clip.status == "proposed")).all()
-        stale_ids = [c.id for c in stale]
-        for c in stale:
-            session.delete(c)
+        stale = session.exec(
+            select(Clip).where(
+                Clip.project_id == project_id,
+                col(Clip.status).in_(("proposed", "ready")),
+            )
+        ).all()
+        candidate_ids = [c.id for c in stale]
+        if candidate_ids:
+            clip_jobs = session.exec(
+                select(Job).where(col(Job.clip_id).in_(candidate_ids))
+            ).all()
+            busy_clip_ids = {
+                j.clip_id
+                for j in clip_jobs
+                if j.clip_id is not None and j.status in queue.ACTIVE_STATUSES
+            }
+            deletable = [c for c in stale if c.id not in busy_clip_ids]
+            deletable_id_set = {c.id for c in deletable}
+            deletable_ids = [c.id for c in deletable]
+            if deletable_id_set:
+                for job in clip_jobs:
+                    if job.clip_id in deletable_id_set:
+                        job.clip_id = None
+                        session.add(job)
+                session.flush()
+                for c in deletable:
+                    session.delete(c)
         session.add_all(clips)
         session.commit()
 
-    for cid in stale_ids:
+    for cid in deletable_ids:
         shutil.rmtree(d / "clips" / cid, ignore_errors=True)
     thumb_fn = make_thumbnail if deps.thumbnail is None else deps.thumbnail
     for cid, src, local_t in thumbs:

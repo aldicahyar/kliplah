@@ -1,27 +1,32 @@
 """Project routes: create (link or upload), list/get/update/delete/retry, Claude-manual moments, files, clips."""
 import json
+import re
 import shutil
 import uuid
 from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from sqlalchemy import Engine
 
 from app.api.deps import dump, file_or_404, get_engine_dep, get_settings_dep
 from app.api.schemas import (
     ERROR_RESPONSES,
+    ClipBoundsPatchIn,
     ClipOut,
     FacecamDetectOut,
     JobOut,
+    LocalProbeOut,
     MomentsImportOut,
     MomentsPartOut,
     ProbeOut,
+    ProjectCancelOut,
     ProjectCreatedOut,
     ProjectDetailOut,
     ProjectOut,
     ProjectSummaryOut,
+    ReanalyzeMomentsOut,
     RerenderAllOut,
     TranslationImportOut,
 )
@@ -50,6 +55,16 @@ class ProjectOptions(BaseModel):
 
 class ProjectCreate(ProjectOptions):
     url: str
+    title: str | None = None
+    channel: str | None = None
+    duration_sec: float | None = None
+
+    @field_validator("duration_sec", mode="before")
+    @classmethod
+    def _reject_bool_duration(cls, value: Any) -> Any:
+        if isinstance(value, bool):
+            raise ValueError("duration_sec must not be a boolean")
+        return value
 
 
 class ProbeRequest(BaseModel):
@@ -107,6 +122,32 @@ def _parse_ranges(raw: str | None) -> list | None:
     return value
 
 
+_SAFE_SUFFIX_RE = re.compile(r"^\.[A-Za-z0-9]{1,8}$")
+
+
+def _safe_upload_suffix(filename: str | None) -> str:
+    suffix = Path(filename or "").suffix
+    return suffix if _SAFE_SUFFIX_RE.fullmatch(suffix) else ""
+
+
+@router.post("/probe-file", response_model=LocalProbeOut)
+def probe_file_project(
+    file: UploadFile = File(...),
+    settings: Settings = Depends(get_settings_dep),
+) -> dict:
+    """Inspect a selected local video file using ffprobe without creating a project."""
+    incoming = Path(settings.data_dir) / "uploads" / "_incoming"
+    incoming.mkdir(parents=True, exist_ok=True)
+    suffix = _safe_upload_suffix(file.filename)
+    tmp = incoming / f"{uuid.uuid4().hex}{suffix}"
+    try:
+        with open(tmp, "wb") as out:
+            shutil.copyfileobj(file.file, out, length=1024 * 1024)
+        return projects.probe_local_file(tmp, original_filename=file.filename)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 @router.post("/upload", status_code=201, response_model=ProjectCreatedOut)
 def upload_project(file: UploadFile = File(...), content_type: str | None = Form(None),
                    ranges: str | None = Form(None), focus_prompt: str | None = Form(None),
@@ -114,6 +155,7 @@ def upload_project(file: UploadFile = File(...), content_type: str | None = Form
                    transcript_source: str = Form("auto"), moment_source: str | None = Form(None),
                    max_clips: int | None = Form(None), min_clip_sec: int | None = Form(None),
                    max_clip_sec: int | None = Form(None), style_template_id: str | None = Form(None),
+                   title: str | None = Form(None), duration_sec: float | None = Form(None),
                    engine: Engine = Depends(get_engine_dep), settings: Settings = Depends(get_settings_dep)) -> dict:
     """Stream the file to `uploads/_incoming/`; `create_project` moves it into `uploads/<id>/`."""
     options = ProjectOptions(content_type=content_type, ranges=_parse_ranges(ranges), focus_prompt=focus_prompt,
@@ -128,6 +170,7 @@ def upload_project(file: UploadFile = File(...), content_type: str | None = Form
         with open(tmp, "wb") as out:
             shutil.copyfileobj(file.file, out, length=1024 * 1024)
         project = projects.create_project(engine, upload_path=tmp, original_filename=file.filename,
+                                          title=title, duration_sec=duration_sec,
                                           **options.model_dump(), settings=settings)
     finally:
         tmp.unlink(missing_ok=True)  # already moved on success
@@ -157,9 +200,38 @@ def update_project(project_id: str, patch: dict[str, Any], engine: Engine = Depe
     return dump(projects.update_project(engine, project_id, patch))
 
 
+@router.patch("/{project_id}/clip-bounds", response_model=ProjectOut)
+def update_clip_bounds(
+    project_id: str,
+    body: ClipBoundsPatchIn,
+    engine: Engine = Depends(get_engine_dep),
+) -> dict:
+    return dump(projects.update_clip_bounds(engine, project_id, body.min_clip_sec, body.max_clip_sec))
+
+
+@router.post("/{project_id}/reanalyze-moments", response_model=ReanalyzeMomentsOut)
+def reanalyze_moments(
+    project_id: str,
+    engine: Engine = Depends(get_engine_dep),
+    settings: Settings = Depends(get_settings_dep),
+) -> dict:
+    result = projects.reanalyze_moments(engine, project_id, settings=settings)
+    return {
+        "project": dump(result["project"]),
+        "job": dump(result["job"]),
+        "replaceable_clip_count": result["replaceable_clip_count"],
+    }
+
+
 @router.post("/{project_id}/retry", response_model=ProjectCreatedOut)
 def retry_project(project_id: str, engine: Engine = Depends(get_engine_dep)) -> dict:
     return _created(engine, projects.retry_project(engine, project_id))
+
+
+@router.post("/{project_id}/cancel", response_model=ProjectCancelOut)
+def cancel_project(project_id: str, engine: Engine = Depends(get_engine_dep)) -> dict:
+    project, state = projects.cancel_project(engine, project_id)
+    return {"project": dump(project), "state": state}
 
 
 @router.delete("/{project_id}", status_code=204)

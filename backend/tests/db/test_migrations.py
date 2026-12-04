@@ -9,7 +9,7 @@ from app.core.config import Settings
 from app.core.errors import AppError
 from app.db import engine as engine_mod
 from app.db.engine import DB_FILENAME, MIGRATIONS, SCHEMA_VERSION, get_engine, init_db, session_scope
-from app.db.tables import Clip
+from app.db.tables import Clip, Job, Project
 
 V1_CLIP_DDL = """
 CREATE TABLE clip (
@@ -42,9 +42,72 @@ CREATE TABLE clip (
 """
 
 
-def _clip_columns(engine) -> set[str]:
+V4_PROJECT_DDL = """
+CREATE TABLE project (
+    id VARCHAR NOT NULL,
+    source_type VARCHAR NOT NULL,
+    youtube_url VARCHAR,
+    video_id VARCHAR,
+    original_filename VARCHAR,
+    title VARCHAR,
+    channel VARCHAR,
+    duration_sec FLOAT,
+    has_heatmap BOOLEAN NOT NULL,
+    content_type VARCHAR NOT NULL,
+    ranges JSON,
+    focus_prompt VARCHAR,
+    source_language VARCHAR,
+    target_language VARCHAR NOT NULL,
+    transcript_source VARCHAR NOT NULL,
+    moment_source VARCHAR NOT NULL,
+    max_clips INTEGER NOT NULL,
+    min_clip_sec INTEGER NOT NULL,
+    max_clip_sec INTEGER NOT NULL,
+    style JSON NOT NULL,
+    style_template_id VARCHAR,
+    facecam_box JSON,
+    signals_available JSON NOT NULL,
+    status VARCHAR NOT NULL,
+    last_completed_stage VARCHAR,
+    whisper_model VARCHAR NOT NULL,
+    keep_source BOOLEAN NOT NULL,
+    source_deleted_at DATETIME,
+    last_activity_at DATETIME NOT NULL,
+    first_opened_at DATETIME,
+    created_at DATETIME NOT NULL,
+    updated_at DATETIME NOT NULL,
+    PRIMARY KEY (id)
+)
+"""
+
+V4_JOB_DDL = """
+CREATE TABLE job (
+    id VARCHAR NOT NULL,
+    type VARCHAR NOT NULL,
+    project_id VARCHAR,
+    clip_id VARCHAR,
+    status VARCHAR NOT NULL,
+    stage VARCHAR,
+    progress FLOAT NOT NULL,
+    attempts INTEGER NOT NULL,
+    resume_cursor JSON,
+    error_code VARCHAR,
+    error_message VARCHAR,
+    created_at DATETIME NOT NULL,
+    started_at DATETIME,
+    finished_at DATETIME,
+    PRIMARY KEY (id)
+)
+"""
+
+
+def _table_columns(engine, table: str) -> set[str]:
     with engine.connect() as conn:
-        return {r[1] for r in conn.execute(text("PRAGMA table_info(clip)"))}
+        return {r[1] for r in conn.execute(text(f"PRAGMA table_info({table})"))}
+
+
+def _clip_columns(engine) -> set[str]:
+    return _table_columns(engine, "clip")
 
 
 def _versions(engine) -> list[int]:
@@ -90,28 +153,78 @@ def _make_v3_db(data_dir) -> None:
         con.close()
 
 
+def _make_v4_db(data_dir) -> None:
+    _make_v3_db(data_dir)
+    con = sqlite3.connect(data_dir / DB_FILENAME)
+    try:
+        con.execute("ALTER TABLE clip ADD COLUMN generated_by_model TEXT")
+        con.execute(V4_PROJECT_DDL)
+        con.execute(V4_JOB_DDL)
+        con.execute(
+            """
+            INSERT INTO project (
+                id, source_type, youtube_url, video_id, original_filename, title, channel, duration_sec,
+                has_heatmap, content_type, ranges, focus_prompt, source_language, target_language,
+                transcript_source, moment_source, max_clips, min_clip_sec, max_clip_sec, style,
+                style_template_id, facecam_box, signals_available, status, last_completed_stage,
+                whisper_model, keep_source, source_deleted_at, last_activity_at, first_opened_at,
+                created_at, updated_at
+            ) VALUES (
+                'p1', 'youtube', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'dQw4w9WgXcQ', NULL,
+                'Video Lama', 'Kanal Lama', 120.5, 0, 'general', NULL, NULL, NULL, 'id',
+                'auto', 'claude_manual', 8, 30, 90, '{}', NULL, NULL, '{}', 'ready', 'prepare',
+                'small', 0, NULL, '2026-11-26 00:00:00', NULL, '2026-11-26 00:00:00', '2026-11-26 00:00:00'
+            )
+            """
+        )
+        con.execute(
+            """
+            INSERT INTO job (
+                id, type, project_id, clip_id, status, stage, progress, attempts, resume_cursor,
+                error_code, error_message, created_at, started_at, finished_at
+            ) VALUES (
+                'j1', 'process', 'p1', NULL, 'succeeded', 'prepare', 1.0, 1, NULL,
+                NULL, NULL, '2026-11-26 00:00:00', '2026-11-26 00:00:05', '2026-11-26 00:01:00'
+            )
+            """
+        )
+        con.execute("UPDATE schema_version SET version = 4")
+        con.commit()
+    finally:
+        con.close()
+
+
 def test_schema_version_constants():
-    assert SCHEMA_VERSION == 4
+    assert SCHEMA_VERSION == 6
     assert MIGRATIONS[2] == ["ALTER TABLE clip ADD COLUMN signal_bonus INTEGER NOT NULL DEFAULT 0"]
     assert MIGRATIONS[3] == ["ALTER TABLE clip ADD COLUMN platform_uploads TEXT NOT NULL DEFAULT '{}'"]
     assert MIGRATIONS[4] == ["ALTER TABLE clip ADD COLUMN generated_by_model TEXT"]
+    assert MIGRATIONS[5] == [
+        "ALTER TABLE project ADD COLUMN stage_timings TEXT",
+        "ALTER TABLE job ADD COLUMN stage_started_at DATETIME",
+        "ALTER TABLE job ADD COLUMN last_progress_at DATETIME",
+        "ALTER TABLE job ADD COLUMN progress_detail TEXT",
+    ]
+    assert MIGRATIONS[6] == ["ALTER TABLE job ADD COLUMN cancel_requested_at DATETIME"]
 
 
-def test_new_db_created_at_v4(tmp_path):
+def test_new_db_created_at_v5(tmp_path):
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [4]
+    assert _versions(engine) == [6]
     cols = _clip_columns(engine)
     assert "signal_bonus" in cols
     assert "platform_uploads" in cols
     assert "generated_by_model" in cols
+    assert "stage_timings" in _table_columns(engine, "project")
+    assert {"stage_started_at", "last_progress_at", "progress_detail"} <= _table_columns(engine, "job")
 
 
-def test_v1_db_migrates_to_v4_keeping_rows(tmp_path):
+def test_v1_db_migrates_to_v5_keeping_rows(tmp_path):
     _make_v1_db(tmp_path)
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [4]
+    assert _versions(engine) == [6]
     with engine.connect() as conn:
         row = conn.execute(
             text("SELECT id, score, heatmap_bonus, signal_bonus, platform_uploads, generated_by_model FROM clip")
@@ -124,11 +237,11 @@ def test_v1_db_migrates_to_v4_keeping_rows(tmp_path):
         )
 
 
-def test_v2_db_migrates_to_v4_keeping_rows(tmp_path):
+def test_v2_db_migrates_to_v5_keeping_rows(tmp_path):
     _make_v2_db(tmp_path)
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [4]
+    assert _versions(engine) == [6]
     with session_scope(engine) as s:
         clip = s.get(Clip, "c1")
         assert (clip.score, clip.heatmap_bonus, clip.signal_bonus, clip.platform_uploads, clip.generated_by_model) == (
@@ -136,16 +249,42 @@ def test_v2_db_migrates_to_v4_keeping_rows(tmp_path):
         )
 
 
-def test_v3_db_migrates_to_v4_keeping_rows(tmp_path):
+def test_v3_db_migrates_to_v5_keeping_rows(tmp_path):
     _make_v3_db(tmp_path)
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [4]
+    assert _versions(engine) == [6]
     with session_scope(engine) as s:
         clip = s.get(Clip, "c1")
         assert (clip.score, clip.heatmap_bonus, clip.signal_bonus, clip.platform_uploads, clip.generated_by_model) == (
             80, 5, 0, {}, None
         )
+
+
+def test_v4_db_migrates_to_v5_keeping_rows(tmp_path):
+    _make_v4_db(tmp_path)
+    engine = get_engine(Settings(data_dir=tmp_path))
+    init_db(engine)
+    assert _versions(engine) == [6]
+    assert "stage_timings" in _table_columns(engine, "project")
+    assert {"stage_started_at", "last_progress_at", "progress_detail"} <= _table_columns(engine, "job")
+    with session_scope(engine) as s:
+        project = s.get(Project, "p1")
+        assert project is not None
+        assert (project.title, project.channel, project.duration_sec, project.status, project.stage_timings) == (
+            "Video Lama", "Kanal Lama", 120.5, "ready", None
+        )
+        job = s.get(Job, "j1")
+        assert job is not None
+        assert (job.status, job.stage, job.progress, job.stage_started_at, job.last_progress_at, job.progress_detail) == (
+            "succeeded", "prepare", 1.0, None, None, None
+        )
+        clip = s.get(Clip, "c1")
+        assert (clip.score, clip.heatmap_bonus, clip.signal_bonus, clip.platform_uploads, clip.generated_by_model) == (
+            80, 5, 0, {}, None
+        )
+    init_db(engine)
+    assert _versions(engine) == [6]
 
 
 def test_migration_is_idempotent(tmp_path):
@@ -153,11 +292,13 @@ def test_migration_is_idempotent(tmp_path):
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
     init_db(engine)
-    assert _versions(engine) == [4]
+    assert _versions(engine) == [6]
     cols = _clip_columns(engine)
     assert "signal_bonus" in cols
     assert "platform_uploads" in cols
     assert "generated_by_model" in cols
+    assert "stage_timings" in _table_columns(engine, "project")
+    assert {"stage_started_at", "last_progress_at", "progress_detail"} <= _table_columns(engine, "job")
 
 
 def test_failed_migration_rolls_back_column_and_version(tmp_path, monkeypatch):
@@ -210,7 +351,7 @@ def test_concurrent_init_db_on_v1_both_succeed(tmp_path):
         t.join(timeout=30)
     try:
         assert errors == []
-        assert _versions(engines[0]) == [4]
+        assert _versions(engines[0]) == [6]
         cols = []
         with engines[0].connect() as conn:
             cols = [r[1] for r in conn.execute(text("PRAGMA table_info(clip)"))]
@@ -220,3 +361,22 @@ def test_concurrent_init_db_on_v1_both_succeed(tmp_path):
     finally:
         for e in engines:
             e.dispose()
+
+
+def test_migration_v5_to_v6_adds_cancel_requested_at(tmp_path):
+    _make_v4_db(tmp_path)
+    con = sqlite3.connect(tmp_path / DB_FILENAME)
+    try:
+        for stmt in MIGRATIONS[5]:
+            con.execute(stmt)
+        con.execute("UPDATE schema_version SET version = 5")
+        con.commit()
+    finally:
+        con.close()
+
+    engine = get_engine(Settings(data_dir=tmp_path))
+    init_db(engine)
+    assert _versions(engine) == [6]
+    assert "cancel_requested_at" in _table_columns(engine, "job")
+    init_db(engine)
+    assert _versions(engine) == [6]

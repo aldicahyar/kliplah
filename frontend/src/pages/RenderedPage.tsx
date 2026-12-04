@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   useClips,
   useRenderClip,
@@ -10,8 +11,13 @@ import { useProjects } from "../api/projects";
 import { usePlatformLimits } from "../api/system";
 import { AppShell } from "../components/AppShell";
 import { ClipEntry } from "../components/ClipEntry";
+import { EditorialDropdown } from "../components/EditorialDropdown";
+import { EditorialProgressBar } from "../components/EditorialProgressBar";
 import { PlatformColophon } from "../components/PlatformColophon";
 import { StatusNotice } from "../components/StatusNotice";
+import { formatElapsedSince, formatStageDuration, formatStallNotice } from "../lib/format";
+import { resolveProjectSearchTitle } from "../lib/search";
+import { useHighlightScroll, useLocateHighlightPage } from "../lib/useHighlightScroll";
 
 const PAGE_SIZE = 20;
 
@@ -86,12 +92,15 @@ function extractCaptionSummary(captions: ClipCrossItem["captions"]): CaptionSumm
 
 /** Editorial Rendered page (`/selesai`) for active render monitoring and platform upload colophon. */
 export function RenderedPage() {
+  const [searchParams] = useSearchParams();
+  const highlightId = searchParams.get("highlight");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("rendered,rendering,render_failed");
   const [uploadFilter, setUploadFilter] = useState<UploadFilter>("all");
   const [projectId, setProjectId] = useState<string>("");
   const [page, setPage] = useState<number>(1);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [shouldPoll, setShouldPoll] = useState<boolean>(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [copiedClipId, setCopiedClipId] = useState<string | null>(null);
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
 
@@ -113,6 +122,28 @@ export function RenderedPage() {
 
   const items = clipsQuery.data?.items ?? [];
   const total = clipsQuery.data?.total ?? 0;
+
+  const highlightQueryParams = useMemo(
+    () => ({
+      status: statusFilter,
+      project_id: projectId || null,
+      platform: uploadParams.platform,
+      uploaded: uploadParams.uploaded,
+      sort: "created_desc",
+    }),
+    [projectId, statusFilter, uploadParams.platform, uploadParams.uploaded],
+  );
+  useLocateHighlightPage({
+    highlightId,
+    items,
+    page,
+    pageSize: PAGE_SIZE,
+    total,
+    isLoading: clipsQuery.isLoading,
+    queryParams: highlightQueryParams,
+    setPage,
+  });
+  useHighlightScroll("clip", highlightId, items);
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   useEffect(() => {
@@ -121,6 +152,17 @@ export function RenderedPage() {
     );
     setShouldPoll(active);
   }, [items]);
+
+  useEffect(() => {
+    if (!shouldPoll) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => {
+      window.clearInterval(id);
+    };
+  }, [shouldPoll]);
 
   const renderMutation = useRenderClip();
   const uploadMutation = useUpdatePlatformUpload();
@@ -167,67 +209,72 @@ export function RenderedPage() {
         <label htmlFor="filter-status" className="caps">
           Status render
         </label>
-        <select
+        <EditorialDropdown
           id="filter-status"
-          className="rail-select"
+          variant="rail"
+          ariaLabel="Status render"
           value={statusFilter}
-          onChange={(e) => {
-            setStatusFilter(e.target.value as StatusFilter);
+          options={[
+            { value: "rendered,rendering,render_failed", label: "Semua" },
+            { value: "rendered", label: "Selesai" },
+            { value: "rendering", label: "Sedang render" },
+            { value: "render_failed", label: "Gagal render" },
+          ]}
+          onChange={(nextValue) => {
+            setStatusFilter(nextValue as StatusFilter);
             setPage(1);
             setSelectedIds([]);
           }}
-        >
-          <option value="rendered,rendering,render_failed">Semua</option>
-          <option value="rendered">Selesai</option>
-          <option value="rendering">Sedang render</option>
-          <option value="render_failed">Gagal render</option>
-        </select>
+        />
       </div>
 
       <div className="rail-field">
         <label htmlFor="filter-upload" className="caps">
           Status unggah
         </label>
-        <select
+        <EditorialDropdown
           id="filter-upload"
-          className="rail-select"
+          variant="rail"
+          ariaLabel="Status unggah"
           value={uploadFilter}
-          onChange={(e) => {
-            setUploadFilter(e.target.value as UploadFilter);
+          options={[
+            { value: "all", label: "Semua" },
+            { value: "none_uploaded", label: "Belum diunggah ke semua" },
+            { value: "un_tiktok", label: "Belum ke TT" },
+            { value: "un_reels", label: "Belum ke IG" },
+            { value: "un_shorts", label: "Belum ke YT" },
+            { value: "all_uploaded", label: "Sudah diunggah semua" },
+          ]}
+          onChange={(nextValue) => {
+            setUploadFilter(nextValue as UploadFilter);
             setPage(1);
             setSelectedIds([]);
           }}
-        >
-          <option value="all">Semua</option>
-          <option value="none_uploaded">Belum diunggah ke semua</option>
-          <option value="un_tiktok">Belum ke TT</option>
-          <option value="un_reels">Belum ke IG</option>
-          <option value="un_shorts">Belum ke YT</option>
-          <option value="all_uploaded">Sudah diunggah semua</option>
-        </select>
+        />
       </div>
 
       <div className="rail-field">
         <label htmlFor="filter-project" className="caps">
           Project
         </label>
-        <select
+        <EditorialDropdown
           id="filter-project"
-          className="rail-select"
+          variant="rail"
+          ariaLabel="Project"
           value={projectId}
-          onChange={(e) => {
-            setProjectId(e.target.value);
+          options={[
+            { value: "", label: "Semua project" },
+            ...(projectsQuery.data ?? []).map((proj) => ({
+              value: proj.id,
+              label: resolveProjectSearchTitle(proj),
+            })),
+          ]}
+          onChange={(nextValue) => {
+            setProjectId(nextValue);
             setPage(1);
             setSelectedIds([]);
           }}
-        >
-          <option value="">Semua project</option>
-          {(projectsQuery.data ?? []).map((proj) => (
-            <option key={proj.id} value={proj.id}>
-              {proj.title}
-            </option>
-          ))}
-        </select>
+        />
       </div>
     </div>
   );
@@ -270,7 +317,22 @@ export function RenderedPage() {
             const isRendering = clip.status === "rendering";
             const isFailed = clip.status === "render_failed";
             const isRendered = clip.status === "rendered";
-            const progressPct = Math.round(clip.active_render_job?.progress ?? 0);
+            const rawProgress = clip.active_render_job?.progress ?? 0;
+            const clampedProgress = Math.min(
+              1,
+              Math.max(0, Number.isFinite(rawProgress) ? rawProgress : 0),
+            );
+            const progressPct = Math.round(clampedProgress * 100);
+            const elapsedSec = isRendering
+              ? formatElapsedSince(clip.active_render_job?.started_at ?? clip.updated_at, nowMs)
+              : null;
+            const stallText = isRendering
+              ? formatStallNotice(
+                  clip.active_render_job?.last_progress_at,
+                  clip.active_render_job?.started_at ?? clip.updated_at,
+                  nowMs,
+                )
+              : null;
             const captionSummary = isRendered ? extractCaptionSummary(clip.captions) : null;
 
             const metaExtra = (
@@ -319,7 +381,15 @@ export function RenderedPage() {
               </>
             );
 
-            const footerExtra = isFailed ? (
+            const footerExtra = isRendering ? (
+              <EditorialProgressBar
+                progressPct={rawProgress > 0 ? progressPct : null}
+                label={`Progres render ${clip.hook_text || "klip"}`}
+                detailText={rawProgress > 0 ? `Merender · ${progressPct}%` : "Memulai render..."}
+                durationText={elapsedSec !== null ? formatStageDuration(elapsedSec) : null}
+                stallText={stallText}
+              />
+            ) : isFailed ? (
               <p className="key-footnote">
                 {clip.active_render_job?.error_message || "Proses render gagal dijalankan."}
               </p>
@@ -352,6 +422,7 @@ export function RenderedPage() {
                 key={clip.id}
                 variant="compact"
                 clip={clip}
+                highlighted={highlightId === clip.id}
                 selected={selectedIds.includes(clip.id)}
                 onToggleSelect={handleToggleSelect}
                 platformLimits={platformLimitsQuery.data}

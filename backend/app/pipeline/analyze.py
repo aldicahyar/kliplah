@@ -5,8 +5,10 @@ import json
 import logging
 import re
 import statistics
+from collections.abc import Callable
 from difflib import SequenceMatcher
 from pathlib import Path
+from typing import Any
 
 from pydantic import ValidationError
 
@@ -92,42 +94,90 @@ def _ask_json(llm: LLMClient, prompt: str, schema: dict, attempts: int) -> dict 
     return None
 
 
-def find_candidates(t: Transcript, windows: list[Window], llm: LLMClient, min_sec: int, max_sec: int,
-                    max_per_window: int = 4, checkpoint_dir: Path | None = None,
-                    content_type: str = "general", focus_prompt: str | None = None,
-                    translated: bool = False) -> list[Candidate]:
+def _find_window_candidates(
+    t: Transcript,
+    w: Window,
+    llm: LLMClient,
+    min_sec: int,
+    max_sec: int,
+    max_per_window: int,
+    checkpoint_dir: Path | None,
+    criteria: str,
+    focus: str,
+    tag: str,
+    translated: bool,
+) -> list[Candidate]:
     n = len(t.sentences)
+    key = f"analyze_{_model_name(llm)}_{min_sec}-{max_sec}_{w.index}{tag}.json"
+    ck = checkpoint_dir / key if checkpoint_dir else None
+    cached = read_json(ck) if ck else None
+    if cached is not None:
+        return [Candidate.model_validate(c) for c in cached]
+    lines = [
+        f"[{s.i - w.start_sentence}] ({_mmss(s.start)}) {s.text}"
+        for s in t.sentences[w.start_sentence: w.end_sentence + 1]
+    ]
+    prompt = render_prompt(
+        "find_moments",
+        transcript_json=json.dumps("\n".join(lines), ensure_ascii=False),
+        max_candidates=max_per_window,
+        min_sec=min_sec,
+        max_sec=max_sec,
+        criteria=criteria,
+        focus=focus,
+        translation_note=TRANSLATION_NOTE if translated else "",
+    )
+    data = _ask_json(llm, prompt, FIND_MOMENTS_SCHEMA, attempts=3)
+    if data is None:
+        log.warning("window %d skipped: model never returned valid JSON", w.index)
+        return []
+    found: list[Candidate] = []
+    for raw in (data.get("candidates") or [])[:max_per_window]:
+        c = coerce_candidate(raw, n, w.start_sentence) if isinstance(raw, dict) else None
+        if c is None or c["end_sentence"] > w.end_sentence:
+            continue
+        found.append(
+            Candidate(
+                start=t.sentences[c["start_sentence"]].start,
+                end=t.sentences[c["end_sentence"]].end,
+                llm_score=c.pop("score"),
+                **c,
+            )
+        )
+    if ck:
+        atomic_write_json(ck, [c.model_dump() for c in found])
+    return found
+
+
+def find_candidates(
+    t: Transcript, windows: list[Window], llm: LLMClient, min_sec: int, max_sec: int,
+    max_per_window: int = 4, checkpoint_dir: Path | None = None,
+    content_type: str = "general", focus_prompt: str | None = None,
+    translated: bool = False,
+    on_progress: Callable[[float, dict[str, Any] | None], None] | None = None,
+) -> list[Candidate]:
     out: list[Candidate] = []
     criteria = profile_criteria_line(content_type)
     focus = focus_block(focus_prompt)
     tag = _prompt_tag(content_type, focus_prompt)
-    for w in windows:
-        key = f"analyze_{_model_name(llm)}_{min_sec}-{max_sec}_{w.index}{tag}.json"
-        ck = checkpoint_dir / key if checkpoint_dir else None
-        cached = read_json(ck) if ck else None
-        if cached is not None:
-            out.extend(Candidate.model_validate(c) for c in cached)
-            continue
-        lines = [f"[{s.i - w.start_sentence}] ({_mmss(s.start)}) {s.text}"
-                 for s in t.sentences[w.start_sentence: w.end_sentence + 1]]
-        prompt = render_prompt("find_moments", transcript_json=json.dumps("\n".join(lines), ensure_ascii=False),
-                               max_candidates=max_per_window, min_sec=min_sec, max_sec=max_sec,
-                               criteria=criteria, focus=focus,
-                               translation_note=TRANSLATION_NOTE if translated else "")
-        data = _ask_json(llm, prompt, FIND_MOMENTS_SCHEMA, attempts=3)
-        if data is None:
-            log.warning("window %d skipped: model never returned valid JSON", w.index)
-            continue
-        found: list[Candidate] = []
-        for raw in (data.get("candidates") or [])[:max_per_window]:
-            c = coerce_candidate(raw, n, w.start_sentence) if isinstance(raw, dict) else None
-            if c is None or c["end_sentence"] > w.end_sentence:
-                continue
-            found.append(Candidate(start=t.sentences[c["start_sentence"]].start,
-                                   end=t.sentences[c["end_sentence"]].end, llm_score=c.pop("score"), **c))
-        if ck:
-            atomic_write_json(ck, [c.model_dump() for c in found])
-        out.extend(found)
+    total_windows = len(windows)
+    for idx, w in enumerate(windows):
+        if total_windows > 0 and on_progress is not None:
+            on_progress(
+                round(idx / total_windows, 4),
+                {"phase": "windows", "part": idx + 1, "total_parts": total_windows},
+            )
+        out.extend(
+            _find_window_candidates(
+                t, w, llm, min_sec, max_sec, max_per_window, checkpoint_dir,
+                criteria, focus, tag, translated,
+            )
+        )
+        if total_windows > 0 and on_progress is not None:
+            on_progress(
+                round((idx + 1) / total_windows, 4),
+                {"phase": "windows", "part": idx + 1, "total_parts": total_windows},
+            )
     return out
 
 
@@ -464,17 +514,28 @@ def import_external(t: Transcript, meta: VideoMeta, raw: dict | list, max_clips:
     return out
 
 
-def analyze(t: Transcript, meta: VideoMeta, llm: LLMClient, max_clips: int, min_sec: int, max_sec: int,
-            checkpoint_dir: Path, *, signals: Signals | None = None, content_type: str = "general",
-            focus_prompt: str | None = None, source_map: SourceMap | None = None,
-            translated: bool = False, materials_llm: LLMClient | None = None) -> list[tuple[Candidate, Materials]]:
+def analyze(
+    t: Transcript, meta: VideoMeta, llm: LLMClient, max_clips: int, min_sec: int, max_sec: int,
+    checkpoint_dir: Path, *, signals: Signals | None = None, content_type: str = "general",
+    focus_prompt: str | None = None, source_map: SourceMap | None = None,
+    translated: bool = False, materials_llm: LLMClient | None = None,
+    on_progress: Callable[[float, dict[str, Any] | None], None] | None = None,
+) -> list[tuple[Candidate, Materials]]:
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
     windows = make_windows(t.sentences, topic_boundaries(t.sentences))
     mat_llm = materials_llm if materials_llm is not None else llm
     llm_ok = True
+
+    def _windows_progress(frac: float, detail: dict[str, Any] | None) -> None:
+        if on_progress is not None:
+            on_progress(round(frac * 0.85, 4), detail)
+
     try:
-        raw = find_candidates(t, windows, llm, min_sec, max_sec, checkpoint_dir=checkpoint_dir,
-                              content_type=content_type, focus_prompt=focus_prompt, translated=translated)
+        raw = find_candidates(
+            t, windows, llm, min_sec, max_sec, checkpoint_dir=checkpoint_dir,
+            content_type=content_type, focus_prompt=focus_prompt, translated=translated,
+            on_progress=_windows_progress if on_progress is not None else None,
+        )
     except LLMUnavailable as e:
         log.warning("LLM unavailable, using topic fallback: %s", e)
         raw, llm_ok = [], False
@@ -496,37 +557,48 @@ def analyze(t: Transcript, meta: VideoMeta, llm: LLMClient, max_clips: int, min_
         if not llm_ok:
             moments_model = "fallback:no_ai"
     out = []
-    for c in chosen:
+    total_chosen = len(chosen)
+    for idx, c in enumerate(chosen):
+        if on_progress is not None:
+            on_progress(
+                round(0.85 + 0.14 * (idx / total_chosen), 4),
+                {"phase": "materials", "part": idx + 1, "total_parts": total_chosen},
+            )
         if c.no_ai or not llm_ok:
             out.append((c.model_copy(update={"generated_by_model": "fallback:no_ai"}), _default_materials(t, c)))
-            continue
-        ck = checkpoint_dir / f"materials_{_model_name(mat_llm)}_{c.start_sentence}_{c.end_sentence}.json"
-        cached = read_json(ck)
-        mat_model: str | None = None
-        if cached is not None:
-            m = Materials.model_validate(cached)
-            m = m.model_copy(update={
-                "hook": censor_profanity(m.hook),
-                "hook_options": normalize_hooks(m.hook_options) if m.hook_options else [],
-            })
-            mat_model = _effective_model(mat_llm)
         else:
-            try:
-                m = _llm_materials(c, t, mat_llm)
-            except LLMUnavailable:
-                m = None
-            if m is None:
-                m = _default_materials(t, c)  # not cached: a later run retries the LLM
-            else:
+            ck = checkpoint_dir / f"materials_{_model_name(mat_llm)}_{c.start_sentence}_{c.end_sentence}.json"
+            cached = read_json(ck)
+            mat_model: str | None = None
+            if cached is not None:
+                m = Materials.model_validate(cached)
+                m = m.model_copy(update={
+                    "hook": censor_profanity(m.hook),
+                    "hook_options": normalize_hooks(m.hook_options) if m.hook_options else [],
+                })
                 mat_model = _effective_model(mat_llm)
-                atomic_write_json(ck, m.model_dump())
-        if mat_model is None or mat_model == moments_model:
-            gen_model = moments_model
-        else:
-            gen_model = f"{moments_model} / {mat_model}"
-        clean_hook = censor_profanity(m.hook or c.hook)
-        hook_options = m.hook_options or ([clean_hook] if clean_hook else [])
-        if clean_hook != m.hook or hook_options != m.hook_options:
-            m = m.model_copy(update={"hook": clean_hook, "hook_options": hook_options})
-        out.append((c.model_copy(update={"hook": clean_hook, "generated_by_model": gen_model}), m))
+            else:
+                try:
+                    m = _llm_materials(c, t, mat_llm)
+                except LLMUnavailable:
+                    m = None
+                if m is None:
+                    m = _default_materials(t, c)  # not cached: a later run retries the LLM
+                else:
+                    mat_model = _effective_model(mat_llm)
+                    atomic_write_json(ck, m.model_dump())
+            if mat_model is None or mat_model == moments_model:
+                gen_model = moments_model
+            else:
+                gen_model = f"{moments_model} / {mat_model}"
+            clean_hook = censor_profanity(m.hook or c.hook)
+            hook_options = m.hook_options or ([clean_hook] if clean_hook else [])
+            if clean_hook != m.hook or hook_options != m.hook_options:
+                m = m.model_copy(update={"hook": clean_hook, "hook_options": hook_options})
+            out.append((c.model_copy(update={"hook": clean_hook, "generated_by_model": gen_model}), m))
+        if on_progress is not None:
+            on_progress(
+                round(0.85 + 0.14 * ((idx + 1) / total_chosen), 4),
+                {"phase": "materials", "part": idx + 1, "total_parts": total_chosen},
+            )
     return out

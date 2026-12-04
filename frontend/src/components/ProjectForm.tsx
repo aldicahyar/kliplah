@@ -1,9 +1,20 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { ApiError } from "../api/client";
-import { useCreateProject, useProbeProject, useUploadProject } from "../api/projects";
+import {
+  useCreateProject,
+  useProbeLocalFile,
+  useProbeProject,
+  useUploadProject,
+} from "../api/projects";
 import { useAiProviders, useHealth, useLanguages, useProfiles, useStyleTemplates } from "../api/system";
-import { parseRangePairs } from "../lib/format";
-import { ProbePanel } from "./ProbePanel";
+import { formatBytesMb, formatTimecode, parseRangePairs } from "../lib/format";
+import { EditorialDropdown } from "./EditorialDropdown";
+import { LocalProbePanel, ProbePanel } from "./ProbePanel";
+import {
+  RangeSuggestions,
+  type ChapterSuggestion,
+  type HeatmapSuggestion,
+} from "./RangeSuggestions";
 import { StatusNotice } from "./StatusNotice";
 
 type SourceType = "youtube" | "upload";
@@ -50,12 +61,15 @@ export function ProjectForm() {
   const { data: styleTemplates } = useStyleTemplates();
 
   const probeMutation = useProbeProject();
+  const localProbeMutation = useProbeLocalFile();
   const createMutation = useCreateProject();
   const uploadMutation = useUploadProject();
 
   const [sourceType, setSourceType] = useState<SourceType>("youtube");
   const [youtubeUrl, setYoutubeUrl] = useState("");
+  const [probedUrl, setProbedUrl] = useState<string | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [probedFileKey, setProbedFileKey] = useState<string | null>(null);
   const [rangeRows, setRangeRows] = useState<RangeRow[]>([]);
   const [focusPrompt, setFocusPrompt] = useState("");
   const [contentType, setContentType] = useState("general");
@@ -128,7 +142,9 @@ export function ProjectForm() {
 
   function resetFormAfterSuccess() {
     setYoutubeUrl("");
+    setProbedUrl(null);
     setSelectedFile(null);
+    setProbedFileKey(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
@@ -140,6 +156,51 @@ export function ProjectForm() {
     setTemplateTouched(false);
     setStyleTemplateId(defaultTemplateId);
     probeMutation.reset();
+    localProbeMutation.reset();
+  }
+
+  function appendOrFillRange(startSec: number, endSec: number) {
+    const start = formatTimecode(startSec);
+    const end = formatTimecode(endSec);
+    setRangeRows((prev) => {
+      if (prev.some((r) => r.start.trim() === start && r.end.trim() === end)) {
+        return prev;
+      }
+      if (prev.length === 1 && !prev[0].start.trim() && !prev[0].end.trim()) {
+        return [{ ...prev[0], start, end }];
+      }
+      const id = nextRangeIdRef.current;
+      nextRangeIdRef.current += 1;
+      return [...prev, { id, start, end }];
+    });
+  }
+
+  function handleSelectChapter(chapter: ChapterSuggestion) {
+    appendOrFillRange(chapter.start, chapter.end);
+    const title = chapter.title?.trim();
+    if (title) {
+      setFocusPrompt((prev) => {
+        const trimmed = prev.trim();
+        if (!trimmed) return title;
+        if (trimmed.includes(title)) return prev;
+        return `${trimmed}; ${title}`;
+      });
+    }
+  }
+
+  function handleSelectHeatmap(range: HeatmapSuggestion) {
+    appendOrFillRange(range.start, range.end);
+  }
+
+  function handleSelectLocalFile(file: File | null) {
+    setSelectedFile(file);
+    setProbedFileKey(null);
+    localProbeMutation.reset();
+    if (!file) return;
+    const key = `${file.name}:${file.size}:${file.lastModified}`;
+    localProbeMutation.mutate(file, {
+      onSuccess: () => setProbedFileKey(key),
+    });
   }
 
   function handleProbe() {
@@ -156,15 +217,21 @@ export function ProjectForm() {
       const ranges = parseRangePairs(rangeRows);
       const maxClips = parseOptionalPositiveInt(maxClipsRaw, "Maksimal klip");
 
-      probeMutation.mutate({
-        url: trimmedUrl,
-        ranges,
-        source_language: sourceLanguage || null,
-        target_language: targetLanguage,
-        content_type: contentType,
-        moment_source: momentSource,
-        max_clips: maxClips,
-      });
+      setProbedUrl(null);
+      probeMutation.mutate(
+        {
+          url: trimmedUrl,
+          ranges,
+          source_language: sourceLanguage || null,
+          target_language: targetLanguage,
+          content_type: contentType,
+          moment_source: momentSource,
+          max_clips: maxClips,
+        },
+        {
+          onSuccess: () => setProbedUrl(trimmedUrl),
+        },
+      );
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Input rentang waktu tidak valid.");
     }
@@ -195,9 +262,13 @@ export function ProjectForm() {
         }
 
         const ranges = parseRangePairs(rangeRows);
+        const matchedProbe = probeMutation.data && probedUrl === trimmedUrl ? probeMutation.data : null;
 
         await createMutation.mutateAsync({
           url: trimmedUrl,
+          title: matchedProbe?.title ?? null,
+          channel: matchedProbe?.channel ?? null,
+          duration_sec: matchedProbe?.duration ?? null,
           content_type: contentType,
           ranges,
           focus_prompt: focusPrompt.trim() || null,
@@ -216,9 +287,23 @@ export function ProjectForm() {
           return;
         }
 
+        const ranges = parseRangePairs(rangeRows);
+        const fileKey = `${selectedFile.name}:${selectedFile.size}:${selectedFile.lastModified}`;
+        const matchedLocalProbe =
+          localProbeMutation.data && probedFileKey === fileKey ? localProbeMutation.data : null;
+
         const formData = new FormData();
         formData.append("file", selectedFile);
         formData.append("content_type", contentType);
+        if (ranges) {
+          formData.append("ranges", JSON.stringify(ranges));
+        }
+        if (matchedLocalProbe?.title) {
+          formData.append("title", matchedLocalProbe.title);
+        }
+        if (typeof matchedLocalProbe?.duration === "number") {
+          formData.append("duration_sec", String(matchedLocalProbe.duration));
+        }
         if (focusPrompt.trim()) {
           formData.append("focus_prompt", focusPrompt.trim());
         }
@@ -331,60 +416,6 @@ export function ProjectForm() {
             isLoading={probeMutation.isPending}
             errorMessage={probeErrorMessage}
           />
-
-          <div className="form-ranges">
-            <div className="form-ranges-head">
-              <span className="caps">Rentang</span>
-              <button type="button" className="btn-outline" onClick={addRangeRow}>
-                + Tambah rentang
-              </button>
-            </div>
-            {rangeRows.length === 0 ? (
-              <p className="key-footnote">
-                Opsional. Kosongkan untuk memproses seluruh durasi video (format HH:MM:SS).
-              </p>
-            ) : (
-              <div className="form-ranges-list">
-                {rangeRows.map((row, index) => (
-                  <div key={row.id} className="form-range-row">
-                    <div className="form-field">
-                      <label htmlFor={`${formId}-range-start-${row.id}`} className="caps">
-                        Mulai {rangeRows.length > 1 ? index + 1 : ""}
-                      </label>
-                      <input
-                        id={`${formId}-range-start-${row.id}`}
-                        type="text"
-                        className="editorial-input tabular"
-                        placeholder="00:00:00"
-                        value={row.start}
-                        onChange={(e) => updateRangeRow(row.id, "start", e.target.value)}
-                      />
-                    </div>
-                    <div className="form-field">
-                      <label htmlFor={`${formId}-range-end-${row.id}`} className="caps">
-                        Selesai {rangeRows.length > 1 ? index + 1 : ""}
-                      </label>
-                      <input
-                        id={`${formId}-range-end-${row.id}`}
-                        type="text"
-                        className="editorial-input tabular"
-                        placeholder="00:15:00"
-                        value={row.end}
-                        onChange={(e) => updateRangeRow(row.id, "end", e.target.value)}
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      className="link-act is-sub"
-                      onClick={() => removeRangeRow(row.id)}
-                    >
-                      Hapus
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
         </div>
       ) : (
         <div className="form-block">
@@ -392,18 +423,117 @@ export function ProjectForm() {
             <label htmlFor={`${formId}-local-file`} className="caps">
               File video lokal
             </label>
-            <input
-              ref={fileInputRef}
-              id={`${formId}-local-file`}
-              type="file"
-              accept="video/*,.mp4,.mkv,.mov,.webm"
-              className="editorial-input"
-              onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
-            />
+            <div className="file-picker-box">
+              <input
+                ref={fileInputRef}
+                id={`${formId}-local-file`}
+                type="file"
+                accept="video/*,.mp4,.mkv,.mov,.webm"
+                className="sr-only"
+                onChange={(e) => handleSelectLocalFile(e.target.files?.[0] ?? null)}
+              />
+              <button
+                type="button"
+                className="btn-outline"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                Pilih file video
+              </button>
+              <span className="file-picker-name">
+                {selectedFile
+                  ? `${selectedFile.name} (${formatBytesMb(selectedFile.size)})`
+                  : "Belum ada file dipilih (.mp4, .mkv, .mov, .webm)"}
+              </span>
+            </div>
           </div>
-          <p className="key-footnote">Rentang waktu hanya untuk link YouTube.</p>
+
+          <LocalProbePanel
+            data={
+              selectedFile &&
+              probedFileKey === `${selectedFile.name}:${selectedFile.size}:${selectedFile.lastModified}`
+                ? localProbeMutation.data
+                : undefined
+            }
+            isLoading={localProbeMutation.isPending}
+          />
         </div>
       )}
+
+      <div className="form-block">
+        <div className="form-ranges">
+          <div className="form-ranges-head">
+            <span className="caps">Rentang</span>
+            <button type="button" className="btn-outline" onClick={addRangeRow}>
+              + Tambah rentang
+            </button>
+          </div>
+          {rangeRows.length === 0 ? (
+            <p className="key-footnote">
+              Opsional. Kosongkan untuk memproses seluruh durasi video (format HH:MM:SS).
+            </p>
+          ) : (
+            <div className="form-ranges-list">
+              {rangeRows.map((row, index) => (
+                <div key={row.id} className="form-range-row">
+                  <div className="form-field">
+                    <label htmlFor={`${formId}-range-start-${row.id}`} className="caps">
+                      Mulai {rangeRows.length > 1 ? index + 1 : ""}
+                    </label>
+                    <input
+                      id={`${formId}-range-start-${row.id}`}
+                      type="text"
+                      className="editorial-input tabular"
+                      placeholder="00:00:00"
+                      value={row.start}
+                      onChange={(e) => updateRangeRow(row.id, "start", e.target.value)}
+                    />
+                  </div>
+                  <div className="form-field">
+                    <label htmlFor={`${formId}-range-end-${row.id}`} className="caps">
+                      Selesai {rangeRows.length > 1 ? index + 1 : ""}
+                    </label>
+                    <input
+                      id={`${formId}-range-end-${row.id}`}
+                      type="text"
+                      className="editorial-input tabular"
+                      placeholder="00:15:00"
+                      value={row.end}
+                      onChange={(e) => updateRangeRow(row.id, "end", e.target.value)}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="link-act is-sub"
+                    onClick={() => removeRangeRow(row.id)}
+                  >
+                    Hapus
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <RangeSuggestions
+          chapters={
+            sourceType === "youtube"
+              ? probedUrl === youtubeUrl.trim()
+                ? ((probeMutation.data?.chapters as ChapterSuggestion[] | undefined) ?? [])
+                : []
+              : selectedFile &&
+                  probedFileKey === `${selectedFile.name}:${selectedFile.size}:${selectedFile.lastModified}`
+                ? ((localProbeMutation.data?.chapters as ChapterSuggestion[] | undefined) ?? [])
+                : []
+          }
+          heatmapRanges={
+            sourceType === "youtube" && probedUrl === youtubeUrl.trim()
+              ? ((probeMutation.data?.heatmap_ranges as HeatmapSuggestion[] | undefined) ?? [])
+              : []
+          }
+          onSelectChapter={handleSelectChapter}
+          onSelectHeatmap={handleSelectHeatmap}
+        />
+      </div>
 
       <div className="form-field">
         <label htmlFor={`${formId}-focus-prompt`} className="caps">
@@ -424,96 +554,94 @@ export function ProjectForm() {
           <label htmlFor={`${formId}-content-type`} className="caps">
             Jenis konten
           </label>
-          <select
+          <EditorialDropdown
             id={`${formId}-content-type`}
-            className="editorial-select"
+            name="content_type"
+            ariaLabel="Jenis konten"
             value={contentType}
-            onChange={(e) => setContentType(e.target.value)}
-          >
-            {profileOptions.map((profile) => (
-              <option key={profile.key} value={profile.key}>
-                {profile.label}
-              </option>
-            ))}
-          </select>
+            options={profileOptions.map((profile) => ({
+              value: profile.key,
+              label: profile.label,
+            }))}
+            onChange={setContentType}
+          />
         </div>
 
         <div className="form-field">
           <label htmlFor={`${formId}-target-language`} className="caps">
             Bahasa target
           </label>
-          <select
+          <EditorialDropdown
             id={`${formId}-target-language`}
-            className="editorial-select"
+            name="target_language"
+            ariaLabel="Bahasa target"
             value={targetLanguage}
-            onChange={(e) => setTargetLanguage(e.target.value)}
-          >
-            {languageOptions.map((lang) => (
-              <option key={lang.code} value={lang.code}>
-                {lang.name_id}
-              </option>
-            ))}
-          </select>
+            options={languageOptions.map((lang) => ({
+              value: lang.code,
+              label: lang.name_id,
+            }))}
+            onChange={setTargetLanguage}
+          />
         </div>
 
         <div className="form-field">
           <label htmlFor={`${formId}-source-language`} className="caps">
             Bahasa sumber
           </label>
-          <select
+          <EditorialDropdown
             id={`${formId}-source-language`}
-            className="editorial-select"
+            name="source_language"
+            ariaLabel="Bahasa sumber"
             value={sourceLanguage}
-            onChange={(e) => setSourceLanguage(e.target.value)}
-          >
-            <option value="">Deteksi otomatis</option>
-            {languageOptions.map((lang) => (
-              <option key={lang.code} value={lang.code}>
-                {lang.name_id}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: "", label: "Deteksi otomatis" },
+              ...languageOptions.map((lang) => ({
+                value: lang.code,
+                label: lang.name_id,
+              })),
+            ]}
+            onChange={setSourceLanguage}
+          />
         </div>
 
         <div className="form-field">
           <label htmlFor={`${formId}-transcript-source`} className="caps">
             Sumber transkrip
           </label>
-          <select
+          <EditorialDropdown
             id={`${formId}-transcript-source`}
-            className="editorial-select"
+            name="transcript_source"
+            ariaLabel="Sumber transkrip"
             value={transcriptSource}
-            onChange={(e) => setTranscriptSource(e.target.value)}
-          >
-            {TRANSCRIPT_SOURCE_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+            options={TRANSCRIPT_SOURCE_OPTIONS.map((option) => ({
+              value: option.value,
+              label: option.label,
+            }))}
+            onChange={setTranscriptSource}
+          />
         </div>
 
         <div className="form-field">
           <label htmlFor={`${formId}-style-template`} className="caps">
             Template gaya
           </label>
-          <select
+          <EditorialDropdown
             id={`${formId}-style-template`}
-            className="editorial-select"
+            name="style_template_id"
+            ariaLabel="Template gaya"
             value={styleTemplateId}
-            onChange={(e) => {
+            options={[
+              { value: "", label: "Default sistem" },
+              ...(styleTemplates?.map((tpl) => ({
+                value: tpl.id,
+                label: `${tpl.name}${tpl.is_default ? " (Default)" : ""}`,
+              })) ?? []),
+            ]}
+            onChange={(nextValue) => {
               setTemplateTouched(true);
-              setStyleTemplateId(e.target.value);
+              setStyleTemplateId(nextValue);
             }}
-          >
-            <option value="">Default sistem</option>
-            {styleTemplates?.map((tpl) => (
-              <option key={tpl.id} value={tpl.id}>
-                {tpl.name}
-                {tpl.is_default ? " (Default)" : ""}
-              </option>
-            ))}
-          </select>
+          />
         </div>
       </div>
 

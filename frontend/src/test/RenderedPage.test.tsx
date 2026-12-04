@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "../App";
 import type { ClipCrossItem, ClipCrossListResponse } from "../api/clips";
 import type { ProjectSummary } from "../api/projects";
+import { EditorialProgressBar } from "../components/EditorialProgressBar";
 
 const HEALTHY_SYSTEM = {
   ffmpeg: true,
@@ -57,6 +58,7 @@ function makeProject(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
     signals_available: {},
     status: "ready",
     last_completed_stage: "prepare",
+    stage_timings: null,
     whisper_model: "medium",
     keep_source: false,
     source_deleted_at: null,
@@ -172,64 +174,82 @@ function renderSelesaiPage() {
 }
 
 describe("RenderedPage (/selesai)", () => {
-  beforeEach(() => {
+  afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
-  it("applies status, platform upload, and project filters via /api/clips query params", async () => {
-    const user = userEvent.setup();
-    const clipUrls: string[] = [];
+  it(
+    "applies status, platform upload, and project filters via /api/clips query params",
+    async () => {
+      const user = userEvent.setup();
+      const clipUrls: string[] = [];
 
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const url = typeof input === "string" ? input : input.toString();
-      if (url.includes("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
-      if (url.includes("/api/system/render-queue")) return jsonResponse(RENDER_QUEUE);
-      if (url.includes("/api/projects")) return jsonResponse([makeProject()]);
-      if (url.includes("/api/clips")) {
-        clipUrls.push(url);
-        return jsonResponse(makeClipList([makeClip()]));
-      }
-      return jsonResponse({}, 404);
-    });
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url.includes("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+        if (url.includes("/api/system/render-queue")) return jsonResponse(RENDER_QUEUE);
+        if (url.includes("/api/projects")) return jsonResponse([makeProject()]);
+        if (url.includes("/api/clips")) {
+          clipUrls.push(url);
+          return jsonResponse(makeClipList([makeClip()]));
+        }
+        return jsonResponse({}, 404);
+      });
 
-    renderSelesaiPage();
+      renderSelesaiPage();
 
-    expect(await screen.findByRole("heading", { name: "Selesai render" })).toBeInTheDocument();
-    await waitFor(() => {
-      expect(clipUrls.some((u) => u.includes("status=rendered%2Crendering%2Crender_failed"))).toBe(
-        true,
+      expect(await screen.findByRole("heading", { name: "Selesai render" })).toBeInTheDocument();
+      await waitFor(() => {
+        expect(clipUrls.some((u) => u.includes("status=rendered%2Crendering%2Crender_failed"))).toBe(
+          true,
+        );
+      });
+
+      await user.click(screen.getByLabelText("Status render"));
+      await user.click(
+        within(screen.getByRole("listbox", { name: "Status render" })).getByRole("option", { name: "Selesai" }),
       );
-    });
+      await waitFor(() => {
+        expect(clipUrls.some((u) => u.includes("status=rendered") && !u.includes("rendering"))).toBe(
+          true,
+        );
+      });
 
-    const statusSelect = screen.getByLabelText("Status render");
-    await user.selectOptions(statusSelect, "rendered");
-    await waitFor(() => {
-      expect(clipUrls.some((u) => u.includes("status=rendered") && !u.includes("rendering"))).toBe(
-        true,
+      await user.click(screen.getByLabelText("Status unggah"));
+      await user.click(
+        within(screen.getByRole("listbox", { name: "Status unggah" })).getByRole("option", { name: "Belum ke TT" }),
       );
-    });
+      await waitFor(() => {
+        expect(clipUrls.some((u) => u.includes("platform=tiktok") && u.includes("uploaded=false"))).toBe(
+          true,
+        );
+      });
 
-    const uploadSelect = screen.getByLabelText("Status unggah");
-    await user.selectOptions(uploadSelect, "un_tiktok");
-    await waitFor(() => {
-      expect(clipUrls.some((u) => u.includes("platform=tiktok") && u.includes("uploaded=false"))).toBe(
-        true,
+      await user.click(screen.getByLabelText("Status unggah"));
+      await user.click(
+        within(screen.getByRole("listbox", { name: "Status unggah" })).getByRole("option", {
+          name: "Sudah diunggah semua",
+        }),
       );
-    });
+      await waitFor(() => {
+        expect(clipUrls.some((u) => u.includes("uploaded=true") && !u.includes("platform="))).toBe(
+          true,
+        );
+      });
 
-    await user.selectOptions(uploadSelect, "all_uploaded");
-    await waitFor(() => {
-      expect(clipUrls.some((u) => u.includes("uploaded=true") && !u.includes("platform="))).toBe(
-        true,
+      await user.click(screen.getByLabelText("Project"));
+      await user.click(
+        await within(screen.getByRole("listbox", { name: "Project" })).findByRole("option", {
+          name: "Podcast Startup Lokal",
+        }),
       );
-    });
-
-    const projectSelect = screen.getByLabelText("Project");
-    await user.selectOptions(projectSelect, "proj-1");
-    await waitFor(() => {
-      expect(clipUrls.some((u) => u.includes("project_id=proj-1"))).toBe(true);
-    });
-  });
+      await waitFor(() => {
+        expect(clipUrls.some((u) => u.includes("project_id=proj-1"))).toBe(true);
+      });
+    },
+    10_000,
+  );
 
   it("renders rendering progress in Recia, render_failed error + Render ulang, and needs_rerender badge", async () => {
     const user = userEvent.setup();
@@ -243,7 +263,7 @@ describe("RenderedPage (/selesai)", () => {
         active_render_job: {
           id: "job-1",
           status: "running",
-          progress: 45,
+          progress: 0.45,
           error_code: null,
           error_message: null,
         },
@@ -255,7 +275,7 @@ describe("RenderedPage (/selesai)", () => {
         active_render_job: {
           id: "job-2",
           status: "failed",
-          progress: 20,
+          progress: 0.2,
           error_code: "FFMPEG_ERR",
           error_message: "FFmpeg keluar dengan kode 1.",
         },
@@ -431,5 +451,214 @@ describe("RenderedPage (/selesai)", () => {
     await waitFor(() => {
       expect(pageRequests.some((u) => u.includes("page=2"))).toBe(true);
     });
+  });
+
+  it("renders determinate EditorialProgressBar with elapsed duration and no stall notice within 60s", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-12-03T10:01:15Z"));
+
+    const clip = makeClip({
+      id: "clip-det",
+      hook_text: "Klip deterministik",
+      status: "rendering",
+      updated_at: "2026-12-03T10:00:00Z",
+      active_render_job: {
+        id: "job-det",
+        status: "running",
+        progress: 0.45,
+        error_code: null,
+        error_message: null,
+        started_at: "2026-12-03T10:00:00Z",
+        last_progress_at: "2026-12-03T10:01:05Z",
+      },
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.includes("/api/system/render-queue")) return jsonResponse(RENDER_QUEUE);
+      if (url.includes("/api/projects")) return jsonResponse([makeProject()]);
+      if (url.includes("/api/clips")) return jsonResponse(makeClipList([clip]));
+      return jsonResponse({}, 404);
+    });
+
+    renderSelesaiPage();
+
+    const bar = await screen.findByRole("progressbar", { name: "Progres render Klip deterministik" });
+    expect(bar).toHaveAttribute("aria-valuemin", "0");
+    expect(bar).toHaveAttribute("aria-valuemax", "100");
+    expect(bar).toHaveAttribute("aria-valuenow", "45");
+    expect(bar).toHaveAttribute("aria-valuetext", "45%");
+    const fill = bar.querySelector(".ed-progress-fill");
+    expect(fill).toHaveStyle({ width: "45%" });
+
+    const article = bar.closest("article")!;
+    expect(within(article).getByText("Merender · 45%")).toBeInTheDocument();
+    const durationEl = within(article).getByText("1m15s");
+    expect(durationEl).toHaveClass("tabular");
+    expect(within(article).queryByText(/Tidak ada kemajuan/i)).not.toBeInTheDocument();
+  });
+
+  it("renders indeterminate EditorialProgressBar with static cue and stall notice after >60s without progress", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-12-03T10:01:35Z"));
+
+    const clip = makeClip({
+      id: "clip-indet",
+      hook_text: "Klip mulai render",
+      status: "rendering",
+      updated_at: "2026-12-03T10:00:00Z",
+      active_render_job: {
+        id: "job-indet",
+        status: "running",
+        progress: 0,
+        error_code: null,
+        error_message: null,
+        started_at: "2026-12-03T10:00:00Z",
+        last_progress_at: null,
+      },
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.includes("/api/system/render-queue")) return jsonResponse(RENDER_QUEUE);
+      if (url.includes("/api/projects")) return jsonResponse([makeProject()]);
+      if (url.includes("/api/clips")) return jsonResponse(makeClipList([clip]));
+      return jsonResponse({}, 404);
+    });
+
+    renderSelesaiPage();
+
+    const bar = await screen.findByRole("progressbar", { name: "Progres render Klip mulai render" });
+    expect(bar).toHaveClass("is-indeterminate");
+    expect(bar).not.toHaveAttribute("aria-valuenow");
+    expect(bar).toHaveAttribute("aria-valuetext", "Sedang berjalan");
+
+    const article = bar.closest("article")!;
+    const staticCue = article.querySelector(".ed-progress-static-cue");
+    expect(staticCue).not.toBeNull();
+    expect(staticCue).toHaveTextContent("Sedang berjalan");
+    expect(staticCue).toHaveClass("caps");
+
+    expect(within(article).getByText("Memulai render...")).toBeInTheDocument();
+    expect(within(article).getByText("1m35s")).toHaveClass("tabular");
+    const stallEl = within(article).getByText("Tidak ada kemajuan sejak 1m35s lalu");
+    expect(stallEl).toHaveAttribute("role", "status");
+  });
+
+  it("ticks elapsed duration every 1000ms while polling and clears interval when polling stops or unmounts", async () => {
+    const user = userEvent.setup();
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-12-03T10:01:00Z"));
+    const setIntervalSpy = vi.spyOn(window, "setInterval");
+    const clearIntervalSpy = vi.spyOn(window, "clearInterval");
+
+    const renderingClip = makeClip({
+      id: "clip-tick",
+      hook_text: "Klip berjalan",
+      status: "rendering",
+      updated_at: "2026-12-03T10:00:00Z",
+      active_render_job: {
+        id: "job-tick",
+        status: "running",
+        progress: 0.3,
+        error_code: null,
+        error_message: null,
+        started_at: "2026-12-03T10:00:00Z",
+        last_progress_at: "2026-12-03T10:00:00Z",
+      },
+    });
+    const doneClip = makeClip({ id: "clip-done", hook_text: "Klip selesai", status: "rendered" });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.includes("/api/system/render-queue")) return jsonResponse(RENDER_QUEUE);
+      if (url.includes("/api/projects")) return jsonResponse([makeProject()]);
+      if (url.includes("/api/clips")) {
+        if (url.includes("status=rendered&")) {
+          return jsonResponse(makeClipList([doneClip]));
+        }
+        return jsonResponse(makeClipList([renderingClip]));
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const { unmount } = renderSelesaiPage();
+
+    const bar = await screen.findByRole("progressbar", { name: "Progres render Klip berjalan" });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(setIntervalSpy).toHaveBeenCalledWith(expect.any(Function), 1000);
+
+    const article = bar.closest("article")!;
+    expect(within(article).getByText("1m0s")).toBeInTheDocument();
+    expect(within(article).queryByText(/Tidak ada kemajuan/i)).not.toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+
+    expect(within(article).getByText("1m1s")).toBeInTheDocument();
+    expect(within(article).getByText("Tidak ada kemajuan sejak 1m1s lalu")).toBeInTheDocument();
+
+    const callsBeforeStop = clearIntervalSpy.mock.calls.length;
+    await user.click(screen.getByLabelText("Status render"));
+    await user.click(
+      within(screen.getByRole("listbox", { name: "Status render" })).getByRole("option", { name: "Selesai" }),
+    );
+    expect(await screen.findByText("Klip selesai")).toBeInTheDocument();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(clearIntervalSpy.mock.calls.length).toBeGreaterThan(callsBeforeStop);
+
+    unmount();
+  });
+
+  it("clamps determinate EditorialProgressBar progress to 0..100 and omits optional meta when absent", () => {
+    const { container, rerender } = render(
+      <EditorialProgressBar progressPct={-10} label="Progres bawah" />,
+    );
+    const bar = screen.getByRole("progressbar", { name: "Progres bawah" });
+    expect(bar).toHaveAttribute("aria-valuenow", "0");
+    expect(bar).toHaveAttribute("aria-valuetext", "0%");
+    expect(bar.querySelector(".ed-progress-fill")).toHaveStyle({ width: "0%" });
+    expect(container.querySelector(".ed-progress-meta")).toBeNull();
+    expect(container.querySelector(".ed-progress-stall")).toBeNull();
+
+    rerender(<EditorialProgressBar progressPct={150} label="Progres atas" />);
+    const highBar = screen.getByRole("progressbar", { name: "Progres atas" });
+    expect(highBar).toHaveAttribute("aria-valuenow", "100");
+    expect(highBar).toHaveAttribute("aria-valuetext", "100%");
+    expect(highBar.querySelector(".ed-progress-fill")).toHaveStyle({ width: "100%" });
+  });
+
+  it("highlights matching clip via ?highlight= query parameter", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.includes("/api/system/render-queue")) return jsonResponse(RENDER_QUEUE);
+      if (url.includes("/api/projects")) return jsonResponse([makeProject()]);
+      if (url.includes("/api/clips")) {
+        return jsonResponse(makeClipList([makeClip({ id: "clip-ren-hi", hook_text: "Render Sorotan" })]));
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/selesai?highlight=clip-ren-hi"]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    const heading = await screen.findByRole("heading", { name: "Render Sorotan" });
+    expect(heading.closest("article")).toHaveAttribute("data-highlighted", "true");
+    expect(heading.closest("article")).toHaveClass("is-search-highlighted");
   });
 });

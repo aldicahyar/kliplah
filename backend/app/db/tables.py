@@ -66,8 +66,9 @@ class Project(SQLModel, table=True):
     style_template_id: str | None = None
     facecam_box: dict | None = Field(default=None, sa_column=_json())
     signals_available: dict = Field(default_factory=dict, sa_column=_json(nullable=False))
-    status: str = Field(default="queued", index=True)  # queued|processing|awaiting_moments|ready|failed
+    status: str = Field(default="queued", index=True)  # queued|processing|awaiting_moments|ready|failed|cancelled
     last_completed_stage: str | None = None
+    stage_timings: dict | None = Field(default=None, sa_column=_json())
     whisper_model: str = "small"
     keep_source: bool = False
     source_deleted_at: datetime | None = _ts_opt()
@@ -121,6 +122,10 @@ class Job(SQLModel, table=True):
     error_message: str | None = None
     created_at: datetime = _ts()
     started_at: datetime | None = _ts_opt()
+    stage_started_at: datetime | None = _ts_opt()
+    last_progress_at: datetime | None = _ts_opt()
+    progress_detail: dict | None = Field(default=None, sa_column=_json())
+    cancel_requested_at: datetime | None = _ts_opt()
     finished_at: datetime | None = _ts_opt()
 
 

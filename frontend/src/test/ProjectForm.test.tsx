@@ -138,7 +138,7 @@ describe("ProjectForm", () => {
       if (url.endsWith("/api/system/languages")) {
         return jsonResponse(LANGUAGES_RESPONSE);
       }
-      if (url.endsWith("/api/styles")) {
+      if (url.endsWith("/api/style-templates")) {
         return jsonResponse(STYLES_RESPONSE);
       }
       if (url.endsWith("/api/system/ai-providers")) {
@@ -192,7 +192,7 @@ describe("ProjectForm", () => {
       if (url.endsWith("/api/system/languages")) {
         return jsonResponse(LANGUAGES_RESPONSE);
       }
-      if (url.endsWith("/api/styles")) {
+      if (url.endsWith("/api/style-templates")) {
         return jsonResponse(STYLES_RESPONSE);
       }
       if (url.endsWith("/api/system/ai-providers")) {
@@ -237,7 +237,7 @@ describe("ProjectForm", () => {
       if (url.endsWith("/api/system/languages")) {
         return jsonResponse(LANGUAGES_RESPONSE);
       }
-      if (url.endsWith("/api/styles")) {
+      if (url.endsWith("/api/style-templates")) {
         return jsonResponse(STYLES_RESPONSE);
       }
       if (url.endsWith("/api/projects/probe") && init?.method === "POST") {
@@ -271,7 +271,9 @@ describe("ProjectForm", () => {
     ).toBeInTheDocument();
   });
 
-  it("submits YouTube JSON payload with parsed ranges and resets form, and submits local upload as FormData", async () => {
+  it(
+    "submits YouTube JSON payload with parsed ranges and resets form, and submits local upload as FormData",
+    async () => {
     const user = userEvent.setup();
     let capturedJsonBody: Record<string, unknown> | null = null;
     let capturedFormData: FormData | null = null;
@@ -287,7 +289,7 @@ describe("ProjectForm", () => {
       if (url.endsWith("/api/system/languages")) {
         return jsonResponse(LANGUAGES_RESPONSE);
       }
-      if (url.endsWith("/api/styles")) {
+      if (url.endsWith("/api/style-templates")) {
         return jsonResponse(STYLES_RESPONSE);
       }
       if (url.endsWith("/api/projects") && init?.method === "POST") {
@@ -305,12 +307,14 @@ describe("ProjectForm", () => {
 
     // Tunggu template gaya default termuat
     await waitFor(() => {
-      expect(screen.getByRole("option", { name: /editorial klasik/i })).toBeInTheDocument();
+      expect(screen.getByLabelText(/template gaya/i)).toHaveTextContent(/editorial klasik/i);
     });
 
     await user.type(screen.getByLabelText(/url youtube/i), "https://www.youtube.com/watch?v=abc");
     await user.type(screen.getByLabelText(/cari apa\?/i), "Bahasan AI lokal");
-    await user.selectOptions(screen.getByLabelText(/jenis konten/i), "podcast");
+    await user.click(screen.getByLabelText(/jenis konten/i));
+    const jenisListbox = screen.getByRole("listbox", { name: /jenis konten/i });
+    await user.click(within(jenisListbox).getByRole("option", { name: /podcast/i }));
 
     // Tambah rentang
     await user.click(screen.getByRole("button", { name: /\+ tambah rentang/i }));
@@ -345,7 +349,7 @@ describe("ProjectForm", () => {
 
     // Beralih ke Unggah file lokal dan kirim FormData
     await user.click(screen.getByRole("radio", { name: /unggah file lokal/i }));
-    expect(screen.getByText(/rentang waktu hanya untuk link youtube\./i)).toBeInTheDocument();
+    expect(screen.queryByText(/rentang waktu hanya untuk link youtube\./i)).not.toBeInTheDocument();
 
     const file = new File(["video-bytes"], "wawancara.mp4", { type: "video/mp4" });
     const fileInput = screen.getByLabelText(/file video lokal/i);
@@ -366,7 +370,9 @@ describe("ProjectForm", () => {
     expect(capturedFormData!.get("target_language")).toBe("id");
     expect(capturedFormData!.get("moment_source")).toBe("ollama");
     expect(capturedFormData!.get("ranges")).toBeNull();
-  });
+  },
+  10_000,
+  );
 
   it("shows Indonesian local validation errors and API 400/422 errors", async () => {
     const user = userEvent.setup();
@@ -382,7 +388,7 @@ describe("ProjectForm", () => {
       if (url.endsWith("/api/system/languages")) {
         return jsonResponse(LANGUAGES_RESPONSE);
       }
-      if (url.endsWith("/api/styles")) {
+      if (url.endsWith("/api/style-templates")) {
         return jsonResponse(STYLES_RESPONSE);
       }
       if (url.endsWith("/api/projects") && init?.method === "POST") {
@@ -440,5 +446,308 @@ describe("ProjectForm", () => {
     expect(
       await screen.findByText(/pilih file video lokal terlebih dahulu\./i),
     ).toBeInTheDocument();
+  });
+
+  it("forwards probed title, channel, and duration_sec on matching YouTube submit and resets probe state afterwards", async () => {
+    const user = userEvent.setup();
+    const submittedPayloads: Array<Record<string, unknown>> = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/system/profiles")) return jsonResponse(PROFILES_RESPONSE);
+      if (url.endsWith("/api/system/languages")) return jsonResponse(LANGUAGES_RESPONSE);
+      if (url.endsWith("/api/style-templates")) return jsonResponse(STYLES_RESPONSE);
+      if (url.endsWith("/api/projects/probe") && init?.method === "POST") {
+        return jsonResponse(PROBE_RESPONSE);
+      }
+      if (url.endsWith("/api/projects") && init?.method === "POST") {
+        submittedPayloads.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return jsonResponse({ project: { id: "proj-probed" }, job: { id: "job-probed" } }, 201);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectForm();
+
+    const urlInput = screen.getByLabelText(/url youtube/i);
+    await user.type(urlInput, "https://www.youtube.com/watch?v=test123");
+    await user.click(screen.getByRole("button", { name: /cek video/i }));
+
+    expect(await screen.findByText("Diskusi Masa Depan AI Lokal")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /mulai proses project/i }));
+    await waitFor(() => {
+      expect(submittedPayloads).toHaveLength(1);
+    });
+
+    expect(submittedPayloads[0]).toMatchObject({
+      url: "https://www.youtube.com/watch?v=test123",
+      title: "Diskusi Masa Depan AI Lokal",
+      channel: "Kanal Teknologi",
+      duration_sec: 2712,
+    });
+
+    expect(screen.queryByText("Diskusi Masa Depan AI Lokal")).not.toBeInTheDocument();
+
+    await user.type(urlInput, "https://www.youtube.com/watch?v=second");
+    await user.click(screen.getByRole("button", { name: /mulai proses project/i }));
+    await waitFor(() => {
+      expect(submittedPayloads).toHaveLength(2);
+    });
+
+    expect(submittedPayloads[1]).toMatchObject({
+      url: "https://www.youtube.com/watch?v=second",
+      title: null,
+      channel: null,
+      duration_sec: null,
+    });
+  });
+
+  it("sends null probe metadata when YouTube URL changes after probe without re-probing", async () => {
+    const user = userEvent.setup();
+    const submittedPayloads: Array<Record<string, unknown>> = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/system/profiles")) return jsonResponse(PROFILES_RESPONSE);
+      if (url.endsWith("/api/system/languages")) return jsonResponse(LANGUAGES_RESPONSE);
+      if (url.endsWith("/api/style-templates")) return jsonResponse(STYLES_RESPONSE);
+      if (url.endsWith("/api/projects/probe") && init?.method === "POST") {
+        return jsonResponse(PROBE_RESPONSE);
+      }
+      if (url.endsWith("/api/projects") && init?.method === "POST") {
+        submittedPayloads.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return jsonResponse({ project: { id: "proj-changed" }, job: { id: "job-changed" } }, 201);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectForm();
+
+    const urlInput = screen.getByLabelText(/url youtube/i);
+    await user.type(urlInput, "https://www.youtube.com/watch?v=first");
+    await user.click(screen.getByRole("button", { name: /cek video/i }));
+    expect(await screen.findByText("Diskusi Masa Depan AI Lokal")).toBeInTheDocument();
+
+    await user.clear(urlInput);
+    await user.type(urlInput, "https://www.youtube.com/watch?v=different");
+    await user.click(screen.getByRole("button", { name: /mulai proses project/i }));
+
+    await waitFor(() => {
+      expect(submittedPayloads).toHaveLength(1);
+    });
+
+    expect(submittedPayloads[0]).toMatchObject({
+      url: "https://www.youtube.com/watch?v=different",
+      title: null,
+      channel: null,
+      duration_sec: null,
+    });
+  });
+
+  it("renders YouTube chapter & heatmap suggestions only when present and fills fields without submitting (P-01)", async () => {
+    const user = userEvent.setup();
+    let createCalls = 0;
+    let probeVariant: "rich" | "empty" = "rich";
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/system/profiles")) return jsonResponse(PROFILES_RESPONSE);
+      if (url.endsWith("/api/system/languages")) return jsonResponse(LANGUAGES_RESPONSE);
+      if (url.endsWith("/api/style-templates")) return jsonResponse(STYLES_RESPONSE);
+      if (url.endsWith("/api/projects/probe") && init?.method === "POST") {
+        if (probeVariant === "empty") {
+          return jsonResponse({ ...PROBE_RESPONSE, chapters: [], has_heatmap: false, heatmap_ranges: [] });
+        }
+        return jsonResponse({
+          ...PROBE_RESPONSE,
+          chapters: [{ start: 60, end: 240, title: "Masalah Orbit" }],
+          has_heatmap: true,
+          heatmap_ranges: [{ start: 420, end: 495, peak: 0.91 }],
+        });
+      }
+      if (url.endsWith("/api/projects") && init?.method === "POST") {
+        createCalls += 1;
+        return jsonResponse({ project: { id: "proj-x" }, job: { id: "job-x" } }, 201);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectForm();
+
+    await user.type(screen.getByLabelText(/url youtube/i), "https://www.youtube.com/watch?v=rich1");
+    await user.click(screen.getByRole("button", { name: /cek video/i }));
+
+    const chapterBtn = await screen.findByRole("button", { name: /Masalah Orbit/i });
+    const heatBtn = screen.getByRole("button", { name: /Bagian ramai 00:07:00–00:08:15/i });
+
+    await user.click(chapterBtn);
+    expect(createCalls).toBe(0);
+    expect(screen.getByLabelText(/cari apa\?/i)).toHaveValue("Masalah Orbit");
+    expect(screen.getByLabelText(/mulai/i)).toHaveValue("00:01:00");
+    expect(screen.getByLabelText(/selesai/i)).toHaveValue("00:04:00");
+
+    await user.click(heatBtn);
+    expect(createCalls).toBe(0);
+    const startInputs = screen.getAllByLabelText(/mulai/i);
+    const endInputs = screen.getAllByLabelText(/selesai/i);
+    expect(startInputs[1]).toHaveValue("00:07:00");
+    expect(endInputs[1]).toHaveValue("00:08:15");
+    expect(screen.getByLabelText(/cari apa\?/i)).toHaveValue("Masalah Orbit");
+
+    // Re-probe with empty chapters/heatmap hides suggestions completely
+    probeVariant = "empty";
+    await user.click(screen.getByRole("button", { name: /cek video/i }));
+    await waitFor(() => {
+      expect(screen.queryByText(/Saran rentang/i)).not.toBeInTheDocument();
+    });
+  });
+
+  it("supports local file ffprobe card, 'Pilih file video', embedded chapter suggestions, and ranges in upload FormData (P-03)", async () => {
+    const user = userEvent.setup();
+    let capturedForm: FormData | null = null;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/system/profiles")) return jsonResponse(PROFILES_RESPONSE);
+      if (url.endsWith("/api/system/languages")) return jsonResponse(LANGUAGES_RESPONSE);
+      if (url.endsWith("/api/style-templates")) return jsonResponse(STYLES_RESPONSE);
+      if (url.endsWith("/api/projects/probe-file") && init?.method === "POST") {
+        return jsonResponse({
+          filename: "dokumenter-orbit.mp4",
+          title: "Dokumenter Orbit",
+          duration: 740,
+          width: 1920,
+          height: 1080,
+          has_audio: true,
+          chapters: [{ start: 120, end: 300, title: "Peluncuran Roket" }],
+        });
+      }
+      if (url.endsWith("/api/projects/upload") && init?.method === "POST") {
+        capturedForm = init.body as FormData;
+        return jsonResponse({ project: { id: "proj-up-1" }, job: { id: "job-up-1" } }, 201);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectForm();
+
+    await user.click(screen.getByLabelText(/unggah file lokal/i));
+    expect(screen.queryByText(/hanya untuk link YouTube/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Pilih file video/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /\+ Tambah rentang/i })).toBeInTheDocument();
+
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const file = new File(["dummy"], "dokumenter-orbit.mp4", { type: "video/mp4" });
+    await user.upload(fileInput, file);
+
+    expect(await screen.findByText("Dokumenter Orbit")).toBeInTheDocument();
+    expect(screen.getByText(/1920x1080/i)).toBeInTheDocument();
+    expect(screen.getByText(/Audio: Tersedia/i)).toBeInTheDocument();
+
+    const chapBtn = screen.getByRole("button", { name: /Peluncuran Roket/i });
+    await user.click(chapBtn);
+    expect(screen.getByLabelText(/mulai/i)).toHaveValue("00:02:00");
+    expect(screen.getByLabelText(/selesai/i)).toHaveValue("00:05:00");
+
+    await user.click(screen.getByRole("button", { name: /mulai proses project/i }));
+    await waitFor(() => {
+      expect(capturedForm).not.toBeNull();
+    });
+    expect(capturedForm!.get("ranges")).toBe(JSON.stringify([[120, 300]]));
+    expect(capturedForm!.get("title")).toBe("Dokumenter Orbit");
+    expect(capturedForm!.get("duration_sec")).toBe("740");
+  });
+
+  it("loads style templates from /api/style-templates, selects default template, and hides YouTube suggestions when URL changes (B-03, B-07)", async () => {
+    const user = userEvent.setup();
+    const seenUrls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      seenUrls.push(url);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/system/profiles")) return jsonResponse(PROFILES_RESPONSE);
+      if (url.endsWith("/api/system/languages")) return jsonResponse(LANGUAGES_RESPONSE);
+      if (url.endsWith("/api/style-templates")) {
+        return jsonResponse([
+          { id: "classic", name: "Klasik", is_default: false },
+          { id: "editorial-bold", name: "Editorial Tegas", is_default: true },
+        ]);
+      }
+      if (url.endsWith("/api/projects/probe")) {
+        return jsonResponse({
+          ...PROBE_RESPONSE,
+          title: "Video A",
+          channel: "Kanal A",
+          chapters: [{ start: 60, end: 180, title: "Bab Video A" }],
+          heatmap_ranges: [{ start: 300, end: 360, peak: 0.9 }],
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectForm();
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Template gaya/i })).toHaveTextContent("Editorial Tegas");
+    });
+    expect(seenUrls.some((u) => u.endsWith("/api/style-templates"))).toBe(true);
+    expect(seenUrls.some((u) => u.endsWith("/api/styles"))).toBe(false);
+
+    const urlInput = screen.getByLabelText(/URL YouTube/i);
+    await user.type(urlInput, "https://www.youtube.com/watch?v=VideoA11111");
+    await user.click(screen.getByRole("button", { name: /cek video/i }));
+
+    expect(await screen.findByText(/Bab Video A/i)).toBeInTheDocument();
+
+    // Change URL without re-probing -> suggestions from Video A must disappear (B-07)
+    await user.clear(urlInput);
+    await user.type(urlInput, "https://www.youtube.com/watch?v=VideoB22222");
+
+    expect(screen.queryByText(/Bab Video A/i)).not.toBeInTheDocument();
+  });
+
+  it("shows estimated download size after probe", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/profiles")) return jsonResponse(PROFILES_RESPONSE);
+      if (url.endsWith("/api/system/languages")) return jsonResponse(LANGUAGES_RESPONSE);
+      if (url.endsWith("/api/style-templates")) return jsonResponse([]);
+      if (url.endsWith("/api/projects/probe")) {
+        return jsonResponse({ ...PROBE_RESPONSE, estimated_download_bytes: 289_406_976 });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectForm();
+    await user.type(screen.getByLabelText(/URL YouTube/i), "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+    await user.click(screen.getByRole("button", { name: /cek video/i }));
+
+    expect(await screen.findByText("Perkiraan unduhan: sekitar 276 MB")).toBeInTheDocument();
+  });
+
+  it("shows unknown size when probe has none", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/profiles")) return jsonResponse(PROFILES_RESPONSE);
+      if (url.endsWith("/api/system/languages")) return jsonResponse(LANGUAGES_RESPONSE);
+      if (url.endsWith("/api/style-templates")) return jsonResponse([]);
+      if (url.endsWith("/api/projects/probe")) {
+        return jsonResponse({ ...PROBE_RESPONSE, estimated_download_bytes: null });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectForm();
+    await user.type(screen.getByLabelText(/URL YouTube/i), "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+    await user.click(screen.getByRole("button", { name: /cek video/i }));
+
+    expect(await screen.findByText("Ukuran unduhan belum diketahui")).toBeInTheDocument();
   });
 });

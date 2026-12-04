@@ -276,3 +276,165 @@ def test_claim_next_filters_by_project(session, project_ids, clock):
     assert queue.claim_next(session, p1) is None
     assert _fresh(session.get_bind(), other_render.id).status == "queued"
     assert queue.claim_next(session).id == other_render.id
+
+
+def test_claim_next_sets_stage_started_and_last_progress_timestamps(engine, session, project_ids, clock):
+    p1, _ = project_ids
+    job = queue.enqueue(session, "process", p1)
+    assert (job.stage_started_at, job.last_progress_at, job.progress_detail) == (None, None, None)
+
+    clock.advance(5)
+    claimed = queue.claim_next(session)
+    assert claimed is not None
+    assert claimed.started_at == clock()
+    assert claimed.stage_started_at == clock()
+    assert claimed.last_progress_at == clock()
+
+    row = _fresh(engine, job.id)
+    assert row.stage_started_at == clock()
+    assert row.last_progress_at == clock()
+
+
+def test_set_progress_updates_last_progress_at_without_touching_cursor(engine, session, project_ids, clock):
+    p1, _ = project_ids
+    job = queue.enqueue(session, "process", p1)
+    claimed_at = clock()
+    queue.claim_next(session)
+
+    clock.advance(3)
+    queue.set_progress(session, job.id, "transcribe", 0.2, {"chunk": 1})
+    row1 = _fresh(engine, job.id)
+    assert row1.last_progress_at == claimed_at + timedelta(seconds=3)
+    assert row1.stage_started_at == claimed_at
+
+    clock.advance(7)
+    queue.set_progress(session, job.id, "transcribe", 0.4)
+    row2 = _fresh(engine, job.id)
+    assert row2.progress == pytest.approx(0.4)
+    assert row2.last_progress_at == claimed_at + timedelta(seconds=10)
+    assert row2.stage_started_at == claimed_at
+    assert row2.resume_cursor == {"chunk": 1}
+
+
+def test_start_stage_resets_progress_detail_and_updates_timestamps(engine, session, project_ids, clock):
+    p1, _ = project_ids
+    job = queue.enqueue(session, "process", p1)
+    queue.claim_next(session)
+    queue.set_progress(session, job.id, "download", 0.7, {"bytes": 100})
+    queue.set_progress_detail(session, job.id, {"part": 1})
+
+    clock.advance(15)
+    stage_t = clock()
+    queue.start_stage(session, job.id, "transcribe")
+
+    row = _fresh(engine, job.id)
+    assert row.stage == "transcribe"
+    assert row.progress == 0.0
+    assert row.stage_started_at == stage_t
+    assert row.last_progress_at == stage_t
+    assert row.progress_detail is None
+    assert row.resume_cursor == {"bytes": 100}
+
+    with pytest.raises(AppError) as exc:
+        queue.start_stage(session, "missing-job", "transcribe")
+    assert exc.value.code == "NOT_FOUND" and exc.value.status == 404
+
+
+def test_set_progress_detail_copies_dict_and_updates_last_progress_at(engine, session, project_ids, clock):
+    p1, _ = project_ids
+    job = queue.enqueue(session, "process", p1)
+    claimed_at = clock()
+    queue.claim_next(session)
+
+    clock.advance(12)
+    detail = {"current": 2, "total": 5}
+    queue.set_progress_detail(session, job.id, detail)
+    detail["current"] = 999  # caller mutation after call must not leak
+
+    row = _fresh(engine, job.id)
+    assert row.progress_detail == {"current": 2, "total": 5}
+    assert row.last_progress_at == claimed_at + timedelta(seconds=12)
+    assert row.stage_started_at == claimed_at
+
+    clock.advance(4)
+    queue.set_progress_detail(session, job.id, None)
+    cleared = _fresh(engine, job.id)
+    assert cleared.progress_detail is None
+    assert cleared.last_progress_at == claimed_at + timedelta(seconds=16)
+
+    with pytest.raises(AppError) as exc:
+        queue.set_progress_detail(session, "missing-job", {"x": 1})
+    assert exc.value.code == "NOT_FOUND" and exc.value.status == 404
+
+
+def test_request_cancel_is_idempotent(engine, session, project_ids, clock):
+    p1, _ = project_ids
+    job = queue.enqueue(session, "process", p1)
+    queue.claim_next(session)
+    assert queue.is_cancel_requested(session, job.id) is False
+
+    queue.request_cancel(session, job.id)
+    first = _fresh(engine, job.id).cancel_requested_at
+    assert first == clock()
+    assert queue.is_cancel_requested(session, job.id) is True
+
+    clock.advance(5)
+    queue.request_cancel(session, job.id)
+    assert _fresh(engine, job.id).cancel_requested_at == first
+
+
+def test_is_cancel_requested_bypasses_session_cache(engine, session, project_ids, clock):
+    p1, _ = project_ids
+    job = queue.enqueue(session, "process", p1)
+    queue.claim_next(session)
+    # Warm the ORM identity cache in `session`
+    assert session.get(Job, job.id).cancel_requested_at is None
+
+    # Another process (API) requests cancel in a separate session
+    with Session(engine) as api_session:
+        queue.request_cancel(api_session, job.id)
+
+    assert queue.is_cancel_requested(session, job.id) is True
+
+
+def test_mark_cancelled_updates_status_and_clears_detail(engine, session, project_ids, clock):
+    p1, _ = project_ids
+    job = queue.enqueue(session, "process", p1)
+    queue.claim_next(session)
+    queue.set_progress_detail(session, job.id, {"downloaded_bytes": 500})
+
+    clock.advance(10)
+    queue.mark_cancelled(session, job.id)
+    row = _fresh(engine, job.id)
+    assert row.status == "cancelled"
+    assert row.finished_at == clock()
+    assert row.progress_detail is None
+
+
+def test_recover_stale_cancels_jobs_with_cancel_request(engine, session, project_ids, clock):
+    p1, p2 = project_ids
+    p1_row = session.get(Project, p1)
+    p1_row.status = "processing"
+    p2_row = session.get(Project, p2)
+    p2_row.status = "processing"
+    session.add_all([p1_row, p2_row])
+    session.commit()
+
+    cancelling_job = queue.enqueue(session, "process", p1)
+    normal_job = queue.enqueue(session, "process", p2)
+    queue.claim_next(session)
+    queue.claim_next(session)
+    queue.request_cancel(session, cancelling_job.id)
+
+    clock.advance(5)
+    requeued = queue.recover_stale(session)
+    assert requeued == 1
+
+    c_row = _fresh(engine, cancelling_job.id)
+    assert c_row.status == "cancelled"
+    assert c_row.finished_at == clock()
+    assert c_row.progress_detail is None
+    with Session(engine) as check_s:
+        assert check_s.get(Project, p1).status == "cancelled"
+        assert check_s.get(Project, p2).status == "processing"
+    assert _fresh(engine, normal_job.id).status == "queued"

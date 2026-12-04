@@ -299,14 +299,62 @@ def test_create_project_normalizes_ranges(engine, settings):
     assert e.value.code == "VALIDATION" and e.value.status == 422
 
 
-def test_create_upload_with_ranges_rejected(engine, settings, tmp_path):
+def test_create_upload_with_ranges_succeeds(engine, settings, monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        projects,
+        "probe_media_file",
+        lambda path, fallback_title=None: {
+            "title": "up",
+            "duration": 180.0,
+            "width": 1280,
+            "height": 720,
+            "has_audio": True,
+            "chapters": [],
+        },
+    )
     src = tmp_path / "up.mp4"
     src.write_bytes(b"video")
-    with pytest.raises(AppError) as e:
-        projects.create_project(engine, upload_path=src, original_filename="up.mp4",
-                                ranges=[[0, 60]], settings=settings)
-    assert e.value.code == "VALIDATION" and e.value.status == 422
-    assert src.exists()
+    p = projects.create_project(
+        engine, upload_path=src, original_filename="up.mp4", ranges=[[0, 60]], settings=settings
+    )
+    assert p.source_type == "upload"
+    assert p.ranges == [[0.0, 60.0]]
+    assert not src.exists()
+
+
+def test_probe_returns_heatmap_ranges_and_probe_local_file(engine, settings, monkeypatch, tmp_path):
+    from app.core.models import HeatPoint, VideoMeta
+
+    meta = VideoMeta(
+        source_type="youtube",
+        project_id="abc123def45",
+        title="Video Heatmap",
+        duration=300.0,
+        heatmap=[HeatPoint(start=60.0, end=90.0, value=0.88)],
+        chapters=[{"start": 0.0, "end": 60.0, "title": "Intro"}],
+    )
+    monkeypatch.setattr(projects, "probe_youtube", lambda url, s, cookies_browser="": meta)
+    res = projects.probe(engine, "https://youtu.be/abc123def45", settings=settings)
+    assert res["has_heatmap"] is True
+    assert res["heatmap_ranges"] == [{"start": 60.0, "end": 90.0, "peak": 0.88}]
+
+    local_src = tmp_path / "local.mp4"
+    local_src.write_bytes(b"mp4")
+    monkeypatch.setattr(
+        projects,
+        "probe_media_file",
+        lambda path, fallback_title=None: {
+            "title": "local",
+            "duration": 90.0,
+            "width": 1280,
+            "height": 720,
+            "has_audio": True,
+            "chapters": [],
+        },
+    )
+    local_res = projects.probe_local_file(local_src, original_filename="local.mp4")
+    assert local_res["filename"] == "local.mp4"
+    assert local_res["width"] == 1280 and local_res["has_audio"] is True
 
 
 def test_create_project_normalizes_source_language(engine, settings):
@@ -494,4 +542,201 @@ def test_probe_constants_calibrated(engine, settings, monkeypatch):
     b = res["estimate"]["breakdown"]
     assert b["chat_min"] == 5
     assert 25 <= b["transcribe_min"] <= 26
+
+
+def test_create_project_persists_and_normalizes_probe_metadata(engine, settings):
+    p = projects.create_project(
+        engine,
+        url=URL,
+        title="  Podcast Episode 1  ",
+        channel="  Kanal Utama ",
+        duration_sec=3600,
+        settings=settings,
+    )
+    assert p.title == "Podcast Episode 1"
+    assert p.channel == "Kanal Utama"
+    assert p.duration_sec == 3600.0 and isinstance(p.duration_sec, float)
+    assert p.stage_timings is None
+
+    loaded, _ = projects.get_project(engine, p.id)
+    assert (loaded.title, loaded.channel, loaded.duration_sec, loaded.stage_timings) == (
+        "Podcast Episode 1", "Kanal Utama", 3600.0, None
+    )
+
+    blank = projects.create_project(
+        engine, url=URL, title="   ", channel="\t\n ", duration_sec=0, settings=settings
+    )
+    assert blank.title is None
+    assert blank.channel is None
+    assert blank.duration_sec == 0.0 and isinstance(blank.duration_sec, float)
+
+
+def test_create_project_rejects_invalid_probe_metadata(engine, settings):
+    with pytest.raises(AppError) as e_title:
+        projects.create_project(engine, url=URL, title=123, settings=settings)
+    assert e_title.value.code == "VALIDATION" and e_title.value.status == 422
+    assert e_title.value.message == "Judul project harus berupa teks."
+
+    with pytest.raises(AppError) as e_channel:
+        projects.create_project(engine, url=URL, channel=456, settings=settings)
+    assert e_channel.value.code == "VALIDATION" and e_channel.value.status == 422
+    assert e_channel.value.message == "Nama kanal harus berupa teks."
+
+    for bad_dur in (True, False, -1, -0.01, float("nan"), float("inf"), float("-inf"), "120"):
+        with pytest.raises(AppError) as e_dur:
+            projects.create_project(engine, url=URL, duration_sec=bad_dur, settings=settings)
+        assert e_dur.value.code == "VALIDATION" and e_dur.value.status == 422
+        assert e_dur.value.message == "Durasi video harus berupa angka tidak negatif."
+
+
+def test_update_clip_bounds_validates_and_blocks_during_moments(engine, settings):
+    project = projects.create_project(engine, url=URL, content_type="podcast", settings=settings)
+    assert (project.min_clip_sec, project.max_clip_sec) == (30, 90)
+
+    # Updating before Momen runs (queued / ingest / signals) succeeds immediately
+    updated = projects.update_clip_bounds(engine, project.id, 15, 55)
+    assert (updated.min_clip_sec, updated.max_clip_sec) == (15, 55)
+
+    for bad_min, bad_max in ((0, 50), (15, 0), (-5, 40), (True, 50), (15, False), (15.5, 50)):
+        with pytest.raises(AppError) as err_val:
+            projects.update_clip_bounds(engine, project.id, bad_min, bad_max)
+        assert err_val.value.code == "VALIDATION" and err_val.value.status == 422
+
+    with pytest.raises(AppError) as err_order:
+        projects.update_clip_bounds(engine, project.id, 60, 45)
+    assert err_order.value.code == "VALIDATION" and err_order.value.status == 422
+
+    # Block while `moments` stage is actively running
+    with Session(engine) as s:
+        job = s.exec(select(Job).where(Job.project_id == project.id)).one()
+        job.status = "running"
+        job.stage = "moments"
+        s.add(job)
+        s.commit()
+
+    with pytest.raises(AppError) as err_busy:
+        projects.update_clip_bounds(engine, project.id, 20, 60)
+    assert err_busy.value.code == "INVALID_STATE" and err_busy.value.status == 409
+
+
+def test_reanalyze_moments_rewinds_to_signals_and_blocks_any_active_job(engine, settings, ready_project, make_clip):
+    from app.worker.process import transcript_dir
+
+    project, _ = ready_project
+    pdir = settings.data_dir / "projects" / project.id
+    tdir = transcript_dir(settings, project)
+    (pdir / "picks.json").parent.mkdir(parents=True, exist_ok=True)
+    (pdir / "picks.json").write_text("[]", encoding="utf-8")
+    (pdir / "signals.json").write_text("{}", encoding="utf-8")
+    (tdir / "moments").mkdir(parents=True, exist_ok=True)
+    (tdir / "moments" / "part_1.json").write_text("{}", encoding="utf-8")
+
+    # Seed clips across all statuses: 2 replaceable (proposed + ready), 5 protected
+    make_clip(status="proposed", rank=1)
+    make_clip(status="ready", rank=2)
+    protected = [
+        make_clip(status=st, rank=idx)
+        for idx, st in enumerate(("approved", "rendering", "rendered", "render_failed", "rejected"), start=3)
+    ]
+
+    # Render job active on the project blocks re-analyze
+    with Session(engine) as s:
+        s.add(Job(type="render", project_id=project.id, clip_id=protected[0].id, status="queued"))
+        s.commit()
+
+    with pytest.raises(AppError) as err_busy:
+        projects.reanalyze_moments(engine, project.id, settings=settings)
+    assert err_busy.value.code == "INVALID_STATE" and err_busy.value.status == 409
+
+    with Session(engine) as s:
+        for j in s.exec(select(Job).where(Job.project_id == project.id)).all():
+            j.status = "succeeded"
+            s.add(j)
+        p = s.get(Project, project.id)
+        p.last_completed_stage = "prepare"
+        p.stage_timings = {"ingest": 10.0, "signals": 4.0, "moments": 30.0}
+        s.add(p)
+        s.commit()
+
+    projects.update_clip_bounds(engine, project.id, 12, 48)
+    out = projects.reanalyze_moments(engine, project.id, settings=settings)
+    assert out["replaceable_clip_count"] == 2
+    assert out["project"].status == "queued"
+    assert out["project"].last_completed_stage == "signals"
+    assert out["project"].min_clip_sec == 12
+    assert out["project"].max_clip_sec == 48
+    assert out["project"].stage_timings == {"ingest": 10.0, "signals": 4.0, "moments": 30.0}
+    assert out["job"].type == "process" and out["job"].status == "queued"
+    assert not (pdir / "picks.json").exists()
+    assert not (tdir / "moments").exists()
+    assert (pdir / "signals.json").exists()
+
+
+def test_cancel_queued_project_cancels_immediately(engine, settings):
+    p = projects.create_project(engine, url="https://youtu.be/dQw4w9WgXcQ", settings=settings)
+    updated, state = projects.cancel_project(engine, p.id)
+    assert state == "cancelled"
+    assert updated.status == "cancelled"
+    with Session(engine) as s:
+        job = s.exec(select(Job).where(Job.project_id == p.id)).one()
+        assert job.status == "cancelled"
+        assert job.finished_at is not None
+
+
+def test_cancel_running_project_requests_cancel_and_is_idempotent(engine, settings):
+    from app.worker import queue
+
+    p = projects.create_project(engine, url="https://youtu.be/dQw4w9WgXcQ", settings=settings)
+    with Session(engine) as s:
+        queue.claim_next(s)
+        row = s.get(Project, p.id)
+        row.status = "processing"
+        s.add(row)
+        s.commit()
+
+    updated1, state1 = projects.cancel_project(engine, p.id)
+    assert state1 == "cancelling"
+    assert updated1.status == "processing"
+    with Session(engine) as s:
+        first_ts = s.exec(select(Job).where(Job.project_id == p.id)).one().cancel_requested_at
+        assert first_ts is not None
+
+    updated2, state2 = projects.cancel_project(engine, p.id)
+    assert state2 == "cancelling"
+    assert updated2.status == "processing"
+    with Session(engine) as s:
+        assert s.exec(select(Job).where(Job.project_id == p.id)).one().cancel_requested_at == first_ts
+
+
+def test_cancel_already_cancelled_project_is_idempotent(engine, settings):
+    p = projects.create_project(engine, url="https://youtu.be/dQw4w9WgXcQ", settings=settings)
+    projects.cancel_project(engine, p.id)
+    updated, state = projects.cancel_project(engine, p.id)
+    assert state == "cancelled"
+    assert updated.status == "cancelled"
+
+
+def test_retry_resumes_cancelled_project_from_last_stage(engine, settings):
+    p = projects.create_project(engine, url="https://youtu.be/dQw4w9WgXcQ", settings=settings)
+    projects.cancel_project(engine, p.id)
+    with Session(engine) as s:
+        row = s.get(Project, p.id)
+        row.last_completed_stage = "audio"
+        s.add(row)
+        s.commit()
+
+    resumed = projects.retry_project(engine, p.id)
+    assert resumed.status == "queued"
+    assert resumed.last_completed_stage == "audio"
+
+    with Session(engine) as s:
+        row = s.get(Project, p.id)
+        row.status = "ready"
+        s.add(row)
+        s.commit()
+    with pytest.raises(AppError) as exc:
+        projects.retry_project(engine, p.id)
+    assert exc.value.code == "INVALID_STATE"
+    assert "Hanya project yang gagal atau dibatalkan yang bisa dilanjutkan (status: 'ready')" in exc.value.message
+
 

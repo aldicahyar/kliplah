@@ -4,7 +4,7 @@ import math
 import shutil
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import Engine, func
 from sqlmodel import Session, col, select
@@ -22,7 +22,13 @@ from app.domain.languages import (
 from app.domain.layouts import FACECAM_LAYOUTS
 from app.domain.profiles import profile_for
 from app.domain.ranges import normalize_ranges
-from app.pipeline.ingest import IngestError, parse_youtube_id, probe_youtube
+from app.pipeline.ingest import (
+    IngestError,
+    heatmap_peak_ranges,
+    parse_youtube_id,
+    probe_media_file,
+    probe_youtube,
+)
 from app.pipeline.youtube_subs import TRANSCRIPT_SOURCES, resolve_subtitle_plan
 from app.services import styles
 from app.services._common import domain_errors, err, fetch
@@ -76,6 +82,22 @@ def _content_profile(content_type: str):
 def _check_positive_int(name: str, value: Any) -> None:
     if not isinstance(value, int) or isinstance(value, bool) or value < 1:
         raise err("VALIDATION", f"'{name}' harus bilangan bulat minimal 1.")
+
+
+def _normalize_optional_text(value: Any, message: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise err("VALIDATION", message)
+    return value.strip() or None
+
+
+def _normalize_duration_sec(value: Any) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+        raise err("VALIDATION", "Durasi video harus berupa angka tidak negatif.")
+    return 0.0 if value == 0 else float(value)
 
 
 def _upload_filename(upload_path: Path, original_filename: str | None) -> str:
@@ -184,12 +206,16 @@ def probe(engine: Engine, url: str, *, ranges: list | None = None, source_langua
         process_minutes = 0
         breakdown = {k: 0 for k in breakdown}
     warnings = _probe_warnings(effective_dur, plan, cand_lang, needs_tr, resolved_moment)
+    est_bytes = meta.estimated_bytes
+    if est_bytes is not None and norm and meta.duration > 0:
+        est_bytes = int(round(est_bytes * (effective_dur / meta.duration)))
     return {
         "title": meta.title,
         "channel": meta.channel,
         "duration": meta.duration,
         "chapters": meta.chapters,
         "has_heatmap": bool(meta.heatmap),
+        "heatmap_ranges": heatmap_peak_ranges(meta.heatmap, meta.duration),
         "subtitles": meta.subtitles or {"manual": [], "auto": []},
         "has_live_chat": meta.has_live_chat,
         "transcript_source_auto": plan.source,
@@ -201,8 +227,23 @@ def probe(engine: Engine, url: str, *, ranges: list | None = None, source_langua
         },
         "translation_engine": "ollama" if resolved_moment == "ollama" else "claude",
         "estimate": {"process_minutes": process_minutes, "breakdown": breakdown, "disk_gb": disk_gb},
+        "estimated_download_bytes": est_bytes,
         "warnings": warnings,
     }
+
+
+def probe_local_file(path: Path, *, original_filename: str | None = None) -> dict:
+    """Inspect a local video file with ffprobe and return metadata + embedded chapters."""
+    path = Path(path)
+    if not path.is_file():
+        raise err("VALIDATION", "File unggahan tidak ditemukan.")
+    filename = _upload_filename(path, original_filename)
+    fallback_title = Path(filename).stem or filename
+    try:
+        info = probe_media_file(path, fallback_title=fallback_title)
+    except IngestError as e:
+        raise err(e.code, str(e)) from e
+    return {"filename": filename, **info}
 
 
 def create_project(engine: Engine, *, url: str | None = None, upload_path: Path | None = None,
@@ -211,6 +252,7 @@ def create_project(engine: Engine, *, url: str | None = None, upload_path: Path 
                    target_language: str = "id", transcript_source: str = "auto",
                    moment_source: str | None = None, max_clips: int | None = None, min_clip_sec: int | None = None,
                    max_clip_sec: int | None = None, style_template_id: str | None = None,
+                   title: str | None = None, channel: str | None = None, duration_sec: float | None = None,
                    settings: Settings | None = None) -> Project:
     """Create a `queued` project and enqueue its `process` job. An upload is moved into `uploads/<id>/`."""
     settings = settings or get_settings()
@@ -228,6 +270,10 @@ def create_project(engine: Engine, *, url: str | None = None, upload_path: Path 
             raise err("VALIDATION", "File unggahan tidak ditemukan.")
         filename = _upload_filename(upload_path, original_filename)
 
+    norm_title = _normalize_optional_text(title, "Judul project harus berupa teks.")
+    norm_channel = _normalize_optional_text(channel, "Nama kanal harus berupa teks.")
+    norm_duration_sec = _normalize_duration_sec(duration_sec)
+
     if content_type is not None:
         _content_profile(content_type)
     norm_source = _normalize_source(source_language)
@@ -242,9 +288,15 @@ def create_project(engine: Engine, *, url: str | None = None, upload_path: Path 
         raise err("VALIDATION", f"Sumber momen harus salah satu dari: {', '.join(MOMENT_SOURCES)}.")
     if transcript_source not in TRANSCRIPT_SOURCES:
         raise err("VALIDATION", f"Sumber transkrip harus salah satu dari: {', '.join(TRANSCRIPT_SOURCES)}.")
-    norm_ranges = normalize_ranges(ranges, None)
-    if upload_path is not None and norm_ranges is not None:
-        raise err("VALIDATION", "Rentang untuk file unggahan belum didukung.")
+    upload_duration: float | None = None
+    if upload_path is not None and ranges:
+        try:
+            probed_upload = probe_media_file(upload_path, fallback_title=Path(filename).stem)
+            upload_duration = float(probed_upload["duration"])
+        except IngestError as e:
+            raise err(e.code, str(e)) from e
+    with domain_errors("ranges"):
+        norm_ranges = normalize_ranges(ranges, upload_duration)
     stored_ranges = [[s, e] for s, e in norm_ranges] if norm_ranges else None
     if max_clips is not None:
         _check_positive_int("max_clips", max_clips)
@@ -266,6 +318,7 @@ def create_project(engine: Engine, *, url: str | None = None, upload_path: Path 
         project = Project(
             id=project_id, source_type="youtube" if url is not None else "upload",
             youtube_url=url.strip() if url is not None else None, video_id=video_id, original_filename=filename,
+            title=norm_title, channel=norm_channel, duration_sec=norm_duration_sec,
             content_type=resolved_type, ranges=stored_ranges, focus_prompt=focus_prompt,
             source_language=norm_source, target_language=norm_target, transcript_source=transcript_source,
             moment_source=moment_source or app["moment_source"],
@@ -407,16 +460,46 @@ def delete_project(engine: Engine, project_id: str, *, settings: Settings | None
 
 
 def retry_project(engine: Engine, project_id: str) -> Project:
-    """A `failed` project goes back to `queued` and its `process` job resumes after the last completed stage."""
+    """A `failed` or `cancelled` project goes back to `queued` and its `process` job resumes after the last completed stage."""
     with session_scope(engine) as s:
         project = fetch(s, Project, project_id, "Project")
-        if project.status != "failed":
-            raise err("INVALID_STATE", f"Hanya project yang gagal yang bisa diulang (status: '{project.status}').")
+        if project.status not in ("failed", "cancelled"):
+            raise err(
+                "INVALID_STATE",
+                f"Hanya project yang gagal atau dibatalkan yang bisa dilanjutkan (status: '{project.status}').",
+            )
         project.status = "queued"
         project.updated_at = utcnow()
         s.add(project)
         queue.enqueue(s, "process", project_id)
         return project
+
+
+def cancel_project(engine: Engine, project_id: str) -> tuple[Project, Literal["cancelled", "cancelling"]]:
+    """Cancel a queued or running process job cooperatively (or return idempotently when already cancelled)."""
+    with session_scope(engine) as s:
+        project = fetch(s, Project, project_id, "Project")
+        if project.status == "cancelled":
+            return project, "cancelled"
+        job = s.exec(
+            select(Job)
+            .where(
+                Job.project_id == project_id,
+                Job.type == "process",
+                col(Job.status).in_(queue.ACTIVE_STATUSES),
+            )
+            .order_by(Job.created_at)
+        ).first()
+        if job is None:
+            raise err("INVALID_STATE", "Hanya project yang antre atau sedang diproses yang bisa dibatalkan.")
+        if job.status == "queued":
+            queue.mark_cancelled(s, job.id)
+            project.status = "cancelled"
+            project.updated_at = utcnow()
+            s.add(project)
+            return project, "cancelled"
+        queue.request_cancel(s, job.id)
+        return project, "cancelling"
 
 
 def _validate_facecam(box: Any) -> dict | None:
@@ -465,3 +548,98 @@ def update_project(engine: Engine, project_id: str, patch: dict) -> Project:
         project.updated_at = utcnow()
         s.add(project)
         return project
+
+
+def update_clip_bounds(
+    engine: Engine,
+    project_id: str,
+    min_clip_sec: int,
+    max_clip_sec: int,
+) -> Project:
+    """Update only `min_clip_sec` and `max_clip_sec`; refuses while the `moments` stage is actively running."""
+    _check_positive_int("min_clip_sec", min_clip_sec)
+    _check_positive_int("max_clip_sec", max_clip_sec)
+    if max_clip_sec < min_clip_sec:
+        raise err("VALIDATION", "Durasi maksimal klip tidak boleh lebih kecil dari durasi minimal.")
+
+    with session_scope(engine) as s:
+        project = fetch(s, Project, project_id, "Project")
+        running_moments = s.exec(
+            select(Job).where(
+                Job.project_id == project_id,
+                Job.type == "process",
+                Job.status == "running",
+                Job.stage == "moments",
+            )
+        ).first()
+        if running_moments is not None:
+            raise err(
+                "INVALID_STATE",
+                "Batas durasi klip tidak bisa diubah saat tahap Momen sedang berjalan.",
+            )
+        project.min_clip_sec = min_clip_sec
+        project.max_clip_sec = max_clip_sec
+        project.updated_at = utcnow()
+        s.add(project)
+        return project
+
+
+def reanalyze_moments(
+    engine: Engine,
+    project_id: str,
+    *,
+    settings: Settings | None = None,
+) -> dict[str, Any]:
+    """Rewind completed Momen+Siapkan back to `signals` and enqueue a fresh process job."""
+    settings = settings or get_settings()
+    from app.core.fs import project_dir
+    from app.worker.process import transcript_dir
+
+    with session_scope(engine) as s:
+        project = fetch(s, Project, project_id, "Project")
+        active_job = s.exec(
+            select(Job).where(
+                Job.project_id == project_id,
+                col(Job.status).in_(queue.ACTIVE_STATUSES),
+            )
+        ).first()
+        if active_job is not None:
+            raise err(
+                "INVALID_STATE",
+                "Tidak bisa mencari momen ulang selama ada job project yang sedang berjalan.",
+            )
+        if project.last_completed_stage not in ("moments", "prepare") and not (
+            project.status == "failed" and project.last_completed_stage == "signals"
+        ):
+            raise err(
+                "INVALID_STATE",
+                "Pencarian momen ulang hanya tersedia setelah tahap Momen selesai.",
+            )
+
+        replaceable_count = s.exec(
+            select(func.count(col(Clip.id))).where(
+                Clip.project_id == project_id,
+                col(Clip.status).in_(("proposed", "ready")),
+            )
+        ).one()
+
+        pdir = project_dir(settings, project_id)
+        picks_path = pdir / "picks.json"
+        moments_dir = transcript_dir(settings, project) / "moments"
+
+        project.last_completed_stage = "signals"
+        project.status = "queued"
+        project.updated_at = utcnow()
+        s.add(project)
+        job = queue.enqueue(s, "process", project_id)
+        result = {
+            "project": project,
+            "job": job,
+            "replaceable_clip_count": int(replaceable_count or 0),
+        }
+
+    if picks_path.exists():
+        picks_path.unlink(missing_ok=True)
+    if moments_dir.exists():
+        shutil.rmtree(moments_dir, ignore_errors=True)
+    return result

@@ -826,3 +826,84 @@ def test_prepare_stores_hook_options_and_first_as_hook_text(engine, settings, pr
     assert second.hook_text == "Fallback hook"
 
 
+def test_prepare_replaces_proposed_and_ready_while_preserving_acted_on_clips(engine, settings, project_id):
+    media = FakeMedia()
+    deps = PrepareDeps(settings=settings, reframe=media.reframe, thumbnail=media.thumbnail)
+    first = build_clips_from_picks(
+        engine,
+        project_id,
+        [
+            _pick(0.0, 20.0, 95),
+            _pick(25.0, 45.0, 90),
+            _pick(50.0, 70.0, 85),
+            _pick(75.0, 95.0, 80),
+            _pick(100.0, 120.0, 75),
+            _pick(125.0, 145.0, 70),
+            _pick(150.0, 170.0, 65),
+        ],
+        deps,
+    )
+    assert len(first) == 7
+    pdir = Path(settings.data_dir) / "projects" / project_id
+
+    preserved_statuses = ("approved", "rendering", "rendered", "render_failed", "rejected")
+    replaced_ids = {first[0], first[1]}  # proposed + ready
+    kept_map: dict[str, str] = {}
+
+    with Session(engine) as s:
+        s.get(Clip, first[0]).status = "proposed"
+        s.get(Clip, first[1]).status = "ready"
+        for cid, st in zip(first[2:], preserved_statuses):
+            row = s.get(Clip, cid)
+            row.status = st
+            s.add(row)
+            kept_map[cid] = st
+        s.commit()
+
+    fresh_ids = build_clips_from_picks(engine, project_id, [_pick(10.0, 30.0, 88)], deps)
+    all_clips = {c.id: c for c in _clips(engine, project_id)}
+
+    for rid in replaced_ids:
+        assert rid not in all_clips
+        assert not (pdir / "clips" / rid).exists()
+
+    for cid, expected_status in kept_map.items():
+        assert all_clips[cid].status == expected_status
+        assert (pdir / "clips" / cid / "thumb.jpg").exists()
+
+    assert len(fresh_ids) == 1
+    assert all_clips[fresh_ids[0]].status == "proposed"
+
+
+def test_prepare_detaches_inactive_clip_jobs_and_skips_active_clip_jobs(engine, settings, project_id):
+    from app.db.tables import Job
+
+    media = FakeMedia()
+    deps = PrepareDeps(settings=settings, reframe=media.reframe, thumbnail=media.thumbnail)
+    first = build_clips_from_picks(engine, project_id, [_pick(0.0, 20.0, 90), _pick(30.0, 50.0, 80)], deps)
+    restored_id, busy_id = first[0], first[1]
+
+    with Session(engine) as s:
+        s.get(Clip, restored_id).status = "proposed"
+        s.get(Clip, busy_id).status = "ready"
+        inactive_job = Job(type="render", project_id=project_id, clip_id=restored_id, status="cancelled")
+        active_job = Job(type="render", project_id=project_id, clip_id=busy_id, status="queued")
+        s.add(inactive_job)
+        s.add(active_job)
+        s.commit()
+        inactive_job_id = inactive_job.id
+        active_job_id = active_job.id
+
+    fresh_ids = build_clips_from_picks(engine, project_id, [_pick(60.0, 85.0, 95)], deps)
+    all_clips = {c.id: c for c in _clips(engine, project_id)}
+    assert restored_id not in all_clips
+    assert busy_id in all_clips
+    assert len(fresh_ids) == 1
+
+    with Session(engine) as s:
+        assert s.get(Job, inactive_job_id).clip_id is None
+        assert s.get(Job, active_job_id).clip_id == busy_id
+
+
+
+

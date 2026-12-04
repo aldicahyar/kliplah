@@ -1,22 +1,62 @@
-import { Fragment, useState } from "react";
+import { useEffect, useId, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { ApiError } from "../api/client";
 import {
+  useCancelProject,
   useDeleteProject,
+  useReanalyzeMoments,
   useRetryProject,
+  useUpdateClipBounds,
   type ProjectSummary,
 } from "../api/projects";
 import {
   PROJECT_STATUS_LABELS,
   STAGES_ORDER,
   STAGE_LABELS,
+  formatBytesMb,
   formatClipCountsSentence,
+  formatDownloadSpeed,
+  formatElapsedSince,
   formatRangeLabel,
+  formatStageDuration,
+  formatStallNotice,
+  formatTimecode,
 } from "../lib/format";
 import { ClaudeManualPanel } from "./ClaudeManualPanel";
+import { ConfirmBar } from "./ConfirmBar";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { EditorialProgressBar } from "./EditorialProgressBar";
 import { StatusNotice } from "./StatusNotice";
 
 export interface ProjectRowProps {
   project: ProjectSummary;
+  highlighted?: boolean;
+}
+
+interface ProgressDetail {
+  phase?: string;
+  downloaded_bytes?: number;
+  total_bytes?: number | null;
+  speed_bps?: number | null;
+  eta_sec?: number | null;
+  part?: number;
+  total_parts?: number;
+}
+
+const URL_ONLY_RE = /^https?:\/\/\S+$/i;
+const PROGRESS_REPORTING_STAGES = new Set(["ingest", "transcribe", "translate", "moments"]);
+const NON_PROGRESS_STAGES = new Set(["audio", "signals", "prepare"]);
+
+function resolveProjectTitle(project: ProjectSummary): string {
+  const raw = project.title?.trim() ?? "";
+  const yt = project.youtube_url?.trim() ?? "";
+  if (raw && raw !== yt && !URL_ONLY_RE.test(raw)) {
+    return raw;
+  }
+  const filename = project.original_filename?.trim();
+  if (filename) {
+    return filename;
+  }
+  return project.source_type === "youtube" ? "Memuat judul..." : "Project tanpa judul";
 }
 
 function getSourceLabel(project: ProjectSummary): string {
@@ -36,28 +76,141 @@ function getMomentSourceLabel(momentSource: string): string {
   return "Ollama";
 }
 
-/** Single editorial project row with 7-stage progress trail, retry/delete actions, and conditional ClaudeManualPanel. */
-export function ProjectRow({ project }: ProjectRowProps) {
+function parseProgressDetail(
+  raw: Record<string, unknown> | null | undefined,
+): ProgressDetail | null {
+  if (!raw || typeof raw !== "object") {
+    return null;
+  }
+  return raw as ProgressDetail;
+}
+
+function buildProgressDetailText(
+  activeStage: string,
+  detail: ProgressDetail | null,
+  progressPct: number | null,
+): string {
+  const stageLabel = STAGE_LABELS[activeStage] ?? activeStage;
+
+  if (
+    activeStage === "moments" &&
+    typeof detail?.part === "number" &&
+    typeof detail?.total_parts === "number" &&
+    detail.total_parts > 0
+  ) {
+    if (detail.phase === "materials") {
+      return `Menulis materi klip (${detail.part} dari ${detail.total_parts})`;
+    }
+    return `Momen: ${detail.part} dari ${detail.total_parts} bagian`;
+  }
+
+  if (activeStage === "ingest" && detail) {
+    if (detail.phase === "merging") {
+      return `Menggabungkan video & audio · ${progressPct ?? 95}%`;
+    }
+    const parts: string[] = [];
+    if (
+      detail.phase === "range" &&
+      typeof detail.part === "number" &&
+      typeof detail.total_parts === "number" &&
+      detail.total_parts > 0
+    ) {
+      parts.push(`Bagian ${detail.part}/${detail.total_parts}`);
+    }
+    if (detail.phase === "downloading") {
+      parts.push("Mengunduh");
+    }
+    if (progressPct !== null) {
+      parts.push(`${progressPct}%`);
+    }
+    const hasKnownTotal = typeof detail.total_bytes === "number" && detail.total_bytes > 0;
+    if (
+      typeof detail.downloaded_bytes === "number" &&
+      (detail.downloaded_bytes > 0 || hasKnownTotal)
+    ) {
+      const sizeLabel = hasKnownTotal
+        ? `${formatBytesMb(detail.downloaded_bytes)} / ${formatBytesMb(detail.total_bytes!)}`
+        : formatBytesMb(detail.downloaded_bytes);
+      parts.push(sizeLabel);
+    }
+    if (
+      detail.phase === "downloading" ||
+      (detail.phase === "range" &&
+        (typeof detail.downloaded_bytes === "number" || detail.speed_bps !== undefined))
+    ) {
+      parts.push(formatDownloadSpeed(detail.speed_bps));
+    }
+    if (
+      typeof detail.eta_sec === "number" &&
+      Number.isFinite(detail.eta_sec) &&
+      detail.eta_sec >= 0
+    ) {
+      parts.push(`sisa ${formatStageDuration(detail.eta_sec)}`);
+    }
+    if (parts.length > 0) {
+      return parts.join(" · ");
+    }
+  }
+
+  if (progressPct !== null) {
+    return `${stageLabel} · ${progressPct}%`;
+  }
+  if (NON_PROGRESS_STAGES.has(activeStage)) {
+    return "Tahap ini tidak melaporkan persen";
+  }
+  return `${stageLabel} sedang berjalan`;
+}
+
+function findHeaviestStage(project: ProjectSummary, hasTimingsObj: boolean): string | null {
+  if (project.status !== "ready" || !hasTimingsObj || !project.stage_timings) {
+    return null;
+  }
+  let heaviestStage: string | null = null;
+  let maxSec = 0;
+  for (const stage of STAGES_ORDER) {
+    const sec = project.stage_timings[stage];
+    if (typeof sec === "number" && Number.isFinite(sec) && sec > maxSec) {
+      maxSec = sec;
+      heaviestStage = stage;
+    }
+  }
+  return heaviestStage;
+}
+
+/** Single editorial project row with 7-stage live timing strip, editorial progress bar, stall marker, and actions. */
+export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
+  const boundsId = useId();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [retryError, setRetryError] = useState<string | null>(null);
+  const [editingBounds, setEditingBounds] = useState(false);
+  const [minClipInput, setMinClipInput] = useState(() => String(project.min_clip_sec));
+  const [maxClipInput, setMaxClipInput] = useState(() => String(project.max_clip_sec));
+  const [boundsError, setBoundsError] = useState<string | null>(null);
+  const [boundsNotice, setBoundsNotice] = useState<string | null>(null);
+  const [confirmingReanalyze, setConfirmingReanalyze] = useState(false);
+  const [reanalyzeError, setReanalyzeError] = useState<string | null>(null);
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
 
   const retryMutation = useRetryProject();
+  const cancelMutation = useCancelProject();
   const deleteMutation = useDeleteProject();
+  const boundsMutation = useUpdateClipBounds();
+  const reanalyzeMutation = useReanalyzeMoments();
 
-  const title =
-    project.title ||
-    project.original_filename ||
-    project.youtube_url ||
-    "Project tanpa judul";
+  const title = resolveProjectTitle(project);
   const statusLabel = PROJECT_STATUS_LABELS[project.status] ?? project.status;
   const rangeOrDuration = formatRangeLabel(project.ranges, project.duration_sec);
 
+  const isJobRunning = project.active_job?.status === "running";
   let activeStage: string | null = null;
   if (
     project.status === "processing" &&
+    isJobRunning &&
     project.active_job?.stage &&
-    STAGES_ORDER.includes(project.active_job.stage as (typeof STAGES_ORDER)[number])
+    STAGES_ORDER.includes(project.active_job.stage as (typeof STAGES_ORDER)[number]) &&
+    project.active_job.stage !== project.last_completed_stage
   ) {
     activeStage = project.active_job.stage;
   } else if (project.status === "awaiting_moments") {
@@ -76,12 +229,98 @@ export function ProjectRow({ project }: ProjectRowProps) {
     );
   }
 
-  const progressPct =
-    project.status === "processing" &&
-    project.active_job &&
-    project.active_job.progress > 0
-      ? Math.round(project.active_job.progress * 100)
+  const isActivelyProcessing =
+    project.status === "processing" && isJobRunning && activeStage !== null;
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!isActivelyProcessing) {
+      return;
+    }
+    setNowMs(Date.now());
+    const timerId = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => {
+      window.clearInterval(timerId);
+    };
+  }, [isActivelyProcessing]);
+
+  const accSec =
+    activeStage && typeof project.stage_timings?.[activeStage] === "number"
+      ? project.stage_timings[activeStage]
+      : 0;
+  const liveElapsed = isActivelyProcessing
+    ? (formatElapsedSince(
+        project.active_job?.stage_started_at ?? project.active_job?.started_at,
+        nowMs,
+      ) ?? 0)
+    : 0;
+  const activeStageSec = accSec + liveElapsed;
+
+  const detail =
+    isActivelyProcessing && project.active_job
+      ? parseProgressDetail(project.active_job.progress_detail)
       : null;
+  const rawProgress = project.active_job?.progress ?? 0;
+  const hasKnownDownloadTotal =
+    typeof detail?.total_bytes === "number" && detail.total_bytes > 0;
+  const isMeasured =
+    isActivelyProcessing &&
+    project.active_job !== null &&
+    (rawProgress > 0 ||
+      ((detail?.phase === "downloading" || detail?.phase === "range") &&
+        hasKnownDownloadTotal) ||
+      detail?.phase === "merging" ||
+      (typeof detail?.part === "number" &&
+        typeof detail?.total_parts === "number" &&
+        detail.total_parts > 0 &&
+        detail?.phase !== "range"));
+  const rawProgressPct = isMeasured
+    ? Math.min(100, Math.max(0, rawProgress * 100))
+    : null;
+  const progressPct = rawProgressPct !== null ? Math.round(rawProgressPct) : null;
+
+  const detailText =
+    isActivelyProcessing && activeStage
+      ? buildProgressDetailText(activeStage, detail, progressPct)
+      : null;
+  const stallText =
+    isActivelyProcessing &&
+    project.active_job &&
+    activeStage !== null &&
+    PROGRESS_REPORTING_STAGES.has(activeStage)
+      ? formatStallNotice(
+          project.active_job.last_progress_at,
+          project.active_job.stage_started_at ?? project.active_job.started_at,
+          nowMs,
+        )
+      : null;
+
+  const hasTimingsObj =
+    project.stage_timings !== null && project.stage_timings !== undefined;
+  const isLegacyNoTimings =
+    !hasTimingsObj &&
+    !isActivelyProcessing &&
+    (project.status === "ready" || lastCompletedIndex >= 0);
+  const heaviestStage = findHeaviestStage(project, hasTimingsObj);
+
+  let totalDurText = "";
+  if (isLegacyNoTimings) {
+    totalDurText = "—";
+  } else if (hasTimingsObj || isActivelyProcessing) {
+    let savedTotal = 0;
+    if (project.stage_timings) {
+      for (const value of Object.values(project.stage_timings)) {
+        if (typeof value === "number" && Number.isFinite(value)) {
+          savedTotal += value;
+        }
+      }
+    }
+    totalDurText = formatStageDuration(
+      savedTotal + (isActivelyProcessing ? liveElapsed : 0),
+    );
+  }
 
   const handleRetry = async () => {
     setRetryError(null);
@@ -110,11 +349,131 @@ export function ProjectRow({ project }: ProjectRowProps) {
     }
   };
 
+  const isMomentsRunning =
+    project.status === "processing" && isJobRunning && activeStage === "moments";
+  const hasAnyActiveJob =
+    Boolean(project.active_job) ||
+    project.status === "processing" ||
+    project.status === "queued";
+  const momentsCompleted =
+    project.last_completed_stage === "moments" ||
+    project.last_completed_stage === "prepare" ||
+    project.status === "ready";
+  const proposedCount = project.clip_counts?.proposed ?? 0;
+  const readyCount = project.clip_counts?.ready ?? 0;
+  const replaceableCount = proposedCount + readyCount;
+
+  const handleOpenBoundsEditor = () => {
+    setMinClipInput(String(project.min_clip_sec));
+    setMaxClipInput(String(project.max_clip_sec));
+    setBoundsError(null);
+    setBoundsNotice(null);
+    setConfirmingReanalyze(false);
+    setEditingBounds(true);
+  };
+
+  const handleSaveBounds = async () => {
+    setBoundsError(null);
+    setBoundsNotice(null);
+    const parsedMin = Number(minClipInput.trim());
+    const parsedMax = Number(maxClipInput.trim());
+    if (!Number.isInteger(parsedMin) || parsedMin < 1) {
+      setBoundsError("Minimal durasi klip harus bilangan bulat minimal 1 detik.");
+      return;
+    }
+    if (!Number.isInteger(parsedMax) || parsedMax < 1) {
+      setBoundsError("Maksimal durasi klip harus bilangan bulat minimal 1 detik.");
+      return;
+    }
+    if (parsedMax < parsedMin) {
+      setBoundsError("Durasi maksimal klip tidak boleh lebih kecil dari durasi minimal.");
+      return;
+    }
+    try {
+      await boundsMutation.mutateAsync({
+        projectId: project.id,
+        min_clip_sec: parsedMin,
+        max_clip_sec: parsedMax,
+      });
+      setEditingBounds(false);
+      setBoundsNotice(
+        momentsCompleted
+          ? "Batas durasi klip tersimpan."
+          : "Batas durasi klip diperbarui untuk tahap Momen.",
+      );
+    } catch (err) {
+      setBoundsError(
+        err instanceof ApiError
+          ? err.message
+          : "Gagal menyimpan batas durasi klip.",
+      );
+    }
+  };
+
+  const handleConfirmReanalyze = async () => {
+    setReanalyzeError(null);
+    try {
+      await reanalyzeMutation.mutateAsync(project.id);
+      setConfirmingReanalyze(false);
+      setBoundsNotice(null);
+    } catch (err) {
+      setReanalyzeError(
+        err instanceof ApiError
+          ? err.message
+          : "Gagal menjadwalkan pencarian momen ulang.",
+      );
+    }
+  };
+
+  const handleBoundsInputKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      if (!isMomentsRunning && !boundsMutation.isPending) {
+        void handleSaveBounds();
+      }
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setEditingBounds(false);
+      setBoundsError(null);
+    }
+  };
+
+  const handleConfirmCancel = async () => {
+    setCancelError(null);
+    try {
+      await cancelMutation.mutateAsync(project.id);
+      setConfirmingCancel(false);
+    } catch (err) {
+      setConfirmingCancel(false);
+      setCancelError(err instanceof ApiError ? err.message : "Gagal membatalkan project.");
+    }
+  };
+
+  const canCancel = project.status === "queued" || project.status === "processing";
+  const isCancelRequested = Boolean(project.active_job?.cancel_requested_at);
+  const cancelStageName = activeStage ? (STAGE_LABELS[activeStage] ?? activeStage) : "berjalan";
+
   return (
-    <article className="proj-row">
+    <article
+      id={`project-${project.id}`}
+      className={`proj-row${highlighted ? " is-search-highlighted" : ""}`}
+      data-highlighted={highlighted ? "true" : undefined}
+    >
       <div className="proj-meta-col">
         <div className="caps">{statusLabel}</div>
-        <div className="tabular">{rangeOrDuration}</div>
+        {project.ranges && project.ranges.length > 0 ? (
+          <div className="tabular proj-meta-range">
+            {project.ranges.map(([start, end], index) => (
+              <span key={index} className="proj-meta-range-item">
+                {`${formatTimecode(start ?? 0)}–${formatTimecode(end ?? 0)}`}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <div className="tabular proj-meta-range">{rangeOrDuration}</div>
+        )}
       </div>
 
       <div>
@@ -126,12 +485,111 @@ export function ProjectRow({ project }: ProjectRowProps) {
           <span>{getMomentSourceLabel(project.moment_source)}</span>
         </div>
 
-        <p className="section-deck">{formatClipCountsSentence(project.clip_counts)}</p>
+        <div className="proj-bounds-row">
+          <span className="tabular">{`Durasi klip: ${project.min_clip_sec}–${project.max_clip_sec} dtk`}</span>
+          <button
+            type="button"
+            className="link-act"
+            aria-expanded={editingBounds}
+            disabled={isMomentsRunning || boundsMutation.isPending || reanalyzeMutation.isPending}
+            onClick={handleOpenBoundsEditor}
+          >
+            Ubah
+          </button>
+        </div>
+
+        {editingBounds ? (
+          <div className="proj-bounds-editor">
+            <div className="proj-bounds-fields">
+              <div className="proj-bounds-field">
+                <label className="caps" htmlFor={`${boundsId}-min-clip`}>
+                  Minimal (dtk)
+                </label>
+                <input
+                  id={`${boundsId}-min-clip`}
+                  type="number"
+                  min={1}
+                  step={1}
+                  className="editorial-input tabular"
+                  value={minClipInput}
+                  onChange={(e) => setMinClipInput(e.target.value)}
+                  onKeyDown={handleBoundsInputKeyDown}
+                />
+              </div>
+              <div className="proj-bounds-field">
+                <label className="caps" htmlFor={`${boundsId}-max-clip`}>
+                  Maksimal (dtk)
+                </label>
+                <input
+                  id={`${boundsId}-max-clip`}
+                  type="number"
+                  min={1}
+                  step={1}
+                  className="editorial-input tabular"
+                  value={maxClipInput}
+                  onChange={(e) => setMaxClipInput(e.target.value)}
+                  onKeyDown={handleBoundsInputKeyDown}
+                />
+              </div>
+            </div>
+            {boundsError ? (
+              <p className="key-footnote" role="alert">
+                {boundsError}
+              </p>
+            ) : null}
+            <div className="proj-bounds-actions">
+              <button
+                type="button"
+                className="link-act"
+                disabled={isMomentsRunning || boundsMutation.isPending}
+                onClick={() => void handleSaveBounds()}
+              >
+                {boundsMutation.isPending ? "Menyimpan..." : "Simpan batas"}
+              </button>
+              <button
+                type="button"
+                className="link-act is-sub"
+                disabled={boundsMutation.isPending}
+                onClick={() => {
+                  setEditingBounds(false);
+                  setBoundsError(null);
+                }}
+              >
+                Batal
+              </button>
+            </div>
+          </div>
+        ) : boundsNotice ? (
+          <p className="key-footnote" role="status">
+            {boundsNotice}
+          </p>
+        ) : null}
+
+        <p className="section-deck">
+          {formatClipCountsSentence(project.clip_counts, {
+            status: project.status,
+            activeStage,
+            sourceType: project.source_type,
+          })}
+        </p>
+
+        {isActivelyProcessing && project.active_job && activeStage ? (
+          <div className="proj-progress">
+            <EditorialProgressBar
+              progressPct={rawProgressPct}
+              label={`Progres tahap ${STAGE_LABELS[activeStage]}`}
+              detailText={detailText}
+              durationText={formatStageDuration(activeStageSec)}
+              stallText={stallText}
+            />
+          </div>
+        ) : null}
 
         <div className="stage-trail" aria-label="Tahapan proses">
           {STAGES_ORDER.map((stage, index) => {
             const isActive = stage === activeStage;
             const isDone = index <= lastCompletedIndex;
+            const isHeaviest = stage === heaviestStage;
             const label =
               stage === "moments" &&
               project.moment_source === "claude_manual" &&
@@ -139,27 +597,42 @@ export function ProjectRow({ project }: ProjectRowProps) {
                 ? "Momen salin-tempel"
                 : STAGE_LABELS[stage];
 
+            let className = "stage-item";
+            if (isActive) {
+              className = "stage-item stage-now";
+            } else if (isHeaviest) {
+              className = "stage-item is-done is-heaviest";
+            } else if (isDone) {
+              className = "stage-item is-done";
+            }
+
+            const stageSaved = project.stage_timings?.[stage];
+            let stageDurText = "";
+            if (isActive) {
+              if (progressPct !== null) {
+                stageDurText = `${progressPct}% · ${formatStageDuration(activeStageSec)}`;
+              } else if (project.status === "processing") {
+                stageDurText = formatStageDuration(activeStageSec);
+              }
+            } else if (hasTimingsObj && typeof stageSaved === "number") {
+              stageDurText = formatStageDuration(stageSaved);
+            } else if (isLegacyNoTimings && (isDone || project.status === "ready")) {
+              stageDurText = "—";
+            }
+
             return (
-              <Fragment key={stage}>
-                {index > 0 ? <span aria-hidden="true">·</span> : null}
-                {isActive ? (
-                  <span className="stage-now">
-                    {label}
-                    {progressPct !== null ? (
-                      <>
-                        {" "}
-                        <span className="tabular">{progressPct}%</span>
-                      </>
-                    ) : null}
-                  </span>
-                ) : (
-                  <span className={isDone ? "stage-item is-done" : "stage-item"}>
-                    {label}
-                  </span>
-                )}
-              </Fragment>
+              <div key={stage} className={className}>
+                <span className="stage-name">{label}</span>
+                {isHeaviest ? <span className="sr-only"> (tahap terlama)</span> : null}
+                <span className="stage-dur tabular">{stageDurText}</span>
+              </div>
             );
           })}
+
+          <div className="stage-total">
+            <span className="stage-name">Total</span>
+            <span className="stage-dur tabular">{totalDurText}</span>
+          </div>
         </div>
 
         {project.status === "failed" && project.last_error ? (
@@ -187,7 +660,64 @@ export function ProjectRow({ project }: ProjectRowProps) {
           </div>
         ) : null}
 
+        {canCancel && isCancelRequested ? (
+          <p className="section-deck" role="status">
+            {`Membatalkan... menunggu tahap ${cancelStageName} selesai`}
+          </p>
+        ) : null}
+
+        {project.status === "cancelled" && retryError ? (
+          <p className="section-deck" role="alert">
+            {retryError}
+          </p>
+        ) : null}
+
+        {cancelError ? (
+          <p className="section-deck" role="alert">
+            {cancelError}
+          </p>
+        ) : null}
+
         <div className="proj-actions">
+          {project.status === "cancelled" ? (
+            <button
+              type="button"
+              className="link-act"
+              onClick={() => void handleRetry()}
+              disabled={retryMutation.isPending}
+            >
+              Lanjutkan
+            </button>
+          ) : null}
+
+          {canCancel ? (
+            <button
+              type="button"
+              className="link-act is-sub"
+              disabled={isCancelRequested || cancelMutation.isPending}
+              onClick={() => {
+                setConfirmingCancel(true);
+                setCancelError(null);
+              }}
+            >
+              Batal
+            </button>
+          ) : null}
+
+          {momentsCompleted ? (
+            <button
+              type="button"
+              className="link-act"
+              disabled={hasAnyActiveJob || editingBounds || reanalyzeMutation.isPending || boundsMutation.isPending}
+              onClick={() => {
+                setConfirmingReanalyze(true);
+                setReanalyzeError(null);
+              }}
+            >
+              Cari momen ulang dengan batas ini
+            </button>
+          ) : null}
+
           {!confirmingDelete ? (
             <button
               type="button"
@@ -226,6 +756,30 @@ export function ProjectRow({ project }: ProjectRowProps) {
           )}
         </div>
 
+        {confirmingReanalyze ? (
+          <div style={{ marginTop: 12 }}>
+            <ConfirmBar
+              title="KONFIRMASI CARI MOMEN ULANG"
+              ariaLabel="Konfirmasi cari momen ulang"
+              message={`Akan mengganti ${replaceableCount} klip (${proposedCount} usulan baru, ${readyCount} siap render${readyCount > 0 ? " — beserta pilihan hook dan urutannya" : ""}) dengan pencarian momen baru berdurasi ${project.min_clip_sec}–${project.max_clip_sec} dtk.${readyCount > 0 ? ` Perhatian: ${readyCount} klip siap render akan dihapus dan dibuat ulang sebagai usulan baru.` : ""} Klip yang sudah masuk antrean render, sedang dirender, selesai render, gagal render, atau ditolak tidak akan disentuh.`}
+              confirmLabel="Ya, cari momen ulang"
+              cancelLabel="Batal"
+              pending={reanalyzeMutation.isPending}
+              onConfirm={() => void handleConfirmReanalyze()}
+              onCancel={() => {
+                setConfirmingReanalyze(false);
+                setReanalyzeError(null);
+              }}
+            />
+          </div>
+        ) : null}
+
+        {reanalyzeError ? (
+          <div style={{ marginTop: 12 }}>
+            <StatusNotice role="alert" title="GAGAL MENCARI MOMEN ULANG" message={reanalyzeError} />
+          </div>
+        ) : null}
+
         {deleteError ? (
           <div style={{ marginTop: 12 }}>
             <StatusNotice role="alert" title="GAGAL MENGHAPUS" message={deleteError} />
@@ -235,6 +789,17 @@ export function ProjectRow({ project }: ProjectRowProps) {
         {project.moment_source === "claude_manual" ? (
           <ClaudeManualPanel project={project} />
         ) : null}
+
+        <ConfirmDialog
+          open={confirmingCancel}
+          title="Batalkan pemrosesan?"
+          body="Unduhan dan tahap yang sedang berjalan dihentikan. Project tetap tersimpan dan bisa dilanjutkan dari tahap terakhir yang selesai."
+          confirmLabel="Ya, batalkan"
+          cancelLabel="Kembali"
+          pending={cancelMutation.isPending}
+          onConfirm={() => void handleConfirmCancel()}
+          onClose={() => setConfirmingCancel(false)}
+        />
       </div>
     </article>
   );

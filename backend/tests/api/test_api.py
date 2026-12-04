@@ -350,11 +350,60 @@ def test_api_probe_age_restricted_400(client, monkeypatch):
     assert r.json()["error"]["code"] == "AGE_RESTRICTED"
 
 
-def test_api_upload_with_ranges_rejected(client):
-    r = client.post("/api/projects/upload", files={"file": ("v.mp4", b"\x00" * 16, "video/mp4")},
-                    data={"ranges": "[[0, 60]]"})
-    assert r.status_code == 422
-    assert r.json()["error"]["code"] == "VALIDATION"
+def test_api_upload_with_ranges_and_metadata_succeeds(client, monkeypatch):
+    from app.services import projects
+
+    monkeypatch.setattr(
+        projects,
+        "probe_media_file",
+        lambda path, fallback_title=None: {
+            "title": "v",
+            "duration": 180.0,
+            "width": 1280,
+            "height": 720,
+            "has_audio": True,
+            "chapters": [],
+        },
+    )
+    r = client.post(
+        "/api/projects/upload",
+        files={"file": ("v.mp4", b"\x00" * 16, "video/mp4")},
+        data={"ranges": "[[0, 60]]", "title": "Judul Lokal", "duration_sec": "120"},
+    )
+    assert r.status_code == 201, r.text
+    p = r.json()["project"]
+    assert p["ranges"] == [[0.0, 60.0]]
+    assert p["title"] == "Judul Lokal"
+    assert p["duration_sec"] == 120.0
+
+
+def test_api_probe_file_returns_ffprobe_info_and_cleans_incoming(client, settings, monkeypatch):
+    from app.services import projects
+
+    monkeypatch.setattr(
+        projects,
+        "probe_media_file",
+        lambda path, fallback_title=None: {
+            "title": "Demo Lokal",
+            "duration": 185.0,
+            "width": 1920,
+            "height": 1080,
+            "has_audio": True,
+            "chapters": [{"start": 0.0, "end": 60.0, "title": "Bagian 1"}],
+        },
+    )
+    r = client.post(
+        "/api/projects/probe-file",
+        files={"file": ("demo-lokal.mp4", b"\x00" * 32, "video/mp4")},
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["filename"] == "demo-lokal.mp4"
+    assert body["title"] == "Demo Lokal"
+    assert body["width"] == 1920 and body["height"] == 1080
+    assert body["has_audio"] is True
+    assert len(body["chapters"]) == 1
+    assert list((settings.data_dir / "uploads" / "_incoming").iterdir()) == []
 
 
 def test_create_project_api_accepts_source_language(client, monkeypatch):
@@ -682,3 +731,275 @@ def test_api_rerender_all_queues_only_flagged_rendered_clips(client, engine):
     r = client.post(f"/api/projects/{p.id}/rerender-all")
     assert r.status_code == 200, r.text
     assert r.json() == {"queued": [c_flagged.id]}
+
+
+def test_create_project_persists_probe_metadata_and_emits_v5_fields(client):
+    r = client.post(
+        "/api/projects",
+        json={"url": VIDEO_URL, "title": "  Judul Probe  ", "channel": "  Ch Utama ", "duration_sec": 1850},
+    )
+    assert r.status_code == 201, r.text
+    body = r.json()
+    proj = body["project"]
+    assert proj["title"] == "Judul Probe"
+    assert proj["channel"] == "Ch Utama"
+    assert proj["duration_sec"] == 1850.0
+    assert "stage_timings" in proj and proj["stage_timings"] is None
+
+    job = body["job"]
+    assert "stage_started_at" in job and job["stage_started_at"] is None
+    assert "last_progress_at" in job and job["last_progress_at"] is None
+    assert "progress_detail" in job and job["progress_detail"] is None
+
+    blank = client.post("/api/projects", json={"url": VIDEO_URL, "title": "   ", "channel": "", "duration_sec": 0})
+    assert blank.status_code == 201, blank.text
+    assert blank.json()["project"]["title"] is None
+    assert blank.json()["project"]["channel"] is None
+    assert blank.json()["project"]["duration_sec"] == 0.0
+
+    neg = client.post("/api/projects", json={"url": VIDEO_URL, "duration_sec": -5})
+    assert neg.status_code == 422
+    assert neg.json() == {"error": {"code": "VALIDATION", "message": "Durasi video harus berupa angka tidak negatif."}}
+
+    bad_bool = client.post("/api/projects", json={"url": VIDEO_URL, "duration_sec": True})
+    assert bad_bool.status_code == 422
+    assert bad_bool.json()["error"]["code"] == "VALIDATION"
+
+    bad_title = client.post("/api/projects", json={"url": VIDEO_URL, "title": 123})
+    assert bad_title.status_code == 422
+    assert bad_title.json()["error"]["code"] == "VALIDATION"
+
+
+def test_clip_bounds_and_reanalyze_moments_endpoints(client, engine):
+    from sqlmodel import Session
+    from app.db.tables import Clip, Job, Project
+
+    created = client.post("/api/projects", json={"url": VIDEO_URL}).json()
+    project_id = created["project"]["id"]
+    first_job_id = created["job"]["id"]
+    with Session(engine) as s:
+        j = s.get(Job, first_job_id)
+        j.status = "succeeded"
+        s.add(j)
+        p = s.get(Project, project_id)
+        p.status = "ready"
+        p.last_completed_stage = "prepare"
+        s.add(p)
+        s.add(Clip(project_id=project_id, origin="ai", rank=1, score=80, status="proposed",
+                   hook_text="h1", hook_options=["h1"], pieces=[{"start_sec": 0.0, "end_sec": 20.0}]))
+        s.add(Clip(project_id=project_id, origin="ai", rank=2, score=75, status="ready",
+                   hook_text="h2", hook_options=["h2"], pieces=[{"start_sec": 25.0, "end_sec": 45.0}]))
+        s.add(Clip(project_id=project_id, origin="ai", rank=3, score=90, status="approved",
+                   hook_text="h3", hook_options=["h3"], pieces=[{"start_sec": 50.0, "end_sec": 70.0}]))
+        s.commit()
+
+    # Extra unknown field forbidden by PATCH /clip-bounds
+    extra_r = client.patch(
+        f"/api/projects/{project_id}/clip-bounds",
+        json={"min_clip_sec": 12, "max_clip_sec": 45, "content_type": "podcast"},
+    )
+    assert extra_r.status_code == 422
+
+    # Valid update
+    ok_r = client.patch(
+        f"/api/projects/{project_id}/clip-bounds",
+        json={"min_clip_sec": 12, "max_clip_sec": 45},
+    )
+    assert ok_r.status_code == 200, ok_r.text
+    assert ok_r.json()["min_clip_sec"] == 12
+    assert ok_r.json()["max_clip_sec"] == 45
+
+    # Invalid bounds (max < min) and StrictInt / non-positive HTTP 422 cases
+    for invalid_payload in (
+        {"min_clip_sec": 50, "max_clip_sec": 20},
+        {"min_clip_sec": "15", "max_clip_sec": 40},
+        {"min_clip_sec": 15.5, "max_clip_sec": 40},
+        {"min_clip_sec": True, "max_clip_sec": 40},
+        {"min_clip_sec": 0, "max_clip_sec": 40},
+    ):
+        bad_r = client.patch(
+            f"/api/projects/{project_id}/clip-bounds",
+            json=invalid_payload,
+        )
+        assert bad_r.status_code == 422
+
+    # Pre-moments reanalyze returns 409
+    pre_created = client.post("/api/projects", json={"url": VIDEO_URL}).json()
+    pre_id = pre_created["project"]["id"]
+    with Session(engine) as s:
+        j = s.get(Job, pre_created["job"]["id"])
+        j.status = "succeeded"
+        s.add(j)
+        s.commit()
+    assert client.post(f"/api/projects/{pre_id}/reanalyze-moments").status_code == 409
+
+    re_r = client.post(f"/api/projects/{project_id}/reanalyze-moments")
+    assert re_r.status_code == 200, re_r.text
+    body = re_r.json()
+    assert body["replaceable_clip_count"] == 2
+    assert body["project"]["status"] == "queued"
+    assert body["project"]["last_completed_stage"] == "signals"
+    assert body["job"]["type"] == "process" and body["job"]["status"] == "queued"
+
+    # Active process job blocks reanalyze (409)
+    blocked = client.post(f"/api/projects/{project_id}/reanalyze-moments")
+    assert blocked.status_code == 409
+
+    # Running moments stage blocks PATCH /clip-bounds (409)
+    with Session(engine) as s:
+        job = s.get(Job, body["job"]["id"])
+        job.status = "running"
+        job.stage = "moments"
+        s.add(job)
+        s.commit()
+
+    locked = client.patch(
+        f"/api/projects/{project_id}/clip-bounds",
+        json={"min_clip_sec": 15, "max_clip_sec": 50},
+    )
+    assert locked.status_code == 409
+
+
+def test_upload_ranges_validation_probe_file_checks_and_safe_suffix(client, engine, settings, monkeypatch):
+    """C-01, C-03, C-04: validate upload ranges against duration, reject non-video/zero-dur, sanitize temp suffix."""
+
+    # C-04: unsafe suffixes must be stripped before creating temp file
+    seen_paths: list[str] = []
+
+    def fake_probe_capture(path, *, original_filename=None):
+        from pathlib import Path
+        seen_paths.append(Path(path).name)
+        return {
+            "filename": original_filename or "ok.mp4",
+            "title": "ok",
+            "duration": 60.0,
+            "width": 1920,
+            "height": 1080,
+            "has_audio": True,
+            "chapters": [],
+        }
+
+    from pathlib import Path
+    from app.services import projects as project_service
+
+    monkeypatch.setattr(project_service, "probe_local_file", fake_probe_capture)
+    for bad_name in ("a.mp4:evil", "bad.mp<4", f"long.{'x' * 300}", "good.mp4"):
+        r = client.post("/api/projects/probe-file", files={"file": (bad_name, b"bytes", "video/mp4")})
+        assert r.status_code == 200
+    assert "." not in seen_paths[0]
+    assert "." not in seen_paths[1]
+    assert "." not in seen_paths[2]
+    assert seen_paths[3].endswith(".mp4")
+
+    # C-01: /upload with ranges out of file duration or <10s returns 422 and leaves no project/file
+    monkeypatch.setattr(
+        project_service,
+        "probe_media_file",
+        lambda path, fallback_title=None: {
+            "title": "short",
+            "duration": 30.0,
+            "width": 1280,
+            "height": 720,
+            "has_audio": True,
+            "chapters": [],
+        },
+    )
+    bad_upload = client.post(
+        "/api/projects/upload",
+        files={"file": ("clip.mp4", b"fakevideo", "video/mp4")},
+        data={"ranges": json.dumps([[50, 80]])},
+    )
+    assert bad_upload.status_code == 422
+    assert bad_upload.json()["error"]["code"] == "VALIDATION"
+    assert client.get("/api/projects").json() == []
+    incoming_dir = Path(settings.data_dir) / "uploads" / "_incoming"
+    assert not any(incoming_dir.iterdir()) if incoming_dir.exists() else True
+
+    too_short_upload = client.post(
+        "/api/projects/upload",
+        files={"file": ("clip.mp4", b"fakevideo", "video/mp4")},
+        data={"ranges": json.dumps([[5, 10]])},
+    )
+    assert too_short_upload.status_code == 422
+
+
+def test_probe_endpoint_returns_estimated_download_bytes(client, monkeypatch):
+    from app.core.models import VideoMeta
+    from app.services import projects as project_service
+
+    monkeypatch.setattr(
+        project_service,
+        "probe_youtube",
+        lambda url, settings, cookies_browser="": VideoMeta(
+            source_type="youtube",
+            project_id="dQw4w9WgXcQ",
+            title="Video Probe",
+            duration=20.0,
+            video_id="dQw4w9WgXcQ",
+            estimated_bytes=2_000_100,
+        ),
+    )
+    r = client.post("/api/projects/probe", json={"url": VIDEO_URL})
+    assert r.status_code == 200
+    assert r.json()["estimated_download_bytes"] == 2_000_100
+
+    r_range = client.post("/api/projects/probe", json={"url": VIDEO_URL, "ranges": [[0, 10]]})
+    assert r_range.status_code == 200
+    assert r_range.json()["estimated_download_bytes"] == 1_000_050
+
+
+def test_cancel_and_resume_project_endpoints(client, engine):
+    from sqlmodel import select
+    from app.db.tables import Job, Project
+    from app.worker import queue
+
+    # 1. Queued project -> immediate cancel
+    r_q = client.post("/api/projects", json={"url": VIDEO_URL})
+    qid = r_q.json()["project"]["id"]
+    r_cancel_q = client.post(f"/api/projects/{qid}/cancel")
+    assert r_cancel_q.status_code == 200
+    assert r_cancel_q.json()["state"] == "cancelled"
+    assert r_cancel_q.json()["project"]["status"] == "cancelled"
+
+    # 2. Retry cancelled project -> queued, then delete cancelled project -> 204
+    r_retry = client.post(f"/api/projects/{qid}/retry")
+    assert r_retry.status_code == 200
+    assert r_retry.json()["project"]["status"] == "queued"
+    assert client.post(f"/api/projects/{qid}/cancel").status_code == 200
+    assert client.delete(f"/api/projects/{qid}").status_code == 204
+
+    # 3. Running project -> cancelling, idempotent second cancel, active_job.cancel_requested_at exposed
+    r_run = client.post("/api/projects", json={"url": VIDEO_URL})
+    rid = r_run.json()["project"]["id"]
+    with Session(engine) as s:
+        queue.claim_next(s)
+        p = s.get(Project, rid)
+        p.status = "processing"
+        s.add(p)
+        s.commit()
+
+    r_c1 = client.post(f"/api/projects/{rid}/cancel")
+    assert r_c1.status_code == 200
+    assert r_c1.json()["state"] == "cancelling"
+    r_c2 = client.post(f"/api/projects/{rid}/cancel")
+    assert r_c2.status_code == 200
+    assert r_c2.json()["state"] == "cancelling"
+
+    detail = client.get(f"/api/projects/{rid}").json()
+    assert detail["active_job"]["cancel_requested_at"] is not None
+    listed = next(item for item in client.get("/api/projects").json() if item["id"] == rid)
+    assert listed["active_job"]["cancel_requested_at"] is not None
+
+    # 4. Ready project -> 409 INVALID_STATE, stays ready
+    with Session(engine) as s:
+        p = s.get(Project, rid)
+        p.status = "ready"
+        j = s.exec(select(Job).where(Job.project_id == rid)).one()
+        j.status = "succeeded"
+        s.add_all([p, j])
+        s.commit()
+    r_409 = client.post(f"/api/projects/{rid}/cancel")
+    assert r_409.status_code == 409
+    assert r_409.json()["error"]["code"] == "INVALID_STATE"
+    assert client.get(f"/api/projects/{rid}").json()["project"]["status"] == "ready"
+

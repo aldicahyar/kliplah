@@ -185,12 +185,15 @@ def list_clips_cross(
             ).all()
             for job in active_jobs:
                 if job.clip_id and job.clip_id not in active_jobs_by_clip:
+                    dumped_job = job.model_dump(mode="json")
                     active_jobs_by_clip[job.clip_id] = {
                         "id": job.id,
                         "status": job.status,
                         "progress": job.progress,
                         "error_code": job.error_code,
                         "error_message": job.error_message,
+                        "started_at": dumped_job["started_at"],
+                        "last_progress_at": dumped_job["last_progress_at"],
                     }
 
         items: list[dict[str, Any]] = []

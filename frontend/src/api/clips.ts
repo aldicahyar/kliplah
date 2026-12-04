@@ -185,11 +185,68 @@ export function useRejectBelow() {
 }
 
 export function useUpdateClipHook() {
-  const invalidate = useInvalidateClips();
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ clipId, hookText }: { clipId: string; hookText: string }) =>
       updateClipHook(clipId, hookText),
-    onSuccess: invalidate,
+    onMutate: async ({ clipId, hookText }) => {
+      await queryClient.cancelQueries({ queryKey: CLIP_KEYS.all });
+      const entries = queryClient.getQueriesData<ClipCrossListResponse>({
+        queryKey: ["clips", "list"],
+      });
+      const previousHooks = new Map<readonly unknown[], string>();
+      for (const [key, data] of entries) {
+        const match = data?.items.find((item) => item.id === clipId);
+        if (match) {
+          previousHooks.set(key, match.hook_text);
+        }
+      }
+      queryClient.setQueriesData<ClipCrossListResponse>(
+        { queryKey: ["clips", "list"] },
+        (old) => {
+          if (!old) return old;
+          return {
+            ...old,
+            items: old.items.map((item) =>
+              item.id === clipId ? { ...item, hook_text: hookText } : item,
+            ),
+          };
+        },
+      );
+      return { previousHooks };
+    },
+    onError: (_err, vars, context) => {
+      if (!context?.previousHooks) return;
+      for (const [key, prevHook] of context.previousHooks.entries()) {
+        queryClient.setQueryData<ClipCrossListResponse>(key, (old) => {
+          if (!old) return old;
+          return {
+            ...old,
+            items: old.items.map((item) =>
+              item.id === vars.clipId ? { ...item, hook_text: prevHook } : item,
+            ),
+          };
+        });
+      }
+    },
+    onSuccess: (updated) => {
+      queryClient.setQueriesData<ClipCrossListResponse>(
+        { queryKey: ["clips", "list"] },
+        (old) => {
+          if (!old) return old;
+          return {
+            ...old,
+            items: old.items.map((item) =>
+              item.id === updated.id ? { ...item, hook_text: updated.hook_text } : item,
+            ),
+          };
+        },
+      );
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: PROJECT_KEYS.all });
+      return queryClient.invalidateQueries({ queryKey: CLIP_KEYS.all });
+    },
   });
 }
 

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   useBulkClips,
   useClips,
@@ -17,6 +18,7 @@ import { AppShell } from "../components/AppShell";
 import { ClipEntry } from "../components/ClipEntry";
 import { ConfirmBar } from "../components/ConfirmBar";
 import { StatusNotice } from "../components/StatusNotice";
+import { useHighlightScroll, useLocateHighlightPage } from "../lib/useHighlightScroll";
 
 const PAGE_SIZE = 20;
 const HEAVY_BATCH_THRESHOLD = 10;
@@ -82,6 +84,8 @@ function getClipRenderStatusLabel(
 
 /** Editorial Ready Render page (`/siap-render`) with queue load safeguard and time estimation. */
 export function ReadyRenderPage() {
+  const [searchParams] = useSearchParams();
+  const highlightId = searchParams.get("highlight");
   const [page, setPage] = useState<number>(1);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [confirmHeavyBatch, setConfirmHeavyBatch] = useState<boolean>(false);
@@ -105,6 +109,22 @@ export function ReadyRenderPage() {
 
   const items = clipsQuery.data?.items ?? [];
   const total = clipsQuery.data?.total ?? 0;
+
+  const highlightQueryParams = useMemo(
+    () => ({ status: "ready,approved", sort: "score_desc" }),
+    [],
+  );
+  useLocateHighlightPage({
+    highlightId,
+    items,
+    page,
+    pageSize: PAGE_SIZE,
+    total,
+    isLoading: clipsQuery.isLoading,
+    queryParams: highlightQueryParams,
+    setPage,
+  });
+  useHighlightScroll("clip", highlightId, items);
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const anyClipActive = items.some((clip) => Boolean(clip.active_render_job));
 
@@ -294,6 +314,7 @@ export function ReadyRenderPage() {
                 key={clip.id}
                 variant="compact"
                 clip={clip}
+                highlighted={highlightId === clip.id}
                 selected={selectedIds.includes(clip.id)}
                 onToggleSelect={handleToggleSelect}
                 platformLimits={platformLimitsQuery.data}

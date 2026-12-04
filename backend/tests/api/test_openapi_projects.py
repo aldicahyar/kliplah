@@ -71,6 +71,9 @@ def test_openapi_schema_includes_w1_response_models(client):
         "ErrorEnvelopeOut",
         "FacecamDetectOut",
         "RerenderAllOut",
+        "ClipBoundsPatchIn",
+        "ReanalyzeMomentsOut",
+        "ProjectCancelOut",
     }
     assert expected_models <= set(schemas)
 
@@ -93,6 +96,15 @@ def test_openapi_schema_includes_w1_response_models(client):
 
     list_schema = spec["paths"]["/api/projects"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
     assert list_schema["items"]["$ref"] == "#/components/schemas/ProjectSummaryOut"
+
+    assert "stage_timings" in schemas["ProjectOut"]["properties"]
+    assert "stage_timings" in schemas["ProjectOut"]["required"]
+    assert "cancel_requested_at" in schemas["JobOut"]["properties"]
+    assert "/api/projects/{project_id}/cancel" in spec["paths"]
+    assert {"stage_started_at", "last_progress_at", "progress_detail"} <= set(schemas["JobOut"]["properties"])
+    assert {"stage_started_at", "last_progress_at", "progress_detail"} <= set(schemas["JobOut"]["required"])
+    assert {"started_at", "last_progress_at"} <= set(schemas["ActiveRenderJobOut"]["properties"])
+    assert {"title", "channel", "duration_sec"} <= set(schemas["ProjectCreate"]["properties"])
 
 
 def test_create_app_openapi_emits_no_warnings(settings):
@@ -235,10 +247,14 @@ def test_list_projects_enriches_active_job_last_error_and_clip_counts(client, en
     by_id = {item["id"]: item for item in items}
 
     proc_item = by_id[p_proc.id]
+    assert proc_item["stage_timings"] is None
     assert proc_item["active_job"]["id"] == running_job.id
     assert proc_item["active_job"]["status"] == "running"
     assert proc_item["active_job"]["stage"] == "analyze"
     assert proc_item["active_job"]["progress"] == 0.5
+    assert "stage_started_at" in proc_item["active_job"] and proc_item["active_job"]["stage_started_at"] is None
+    assert "last_progress_at" in proc_item["active_job"] and proc_item["active_job"]["last_progress_at"] is None
+    assert "progress_detail" in proc_item["active_job"] and proc_item["active_job"]["progress_detail"] is None
     assert proc_item["last_error"] is None
     assert proc_item["clip_counts"] == {
         "proposed": 2,

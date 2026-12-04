@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -44,6 +46,7 @@ function makeProject(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
     signals_available: {},
     status: "processing",
     last_completed_stage: "translate",
+    stage_timings: null,
     whisper_model: "medium",
     keep_source: false,
     source_deleted_at: null,
@@ -65,6 +68,9 @@ function makeProject(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
       error_message: null,
       created_at: "2026-11-30T05:50:00Z",
       started_at: "2026-11-30T05:50:05Z",
+      stage_started_at: "2026-11-30T05:58:00Z",
+      last_progress_at: "2026-11-30T05:59:50Z",
+      progress_detail: null,
       finished_at: null,
     },
     last_error: null,
@@ -111,6 +117,7 @@ describe("ProjectsPage (/)", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -204,10 +211,11 @@ describe("ProjectsPage (/)", () => {
     expect(rowScope.getByText(/1 disetujui/i)).toBeInTheDocument();
 
     // 7-stage trail with active stage & 64%
+    const trailScope = within(rowScope.getByLabelText("Tahapan proses"));
     for (const label of ["Ingest", "Audio", "Transkrip", "Terjemah", "Sinyal", "Momen", "Siapkan"]) {
-      expect(rowScope.getByText(new RegExp(label, "i"))).toBeInTheDocument();
+      expect(trailScope.getByText(new RegExp(label, "i"))).toBeInTheDocument();
     }
-    const activeStage = rowScope.getByText(/Sinyal/i).closest(".stage-now");
+    const activeStage = trailScope.getByText(/Sinyal/i).closest(".stage-now");
     expect(activeStage).not.toBeNull();
     expect(activeStage).toHaveTextContent("64%");
   });
@@ -284,6 +292,9 @@ describe("ProjectsPage (/)", () => {
             error_message: null,
             created_at: "2026-11-30T06:05:00Z",
             started_at: null,
+            stage_started_at: null,
+            last_progress_at: null,
+            progress_detail: null,
             finished_at: null,
           },
           202,
@@ -404,5 +415,1204 @@ describe("ProjectsPage (/)", () => {
     expect(
       await screen.findByText(/project sedang memiliki job aktif dan tidak dapat dihapus\./i),
     ).toBeInTheDocument();
+  });
+
+  it("never displays raw youtube_url as project title and falls back to filename or Indonesian placeholder", async () => {
+    const nullTitleYoutube = makeProject({
+      id: "proj-yt-null",
+      source_type: "youtube",
+      youtube_url: "https://www.youtube.com/watch?v=rawonly1",
+      title: null,
+      original_filename: null,
+      status: "queued",
+      last_completed_stage: null,
+      active_job: null,
+    });
+    const urlTitleYoutube = makeProject({
+      id: "proj-yt-url",
+      source_type: "youtube",
+      youtube_url: "https://www.youtube.com/watch?v=rawonly2",
+      title: "https://www.youtube.com/watch?v=rawonly2",
+      original_filename: "cadangan-lokal.mp4",
+      status: "queued",
+      last_completed_stage: null,
+      active_job: null,
+    });
+    const urlTitleLocal = makeProject({
+      id: "proj-local-url",
+      source_type: "local",
+      youtube_url: null,
+      title: "https://contoh.invalid/video.mp4",
+      original_filename: null,
+      status: "queued",
+      last_completed_stage: null,
+      active_job: null,
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) {
+        return jsonResponse([nullTitleYoutube, urlTitleYoutube, urlTitleLocal]);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+
+    expect(await screen.findByText("Memuat judul...")).toBeInTheDocument();
+    expect(screen.getByText("cadangan-lokal.mp4")).toBeInTheDocument();
+    expect(screen.getByText("Project tanpa judul")).toBeInTheDocument();
+    expect(screen.queryByText(/https?:\/\//i)).not.toBeInTheDocument();
+  });
+
+  it("renders stage-aware Indonesian clip status sentence when clip_counts are all zero", async () => {
+    const emptyCounts = {
+      proposed: 0,
+      ready: 0,
+      approved: 0,
+      rendering: 0,
+      rendered: 0,
+      render_failed: 0,
+      rejected: 0,
+    };
+    const ingestProj = makeProject({
+      id: "proj-ingest-empty",
+      title: "Unduhan Baru",
+      source_type: "youtube",
+      status: "processing",
+      last_completed_stage: null,
+      clip_counts: emptyCounts,
+      active_job: {
+        ...makeProject().active_job!,
+        stage: "ingest",
+        progress: 0.2,
+      },
+    });
+    const momentsProj = makeProject({
+      id: "proj-moments-empty",
+      title: "Pencarian Momen",
+      status: "processing",
+      last_completed_stage: "signals",
+      clip_counts: emptyCounts,
+      active_job: {
+        ...makeProject().active_job!,
+        id: "job-2",
+        project_id: "proj-moments-empty",
+        stage: "moments",
+        progress: 0.5,
+      },
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([ingestProj, momentsProj]);
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+
+    const ingestCard = (await screen.findByText("Unduhan Baru")).closest("article")!;
+    expect(within(ingestCard).getByText("Sedang mengunduh video.")).toBeInTheDocument();
+    expect(within(ingestCard).queryByText("Belum ada klip yang dibuat.")).not.toBeInTheDocument();
+
+    const momentsCard = screen.getByText("Pencarian Momen").closest("article")!;
+    expect(within(momentsCard).getByText("Sedang mencari momen klip.")).toBeInTheDocument();
+  });
+
+  it("renders determinate EditorialProgressBar with ingest download byte/ETA details and merging phase", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-11-30T06:00:00Z"));
+
+    const downloadingProj = makeProject({
+      id: "proj-dl",
+      title: "Video Unduhan",
+      status: "processing",
+      last_completed_stage: null,
+      active_job: {
+        ...makeProject().active_job!,
+        stage: "ingest",
+        progress: 0.42,
+        stage_started_at: "2026-11-30T05:59:30Z",
+        last_progress_at: "2026-11-30T05:59:55Z",
+        progress_detail: {
+          phase: "downloading",
+          downloaded_bytes: 52_428_800,
+          total_bytes: 104_857_600,
+          eta_sec: 15,
+        },
+      },
+    });
+    const mergingProj = makeProject({
+      id: "proj-merge",
+      title: "Video Gabung",
+      status: "processing",
+      last_completed_stage: null,
+      active_job: {
+        ...makeProject().active_job!,
+        id: "job-merge",
+        project_id: "proj-merge",
+        stage: "ingest",
+        progress: 0.96,
+        stage_started_at: "2026-11-30T05:59:10Z",
+        last_progress_at: "2026-11-30T05:59:58Z",
+        progress_detail: {
+          phase: "merging",
+        },
+      },
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([downloadingProj, mergingProj]);
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+
+    const dlCard = (await screen.findByText("Video Unduhan")).closest("article")!;
+    const dlScope = within(dlCard);
+    const dlBar = dlScope.getByRole("progressbar", { name: "Progres tahap Ingest" });
+    expect(dlBar).toHaveAttribute("aria-valuenow", "42");
+    expect(dlBar).toHaveAttribute("aria-valuetext", "42%");
+    expect(dlBar.querySelector(".ed-progress-fill")).toHaveStyle({ width: "42%" });
+    expect(dlScope.getByText("Mengunduh · 42% · 50 MB / 100 MB · mengukur... · sisa 15s")).toBeInTheDocument();
+    expect(dlCard.querySelector(".ed-progress-duration")).toHaveTextContent("30s");
+    expect(dlCard.querySelector(".stage-now .stage-dur")).toHaveTextContent("42% · 30s");
+
+    const mergeCard = screen.getByText("Video Gabung").closest("article")!;
+    expect(within(mergeCard).getByText("Menggabungkan video & audio · 96%")).toBeInTheDocument();
+  });
+
+  it("renders moments part progress detail and materials phase with determinate bar", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-11-30T06:01:00Z"));
+
+    const windowsProj = makeProject({
+      id: "proj-win",
+      title: "Momen Jendela",
+      status: "processing",
+      last_completed_stage: "signals",
+      active_job: {
+        ...makeProject().active_job!,
+        stage: "moments",
+        progress: 0.375,
+        stage_started_at: "2026-11-30T06:00:00Z",
+        last_progress_at: "2026-11-30T06:00:50Z",
+        progress_detail: { phase: "windows", part: 3, total_parts: 8 },
+      },
+    });
+    const materialsProj = makeProject({
+      id: "proj-mat",
+      title: "Momen Materi",
+      status: "processing",
+      last_completed_stage: "signals",
+      active_job: {
+        ...makeProject().active_job!,
+        id: "job-mat",
+        project_id: "proj-mat",
+        stage: "moments",
+        progress: 0.9,
+        stage_started_at: "2026-11-30T06:00:00Z",
+        last_progress_at: "2026-11-30T06:00:55Z",
+        progress_detail: { phase: "materials", part: 2, total_parts: 5 },
+      },
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([windowsProj, materialsProj]);
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+
+    const winCard = (await screen.findByText("Momen Jendela")).closest("article")!;
+    const winScope = within(winCard);
+    const winBar = winScope.getByRole("progressbar", { name: "Progres tahap Momen" });
+    expect(winBar).toHaveAttribute("aria-valuenow", "38");
+    expect(winScope.getByText("Momen: 3 dari 8 bagian")).toBeInTheDocument();
+
+    const matCard = screen.getByText("Momen Materi").closest("article")!;
+    expect(within(matCard).getByText("Menulis materi klip (2 dari 5)")).toBeInTheDocument();
+  });
+
+  it("renders indeterminate EditorialProgressBar when progress is 0 and progress_detail is null", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-11-30T06:00:20Z"));
+
+    const audioProj = makeProject({
+      id: "proj-audio",
+      title: "Ekstraksi Audio",
+      status: "processing",
+      last_completed_stage: "ingest",
+      active_job: {
+        ...makeProject().active_job!,
+        stage: "audio",
+        progress: 0,
+        stage_started_at: "2026-11-30T06:00:00Z",
+        last_progress_at: "2026-11-30T06:00:15Z",
+        progress_detail: null,
+      },
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([audioProj]);
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+
+    const card = (await screen.findByText("Ekstraksi Audio")).closest("article")!;
+    const scope = within(card);
+    const bar = scope.getByRole("progressbar", { name: "Progres tahap Audio" });
+    expect(bar).toHaveClass("is-indeterminate");
+    expect(bar).not.toHaveAttribute("aria-valuenow");
+    expect(bar).toHaveAttribute("aria-valuetext", "Sedang berjalan");
+    expect(scope.getByText("Tahap ini tidak melaporkan persen")).toBeInTheDocument();
+    expect(card.querySelector(".stage-now .stage-dur")).toHaveTextContent("20s");
+    expect(card.querySelector(".stage-now .stage-dur")).not.toHaveTextContent("%");
+  });
+
+  it("ticks active stage duration and total every 1s in browser without extra polling and clears interval on unmount", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-11-30T06:00:10Z"));
+    const setIntervalSpy = vi.spyOn(window, "setInterval");
+    const clearIntervalSpy = vi.spyOn(window, "clearInterval");
+
+    let projectsFetches = 0;
+    const activeProj = makeProject({
+      id: "proj-tick",
+      title: "Transkrip Berjalan",
+      status: "processing",
+      last_completed_stage: "audio",
+      stage_timings: { ingest: 20, audio: 5 },
+      active_job: {
+        ...makeProject().active_job!,
+        stage: "transcribe",
+        progress: 0.5,
+        stage_started_at: "2026-11-30T06:00:00Z",
+        last_progress_at: "2026-11-30T06:00:05Z",
+      },
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) {
+        projectsFetches += 1;
+        return jsonResponse([activeProj]);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const { unmount } = renderProjectsApp();
+
+    const card = (await screen.findByText("Transkrip Berjalan")).closest("article")!;
+    expect(setIntervalSpy).toHaveBeenCalledWith(expect.any(Function), 1000);
+    const fetchesBeforeTick = projectsFetches;
+
+    expect(card.querySelector(".ed-progress-duration")).toHaveTextContent("10s");
+    expect(card.querySelector(".stage-now .stage-dur")).toHaveTextContent("50% · 10s");
+    expect(card.querySelector(".stage-total .stage-dur")).toHaveTextContent("35s");
+
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+
+    expect(projectsFetches).toBe(fetchesBeforeTick);
+    expect(card.querySelector(".ed-progress-duration")).toHaveTextContent("11s");
+    expect(card.querySelector(".stage-now .stage-dur")).toHaveTextContent("50% · 11s");
+    expect(card.querySelector(".stage-total .stage-dur")).toHaveTextContent("36s");
+
+    const clearsBeforeUnmount = clearIntervalSpy.mock.calls.length;
+    unmount();
+    expect(clearIntervalSpy.mock.calls.length).toBeGreaterThan(clearsBeforeUnmount);
+  });
+
+  it("displays stall warning after >60s without progress and omits it at or below 60s", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-11-30T06:01:15Z"));
+
+    const stalledProj = makeProject({
+      id: "proj-stalled",
+      title: "Project Macet",
+      status: "processing",
+      active_job: {
+        ...makeProject().active_job!,
+        stage: "transcribe",
+        progress: 0.2,
+        stage_started_at: "2026-11-30T05:59:00Z",
+        last_progress_at: "2026-11-30T06:00:00Z",
+      },
+    });
+    const freshProj = makeProject({
+      id: "proj-fresh",
+      title: "Project Lancar",
+      status: "processing",
+      active_job: {
+        ...makeProject().active_job!,
+        id: "job-fresh",
+        project_id: "proj-fresh",
+        stage: "transcribe",
+        progress: 0.2,
+        stage_started_at: "2026-11-30T06:00:00Z",
+        last_progress_at: "2026-11-30T06:00:20Z",
+      },
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([stalledProj, freshProj]);
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+
+    const stalledCard = (await screen.findByText("Project Macet")).closest("article")!;
+    const stallNotice = within(stalledCard).getByText("Tidak ada kemajuan sejak 1m15s lalu");
+    expect(stallNotice).toHaveAttribute("role", "status");
+
+    const freshCard = screen.getByText("Project Lancar").closest("article")!;
+    expect(within(freshCard).queryByText(/Tidak ada kemajuan/i)).not.toBeInTheDocument();
+  });
+
+  it("renders all 7 durations plus Total and marks .is-heaviest only when status is ready", async () => {
+    const readyProj = makeProject({
+      id: "proj-ready-timings",
+      title: "Project Selesai Lengkap",
+      status: "ready",
+      last_completed_stage: "prepare",
+      active_job: null,
+      stage_timings: {
+        ingest: 24,
+        audio: 5,
+        transcribe: 142,
+        translate: 38,
+        signals: 12,
+        moments: 65,
+        prepare: 18,
+      },
+    });
+    const processingProj = makeProject({
+      id: "proj-proc-timings",
+      title: "Project Masih Berjalan",
+      status: "processing",
+      last_completed_stage: "translate",
+      stage_timings: {
+        ingest: 24,
+        audio: 5,
+        transcribe: 142,
+        translate: 38,
+      },
+      active_job: {
+        ...makeProject().active_job!,
+        id: "job-proc-timings",
+        project_id: "proj-proc-timings",
+        stage: "signals",
+        progress: 0.4,
+      },
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([readyProj, processingProj]);
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+
+    const readyCard = (await screen.findByText("Project Selesai Lengkap")).closest("article")!;
+    const readyTrail = within(readyCard).getByLabelText("Tahapan proses");
+    const readyScope = within(readyTrail);
+    for (const dur of ["24s", "5s", "2m22s", "38s", "12s", "1m5s", "18s"]) {
+      expect(readyScope.getByText(dur)).toBeInTheDocument();
+    }
+    expect(readyTrail.querySelector(".stage-total .stage-dur")).toHaveTextContent("5m4s");
+
+    const heaviestItems = readyTrail.querySelectorAll(".is-heaviest");
+    expect(heaviestItems).toHaveLength(1);
+    expect(heaviestItems[0]).toHaveClass("is-done");
+    expect(heaviestItems[0]).toHaveTextContent("Transkrip");
+    expect(heaviestItems[0].querySelector(".sr-only")).toHaveTextContent("(tahap terlama)");
+
+    const procCard = screen.getByText("Project Masih Berjalan").closest("article")!;
+    expect(procCard.querySelectorAll(".is-heaviest")).toHaveLength(0);
+  });
+
+  it("renders em-dash placeholders without .is-heaviest for legacy ready projects with null stage_timings", async () => {
+    const legacyProj = makeProject({
+      id: "proj-legacy",
+      title: "Project Lama Tanpa Timings",
+      status: "ready",
+      last_completed_stage: "prepare",
+      stage_timings: null,
+      active_job: null,
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([legacyProj]);
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+
+    const legacyCard = (await screen.findByText("Project Lama Tanpa Timings")).closest("article")!;
+    const trail = within(legacyCard).getByLabelText("Tahapan proses");
+    const durCells = trail.querySelectorAll(".stage-dur");
+    expect(durCells).toHaveLength(8);
+    for (const cell of durCells) {
+      expect(cell).toHaveTextContent("—");
+    }
+    expect(trail.querySelectorAll(".is-heaviest")).toHaveLength(0);
+  });
+
+  it("renders range part detail and uses indeterminate bar when downloading stream has unknown total_bytes", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-11-30T06:00:25Z"));
+
+    const rangeProj = makeProject({
+      id: "proj-range",
+      title: "Video Rentang Unduh",
+      status: "processing",
+      active_job: {
+        ...makeProject().active_job!,
+        id: "job-range",
+        project_id: "proj-range",
+        stage: "ingest",
+        progress: 0.25,
+        stage_started_at: "2026-11-30T06:00:00Z",
+        last_progress_at: "2026-11-30T06:00:20Z",
+        progress_detail: {
+          phase: "range",
+          part: 1,
+          total_parts: 2,
+          downloaded_bytes: 20_971_520,
+          total_bytes: 83_886_080,
+          eta_sec: 12,
+        },
+      },
+    });
+
+    const unknownTotalProj = makeProject({
+      id: "proj-unknown-bytes",
+      title: "Video Tanpa Total Bytes",
+      status: "processing",
+      active_job: {
+        ...makeProject().active_job!,
+        id: "job-unknown",
+        project_id: "proj-unknown-bytes",
+        stage: "ingest",
+        progress: 0,
+        stage_started_at: "2026-11-30T06:00:00Z",
+        last_progress_at: "2026-11-30T06:00:22Z",
+        progress_detail: {
+          phase: "downloading",
+          downloaded_bytes: 12_582_912,
+          total_bytes: null,
+          eta_sec: null,
+        },
+      },
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([rangeProj, unknownTotalProj]);
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+
+    const rangeCard = (await screen.findByText("Video Rentang Unduh")).closest("article")!;
+    expect(within(rangeCard).getByText("Bagian 1/2 · 25% · 20 MB / 80 MB · mengukur... · sisa 12s")).toBeInTheDocument();
+
+    const unknownCard = screen.getByText("Video Tanpa Total Bytes").closest("article")!;
+    const unknownBar = within(unknownCard).getByRole("progressbar", { name: "Progres tahap Ingest" });
+    expect(unknownBar).toHaveClass("is-indeterminate");
+    expect(unknownBar).not.toHaveAttribute("aria-valuenow");
+    expect(within(unknownCard).getByText("Mengunduh · 12 MB · mengukur...")).toBeInTheDocument();
+  });
+
+  it("does not double-count durations, run 1s timer, show stale detail, or warn stall when active_job.status is queued", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-11-30T06:01:00Z"));
+    const setIntervalSpy = vi.spyOn(window, "setInterval");
+
+    const yieldedProj = makeProject({
+      id: "proj-yielded",
+      title: "Project Mengalah Render",
+      status: "processing",
+      last_completed_stage: "ingest",
+      stage_timings: { ingest: 35 },
+      clip_counts: {
+        proposed: 0,
+        ready: 0,
+        approved: 0,
+        rendering: 0,
+        rendered: 0,
+        render_failed: 0,
+        rejected: 0,
+      },
+      active_job: {
+        ...makeProject().active_job!,
+        id: "job-yielded",
+        project_id: "proj-yielded",
+        status: "queued",
+        stage: "ingest",
+        progress: 1.0,
+        stage_started_at: "2026-11-30T05:58:00Z",
+        last_progress_at: "2026-11-30T05:58:35Z",
+        progress_detail: {
+          phase: "downloading",
+          downloaded_bytes: 52_428_800,
+          total_bytes: 52_428_800,
+        },
+      },
+    });
+
+    const backoffProj = makeProject({
+      id: "proj-backoff",
+      title: "Project Menunggu Retry",
+      status: "processing",
+      last_completed_stage: "ingest",
+      stage_timings: { ingest: 20, audio: 12 },
+      active_job: {
+        ...makeProject().active_job!,
+        id: "job-backoff",
+        project_id: "proj-backoff",
+        status: "queued",
+        stage: "audio",
+        attempts: 1,
+        progress: 0.4,
+        stage_started_at: "2026-11-30T05:59:00Z",
+        last_progress_at: "2026-11-30T05:59:12Z",
+        progress_detail: null,
+      },
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([yieldedProj, backoffProj]);
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+
+    const yieldedCard = (await screen.findByText("Project Mengalah Render")).closest("article")!;
+    const yieldedScope = within(yieldedCard);
+    expect(yieldedScope.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(yieldedCard.querySelectorAll(".stage-now")).toHaveLength(0);
+    expect(yieldedScope.queryByText(/Mengunduh/i)).not.toBeInTheDocument();
+    expect(yieldedScope.queryByText(/Tidak ada kemajuan/i)).not.toBeInTheDocument();
+    expect(yieldedScope.getByText("Sedang memproses video.")).toBeInTheDocument();
+    const yieldedTrail = yieldedScope.getByLabelText("Tahapan proses");
+    expect(yieldedTrail.querySelector(".stage-item.is-done .stage-dur")).toHaveTextContent("35s");
+    expect(yieldedTrail.querySelector(".stage-total .stage-dur")).toHaveTextContent("35s");
+
+    const backoffCard = screen.getByText("Project Menunggu Retry").closest("article")!;
+    const backoffScope = within(backoffCard);
+    expect(backoffScope.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(backoffScope.queryByText(/Tidak ada kemajuan/i)).not.toBeInTheDocument();
+    const backoffTrail = backoffScope.getByLabelText("Tahapan proses");
+    const backoffDurs = Array.from(backoffTrail.querySelectorAll(".stage-item .stage-dur")).map((el) => el.textContent);
+    expect(backoffDurs.slice(0, 2)).toEqual(["20s", "12s"]);
+    expect(backoffTrail.querySelector(".stage-total .stage-dur")).toHaveTextContent("32s");
+
+    const oneSecondIntervals = setIntervalSpy.mock.calls.filter(([, ms]) => ms === 1000);
+    expect(oneSecondIntervals).toHaveLength(0);
+
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(yieldedTrail.querySelector(".stage-total .stage-dur")).toHaveTextContent("35s");
+    expect(backoffTrail.querySelector(".stage-total .stage-dur")).toHaveTextContent("32s");
+  });
+
+  it("highlights matching ProjectRow via ?highlight= query parameter", async () => {
+    const p1 = makeProject({ id: "proj-a", title: "Project Normal" });
+    const p2 = makeProject({ id: "proj-b", title: "Project Sorotan Pencarian" });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([p1, p2]);
+      return jsonResponse({}, 404);
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/?highlight=proj-b"]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    const highlightedTitle = await screen.findByText("Project Sorotan Pencarian");
+    const row = highlightedTitle.closest("article")!;
+    expect(row).toHaveAttribute("data-highlighted", "true");
+    expect(row).toHaveClass("is-search-highlighted");
+    expect(screen.getByText("Project Normal").closest("article")).not.toHaveAttribute("data-highlighted");
+  });
+
+  it("displays clip duration bounds with inline editor, disables Ubah during active moments, and saves via PATCH /clip-bounds (P-09)", async () => {
+    const user = userEvent.setup();
+    let capturedPatch: Record<string, unknown> | null = null;
+
+    const audioProj = makeProject({
+      id: "proj-bounds-1",
+      title: "Video Sebelum Momen",
+      status: "processing",
+      last_completed_stage: "ingest",
+      min_clip_sec: 15,
+      max_clip_sec: 55,
+      active_job: {
+        ...makeProject().active_job!,
+        stage: "audio",
+        status: "running",
+      },
+    });
+    const activeMomentsProj = makeProject({
+      id: "proj-bounds-2",
+      title: "Video Sedang Momen",
+      status: "processing",
+      last_completed_stage: "signals",
+      min_clip_sec: 10,
+      max_clip_sec: 60,
+      active_job: {
+        ...makeProject().active_job!,
+        stage: "moments",
+        status: "running",
+      },
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([audioProj, activeMomentsProj]);
+      if (url.endsWith("/api/projects/proj-bounds-1/clip-bounds") && init?.method === "PATCH") {
+        capturedPatch = JSON.parse(String(init.body)) as Record<string, unknown>;
+        return jsonResponse({ ...audioProj, min_clip_sec: 20, max_clip_sec: 70 });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+
+    const preMomentsCard = (await screen.findByText("Video Sebelum Momen")).closest("article")!;
+    const preScope = within(preMomentsCard);
+    expect(preScope.getByText(/Durasi klip: 15–55 dtk/i)).toBeInTheDocument();
+    // Before moments finishes, reanalyze button must NOT be shown
+    expect(preScope.queryByRole("button", { name: /Cari momen ulang dengan batas ini/i })).not.toBeInTheDocument();
+
+    await user.click(preScope.getByRole("button", { name: "Ubah" }));
+    const minInput = preScope.getByLabelText(/Minimal \(dtk\)/i);
+    const maxInput = preScope.getByLabelText(/Maksimal \(dtk\)/i);
+
+    // Invalid max < min stops locally
+    await user.clear(minInput);
+    await user.type(minInput, "80");
+    await user.clear(maxInput);
+    await user.type(maxInput, "30");
+    await user.click(preScope.getByRole("button", { name: "Simpan batas" }));
+    expect(await preScope.findByText(/lebih kecil dari durasi minimal/i)).toBeInTheDocument();
+    expect(capturedPatch).toBeNull();
+
+    // Valid integers submit PATCH with only min_clip_sec and max_clip_sec
+    await user.clear(minInput);
+    await user.type(minInput, "20");
+    await user.clear(maxInput);
+    await user.type(maxInput, "70");
+    await user.click(preScope.getByRole("button", { name: "Simpan batas" }));
+
+    await waitFor(() => {
+      expect(capturedPatch).toEqual({ min_clip_sec: 20, max_clip_sec: 70 });
+    });
+
+    const activeCard = screen.getByText("Video Sedang Momen").closest("article")!;
+    const activeScope = within(activeCard);
+    expect(activeScope.getByText(/Durasi klip: 10–60 dtk/i)).toBeInTheDocument();
+    expect(activeScope.getByRole("button", { name: "Ubah" })).toBeDisabled();
+  });
+
+  it("shows reanalyze moments confirmation naming only proposed+ready count and disables while any project job is running (P-09)", async () => {
+    const user = userEvent.setup();
+    let reanalyzeCalls = 0;
+    let capturedEnterPatch: Record<string, unknown> | null = null;
+
+    const readyProj = makeProject({
+      id: "proj-re-1",
+      title: "Project Siap Reanalisis",
+      status: "ready",
+      last_completed_stage: "prepare",
+      min_clip_sec: 15,
+      max_clip_sec: 45,
+      active_job: null,
+      clip_counts: {
+        proposed: 3,
+        ready: 2,
+        approved: 4,
+        rendering: 1,
+        rendered: 2,
+        render_failed: 1,
+        rejected: 5,
+      },
+    });
+    const busyRenderProj = makeProject({
+      id: "proj-busy-render",
+      title: "Project Ada Render Berjalan",
+      status: "ready",
+      last_completed_stage: "prepare",
+      min_clip_sec: 10,
+      max_clip_sec: 50,
+      active_job: {
+        ...makeProject().active_job!,
+        type: "render",
+        status: "running",
+        stage: null,
+      },
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([readyProj, busyRenderProj]);
+      if (url.endsWith("/api/projects/proj-re-1/clip-bounds") && init?.method === "PATCH") {
+        capturedEnterPatch = JSON.parse(String(init.body)) as Record<string, unknown>;
+        return jsonResponse({ ...readyProj, min_clip_sec: 22, max_clip_sec: 45 });
+      }
+      if (url.endsWith("/api/projects/proj-re-1/reanalyze-moments") && init?.method === "POST") {
+        reanalyzeCalls += 1;
+        return jsonResponse({
+          project: { ...readyProj, status: "queued", last_completed_stage: "signals" },
+          job: { ...makeProject().active_job!, status: "queued", stage: null },
+          replaceable_clip_count: 5,
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+
+    const busyCard = (await screen.findByText("Project Ada Render Berjalan")).closest("article")!;
+    expect(
+      within(busyCard).getByRole("button", { name: "Cari momen ulang dengan batas ini" }),
+    ).toBeDisabled();
+
+    const readyCard = screen.getByText("Project Siap Reanalisis").closest("article")!;
+    const readyScope = within(readyCard);
+    const reanalyzeBtn = readyScope.getByRole("button", { name: "Cari momen ulang dengan batas ini" });
+    expect(reanalyzeBtn).toBeEnabled();
+
+    await user.click(reanalyzeBtn);
+    const reanalyzeRegion = readyScope.getByRole("region", { name: /Konfirmasi cari momen ulang/i });
+    expect(reanalyzeRegion).toHaveTextContent(/Akan mengganti 5 klip/i);
+    expect(reanalyzeRegion).toHaveTextContent(/3 usulan baru, 2 siap render/i);
+    expect(reanalyzeRegion).toHaveTextContent(/Perhatian: 2 klip siap render akan dihapus/i);
+    expect(reanalyzeRegion).toHaveTextContent(/sudah masuk antrean render/i);
+    expect(reanalyzeRegion).not.toHaveTextContent(/sudah disetujui/i);
+
+    await user.click(readyScope.getByRole("button", { name: /Ya, cari momen ulang/i }));
+    await waitFor(() => {
+      expect(reanalyzeCalls).toBe(1);
+    });
+
+    // Ubah aria-expanded + Enter saves bounds + Escape closes inline editor + disabled CSS rule
+    const ubahBtn = readyScope.getByRole("button", { name: "Ubah" });
+    expect(ubahBtn).toHaveAttribute("aria-expanded", "false");
+    await user.click(ubahBtn);
+    expect(ubahBtn).toHaveAttribute("aria-expanded", "true");
+    readyScope.getByLabelText(/Minimal \(dtk\)/i).focus();
+    await user.keyboard("{Escape}");
+    expect(ubahBtn).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(ubahBtn);
+    const minEnterInput = readyScope.getByLabelText(/Minimal \(dtk\)/i);
+    await user.clear(minEnterInput);
+    await user.type(minEnterInput, "22");
+    await user.keyboard("{Enter}");
+    await waitFor(() => {
+      expect(capturedEnterPatch).toEqual({ min_clip_sec: 22, max_clip_sec: 45 });
+    });
+
+    const css = readFileSync(resolve(process.cwd(), "src/styles/global.css"), "utf-8");
+    expect(css).toContain(".link-act:disabled");
+    expect(css).toContain("border-bottom-color: var(--accent)");
+  });
+
+  it("renders aggregate download speed in MB/dtk and KB/dtk, fallback '-', and hides percent when total unknown (P-13)", async () => {
+    const fastProj = makeProject({
+      id: "proj-speed-mb",
+      title: "Video Cepat",
+      status: "processing",
+      active_job: {
+        ...makeProject().active_job!,
+        id: "job-fast",
+        project_id: "proj-speed-mb",
+        stage: "ingest",
+        progress: 0.06,
+        stage_started_at: "2026-11-30T05:59:30Z",
+        last_progress_at: "2026-11-30T05:59:55Z",
+        progress_detail: {
+          phase: "downloading",
+          downloaded_bytes: 90 * 1024 * 1024,
+          total_bytes: 695 * 1024 * 1024,
+          speed_bps: 4.2 * 1024 * 1024,
+          eta_sec: 150,
+        },
+      },
+    });
+    const slowUnknownProj = makeProject({
+      id: "proj-speed-kb",
+      title: "Video Pelan",
+      status: "processing",
+      active_job: {
+        ...makeProject().active_job!,
+        id: "job-slow",
+        project_id: "proj-speed-kb",
+        stage: "ingest",
+        progress: 0,
+        stage_started_at: "2026-11-30T05:59:30Z",
+        last_progress_at: "2026-11-30T05:59:55Z",
+        progress_detail: {
+          phase: "downloading",
+          downloaded_bytes: 5 * 1024 * 1024,
+          total_bytes: null,
+          speed_bps: 512 * 1024,
+          eta_sec: null,
+        },
+      },
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([fastProj, slowUnknownProj]);
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+
+    const fastCard = (await screen.findByText("Video Cepat")).closest("article")!;
+    expect(within(fastCard).getByText("Mengunduh · 6% · 90 MB / 695 MB · 4,2 MB/dtk · sisa 2m30s")).toBeInTheDocument();
+
+    const slowCard = screen.getByText("Video Pelan").closest("article")!;
+    const slowBar = within(slowCard).getByRole("progressbar", { name: "Progres tahap Ingest" });
+    expect(slowBar).toHaveClass("is-indeterminate");
+    expect(within(slowCard).getByText("Mengunduh · 5.0 MB · 512 KB/dtk")).toBeInTheDocument();
+  });
+
+  it("shows stall warning only for progress-reporting stages and never for prepare/audio/signals (B-10)", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-11-30T06:05:00Z"));
+
+    const prepareProj = makeProject({
+      id: "proj-prep",
+      title: "Tahap Siapkan Lama",
+      status: "processing",
+      last_completed_stage: "moments",
+      active_job: {
+        ...makeProject().active_job!,
+        id: "job-prep",
+        project_id: "proj-prep",
+        stage: "prepare",
+        progress: 0,
+        stage_started_at: "2026-11-30T06:00:00Z",
+        last_progress_at: "2026-11-30T06:00:00Z",
+      },
+    });
+    const audioProj = makeProject({
+      id: "proj-aud",
+      title: "Tahap Audio Lama",
+      status: "processing",
+      last_completed_stage: "ingest",
+      active_job: {
+        ...makeProject().active_job!,
+        id: "job-aud",
+        project_id: "proj-aud",
+        stage: "audio",
+        progress: 0,
+        stage_started_at: "2026-11-30T06:00:00Z",
+        last_progress_at: "2026-11-30T06:00:00Z",
+      },
+    });
+    const transcribeProj = makeProject({
+      id: "proj-tr",
+      title: "Tahap Transkrip Macet",
+      status: "processing",
+      last_completed_stage: "audio",
+      active_job: {
+        ...makeProject().active_job!,
+        id: "job-tr",
+        project_id: "proj-tr",
+        stage: "transcribe",
+        progress: 0.3,
+        stage_started_at: "2026-11-30T06:00:00Z",
+        last_progress_at: "2026-11-30T06:03:00Z",
+      },
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([prepareProj, audioProj, transcribeProj]);
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+
+    const prepCard = (await screen.findByText("Tahap Siapkan Lama")).closest("article")!;
+    expect(within(prepCard).queryByText(/Tidak ada kemajuan sejak/i)).not.toBeInTheDocument();
+    expect(within(prepCard).getByText("Tahap ini tidak melaporkan persen")).toBeInTheDocument();
+
+    const audCard = screen.getByText("Tahap Audio Lama").closest("article")!;
+    expect(within(audCard).queryByText(/Tidak ada kemajuan sejak/i)).not.toBeInTheDocument();
+    expect(within(audCard).getByText("Tahap ini tidak melaporkan persen")).toBeInTheDocument();
+
+    const trCard = screen.getByText("Tahap Transkrip Macet").closest("article")!;
+    expect(within(trCard).getByText("Tidak ada kemajuan sejak 2m0s lalu")).toBeInTheDocument();
+  });
+
+  it("shows 'mengukur...' when speed is not yet known", async () => {
+    const proj = makeProject({
+      id: "proj-speed-null",
+      title: "Kecepatan Belum Ada",
+      status: "processing",
+      active_job: {
+        ...makeProject().active_job!,
+        status: "running",
+        stage: "ingest",
+        progress: 0.06,
+        progress_detail: {
+          phase: "downloading",
+          downloaded_bytes: 90 * 1024 * 1024,
+          total_bytes: 695 * 1024 * 1024,
+          speed_bps: null,
+          eta_sec: null,
+        },
+      },
+    });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([proj]);
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+    const card = (await screen.findByText("Kecepatan Belum Ada")).closest("article")!;
+    expect(within(card).getByText("Mengunduh · 6% · 90 MB / 695 MB · mengukur...")).toBeInTheDocument();
+  });
+
+  it("download percent text matches bar width", async () => {
+    const proj = makeProject({
+      id: "proj-pct-match",
+      title: "Persen Cocok Bar",
+      status: "processing",
+      active_job: {
+        ...makeProject().active_job!,
+        status: "running",
+        stage: "ingest",
+        progress: 0.045,
+        progress_detail: {
+          phase: "downloading",
+          downloaded_bytes: 45 * 1024 * 1024,
+          total_bytes: 1000 * 1024 * 1024,
+          speed_bps: 1024 * 1024,
+          eta_sec: 120,
+        },
+      },
+    });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([proj]);
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+    const card = (await screen.findByText("Persen Cocok Bar")).closest("article")!;
+    const bar = within(card).getByRole("progressbar", { name: "Progres tahap Ingest" });
+    const fill = bar.querySelector<HTMLElement>(".ed-progress-fill")!;
+    expect(fill.style.width).toBe("4.5%");
+    expect(within(card).getByText(/Mengunduh · 5%/)).toBeInTheDocument();
+  });
+
+  it("opens Batal dialog with focus on Kembali; Esc closes without calling cancel API", async () => {
+    const user = userEvent.setup();
+    const proj = makeProject({
+      id: "proj-cancel-esc",
+      title: "Batal Esc",
+      status: "processing",
+      active_job: {
+        ...makeProject().active_job!,
+        status: "running",
+        stage: "ingest",
+        progress: 0.2,
+      },
+    });
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([proj]);
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+    const card = (await screen.findByText("Batal Esc")).closest("article")!;
+    const cancelBtn = within(card).getByRole("button", { name: "Batal" });
+    await user.click(cancelBtn);
+
+    expect(screen.getByText("Batalkan pemrosesan?")).toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Kembali" }));
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByText("Batalkan pemrosesan?")).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes("/cancel"))).toBe(false);
+  });
+
+  it("Ya, batalkan calls POST /cancel and closes", async () => {
+    const user = userEvent.setup();
+    const proj = makeProject({
+      id: "proj-cancel-go",
+      title: "Batal Ya",
+      status: "processing",
+      active_job: {
+        ...makeProject().active_job!,
+        status: "running",
+        stage: "ingest",
+        progress: 0.2,
+      },
+    });
+    let cancelledCalled = false;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([proj]);
+      if (url.endsWith("/api/projects/proj-cancel-go/cancel") && init?.method === "POST") {
+        cancelledCalled = true;
+        return jsonResponse({ project: proj, state: "cancelling" });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+    const card = (await screen.findByText("Batal Ya")).closest("article")!;
+    await user.click(within(card).getByRole("button", { name: "Batal" }));
+    await user.click(screen.getByRole("button", { name: "Ya, batalkan" }));
+
+    await waitFor(() => expect(cancelledCalled).toBe(true));
+    await waitFor(() => expect(screen.queryByText("Batalkan pemrosesan?")).not.toBeInTheDocument());
+  });
+
+  it("shows waiting text and disabled Batal while cancel_requested_at is set", async () => {
+    const proj = makeProject({
+      id: "proj-cancelling",
+      title: "Sedang Membatalkan",
+      status: "processing",
+      active_job: {
+        ...makeProject().active_job!,
+        status: "running",
+        stage: "ingest",
+        progress: 0.3,
+        cancel_requested_at: "2026-12-04T03:00:00Z",
+      },
+    });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([proj]);
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+    const card = (await screen.findByText("Sedang Membatalkan")).closest("article")!;
+    expect(within(card).getByText("Membatalkan... menunggu tahap Ingest selesai")).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Batal" })).toBeDisabled();
+  });
+
+  it("cancelled project shows DIBATALKAN, Lanjutkan (POST /retry) and Hapus, while ready/failed hide Batal", async () => {
+    const user = userEvent.setup();
+    const cancelledProj = makeProject({
+      id: "proj-cancelled",
+      title: "Project Dibatalkan",
+      status: "cancelled",
+      last_completed_stage: "audio",
+      active_job: null,
+    });
+    const readyProj = makeProject({
+      id: "proj-ready-no-cancel",
+      title: "Project Siap",
+      status: "ready",
+      last_completed_stage: "prepare",
+      active_job: null,
+    });
+    const failedProj = makeProject({
+      id: "proj-failed-no-cancel",
+      title: "Project Gagal",
+      status: "failed",
+      active_job: null,
+      last_error: { code: "NETWORK", message: "Putus" },
+    });
+    let retried = false;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([cancelledProj, readyProj, failedProj]);
+      if (url.endsWith("/api/projects/proj-cancelled/retry") && init?.method === "POST") {
+        retried = true;
+        return jsonResponse({ project: { ...cancelledProj, status: "queued" }, job: makeProject().active_job });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+    const cancelledCard = (await screen.findByText("Project Dibatalkan")).closest("article")!;
+    expect(within(cancelledCard).getByText("DIBATALKAN")).toBeInTheDocument();
+    expect(within(cancelledCard).getByRole("button", { name: "Hapus" })).toBeInTheDocument();
+    await user.click(within(cancelledCard).getByRole("button", { name: "Lanjutkan" }));
+    await waitFor(() => expect(retried).toBe(true));
+
+    const readyCard = screen.getByText("Project Siap").closest("article")!;
+    expect(within(readyCard).queryByRole("button", { name: "Batal" })).not.toBeInTheDocument();
+
+    const failedCard = screen.getByText("Project Gagal").closest("article")!;
+    expect(within(failedCard).queryByRole("button", { name: "Batal" })).not.toBeInTheDocument();
+  });
+
+  it("stacks multiple project ranges vertically inside .proj-meta-range without horizontal collision", async () => {
+    const rangedProj = makeProject({
+      id: "proj-multi-range",
+      title: "Video Dua Rentang",
+      status: "ready",
+      ranges: [
+        [580, 612],
+        [905, 937],
+      ],
+      active_job: null,
+    });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([rangedProj]);
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+    const card = (await screen.findByText("Video Dua Rentang")).closest("article")!;
+    const rangeBox = card.querySelector(".proj-meta-range");
+    expect(rangeBox).not.toBeNull();
+    const items = Array.from(card.querySelectorAll(".proj-meta-range-item")).map((el) => el.textContent);
+    expect(items).toEqual(["00:09:40–00:10:12", "00:15:05–00:15:37"]);
   });
 });

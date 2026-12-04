@@ -39,6 +39,10 @@ class JobOut(BaseModel):
     error_message: str | None
     created_at: datetime
     started_at: datetime | None
+    stage_started_at: datetime | None
+    last_progress_at: datetime | None
+    progress_detail: dict[str, Any] | None
+    cancel_requested_at: datetime | None = None
     finished_at: datetime | None
 
 
@@ -85,6 +89,7 @@ class ProjectOut(BaseModel):
     signals_available: dict[str, Any]
     status: str
     last_completed_stage: str | None
+    stage_timings: dict[str, float] | None
     whisper_model: str
     keep_source: bool
     source_deleted_at: datetime | None
@@ -103,6 +108,24 @@ class ProjectSummaryOut(ProjectOut):
 class ProjectCreatedOut(BaseModel):
     project: ProjectOut
     job: JobOut
+
+
+class ProjectCancelOut(BaseModel):
+    project: ProjectOut
+    state: Literal["cancelled", "cancelling"]
+
+
+class ClipBoundsPatchIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    min_clip_sec: StrictInt = Field(ge=1)
+    max_clip_sec: StrictInt = Field(ge=1)
+
+
+class ReanalyzeMomentsOut(BaseModel):
+    project: ProjectOut
+    job: JobOut
+    replaceable_clip_count: int
 
 
 class ProjectRangeOut(BaseModel):
@@ -137,6 +160,7 @@ class ProbeOut(BaseModel):
     duration: float
     chapters: list[dict[str, Any]]
     has_heatmap: bool
+    heatmap_ranges: list[dict[str, Any]] = Field(default_factory=list)
     subtitles: dict[str, list[str]]
     has_live_chat: bool
     transcript_source_auto: str
@@ -144,7 +168,18 @@ class ProbeOut(BaseModel):
     subtitle_plan: ProbeSubtitlePlanOut
     translation_engine: str
     estimate: ProbeEstimateOut
+    estimated_download_bytes: int | None = None
     warnings: list[str]
+
+
+class LocalProbeOut(BaseModel):
+    filename: str
+    title: str
+    duration: float
+    width: int | None = None
+    height: int | None = None
+    has_audio: bool
+    chapters: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class MomentsPartOut(BaseModel):
@@ -325,6 +360,8 @@ class ActiveRenderJobOut(BaseModel):
     progress: float
     error_code: str | None = None
     error_message: str | None = None
+    started_at: datetime | None = None
+    last_progress_at: datetime | None = None
 
 
 class ClipCrossItemOut(ClipOut):

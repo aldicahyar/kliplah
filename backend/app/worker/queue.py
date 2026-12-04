@@ -9,7 +9,7 @@ from sqlalchemy import case, update
 from sqlmodel import Session, select
 
 from app.core.errors import AppError
-from app.db.tables import Job
+from app.db.tables import Job, Project
 
 MAX_ATTEMPTS = 4  # 1 run + 3 retries (spec 8: delays 1, 2, 4 s)
 ACTIVE_STATUSES = ("queued", "running")
@@ -42,6 +42,7 @@ def enqueue(session: Session, type: str, project_id: str, clip_id: str | None = 
     session.add(job)
     session.commit()
     return job
+    return job
 
 
 def _is_due(job: Job, current: datetime) -> bool:
@@ -73,7 +74,13 @@ def claim_next(session: Session, project_id: str | None = None, *, allow_render:
         result = session.exec(
             update(Job)
             .where(Job.id == cand.id, Job.status == "queued")
-            .values(status="running", started_at=current, attempts=Job.attempts + 1)
+            .values(
+                status="running",
+                started_at=current,
+                stage_started_at=current,
+                last_progress_at=current,
+                attempts=Job.attempts + 1,
+            )
             .execution_options(synchronize_session=False)
         )
         session.commit()
@@ -97,8 +104,31 @@ def has_queued_render(session: Session, *, allow_render: bool = True) -> bool:
 def recover_stale(session: Session) -> int:
     """Return `running` jobs left by a dead worker to `queued`, keeping stage and resume_cursor.
 
-    A crash is not an error, so the attempt consumed by the interrupted claim is given back (floor 0).
+    Jobs that already had `cancel_requested_at` set are finalized as `cancelled` (along with their
+    projects) instead of being re-queued. A crash is not an error, so the attempt consumed by the
+    interrupted claim for re-queued jobs is given back (floor 0).
     """
+    current = now()
+    cancelled_project_ids = [
+        pid
+        for pid in session.exec(
+            select(Job.project_id).where(Job.status == "running", Job.cancel_requested_at.is_not(None))
+        ).all()
+        if pid is not None
+    ]
+    session.exec(
+        update(Job)
+        .where(Job.status == "running", Job.cancel_requested_at.is_not(None))
+        .values(status="cancelled", finished_at=current, progress_detail=None)
+        .execution_options(synchronize_session=False)
+    )
+    if cancelled_project_ids:
+        session.exec(
+            update(Project)
+            .where(Project.id.in_(cancelled_project_ids))
+            .values(status="cancelled")
+            .execution_options(synchronize_session=False)
+        )
     result = session.exec(
         update(Job).where(Job.status == "running")
         .values(status="queued", attempts=case((Job.attempts > 0, Job.attempts - 1), else_=0))
@@ -123,8 +153,31 @@ def set_progress(session: Session, job_id: str, stage: str, progress: float, cur
     job = _get(session, job_id)
     job.stage = stage
     job.progress = progress
+    job.last_progress_at = now()
     if cursor is not None:
         job.resume_cursor = dict(cursor)
+    session.add(job)
+    session.commit()
+
+
+def start_stage(session: Session, job_id: str, stage: str) -> None:
+    """Start a pipeline stage, resetting progress and progress_detail while refreshing stage timestamps."""
+    job = _get(session, job_id)
+    t = now()
+    job.stage = stage
+    job.progress = 0.0
+    job.stage_started_at = t
+    job.last_progress_at = t
+    job.progress_detail = None
+    session.add(job)
+    session.commit()
+
+
+def set_progress_detail(session: Session, job_id: str, detail: dict | None) -> None:
+    """Update sub-stage progress detail metadata and bump `last_progress_at`."""
+    job = _get(session, job_id)
+    job.progress_detail = dict(detail) if detail is not None else None
+    job.last_progress_at = now()
     session.add(job)
     session.commit()
 
@@ -152,5 +205,33 @@ def fail_job(session: Session, job_id: str, err: AppError) -> None:
         job.error_code = err.code
         job.error_message = err.message
         job.finished_at = current
+    session.add(job)
+    session.commit()
+
+
+def request_cancel(session: Session, job_id: str) -> None:
+    """Record cooperative cancellation timestamp once (idempotent)."""
+    _get(session, job_id)
+    session.exec(
+        update(Job)
+        .where(Job.id == job_id, Job.cancel_requested_at.is_(None))
+        .values(cancel_requested_at=now())
+        .execution_options(synchronize_session=False)
+    )
+    session.commit()
+
+
+def is_cancel_requested(session: Session, job_id: str) -> bool:
+    """Read `cancel_requested_at` directly from SQLite, bypassing the session's ORM identity cache."""
+    val = session.exec(select(Job.cancel_requested_at).where(Job.id == job_id)).first()
+    return val is not None
+
+
+def mark_cancelled(session: Session, job_id: str) -> None:
+    """Finalize a cancelled job and clear volatile progress detail."""
+    job = _get(session, job_id)
+    job.status = "cancelled"
+    job.finished_at = now()
+    job.progress_detail = None
     session.add(job)
     session.commit()

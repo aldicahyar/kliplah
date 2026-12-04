@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from "react";
 import type { ClipCrossItem } from "../api/clips";
 import type { PlatformLimits } from "../api/system";
+import { buildHookTextShadow, resolveHookOverlayStyle } from "../lib/clipPreview";
+import { ClipSourcePlayer } from "./ClipSourcePlayer";
 
 export interface ClipEntryProps {
   variant: "lead" | "compact";
@@ -8,10 +10,18 @@ export interface ClipEntryProps {
   selected: boolean;
   onToggleSelect: (clipId: string) => void;
   focused?: boolean;
+  highlighted?: boolean;
   rejected?: boolean;
   onFocus?: (clipId: string) => void;
   onHookChange?: (clipId: string, hookText: string) => void;
   hookDisabled?: boolean;
+  hookError?: string | null;
+  previewEnabled?: boolean;
+  projectRanges?: number[][] | null;
+  projectStyle?: Record<string, unknown> | null;
+  isPreviewOpen?: boolean;
+  onTogglePreview?: (clipId: string) => void;
+  playToggleSeq?: number;
   platformLimits?: PlatformLimits;
   actions?: ReactNode;
   metaExtra?: ReactNode;
@@ -92,10 +102,18 @@ export function ClipEntry({
   selected,
   onToggleSelect,
   focused = false,
+  highlighted = false,
   rejected = false,
   onFocus,
   onHookChange,
   hookDisabled = false,
+  hookError = null,
+  previewEnabled = false,
+  projectRanges = null,
+  projectStyle = null,
+  isPreviewOpen = false,
+  onTogglePreview,
+  playToggleSeq = 0,
   platformLimits,
   actions,
   metaExtra,
@@ -111,11 +129,18 @@ export function ClipEntry({
   const hookOptions = Array.isArray(clip.hook_options) ? clip.hook_options.filter(Boolean) : [];
   const modelLabel = clip.generated_by_model?.trim();
   const durationWarning = buildDurationWarning(clip.duration_sec, platformLimits);
+  const hookStyle = resolveHookOverlayStyle(
+    projectStyle,
+    (clip.style_override as Record<string, unknown> | undefined) ?? null,
+  );
+  const showHookOverlay = previewEnabled && hookStyle.enabled && Boolean(clip.hook_text?.trim());
 
   return (
     <article
-      className={`clip-entry clip-entry--${variant}${rejected ? " clip-entry--rejected" : ""}${focused ? " is-focused" : ""}`}
+      id={`clip-${clip.id}`}
+      className={`clip-entry clip-entry--${variant}${rejected ? " clip-entry--rejected" : ""}${focused ? " is-focused" : ""}${highlighted ? " is-search-highlighted" : ""}`}
       data-focused={focused ? "true" : undefined}
+      data-highlighted={highlighted ? "true" : undefined}
       aria-current={focused ? "true" : undefined}
       onClick={() => onFocus?.(clip.id)}
     >
@@ -153,23 +178,72 @@ export function ClipEntry({
         )}
 
         <figure className="clip-thumb-figure">
-          <div className="clip-thumb-frame">
-            {!thumbFailed ? (
-              <img
-                src={`/api/clips/${clip.id}/thumbnail`}
-                alt={`Cuplikan ${headline}`}
-                className="clip-thumb-img"
-                loading="lazy"
-                onError={() => setThumbFailed(true)}
-              />
-            ) : (
-              <div className="clip-thumb-placeholder" aria-hidden="true">
-                <span className="caps">9:16</span>
-                <span className="tabular">{durationLabel}</span>
+          {previewEnabled ? (
+            <button
+              type="button"
+              className="clip-thumb-trigger"
+              aria-label={`Putar cuplikan sumber ${headline}`}
+              aria-expanded={isPreviewOpen}
+              onClick={(e) => {
+                e.stopPropagation();
+                onTogglePreview?.(clip.id);
+              }}
+            >
+              <div className="clip-thumb-frame">
+                {!thumbFailed ? (
+                  <img
+                    src={`/api/clips/${clip.id}/thumbnail`}
+                    alt={`Cuplikan ${headline}`}
+                    className="clip-thumb-img"
+                    loading="lazy"
+                    onError={() => setThumbFailed(true)}
+                  />
+                ) : (
+                  <div className="clip-thumb-placeholder" aria-hidden="true">
+                    <span className="caps">9:16</span>
+                    <span className="tabular">{durationLabel}</span>
+                  </div>
+                )}
+                {showHookOverlay ? (
+                  <span
+                    className="clip-hook-overlay"
+                    aria-hidden="true"
+                    style={{
+                      top: `${hookStyle.topPct}%`,
+                      color: hookStyle.color,
+                      textShadow: buildHookTextShadow(
+                        hookStyle.outlineColor,
+                        hookStyle.outlineWidthPx,
+                      ),
+                    }}
+                  >
+                    {clip.hook_text}
+                  </span>
+                ) : null}
               </div>
-            )}
-          </div>
+            </button>
+          ) : (
+            <div className="clip-thumb-frame">
+              {!thumbFailed ? (
+                <img
+                  src={`/api/clips/${clip.id}/thumbnail`}
+                  alt={`Cuplikan ${headline}`}
+                  className="clip-thumb-img"
+                  loading="lazy"
+                  onError={() => setThumbFailed(true)}
+                />
+              ) : (
+                <div className="clip-thumb-placeholder" aria-hidden="true">
+                  <span className="caps">9:16</span>
+                  <span className="tabular">{durationLabel}</span>
+                </div>
+              )}
+            </div>
+          )}
           <figcaption className="clip-thumb-caption tabular">{captionLabel}</figcaption>
+          {showHookOverlay ? (
+            <div className="clip-hook-caption">Perkiraan tampilan hook</div>
+          ) : null}
         </figure>
       </div>
 
@@ -199,11 +273,11 @@ export function ClipEntry({
           <div className="hook-picker" role="group" aria-label="Pilihan hook">
             <span className="caps hook-picker-label">Pilihan hook</span>
             <div className="hook-options">
-              {hookOptions.map((option) => {
-                const isActive = option === clip.hook_text;
+              {hookOptions.map((option, idx) => {
+                const isActive = option.trim() === (clip.hook_text ?? "").trim();
                 return (
                   <button
-                    key={option}
+                    key={`${idx}-${option}`}
                     type="button"
                     className={`hook-option${isActive ? " is-active" : ""}`}
                     aria-pressed={isActive}
@@ -220,7 +294,25 @@ export function ClipEntry({
                 );
               })}
             </div>
+            {hookError ? (
+              <p className="clip-hook-error" role="alert">
+                {hookError}
+              </p>
+            ) : null}
           </div>
+        ) : null}
+
+        {previewEnabled && isPreviewOpen && clip.project_id ? (
+          <ClipSourcePlayer
+            clipId={clip.id}
+            projectId={clip.project_id}
+            pieces={clip.pieces}
+            projectRanges={projectRanges}
+            hookText={clip.hook_text}
+            hookStyle={hookStyle}
+            playToggleSeq={playToggleSeq}
+            onClose={() => onTogglePreview?.(clip.id)}
+          />
         ) : null}
 
         {actions ? <div className="clip-actions">{actions}</div> : null}

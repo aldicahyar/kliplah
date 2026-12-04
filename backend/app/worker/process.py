@@ -8,10 +8,11 @@ A run resumes after `Project.last_completed_stage` and yields between stages whe
 """
 import inspect
 import logging
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from sqlalchemy import Engine
 from sqlmodel import Session
@@ -48,6 +49,7 @@ from app.providers.llm import LLMClient, LLMUnavailable, OllamaClient
 from app.providers.transcriber import FasterWhisperTranscriber
 from app.services.settings_store import get_app_settings
 from app.worker import queue
+from app.worker.cancel import JobCancelled
 
 log = logging.getLogger("kliplah.process")
 
@@ -106,7 +108,12 @@ def default_probe(project: Project, settings: Settings) -> VideoMeta | None:
     return probe_youtube(project.youtube_url or "", settings, cookies_browser=_cookies_browser(settings))
 
 
-def default_ingest(project: Project, settings: Settings) -> tuple[Path, VideoMeta]:
+def default_ingest(
+    project: Project,
+    settings: Settings,
+    on_progress: Callable[[float, dict[str, Any] | None], None] | None = None,
+    on_meta: Callable[[VideoMeta], None] | None = None,
+) -> tuple[Path, VideoMeta]:
     """YouTube link, or the upload stored at `DATA_DIR/uploads/<project_id>/<original_filename>`.
 
     Passes the project's time ranges and app settings (`cookies_browser`, `encode_threads`, `range_max_height`).
@@ -115,9 +122,12 @@ def default_ingest(project: Project, settings: Settings) -> tuple[Path, VideoMet
         path = Path(settings.data_dir) / "uploads" / project.id / (project.original_filename or "")
         return ingest_file(path, settings, project_id=project.id, ranges=project.ranges)
     app = _app_settings(settings)
-    return ingest_youtube(project.youtube_url or "", settings, project_id=project.id, ranges=project.ranges,
-                          cookies_browser=app["cookies_browser"], encode_threads=app["encode_threads"],
-                          range_max_height=app["range_max_height"])
+    extra = _accepted_kwargs(ingest_youtube, on_progress=on_progress, on_meta=on_meta)
+    return ingest_youtube(
+        project.youtube_url or "", settings, project_id=project.id, ranges=project.ranges,
+        cookies_browser=app["cookies_browser"], encode_threads=app["encode_threads"],
+        range_max_height=app["range_max_height"], **extra,
+    )
 
 
 def default_download_subs(video_id: str, lang: str, kind: Literal["manual", "auto"],
@@ -208,14 +218,20 @@ def default_signals(project: Project, meta: VideoMeta, smap: SourceMap, settings
     return Signals(chat=chat_list, audio=audio_list)
 
 
-def default_analyze(t: Transcript, meta: VideoMeta, max_clips: int, min_sec: int, max_sec: int,
-                    checkpoint_dir: Path, settings: Settings, *, signals: Signals | None = None,
-                    content_type: str = "general", focus_prompt: str | None = None,
-                    source_map: SourceMap | None = None, translated: bool = False) -> list[Pick]:
+def default_analyze(
+    t: Transcript, meta: VideoMeta, max_clips: int, min_sec: int, max_sec: int,
+    checkpoint_dir: Path, settings: Settings, *, signals: Signals | None = None,
+    content_type: str = "general", focus_prompt: str | None = None,
+    source_map: SourceMap | None = None, translated: bool = False,
+    on_progress: Callable[[float, dict[str, Any] | None], None] | None = None,
+) -> list[Pick]:
     llm = OllamaClient(settings.ollama_url, settings.ollama_model)
-    return analyze(t, meta, llm, max_clips, min_sec, max_sec, checkpoint_dir, signals=signals,
-                   content_type=content_type, focus_prompt=focus_prompt, source_map=source_map,
-                   translated=translated)
+    extra = _accepted_kwargs(analyze, on_progress=on_progress)
+    return analyze(
+        t, meta, llm, max_clips, min_sec, max_sec, checkpoint_dir, signals=signals,
+        content_type=content_type, focus_prompt=focus_prompt, source_map=source_map,
+        translated=translated, **extra,
+    )
 
 
 def _accepted_kwargs(fn: Callable[..., object], **kwargs: object) -> dict[str, object]:
@@ -245,7 +261,7 @@ class ProcessDeps:
     """Pipeline functions used by the job; every one can be replaced in tests."""
     settings: Settings = field(default_factory=get_settings)
     probe: Callable[[Project, Settings], VideoMeta | None] | None = None
-    ingest: Callable[[Project, Settings], tuple[Path, VideoMeta]] = default_ingest
+    ingest: Callable[..., tuple[Path, VideoMeta]] = default_ingest
     extract_audio: Callable[[Path, Path], None] = extract_audio
     detect_silences: Callable[[Path], list[tuple[float, float]]] = detect_silences
     transcribe: Callable[..., Transcript] = default_transcribe
@@ -267,6 +283,12 @@ def to_app_error(e: Exception) -> AppError:
     return AppError("UNKNOWN", f"Terjadi kesalahan tak terduga saat memproses video ({type(e).__name__}: {e}).")
 
 
+def _accumulate_stage_timing(project: Project, stage: str, elapsed: float) -> dict[str, float]:
+    timings = dict(project.stage_timings or {})
+    timings[stage] = round(float(timings.get(stage, 0.0)) + elapsed, 2)
+    return timings
+
+
 class _Run:
     """One pass over the remaining stages of a project. State not produced in this pass is read from disk."""
 
@@ -276,6 +298,16 @@ class _Run:
         self.dir = project_dir(self.settings, project.id)
         self._meta: VideoMeta | None = None
         self._transcript: Transcript | None = None
+        self._last_cancel_check: float | None = None
+
+    def check_cancel(self, force: bool = False) -> None:
+        """Poll `Job.cancel_requested_at` at most every 0.5s (or immediately when `force=True`)."""
+        now_ts = time.monotonic()
+        if not force and self._last_cancel_check is not None and (now_ts - self._last_cancel_check) < 0.5:
+            return
+        self._last_cancel_check = now_ts
+        if queue.is_cancel_requested(self.session, self.job_id):
+            raise JobCancelled("Dibatalkan pengguna")
 
     @property
     def tdir(self) -> Path:
@@ -306,6 +338,52 @@ class _Run:
         self.session.add(self.project)
         self.session.commit()
 
+    def _progress_reporter(
+        self, stage: str, *, throttle_sec: float = 0.5, min_delta: float = 0.01
+    ) -> Callable[[float, dict[str, Any] | None], None]:
+        last_frac: float | None = None
+        last_ts: float | None = None
+        last_key: tuple[Any, Any] | None = None
+
+        def report(frac: float, detail: dict[str, Any] | None = None) -> None:
+            nonlocal last_frac, last_ts, last_key
+            self.check_cancel()
+            clamped = min(1.0, max(0.0, float(frac)))
+            if last_frac is not None:
+                clamped = max(last_frac, clamped)
+            now_ts = time.monotonic()
+            key = (detail.get("phase"), detail.get("part")) if detail is not None else (None, None)
+            should_flush = (
+                last_frac is None
+                or last_ts is None
+                or key != last_key
+                or clamped >= 1.0
+                or (clamped - last_frac) >= min_delta
+                or (now_ts - last_ts) >= throttle_sec
+            )
+            if not should_flush:
+                return
+            last_frac = clamped
+            last_ts = now_ts
+            last_key = key
+            queue.set_progress(self.session, self.job_id, stage, clamped)
+            if detail is not None:
+                queue.set_progress_detail(self.session, self.job_id, detail)
+
+        return report
+
+    def _meta_fields(self, meta: VideoMeta) -> dict[str, Any]:
+        return {
+            "title": self.project.title or meta.title,
+            "channel": self.project.channel or meta.channel,
+            "duration_sec": self.project.duration_sec if self.project.duration_sec is not None else meta.duration,
+            "video_id": self.project.video_id or meta.video_id,
+            "has_heatmap": bool(self.project.has_heatmap or meta.heatmap),
+        }
+
+    def _on_early_meta(self, meta: VideoMeta) -> None:
+        self.save_project(**self._meta_fields(meta))
+
     def stage_ingest(self) -> None:
         if (self.project.source_type == "youtube"
                 and self.project.transcript_source in ("youtube_manual", "youtube_auto")):
@@ -317,7 +395,12 @@ class _Run:
                         self.project.transcript_source, probed,
                         self.project.target_language, self.project.source_language,
                     )
-        _, meta = self.deps.ingest(self.project, self.settings)
+        extra = _accepted_kwargs(
+            self.deps.ingest,
+            on_progress=self._progress_reporter("ingest"),
+            on_meta=self._on_early_meta,
+        )
+        _, meta = self.deps.ingest(self.project, self.settings, **extra)
         plan = resolve_subtitle_plan(
             self.project.transcript_source, meta,
             self.project.target_language, self.project.source_language,
@@ -332,8 +415,7 @@ class _Run:
         updates: dict = {"transcript_source": plan.source}
         if is_yt_sub:
             updates["source_language"] = plan.language
-        self.save_project(title=meta.title, channel=meta.channel, duration_sec=meta.duration,
-                          video_id=meta.video_id, has_heatmap=bool(meta.heatmap), **updates)
+        self.save_project(**self._meta_fields(meta), **updates)
 
     @property
     def ranged(self) -> bool:
@@ -514,6 +596,7 @@ class _Run:
             if self.needs_translation
             else self.transcript
         )
+        progress_cb = self._progress_reporter("moments", throttle_sec=0.0, min_delta=0.0)
         if self.deps.analyze is default_analyze:
             moments_llm = _build_task_llm("moments", p.moment_source, self.settings, engine=self.engine)
             materials_llm = (
@@ -521,10 +604,12 @@ class _Run:
                 if p.moment_source == "api"
                 else moments_llm
             )
+            extra = _accepted_kwargs(analyze, on_progress=progress_cb)
             picks = analyze(
                 t, self.meta, moments_llm, p.max_clips, min_sec, max_sec, ck,
                 signals=sigs, content_type=p.content_type, focus_prompt=p.focus_prompt,
                 source_map=smap, translated=self.needs_translation, materials_llm=materials_llm,
+                **extra,
             )
         else:
             extra = _accepted_kwargs(
@@ -534,6 +619,7 @@ class _Run:
                 focus_prompt=p.focus_prompt,
                 source_map=smap,
                 translated=self.needs_translation,
+                on_progress=progress_cb,
             )
             picks = self.deps.analyze(t, self.meta, p.max_clips, min_sec, max_sec, ck, self.settings, **extra)
         save_picks(self.dir / "picks.json", picks)
@@ -549,16 +635,40 @@ class _Run:
         done = self.project.last_completed_stage
         start = STAGES.index(done) + 1 if done else 0
         for i in range(start, len(STAGES)):
+            self.check_cancel(force=True)
             stage = STAGES[i]
+            queue.start_stage(self.session, self.job_id, stage)
             queue.set_progress(self.session, self.job_id, stage, 0.0)
+            fresh = self.session.get(Project, self.project.id, populate_existing=True)
+            if fresh is not None:
+                self.project = fresh
             if stage == "moments" and self.project.moment_source not in ("ollama", "api"):
                 if self.project.moment_source != "claude_manual":
                     raise AppError("VALIDATION", f"Sumber momen '{self.project.moment_source}' tidak dikenal.")
                 self.save_project(status="awaiting_moments")  # picks arrive via import (Task 7)
                 queue.finish_job(self.session, self.job_id)
                 return "paused"
-            getattr(self, f"stage_{stage}")()
-            self.save_project(last_completed_stage=stage)
+            stage_started = queue.now()
+            succeeded = False
+            try:
+                getattr(self, f"stage_{stage}")()
+                succeeded = True
+            finally:
+                elapsed = max(0.0, (queue.now() - stage_started).total_seconds())
+                if succeeded:
+                    timings = _accumulate_stage_timing(self.project, stage, elapsed)
+                    self.save_project(last_completed_stage=stage, stage_timings=timings)
+                    queue.set_progress(self.session, self.job_id, stage, 1.0)
+                    queue.set_progress_detail(self.session, self.job_id, None)
+                else:
+                    self.session.rollback()
+                    proj = self.session.get(Project, self.project.id, populate_existing=True)
+                    if proj is not None:
+                        self.project = proj
+                        proj.stage_timings = _accumulate_stage_timing(proj, stage, elapsed)
+                        proj.updated_at = utcnow()
+                        self.session.add(proj)
+                        self.session.commit()
             if i < len(STAGES) - 1:
                 from app.services import settings_store
 
@@ -590,6 +700,17 @@ def run_process_job(engine: Engine, job_id: str, deps: ProcessDeps) -> Outcome:
             run = _Run(session, engine, job_id, project, deps)
             run.save_project(status="processing")
             return run.run()
+        except JobCancelled:
+            log.info("process job %s cancelled", job_id)
+            session.rollback()
+            queue.mark_cancelled(session, job_id)
+            project = session.get(Project, project_id, populate_existing=True)
+            if project is not None:
+                project.status = "cancelled"
+                project.updated_at = utcnow()
+                session.add(project)
+                session.commit()
+            return "done"
         except Exception as e:
             log.exception("process job %s failed", job_id)
             session.rollback()

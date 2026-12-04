@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -306,5 +306,581 @@ describe("AppShell & editorial foundation", () => {
     expect(globalCss.indexOf(".link-act.is-sub:focus-visible")).toBeGreaterThan(
       globalCss.indexOf(".link-act.is-sub {"),
     );
+  });
+
+  it("toggles sidebar with hamburger button, persists in localStorage safely, and defaults collapsed on narrow viewports (P-02)", async () => {
+    const user = userEvent.setup();
+    const matchMediaSpy = vi
+      .spyOn(window, "matchMedia")
+      .mockImplementation((query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }));
+
+    const { unmount } = renderShell(
+      <AppShell health={HEALTHY}>
+        <div>Konten utama</div>
+      </AppShell>,
+    );
+
+    const sidebar = document.getElementById("editorial-sidebar");
+    expect(sidebar).not.toBeNull();
+    expect(sidebar).not.toHaveAttribute("hidden");
+
+    const hideBtn = screen.getByRole("button", { name: /sembunyikan menu samping/i });
+    expect(hideBtn).toHaveAttribute("aria-expanded", "true");
+    expect(hideBtn).toHaveAttribute("aria-controls", "editorial-sidebar");
+
+    await user.click(hideBtn);
+
+    expect(window.localStorage.getItem("kliplah:sidebar-collapsed")).toBe("1");
+    expect(document.querySelector(".newsroom-grid")).toHaveClass("is-sidebar-collapsed");
+    expect(sidebar).toHaveAttribute("hidden");
+
+    const reopenBtn = screen.getByRole("button", { name: /tampilkan menu samping/i });
+    expect(reopenBtn).toHaveAttribute("aria-expanded", "false");
+    expect(reopenBtn).toHaveAttribute("aria-controls", "editorial-sidebar");
+
+    unmount();
+
+    // Re-mounting reads persisted "1" cleanly, then clicking reopen restores sidebar even if setItem throws
+    const setItemSpy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Quota exceeded", "QuotaExceededError");
+    });
+
+    const firstReopenRender = renderShell(
+      <AppShell health={HEALTHY}>
+        <div>Konten lagi</div>
+      </AppShell>,
+    );
+    expect(document.querySelector(".newsroom-grid")).toHaveClass("is-sidebar-collapsed");
+    await user.click(screen.getByRole("button", { name: /tampilkan menu samping/i }));
+    expect(document.querySelector(".newsroom-grid")).not.toHaveClass("is-sidebar-collapsed");
+    firstReopenRender.unmount();
+
+    setItemSpy.mockRestore();
+    window.localStorage.clear();
+
+    // Narrow viewport (<= 900px) defaults collapsed when localStorage has no saved preference
+    matchMediaSpy.mockImplementation((query: string) => ({
+      matches: query.includes("max-width: 900px"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    renderShell(
+      <AppShell health={HEALTHY}>
+        <div>Konten sempit</div>
+      </AppShell>,
+    );
+    expect(document.querySelector(".newsroom-grid")).toHaveClass("is-sidebar-collapsed");
+  });
+
+  it("uses editorial card-stack startViewTransition on sidebar navigation and respects prefers-reduced-motion (P-04)", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify(HEALTHY), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    const startViewTransition = vi.fn((cb: () => void) => {
+      cb();
+      return {
+        finished: Promise.resolve(),
+        ready: Promise.resolve(),
+        updateCallbackDone: Promise.resolve(),
+        skipTransition: vi.fn(),
+      };
+    });
+    Object.defineProperty(document, "startViewTransition", {
+      configurable: true,
+      writable: true,
+      value: startViewTransition,
+    });
+
+    const matchMediaSpy = vi
+      .spyOn(window, "matchMedia")
+      .mockImplementation((query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }));
+
+    renderShell(<AppRoutes />, { initialRoute: "/" });
+    await user.click(screen.getByRole("link", { name: "Antrean tinjau" }));
+
+    expect(startViewTransition).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("heading", { name: "Antrean tinjau" })).toBeInTheDocument();
+
+    // Under prefers-reduced-motion: reduce, navigation must bypass startViewTransition
+    startViewTransition.mockClear();
+    matchMediaSpy.mockImplementation((query: string) => ({
+      matches: query.includes("prefers-reduced-motion"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    await user.click(screen.getByRole("link", { name: "Ditolak" }));
+    expect(startViewTransition).not.toHaveBeenCalled();
+    expect(screen.getByRole("heading", { name: "Ditolak" })).toBeInTheDocument();
+
+    const globalCss = readFileSync(resolve(process.cwd(), "src/styles/global.css"), "utf-8");
+    expect(globalCss).toContain("view-transition-name: page-sheet");
+    expect(globalCss).toContain("::view-transition-new(page-sheet)");
+    expect(globalCss).toContain("::view-transition-old(page-sheet)");
+    expect(globalCss).toContain("@keyframes sheetSlideIn");
+
+    delete (document as unknown as Record<string, unknown>).startViewTransition;
+  });
+
+  it("expands sidebar search morph on click or Ctrl+K / '/', loads paginated corpus, navigates with ?highlight=, and restores focus on Esc (P-05)", async () => {
+    const user = userEvent.setup();
+    const fetchCalls: string[] = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      fetchCalls.push(url);
+      if (url.includes("/api/system/health")) {
+        return new Response(JSON.stringify(HEALTHY), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("/api/projects")) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: "proj-cari-1",
+              source_type: "youtube",
+              youtube_url: "https://youtube.com/watch?v=1",
+              video_id: "1",
+              original_filename: null,
+              title: "Siniar Teknologi Lokal",
+              channel: "Kanal Malam",
+              duration_sec: 900,
+              has_heatmap: false,
+              content_type: "podcast",
+              ranges: null,
+              focus_prompt: null,
+              source_language: "id",
+              target_language: "id",
+              transcript_source: "whisper",
+              moment_source: "ollama",
+              max_clips: 5,
+              min_clip_sec: 15,
+              max_clip_sec: 60,
+              style: {},
+              style_template_id: null,
+              facecam_box: null,
+              signals_available: {},
+              status: "ready",
+              last_completed_stage: "prepare",
+              stage_timings: null,
+              whisper_model: "medium",
+              keep_source: false,
+              source_deleted_at: null,
+              last_activity_at: "2026-12-03T01:00:00Z",
+              first_opened_at: null,
+              active_job: null,
+              clip_counts: {
+                total: 1,
+                proposed: 0,
+                ready: 0,
+                approved: 0,
+                rendering: 0,
+                rendered: 0,
+                render_failed: 0,
+                rejected: 1,
+              },
+              created_at: "2026-12-03T01:00:00Z",
+              updated_at: "2026-12-03T01:00:00Z",
+              last_error: null,
+            },
+          ]),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/api/clips")) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                id: "clip-cari-1",
+                project_id: "proj-cari-1",
+                range_index: 0,
+                pieces: [{ start: 10, end: 30 }],
+                score: 85,
+                reason: null,
+                hook_text: "Cara Kerja Sistem Lokal",
+                hook_options: ["Cara Kerja Sistem Lokal"],
+                captions: {},
+                status: "rejected",
+                style_override: null,
+                output_path: null,
+                thumbnail_path: null,
+                last_error: null,
+                generated_by_model: "gemma",
+                created_at: "2026-12-03T01:00:00Z",
+                updated_at: "2026-12-03T01:00:00Z",
+                duration_sec: 20,
+                project_title: "Siniar Teknologi Lokal",
+                project_content_type: "podcast",
+                platform_uploads: {
+                  tiktok: { uploaded: false, uploaded_at: null },
+                  reels: { uploaded: false, uploaded_at: null },
+                  shorts: { uploaded: false, uploaded_at: null },
+                },
+                active_render_job: null,
+              },
+            ],
+            total: 1,
+            page: 1,
+            page_size: 100,
+            status_counts: {
+              total: 1,
+              proposed: 0,
+              ready: 0,
+              approved: 0,
+              rendering: 0,
+              rendered: 0,
+              render_failed: 0,
+              rejected: 1,
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 404 });
+    });
+
+    renderShell(
+      <AppShell health={HEALTHY}>
+        <div>
+          <input aria-label="Input uji fokus" />
+        </div>
+      </AppShell>,
+    );
+
+    // Search corpus does not load before first open
+    expect(fetchCalls.some((u) => u.includes("/api/clips"))).toBe(false);
+
+    // Typing '/' while typing inside an <input> must NOT open search
+    const input = screen.getByLabelText("Input uji fokus");
+    input.focus();
+    await user.keyboard("/");
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+
+    // Global Ctrl+K opens search morph
+    await user.keyboard("{Control>}k{/Control}");
+    const searchInput = await screen.findByRole("combobox", { name: /cari project, klip/i });
+    expect(searchInput).toHaveFocus();
+
+    await user.type(searchInput, "sistem lokal");
+    const clipResult = await screen.findByRole("option", { name: /Cara Kerja Sistem Lokal/i });
+    expect(clipResult).toHaveTextContent(/Siniar Teknologi Lokal/i);
+    expect(clipResult).toHaveTextContent(/Ditolak/i);
+
+    // Esc closes search and restores focus cleanly back to previous element
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(input).toHaveFocus();
+
+    // Collapsing sidebar and pressing '/' outside inputs still opens search
+    await user.click(screen.getByRole("button", { name: /sembunyikan menu samping/i }));
+    document.body.focus();
+    await user.keyboard("/");
+    expect(await screen.findByRole("combobox", { name: /cari project, klip/i })).toBeInTheDocument();
+  });
+
+  it("navigates via Enter from SearchMorph to the clip's route and highlights the matching row (P-05)", async () => {
+    const user = userEvent.setup();
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/system/health")) {
+        return new Response(JSON.stringify(HEALTHY), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("/api/system/platform-limits")) {
+        return new Response(
+          JSON.stringify({
+            tiktok: { max_sec: 180, estimated: false },
+            reels: { max_sec: 90, estimated: false },
+            shorts: { max_sec: 60, estimated: false },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/api/projects")) {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("/api/clips")) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                id: "clip-nav-1",
+                project_id: "proj-nav-1",
+                range_index: 0,
+                pieces: [{ start: 0, end: 25 }],
+                score: 90,
+                reason: null,
+                hook_text: "Sorotan Pencarian Editorial",
+                hook_options: ["Sorotan Pencarian Editorial"],
+                captions: {},
+                status: "rejected",
+                style_override: null,
+                output_path: null,
+                thumbnail_path: null,
+                last_error: null,
+                generated_by_model: "gemma",
+                created_at: "2026-12-03T01:00:00Z",
+                updated_at: "2026-12-03T01:00:00Z",
+                duration_sec: 25,
+                project_title: "Project Navigasi",
+                project_content_type: "podcast",
+                platform_uploads: {
+                  tiktok: { uploaded: false, uploaded_at: null },
+                  reels: { uploaded: false, uploaded_at: null },
+                  shorts: { uploaded: false, uploaded_at: null },
+                },
+                active_render_job: null,
+              },
+            ],
+            total: 1,
+            page: 1,
+            page_size: 100,
+            status_counts: {
+              total: 1,
+              proposed: 0,
+              ready: 0,
+              approved: 0,
+              rendering: 0,
+              rendered: 0,
+              render_failed: 0,
+              rejected: 1,
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 404 });
+    });
+
+    renderShell(<AppRoutes />, { initialRoute: "/pengaturan" });
+    await user.click(screen.getByRole("button", { name: /cari project, klip/i }));
+    const searchInput = await screen.findByRole("combobox", { name: /cari project, klip/i });
+    await user.type(searchInput, "sorotan pencarian");
+    await screen.findByRole("option", { name: /Sorotan Pencarian Editorial/i });
+
+    await user.keyboard("{Enter}");
+
+    expect(await screen.findByRole("heading", { name: "Ditolak" })).toBeInTheDocument();
+    const highlightedArticle = await screen.findByRole("heading", {
+      name: "Sorotan Pencarian Editorial",
+    });
+    expect(highlightedArticle.closest("article")).toHaveAttribute("data-highlighted", "true");
+    expect(highlightedArticle.closest("article")).toHaveClass("is-search-highlighted");
+  });
+
+  it("keeps sidebar DOM node mounted across routes, moves focus to new h1, and exposes filters/queue/theme when collapsed (B-04, B-05, B-01)", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const okJson = (data: unknown) =>
+        new Response(JSON.stringify(data), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      if (url.endsWith("/api/system/health")) return okJson(HEALTHY);
+      if (url.endsWith("/api/system/render-queue")) return okJson({ paused: false });
+      if (url.endsWith("/api/style-templates")) return okJson([]);
+      if (url.endsWith("/api/projects")) return okJson([]);
+      if (url.includes("/api/clips")) {
+        return okJson({
+          items: [],
+          total: 0,
+          page: 1,
+          page_size: 20,
+          status_counts: {
+            proposed: 0,
+            ready: 0,
+            approved: 0,
+            rendering: 0,
+            rendered: 0,
+            render_failed: 0,
+            rejected: 0,
+          },
+        });
+      }
+      return new Response(JSON.stringify({}), {
+        status: 404,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+
+    let h1InsideTransitionCallback: string | null = null;
+    Object.defineProperty(document, "startViewTransition", {
+      configurable: true,
+      value: (cb: () => Promise<void> | void) => {
+        const finished = Promise.resolve(cb()).then(() => {
+          h1InsideTransitionCallback = document.querySelector("#main-content h1")?.textContent ?? null;
+        });
+        return {
+          finished,
+          ready: Promise.resolve(),
+          updateCallbackDone: finished,
+          skipTransition: () => {},
+        };
+      },
+    });
+
+    renderShell(<AppRoutes />, { initialRoute: "/" });
+    const asideBefore = document.getElementById("editorial-sidebar") as HTMLElement & { __marker?: string };
+    asideBefore.__marker = "persisted";
+
+    await user.click(screen.getByRole("link", { name: "Antrean tinjau" }));
+
+    const newH1 = await screen.findByRole("heading", { level: 1, name: "Antrean tinjau" });
+    const asideAfter = document.getElementById("editorial-sidebar") as HTMLElement & { __marker?: string };
+    // B-04: Sidebar DOM node is preserved (not remounted) & focus moves to new main h1
+    expect(asideAfter).toBe(asideBefore);
+    expect(asideAfter.__marker).toBe("persisted");
+    expect(document.activeElement).toBe(newH1);
+    await waitFor(() => {
+      const announcements = Array.from(document.querySelectorAll('[aria-live="polite"]'))
+        .map((el) => el.textContent ?? "")
+        .join(" ");
+      expect(announcements).toMatch(/Antrean tinjau/i);
+    });
+    // B-01: Async startViewTransition captures the NEW page h1
+    await waitFor(() => {
+      expect(h1InsideTransitionCallback).toBe("Antrean tinjau");
+    });
+
+    // B-05: Collapsing sidebar keeps theme toggle, render queue pause, and page filters accessible
+    await user.click(screen.getByRole("button", { name: /Sembunyikan menu samping/i }));
+    const utilityBar = document.querySelector(".main-utility-bar") as HTMLElement;
+    expect(within(utilityBar).getByRole("button", { name: /Ganti ke Mode Terang/i })).toBeInTheDocument();
+    expect(await within(utilityBar).findByRole("button", { name: /Jeda/i })).toBeInTheDocument();
+
+    const filterToggle = screen.getByRole("button", { name: /Saring/i });
+    await user.click(filterToggle);
+    expect(screen.getByLabelText("Project")).toBeInTheDocument();
+  });
+
+  it("exposes combobox/listbox/option ARIA on SearchMorph and closes on Escape from result buttons (B-08)", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/projects")) {
+        return new Response(
+          JSON.stringify([{ id: "p-b08", title: "Proyek Uji A11y", status: "ready", content_type: "podcast", source_type: "youtube", clip_counts: { proposed: 0, ready: 0, approved: 0, rendering: 0, rendered: 0, render_failed: 0, rejected: 0 } }]),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/api/clips")) {
+        return new Response(
+          JSON.stringify({ items: [], total: 0, page: 1, page_size: 100 }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 404 });
+    });
+
+    renderShell(<AppRoutes />, { initialRoute: "/" });
+    const searchBtn = screen.getByRole("button", { name: /cari project, klip/i });
+    await user.click(searchBtn);
+
+    const combo = await screen.findByRole("combobox", { name: /cari project, klip/i });
+    expect(combo).toHaveAttribute("aria-expanded", "true");
+    const listbox = screen.getByRole("listbox", { name: "Hasil pencarian" });
+    expect(combo).toHaveAttribute("aria-controls", listbox.id);
+
+    const opt = await within(listbox).findByRole("option", { name: /Proyek Uji A11y/i });
+    expect(opt).toHaveAttribute("aria-selected", "true");
+    expect(combo).toHaveAttribute("aria-activedescendant", opt.id);
+
+    // Focusing a result option inside the panel and pressing Escape must still close SearchMorph and restore trigger focus
+    opt.focus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: /cari project, klip/i }));
+    });
+  });
+
+  it("renders SearchMorph inside a centered modal dialog outside sidebar/utility clipping across pages", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const okJson = (data: unknown) =>
+        new Response(JSON.stringify(data), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      if (url.endsWith("/api/system/health")) return okJson(HEALTHY);
+      if (url.endsWith("/api/projects")) return okJson([]);
+      if (url.includes("/api/clips")) {
+        return okJson({ items: [], total: 0, page: 1, page_size: 100 });
+      }
+      return new Response(JSON.stringify({}), { status: 404 });
+    });
+
+    renderShell(<AppRoutes />, { initialRoute: "/" });
+    await user.click(screen.getByRole("button", { name: /Sembunyikan menu samping/i }));
+    await user.click(screen.getByRole("button", { name: /cari project, klip/i }));
+
+    const dialog = await screen.findByRole("dialog", { name: /Pencarian cepat/i });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    // Must NOT be clipped inside .main-utility-bar or #editorial-sidebar
+    expect(dialog.closest(".main-utility-bar")).toBeNull();
+    expect(dialog.closest("#editorial-sidebar")).toBeNull();
+
+    // Clicking backdrop closes modal
+    const backdrop = dialog.closest(".search-modal-backdrop") as HTMLElement;
+    expect(backdrop).not.toBeNull();
+    await user.click(backdrop);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("renders full-bleed .newsroom-grid with sticky .olive-rail and .reading-sheet-inner reading measure container", async () => {
+    renderShell(<AppRoutes />, { initialRoute: "/" });
+    const grid = document.querySelector(".newsroom-grid");
+    const rail = document.querySelector("aside.olive-rail");
+    const main = document.querySelector("main.reading-sheet");
+    const inner = main?.querySelector(".reading-sheet-inner");
+    expect(grid).not.toBeNull();
+    expect(rail).not.toBeNull();
+    expect(main).not.toBeNull();
+    expect(inner).not.toBeNull();
   });
 });

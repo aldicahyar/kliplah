@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ProjectTranscript } from "../lib/clipPreview";
 import { apiFetch, apiText, apiUpload } from "./client";
 import type { components } from "./schema";
 
@@ -8,8 +9,11 @@ export type ProjectCreated = components["schemas"]["ProjectCreatedOut"];
 export type ProjectCreateInput = components["schemas"]["ProjectCreate"];
 export type ProbeInput = components["schemas"]["ProbeRequest"];
 export type ProbeResult = components["schemas"]["ProbeOut"];
+export type LocalProbeResult = components["schemas"]["LocalProbeOut"];
 export type MomentsPart = components["schemas"]["MomentsPartOut"];
 export type MomentsImportResult = components["schemas"]["MomentsImportOut"];
+export type ClipBoundsPatchInput = components["schemas"]["ClipBoundsPatchIn"];
+export type ReanalyzeMomentsResult = components["schemas"]["ReanalyzeMomentsOut"];
 export type Job = components["schemas"]["JobOut"];
 
 export const PROJECT_KEYS = {
@@ -17,6 +21,7 @@ export const PROJECT_KEYS = {
   detail: (projectId: string) => ["projects", projectId] as const,
   momentsExport: (projectId: string) => ["projects", projectId, "moments-export"] as const,
   clips: (projectId: string) => ["projects", projectId, "clips"] as const,
+  transcript: (projectId: string) => ["projects", projectId, "transcript"] as const,
 };
 
 export function useProjects(options?: { refetchInterval?: number | false }) {
@@ -46,6 +51,16 @@ export function useProbeProject() {
         method: "POST",
         body: JSON.stringify(input),
       }),
+  });
+}
+
+export function useProbeLocalFile() {
+  return useMutation({
+    mutationFn: (file: File) => {
+      const formData = new FormData();
+      formData.append("file", file);
+      return apiUpload<LocalProbeResult>("/api/projects/probe-file", formData);
+    },
   });
 }
 
@@ -130,5 +145,71 @@ export function useMomentsFinish(projectId: string) {
       void queryClient.invalidateQueries({ queryKey: PROJECT_KEYS.detail(projectId) });
       void queryClient.invalidateQueries({ queryKey: PROJECT_KEYS.clips(projectId) });
     },
+  });
+}
+
+export function useProjectTranscript(projectId: string | null | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: PROJECT_KEYS.transcript(projectId ?? ""),
+    queryFn: ({ signal }) =>
+      apiFetch<ProjectTranscript>(`/api/projects/${projectId}/transcript`, { signal }),
+    enabled: Boolean(projectId) && enabled,
+    staleTime: 5 * 60 * 1000,
+  });
+}
+
+export function useUpdateClipBounds() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      projectId,
+      min_clip_sec,
+      max_clip_sec,
+    }: ClipBoundsPatchInput & { projectId: string }) =>
+      apiFetch<components["schemas"]["ProjectOut"]>(
+        `/api/projects/${projectId}/clip-bounds`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ min_clip_sec, max_clip_sec }),
+        },
+      ),
+    onSuccess: (_data, variables) =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: PROJECT_KEYS.all }),
+        queryClient.invalidateQueries({ queryKey: PROJECT_KEYS.detail(variables.projectId) }),
+      ]),
+  });
+}
+
+export function useReanalyzeMoments() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (projectId: string) =>
+      apiFetch<ReanalyzeMomentsResult>(`/api/projects/${projectId}/reanalyze-moments`, {
+        method: "POST",
+      }),
+    onSuccess: (_data, projectId) =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: PROJECT_KEYS.all }),
+        queryClient.invalidateQueries({ queryKey: PROJECT_KEYS.detail(projectId) }),
+        queryClient.invalidateQueries({ queryKey: ["clips"] }),
+      ]),
+  });
+}
+
+export type ProjectCancelResult = components["schemas"]["ProjectCancelOut"];
+
+export function useCancelProject() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (projectId: string) =>
+      apiFetch<ProjectCancelResult>(`/api/projects/${projectId}/cancel`, {
+        method: "POST",
+      }),
+    onSettled: (_data, _err, projectId) =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: PROJECT_KEYS.all }),
+        queryClient.invalidateQueries({ queryKey: PROJECT_KEYS.detail(projectId) }),
+      ]),
   });
 }

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -57,6 +57,7 @@ function makeProject(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
     signals_available: {},
     status: "ready",
     last_completed_stage: "prepare",
+    stage_timings: null,
     whisper_model: "medium",
     keep_source: false,
     source_deleted_at: null,
@@ -200,8 +201,9 @@ describe("RejectedPage (/ditolak)", () => {
     expect(firstHeading.closest("article")).toHaveClass("clip-entry--rejected");
     expect(screen.getAllByText("DITOLAK").length).toBeGreaterThanOrEqual(2);
 
-    const projectSelect = screen.getByLabelText("Project");
-    await user.selectOptions(projectSelect, "proj-1");
+    await user.click(screen.getByLabelText("Project"));
+    const projectListbox = screen.getByRole("listbox", { name: "Project" });
+    await user.click(await within(projectListbox).findByRole("option", { name: "Seminar Ekonomi Digital" }));
 
     await waitFor(() => {
       expect(clipUrls.some((u) => u.includes("status=rejected") && u.includes("project_id=proj-1"))).toBe(

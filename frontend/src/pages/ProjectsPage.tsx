@@ -1,9 +1,11 @@
+import { useSearchParams } from "react-router-dom";
 import { ApiError } from "../api/client";
 import { useProjects, type ProjectSummary } from "../api/projects";
 import { AppShell } from "../components/AppShell";
 import { ProjectForm } from "../components/ProjectForm";
 import { ProjectRow } from "../components/ProjectRow";
 import { StatusNotice } from "../components/StatusNotice";
+import { useHighlightScroll } from "../lib/useHighlightScroll";
 
 function buildSummaryProse(
   projects: ProjectSummary[] | undefined,
@@ -59,7 +61,11 @@ function buildSummaryProse(
 
 /** Main `/` page listing parallel 7-stage projects with 2-second polling and conditional Claude manual workflow. */
 export function ProjectsPage() {
+  const [searchParams] = useSearchParams();
+  const highlightId = searchParams.get("highlight");
   const { data: projects, isLoading, isError, error, refetch } = useProjects();
+
+  useHighlightScroll("project", highlightId, projects);
 
   const summaryProse = buildSummaryProse(projects, isLoading, isError);
 
@@ -99,7 +105,11 @@ export function ProjectsPage() {
       ) : (
         <section aria-label="Daftar project">
           {projects.map((project) => (
-            <ProjectRow key={project.id} project={project} />
+            <ProjectRow
+              key={project.id}
+              project={project}
+              highlighted={highlightId === project.id}
+            />
           ))}
         </section>
       )}
