@@ -1,4 +1,5 @@
 """AI provider status reporting and TaskLLMRouter construction."""
+from collections.abc import Callable
 from typing import Any
 
 from app.core.config import Settings
@@ -109,6 +110,7 @@ def build_task_router(
     routing: dict[str, Any] | None = None,
     *,
     ollama_client: LLMClient | None = None,
+    should_abort: Callable[[], bool] | None = None,
 ) -> TaskLLMRouter:
     """Build an ordered TaskLLMRouter for the requested task."""
     if task not in AI_ROUTING_TASKS:
@@ -139,4 +141,4 @@ def build_task_router(
     ollama = _build_provider_client("ollama", settings, ollama_client)
     assert ollama is not None
     clients.append(ollama)
-    return TaskLLMRouter(clients)
+    return TaskLLMRouter(clients, should_abort=should_abort)

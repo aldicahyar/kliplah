@@ -739,3 +739,35 @@ def test_below_50_percent_echo_counts_short_speech_lines_and_accepts(tmp_path):
     assert len(llm.prompts) == 1
     assert failed == []
     assert translations == {0: "Halo dunia", 1: "Selamat pagi", 2: "Resident Evil Village"}
+
+
+def test_translate_splits_batch_after_ollama_watchdog_timeout(tmp_path):
+    import time
+    import httpx
+    from app.providers.llm import OllamaClient
+
+    sents = _make_sentences(4)
+    seen_sizes: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        lines = _extract_input_lines(body["prompt"])
+        seen_sizes.append(len(lines))
+        if len(lines) > 2:
+            time.sleep(1.5)
+        payload = json.dumps({"lines": [{"n": x["n"], "text": f"Terjemahan {x['n']}"} for x in lines]})
+        chunk = json.dumps({"response": payload, "done": True}).encode("utf-8") + b"\n"
+        return httpx.Response(200, content=chunk)
+
+    llm = OllamaClient(
+        "http://ollama",
+        "qwen3:4b",
+        timeout=0.8,
+        transport=httpx.MockTransport(handler),
+        should_abort=lambda: False,
+    )
+    translations, failed = translate_sentences(sents, "en", "id", llm, tmp_path)
+
+    assert seen_sizes == [4, 2, 2]
+    assert failed == []
+    assert translations == {i: f"Terjemahan {i}" for i in range(4)}

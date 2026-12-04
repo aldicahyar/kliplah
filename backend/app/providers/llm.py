@@ -1,8 +1,13 @@
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+import json
 import logging
+import threading
+import time
 from typing import Protocol
 
 import httpx
+
+from app.worker.cancel import JobCancelled
 
 logger = logging.getLogger(__name__)
 
@@ -27,32 +32,128 @@ class LLMClient(Protocol):
 
 class OllamaClient:
     def __init__(self, url: str, model: str, timeout: float = 600.0,
-                 transport: httpx.BaseTransport | None = None):
+                 transport: httpx.BaseTransport | None = None,
+                 should_abort: Callable[[], bool] | None = None):
         self.model = model
+        self._url = url
+        self._timeout = timeout
+        self._transport = transport
+        self._should_abort = should_abort
         self._http = httpx.Client(base_url=url, timeout=timeout, transport=transport)
 
     @property
     def model_label(self) -> str:
         return f"ollama:{self.model}"
 
-    def complete_json(self, prompt: str, schema: dict) -> str:
-        body = {"model": self.model, "prompt": prompt, "format": schema, "stream": False, "think": False,
+    def complete_json(self, prompt: str, schema: dict, *,
+                      should_abort: Callable[[], bool] | None = None) -> str:
+        abort_fn = should_abort if should_abort is not None else self._should_abort
+        if abort_fn is not None and abort_fn():
+            raise JobCancelled("Dibatalkan pengguna")
+
+        body = {"model": self.model, "prompt": prompt, "format": schema, "stream": True, "think": False,
                 "options": {"temperature": 0.3, "num_ctx": 8192}}
+        deadline = (time.monotonic() + self._timeout) if self._timeout is not None else None
+        aborted = threading.Event()
+        timed_out = threading.Event()
+        stop_watch = threading.Event()
+        resp_ref: list[httpx.Response | None] = [None]
+        parts: list[str] = []
+
+        def _close_active() -> None:
+            r_cur = resp_ref[0]
+            if r_cur is not None:
+                try:
+                    r_cur.close()
+                except Exception:
+                    pass
+            try:
+                self._http.close()
+            except Exception:
+                pass
+
+        watch_thread: threading.Thread | None = None
+        if abort_fn is not None:
+            def _watch() -> None:
+                while not stop_watch.wait(0.4):
+                    if abort_fn():
+                        aborted.set()
+                        _close_active()
+                        return
+                    if deadline is not None and time.monotonic() > deadline:
+                        timed_out.set()
+                        _close_active()
+                        return
+
+            watch_thread = threading.Thread(target=_watch, daemon=True)
+            watch_thread.start()
+
         try:
-            r = self._http.post("/api/generate", json=body)
+            with self._http.stream("POST", "/api/generate", json=body) as r:
+                resp_ref[0] = r
+                if aborted.is_set() or (abort_fn is not None and abort_fn()):
+                    aborted.set()
+                    raise JobCancelled("Dibatalkan pengguna")
+                if r.status_code == 404:
+                    raise LLMUnavailable(f"Model {self.model} belum diunduh (jalankan: ollama pull {self.model}).")
+                if r.status_code >= 500:
+                    r.read()
+                    raise LLMUnavailable(f"Ollama error {r.status_code}: {r.text[:200]}")
+                r.raise_for_status()
+
+                for line in r.iter_lines():
+                    if aborted.is_set() or (abort_fn is not None and abort_fn()):
+                        aborted.set()
+                        break
+                    if timed_out.is_set() or (deadline is not None and time.monotonic() > deadline):
+                        timed_out.set()
+                        break
+                    if not line.strip():
+                        continue
+                    try:
+                        chunk = json.loads(line)
+                    except ValueError:
+                        return ""  # treated by callers as an invalid reply and retried
+                    if isinstance(chunk, dict):
+                        part = chunk.get("response", "")
+                        if isinstance(part, str):
+                            parts.append(part)
+                        if chunk.get("done"):
+                            break
+        except JobCancelled:
+            raise
         except httpx.TimeoutException as e:
+            if aborted.is_set():
+                raise JobCancelled("Dibatalkan pengguna") from e
             raise LLMTimeout(f"Ollama melewati batas waktu respons: {e}") from e
         except httpx.TransportError as e:
+            if aborted.is_set():
+                raise JobCancelled("Dibatalkan pengguna") from e
+            if timed_out.is_set():
+                raise LLMTimeout(f"Ollama melewati batas waktu respons: {e}") from e
             raise LLMUnavailable(f"Ollama tidak bisa dihubungi: {e}") from e
-        if r.status_code == 404:
-            raise LLMUnavailable(f"Model {self.model} belum diunduh (jalankan: ollama pull {self.model}).")
-        if r.status_code >= 500:
-            raise LLMUnavailable(f"Ollama error {r.status_code}: {r.text[:200]}")
-        r.raise_for_status()
-        try:
-            return r.json().get("response", "")
-        except ValueError:
-            return ""  # treated by callers as an invalid reply and retried
+        except httpx.StreamClosed as e:
+            if aborted.is_set():
+                raise JobCancelled("Dibatalkan pengguna") from e
+            if timed_out.is_set():
+                raise LLMTimeout("Ollama melewati batas waktu respons.") from e
+            raise LLMUnavailable(f"Aliran respons Ollama terputus: {e}") from e
+        finally:
+            stop_watch.set()
+            if watch_thread is not None:
+                watch_thread.join(timeout=1.0)
+            if self._http.is_closed:
+                self._http = httpx.Client(
+                    base_url=self._url,
+                    timeout=self._timeout,
+                    transport=self._transport,
+                )
+
+        if aborted.is_set():
+            raise JobCancelled("Dibatalkan pengguna")
+        if timed_out.is_set():
+            raise LLMTimeout("Ollama melewati batas waktu respons.")
+        return "".join(parts)
 
 
 class OpenAICompatClient:
@@ -114,10 +215,11 @@ class OpenAICompatClient:
 class TaskLLMRouter:
     """Ordered fallback router across configured LLM clients."""
 
-    def __init__(self, clients: Sequence[LLMClient]):
+    def __init__(self, clients: Sequence[LLMClient], *, should_abort: Callable[[], bool] | None = None):
         if not clients:
             raise ValueError("TaskLLMRouter requires at least one client.")
         self.clients = list(clients)
+        self._should_abort = should_abort
         self.last_model: str | None = None
 
     @property
@@ -138,6 +240,8 @@ class TaskLLMRouter:
     def complete_json(self, prompt: str, schema: dict) -> str:
         last_err: LLMUnavailable | None = None
         for client in self.clients:
+            if self._should_abort is not None and self._should_abort():
+                raise JobCancelled("Dibatalkan pengguna")
             label = str(
                 getattr(client, "model_label", None)
                 or getattr(client, "provider_id", None)

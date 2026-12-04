@@ -161,6 +161,31 @@ def test_task_llm_router_fallback_chain_and_last_model(caplog):
     assert "paid-secret-2" not in caplog.text
 
 
+def test_task_llm_router_checks_should_abort_before_each_client():
+    from app.worker.cancel import JobCancelled
+
+    calls = []
+
+    class DummyClient:
+        model_label = "dummy:1"
+
+        def complete_json(self, prompt: str, schema: dict) -> str:
+            calls.append("dummy")
+            raise LLMUnavailable("down")
+
+    abort_checks = {"n": 0}
+
+    def should_abort() -> bool:
+        abort_checks["n"] += 1
+        return abort_checks["n"] >= 2
+
+    router = TaskLLMRouter([DummyClient(), DummyClient()], should_abort=should_abort)
+    with pytest.raises(JobCancelled):
+        router.complete_json("hi", {})
+    assert calls == ["dummy"]
+    assert abort_checks["n"] == 2
+
+
 def test_task_llm_router_respects_groq_max_batch_sentences():
     groq = OpenAICompatClient(
         provider_id="groq",
