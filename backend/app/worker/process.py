@@ -8,6 +8,7 @@ A run resumes after `Project.last_completed_stage` and yields between stages whe
 """
 import inspect
 import logging
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -163,8 +164,10 @@ def _build_task_llm(
     moment_source: str,
     settings: Settings,
     engine: Engine | None = None,
+    should_abort: Callable[[], bool] | None = None,
 ) -> LLMClient:
-    ollama = OllamaClient(settings.ollama_url, settings.ollama_model)
+    extra = _accepted_kwargs(OllamaClient, should_abort=should_abort) if should_abort is not None else {}
+    ollama = OllamaClient(settings.ollama_url, settings.ollama_model, **extra)
     if moment_source != "api":
         return ollama
     from app.services.ai_providers import build_task_router
@@ -172,7 +175,8 @@ def _build_task_llm(
 
     with session_scope(engine or get_engine(settings)) as s:
         routing = get_ai_routing(s)
-    return build_task_router(task, settings, routing, ollama_client=ollama)
+    router_extra = _accepted_kwargs(build_task_router, should_abort=should_abort) if should_abort is not None else {}
+    return build_task_router(task, settings, routing, ollama_client=ollama, **router_extra)
 
 
 def default_translate(
@@ -299,15 +303,24 @@ class _Run:
         self._meta: VideoMeta | None = None
         self._transcript: Transcript | None = None
         self._last_cancel_check: float | None = None
+        self._cancel_lock = threading.Lock()
 
     def check_cancel(self, force: bool = False) -> None:
         """Poll `Job.cancel_requested_at` at most every 0.5s (or immediately when `force=True`)."""
-        now_ts = time.monotonic()
-        if not force and self._last_cancel_check is not None and (now_ts - self._last_cancel_check) < 0.5:
-            return
-        self._last_cancel_check = now_ts
-        if queue.is_cancel_requested(self.session, self.job_id):
-            raise JobCancelled("Dibatalkan pengguna")
+        with self._cancel_lock:
+            now_ts = time.monotonic()
+            if not force and self._last_cancel_check is not None and (now_ts - self._last_cancel_check) < 0.5:
+                return
+            self._last_cancel_check = now_ts
+            if queue.is_cancel_requested(self.session, self.job_id):
+                raise JobCancelled("Dibatalkan pengguna")
+
+    def _should_abort(self) -> bool:
+        try:
+            self.check_cancel()
+            return False
+        except JobCancelled:
+            return True
 
     @property
     def tdir(self) -> Path:
@@ -535,7 +548,13 @@ class _Run:
         used_llm: LLMClient | None = None
         try:
             if self.deps.translate is default_translate:
-                used_llm = _build_task_llm("translate", self.project.moment_source, self.settings, engine=self.engine)
+                used_llm = _build_task_llm(
+                    "translate",
+                    self.project.moment_source,
+                    self.settings,
+                    engine=self.engine,
+                    should_abort=self._should_abort,
+                )
                 translated, failed = translate_sentences(
                     missing,
                     source,
@@ -598,9 +617,13 @@ class _Run:
         )
         progress_cb = self._progress_reporter("moments", throttle_sec=0.0, min_delta=0.0)
         if self.deps.analyze is default_analyze:
-            moments_llm = _build_task_llm("moments", p.moment_source, self.settings, engine=self.engine)
+            moments_llm = _build_task_llm(
+                "moments", p.moment_source, self.settings, engine=self.engine, should_abort=self._should_abort
+            )
             materials_llm = (
-                _build_task_llm("materials", p.moment_source, self.settings, engine=self.engine)
+                _build_task_llm(
+                    "materials", p.moment_source, self.settings, engine=self.engine, should_abort=self._should_abort
+                )
                 if p.moment_source == "api"
                 else moments_llm
             )
@@ -681,6 +704,16 @@ class _Run:
         return "done"
 
 
+def _drop_if_deleted(session: Session, settings: Settings, project_id: str) -> bool:
+    """The project was deleted while this job ran (P-21): remove the folder a stage may have recreated, stop."""
+    if session.get(Project, project_id, populate_existing=True) is not None:
+        return False
+    import shutil
+
+    shutil.rmtree(Path(settings.data_dir) / "projects" / project_id, ignore_errors=True)
+    return True
+
+
 def run_process_job(engine: Engine, job_id: str, deps: ProcessDeps) -> Outcome:
     """Run the remaining stages of a claimed process job.
 
@@ -703,6 +736,8 @@ def run_process_job(engine: Engine, job_id: str, deps: ProcessDeps) -> Outcome:
         except JobCancelled:
             log.info("process job %s cancelled", job_id)
             session.rollback()
+            if _drop_if_deleted(session, deps.settings, project_id):
+                return "done"
             queue.mark_cancelled(session, job_id)
             project = session.get(Project, project_id, populate_existing=True)
             if project is not None:
@@ -714,6 +749,8 @@ def run_process_job(engine: Engine, job_id: str, deps: ProcessDeps) -> Outcome:
         except Exception as e:
             log.exception("process job %s failed", job_id)
             session.rollback()
+            if _drop_if_deleted(session, deps.settings, project_id):
+                return "done"
             queue.fail_job(session, job_id, to_app_error(e))
             project = session.get(Project, project_id, populate_existing=True)
             if project is not None and session.get(Job, job_id, populate_existing=True).status == "failed":

@@ -515,9 +515,21 @@ def _ready(session: Session, clip: Clip) -> None:
     _set_status(session, clip, "ready")
 
 
+def _ensure_sources(session: Session, clip: Clip) -> None:
+    """Rendering needs every source video: refuse when one of the clip's projects is archived (P-21)."""
+    from app.services.storage import ensure_source_available
+
+    ids = {clip.project_id, *(p.get("project_id") for p in clip.pieces or [])} - {None}
+    for pid in sorted(ids):
+        project = session.get(Project, pid)
+        if project is not None:
+            ensure_source_available(project)
+
+
 def _approve(session: Session, clip: Clip) -> None:
     if clip.status not in APPROVABLE:
         raise err("INVALID_STATE", f"Klip berstatus '{clip.status}' tidak bisa disetujui.")
+    _ensure_sources(session, clip)
     _set_status(session, clip, "approved")
     queue.enqueue(session, "render", clip.project_id, clip.id)
 
@@ -543,6 +555,7 @@ def _restore(session: Session, clip: Clip) -> None:
 def _render(session: Session, clip: Clip) -> None:
     if clip.status not in RENDERABLE:
         raise err("INVALID_STATE", f"Klip berstatus '{clip.status}' tidak bisa dirender; setujui klip dulu.")
+    _ensure_sources(session, clip)
     queue.enqueue(session, "render", clip.project_id, clip.id)
 
 

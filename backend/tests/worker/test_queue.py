@@ -438,3 +438,27 @@ def test_recover_stale_cancels_jobs_with_cancel_request(engine, session, project
         assert check_s.get(Project, p1).status == "cancelled"
         assert check_s.get(Project, p2).status == "processing"
     assert _fresh(engine, normal_job.id).status == "queued"
+
+
+def test_cancel_if_queued_returns_true_only_when_queued(engine, session, project_ids, clock):
+    p1, p2 = project_ids
+    j_queued = queue.enqueue(session, "process", p1)
+    j_running = queue.enqueue(session, "process", p2)
+    queue.claim_next(session)
+    # claim_next claimed j_queued (oldest), so let's check which is running
+    j_q_fresh = _fresh(engine, j_queued.id)
+    j_r_fresh = _fresh(engine, j_running.id)
+    running_id = j_q_fresh.id if j_q_fresh.status == "running" else j_r_fresh.id
+    queued_id = j_r_fresh.id if running_id == j_q_fresh.id else j_q_fresh.id
+
+    clock.advance(5)
+    assert queue.cancel_if_queued(session, queued_id) is True
+    q_row = _fresh(engine, queued_id)
+    assert q_row.status == "cancelled"
+    assert q_row.finished_at == clock()
+    assert q_row.progress_detail is None
+
+    assert queue.cancel_if_queued(session, queued_id) is False
+    assert queue.cancel_if_queued(session, running_id) is False
+    assert _fresh(engine, running_id).status == "running"
+    assert _fresh(engine, running_id).finished_at is None

@@ -740,3 +740,27 @@ def test_retry_resumes_cancelled_project_from_last_stage(engine, settings):
     assert "Hanya project yang gagal atau dibatalkan yang bisa dilanjutkan (status: 'ready')" in exc.value.message
 
 
+def test_cancel_project_falls_back_to_request_cancel_when_worker_claims_mid_flight(engine, settings, monkeypatch):
+    from app.worker import queue
+
+    p = projects.create_project(engine, url="https://youtu.be/dQw4w9WgXcQ", settings=settings)
+    real_cancel_if_queued = queue.cancel_if_queued
+
+    def claim_then_cancel(s: Session, job_id: str) -> bool:
+        with Session(engine) as worker_s:
+            claimed = queue.claim_next(worker_s)
+            assert claimed is not None and claimed.id == job_id
+        return real_cancel_if_queued(s, job_id)
+
+    monkeypatch.setattr(queue, "cancel_if_queued", claim_then_cancel)
+
+    updated, state = projects.cancel_project(engine, p.id)
+    assert state == "cancelling"
+    assert updated.status != "cancelled"
+    with Session(engine) as s:
+        job = s.exec(select(Job).where(Job.project_id == p.id)).one()
+        assert job.status == "running"
+        assert job.cancel_requested_at is not None
+        assert job.finished_at is None
+
+

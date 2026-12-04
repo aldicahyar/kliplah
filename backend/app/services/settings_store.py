@@ -221,3 +221,51 @@ def put_platform_duration_limits(session: Session, payload: dict[str, Any]) -> d
     session.add(row)
     session.commit()
     return get_platform_duration_limits(session)
+
+
+STORAGE_LIMITS_KEY = "storage_limits"
+STORAGE_LIMIT_FIELDS = ("data_max_gb", "disk_min_free_gb", "archive_after_days")
+STORAGE_LIMIT_LABELS = {
+    "data_max_gb": "Batas data Kliplah (GB)",
+    "disk_min_free_gb": "Batas sisa disk (GB)",
+    "archive_after_days": "Saran arsip (hari)",
+}
+
+
+def default_storage_limits() -> dict[str, int]:
+    return {"data_max_gb": 20, "disk_min_free_gb": 20, "archive_after_days": 14}
+
+
+def _valid_limit(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 10000
+
+
+def get_storage_limits(session: Session) -> dict[str, int]:
+    """Storage reminder limits (P-21); invalid saved values fall back to the defaults."""
+    out = default_storage_limits()
+    row = session.get(AppSetting, STORAGE_LIMITS_KEY, populate_existing=True)
+    saved = row.value.get("value") if row is not None and isinstance(row.value, dict) else None
+    if isinstance(saved, dict):
+        for key in STORAGE_LIMIT_FIELDS:
+            if _valid_limit(saved.get(key)):
+                out[key] = saved[key]
+    return out
+
+
+def set_storage_limits(session: Session, payload: dict[str, Any]) -> dict[str, int]:
+    """Validate (whole numbers 1-10000) and persist a partial update of the storage limits."""
+    if not isinstance(payload, dict):
+        raise AppError("VALIDATION", "Batas penyimpanan harus berupa objek.", status=422)
+    unknown = sorted(set(payload) - set(STORAGE_LIMIT_FIELDS))
+    if unknown:
+        raise AppError("VALIDATION", f"Batas penyimpanan tidak dikenal: {', '.join(unknown)}.", status=422)
+    for key, value in payload.items():
+        if not _valid_limit(value):
+            raise AppError("VALIDATION", f"{STORAGE_LIMIT_LABELS[key]} harus bilangan bulat 1 sampai 10000.",
+                           status=422)
+    merged = {**get_storage_limits(session), **payload}
+    row = session.get(AppSetting, STORAGE_LIMITS_KEY) or AppSetting(key=STORAGE_LIMITS_KEY)
+    row.value = {"value": merged}
+    session.add(row)
+    session.commit()
+    return get_storage_limits(session)

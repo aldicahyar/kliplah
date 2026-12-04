@@ -209,6 +209,10 @@ def probe(engine: Engine, url: str, *, ranges: list | None = None, source_langua
     est_bytes = meta.estimated_bytes
     if est_bytes is not None and norm and meta.duration > 0:
         est_bytes = int(round(est_bytes * (effective_dur / meta.duration)))
+    from app.services.storage import disk_space_warning
+
+    if (disk_warning := disk_space_warning(engine, settings, est_bytes)) is not None:
+        warnings.append(disk_warning)
     return {
         "title": meta.title,
         "channel": meta.channel,
@@ -492,8 +496,7 @@ def cancel_project(engine: Engine, project_id: str) -> tuple[Project, Literal["c
         ).first()
         if job is None:
             raise err("INVALID_STATE", "Hanya project yang antre atau sedang diproses yang bisa dibatalkan.")
-        if job.status == "queued":
-            queue.mark_cancelled(s, job.id)
+        if job.status == "queued" and queue.cancel_if_queued(s, job.id):
             project.status = "cancelled"
             project.updated_at = utcnow()
             s.add(project)
@@ -593,10 +596,12 @@ def reanalyze_moments(
     """Rewind completed Momen+Siapkan back to `signals` and enqueue a fresh process job."""
     settings = settings or get_settings()
     from app.core.fs import project_dir
+    from app.services.storage import ensure_source_available
     from app.worker.process import transcript_dir
 
     with session_scope(engine) as s:
         project = fetch(s, Project, project_id, "Project")
+        ensure_source_available(project)
         active_job = s.exec(
             select(Job).where(
                 Job.project_id == project_id,

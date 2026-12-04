@@ -5,6 +5,7 @@ Claims one job at a time (render before process) and never dies on a job error.
 import logging
 import time
 from collections.abc import Callable
+from pathlib import Path
 
 from sqlalchemy import Engine
 from sqlmodel import Session, select
@@ -17,6 +18,7 @@ from app.services import settings_store
 from app.worker import queue
 from app.worker.process import ProcessDeps, run_process_job, to_app_error
 from app.worker.render_job import RENDERABLE, run_render_job
+from app.worker.restore import RestoreDeps, run_restore_job, settle_stuck_restores
 
 log = logging.getLogger("kliplah.worker")
 
@@ -34,6 +36,9 @@ def _dispatch(engine: Engine, settings: Settings, job_id: str, job_type: str,
     elif job_type == "render":
         run_render_job(engine, job_id, settings=settings)
         log.info("job %s (render) selesai", job_id)
+    elif job_type == "restore":
+        run_restore_job(engine, job_id, RestoreDeps(settings=settings))
+        log.info("job %s (restore) selesai", job_id)
     else:
         raise AppError("UNKNOWN", f"Jenis job '{job_type}' tidak dikenal.")
 
@@ -45,7 +50,7 @@ def run_next(engine: Engine, settings: Settings, process_deps: ProcessDeps | Non
         job = queue.claim_next(s, project_id, allow_render=not settings_store.is_render_paused(s))
         if job is None:
             return False
-        job_id, job_type, attempt = job.id, job.type, job.attempts
+        job_id, job_type, attempt, job_project = job.id, job.type, job.attempts, job.project_id
     log.info("job %s (%s) mulai, percobaan ke-%d", job_id, job_type, attempt)
     try:
         _dispatch(engine, settings, job_id, job_type, process_deps)
@@ -54,17 +59,22 @@ def run_next(engine: Engine, settings: Settings, process_deps: ProcessDeps | Non
         try:
             with Session(engine) as s:
                 queue.fail_job(s, job_id, to_app_error(e))
+                if job_type == "restore" and job_project is not None:  # final failure: back to archived
+                    settle_stuck_restores(s, settings.data_dir, job_project)
         except Exception:
             log.exception("job %s tidak bisa ditandai gagal", job_id)
     return True
 
 
-def recover_startup(session: Session) -> tuple[int, int]:
+def recover_startup(session: Session, data_dir: Path | str | None = None) -> tuple[int, int]:
     """Return jobs left `running` to `queued` and clips left `rendering` to their prior status: (jobs, clips).
+
+    `restoring` projects left without an active restore job go back to `archived` (files in `data_dir`).
 
     Only safe when no worker is running: it cannot tell a crashed job from one another process is working on.
     """
     recovered = queue.recover_stale(session)
+    settle_stuck_restores(session, data_dir if data_dir is not None else get_settings().data_dir)
     stuck_clips = session.exec(select(Clip).where(Clip.status == "rendering")).all()
     now_ts = utcnow()
     for clip in stuck_clips:
@@ -94,7 +104,7 @@ def worker_main(settings: Settings, *, once: bool = False, sleep: Callable[[floa
     if recover:
         # only one worker exists, so a job `running` / clip `rendering` at start-up was left by a crash or Ctrl+C
         with Session(engine) as s:
-            recovered, stuck = recover_startup(s)
+            recovered, stuck = recover_startup(s, settings.data_dir)
         if recovered or stuck:
             log.info("%d job dan %d klip tertinggal dikembalikan ke antrean", recovered, stuck)
     while True:

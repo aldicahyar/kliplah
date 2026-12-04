@@ -93,6 +93,7 @@ class ProjectOut(BaseModel):
     whisper_model: str
     keep_source: bool
     source_deleted_at: datetime | None
+    archive_note: dict[str, Any] | None = None
     last_activity_at: datetime
     first_opened_at: datetime | None
     created_at: datetime
@@ -461,3 +462,115 @@ class PlatformLimitsIn(BaseModel):
     tiktok: PlatformLimitEntryIn | None = None
     reels: PlatformLimitEntryIn | None = None
     shorts: PlatformLimitEntryIn | None = None
+
+
+# ---------- storage (P-21) ----------
+
+class StorageUsageOut(BaseModel):
+    source: int
+    proxy: int
+    audio: int
+    clips: int
+    other: int
+    total: int
+
+
+class StorageClipScoreOut(BaseModel):
+    status: str
+    score: int
+
+
+class StorageProjectOut(BaseModel):
+    id: str
+    title: str
+    status: str
+    source_type: str
+    youtube_url: str | None
+    original_filename: str | None
+    usage: StorageUsageOut
+    last_used_at: datetime
+    clip_counts: dict[str, int]
+    clip_scores: list[StorageClipScoreOut]
+    unrendered_count: int
+    archive_note: dict[str, Any] | None
+
+
+class StorageOrphanOut(BaseModel):
+    path_name: str
+    kind: Literal["projects", "uploads"]
+    bytes: int
+    modified_at: datetime
+
+
+class StorageModelsOut(BaseModel):
+    ollama: int | None
+    whisper: int | None
+    face: int | None
+
+
+class StorageLimitsOut(BaseModel):
+    data_max_gb: int
+    disk_min_free_gb: int
+    archive_after_days: int
+
+
+class StorageLimitsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    data_max_gb: StrictInt | None = None
+    disk_min_free_gb: StrictInt | None = None
+    archive_after_days: StrictInt | None = None
+
+
+class StorageReportOut(BaseModel):
+    data_total_bytes: int
+    models: StorageModelsOut
+    disk_free_bytes: int
+    disk_total_bytes: int
+    projects: list[StorageProjectOut]
+    orphans: list[StorageOrphanOut]
+    limits: StorageLimitsOut
+    warnings: list[str]
+    archive_suggestions: list[str]
+
+
+class StorageSummaryOut(BaseModel):
+    data_total_bytes: int
+    disk_free_bytes: int
+    warnings: list[str]
+
+
+class CleanupOrphansIn(BaseModel):
+    names: list[str]
+
+
+class CleanupFailureOut(BaseModel):
+    name: str
+    reason: str
+
+
+class CleanupOut(BaseModel):
+    removed: list[str]
+    failed: list[CleanupFailureOut]
+    freed_bytes: int
+
+
+class ArchiveOut(BaseModel):
+    project: ProjectOut
+    freed_bytes: int
+    failed: list[str]
+
+
+class RestoreEstimateOut(BaseModel):
+    estimated_download_bytes: int | None
+    disk_warning: str | None
+
+
+class RestoreOut(BaseModel):
+    project: ProjectOut
+    job: JobOut
+
+
+class RestoreCancelOut(BaseModel):
+    project: ProjectOut
+    state: Literal["cancelled", "cancelling"]

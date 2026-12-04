@@ -13,6 +13,10 @@ from sqlalchemy import Engine
 from app.api.deps import dump, file_or_404, get_engine_dep, get_settings_dep
 from app.api.schemas import (
     ERROR_RESPONSES,
+    ArchiveOut,
+    RestoreCancelOut,
+    RestoreEstimateOut,
+    RestoreOut,
     ClipBoundsPatchIn,
     ClipOut,
     FacecamDetectOut,
@@ -33,7 +37,7 @@ from app.api.schemas import (
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.fs import read_json
-from app.services import clips, moments, projects, translation
+from app.services import clips, moments, projects, storage, translation
 from app.worker.process import transcript_dir
 
 router = APIRouter(prefix="/projects", tags=["projects"], responses=ERROR_RESPONSES)
@@ -206,6 +210,8 @@ def update_clip_bounds(
     body: ClipBoundsPatchIn,
     engine: Engine = Depends(get_engine_dep),
 ) -> dict:
+    project, _ = projects.get_project(engine, project_id)
+    storage.ensure_source_available(project)
     return dump(projects.update_clip_bounds(engine, project_id, body.min_clip_sec, body.max_clip_sec))
 
 
@@ -221,6 +227,35 @@ def reanalyze_moments(
         "job": dump(result["job"]),
         "replaceable_clip_count": result["replaceable_clip_count"],
     }
+
+
+@router.post("/{project_id}/archive", response_model=ArchiveOut)
+def archive_project(project_id: str, engine: Engine = Depends(get_engine_dep),
+                    settings: Settings = Depends(get_settings_dep)) -> dict:
+    """Free space: delete the source, proxy and audio files; rendered clips and transcripts stay."""
+    result = storage.archive_project(engine, settings, project_id)
+    return {"project": dump(result["project"]), "freed_bytes": result["freed_bytes"], "failed": result["failed"]}
+
+
+@router.get("/{project_id}/restore-estimate", response_model=RestoreEstimateOut)
+def restore_estimate(project_id: str, engine: Engine = Depends(get_engine_dep),
+                     settings: Settings = Depends(get_settings_dep)) -> dict:
+    """Probe YouTube again: download size of the video to restore, plus a low-disk warning."""
+    return storage.restore_estimate(engine, settings, project_id)
+
+
+@router.post("/{project_id}/restore", status_code=202, response_model=RestoreOut)
+def restore_project(project_id: str, engine: Engine = Depends(get_engine_dep)) -> dict:
+    """Queue a re-download of an archived YouTube video (download, audio, proxy only)."""
+    result = storage.request_restore(engine, project_id)
+    return {"project": dump(result["project"]), "job": dump(result["job"])}
+
+
+@router.post("/{project_id}/restore/cancel", response_model=RestoreCancelOut)
+def cancel_restore(project_id: str, engine: Engine = Depends(get_engine_dep),
+                   settings: Settings = Depends(get_settings_dep)) -> dict:
+    project, state = storage.cancel_restore(engine, project_id, settings)
+    return {"project": dump(project), "state": state}
 
 
 @router.post("/{project_id}/retry", response_model=ProjectCreatedOut)
@@ -292,7 +327,8 @@ async def translation_import(project_id: str, request: Request, part: int = Quer
 @router.get("/{project_id}/proxy")
 def proxy(project_id: str, range_idx: int = Query(0, alias="range", ge=0),
           engine: Engine = Depends(get_engine_dep), settings: Settings = Depends(get_settings_dep)):
-    projects.get_project(engine, project_id)  # NOT_FOUND for an unknown project
+    project, _ = projects.get_project(engine, project_id)  # NOT_FOUND for an unknown project
+    storage.ensure_source_available(project)
     d = Path(settings.data_dir) / "projects" / project_id
     meta_raw = read_json(d / "meta.json")
     if meta_raw and meta_raw.get("ranges"):
@@ -332,6 +368,7 @@ def detect_facecam_route(
     from app.pipeline import facecam as fc_pipeline
 
     project, _ = projects.get_project(engine, project_id)
+    storage.ensure_source_available(project)
     pdir = Path(settings.data_dir) / "projects" / project_id
     video = pdir / "source.mp4"
     start, end = 0.0, min(30.0, project.duration_sec or 30.0)
@@ -358,7 +395,8 @@ def rerender_all_route(project_id: str, engine: Engine = Depends(get_engine_dep)
     from app.db.tables import Clip
     from app.worker import queue
 
-    projects.get_project(engine, project_id)
+    project, _ = projects.get_project(engine, project_id)
+    storage.ensure_source_available(project)
     queued: list[str] = []
     with session_scope(engine) as s:
         rows = list(

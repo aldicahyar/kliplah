@@ -66,12 +66,13 @@ class Project(SQLModel, table=True):
     style_template_id: str | None = None
     facecam_box: dict | None = Field(default=None, sa_column=_json())
     signals_available: dict = Field(default_factory=dict, sa_column=_json(nullable=False))
-    status: str = Field(default="queued", index=True)  # queued|processing|awaiting_moments|ready|failed|cancelled
+    status: str = Field(default="queued", index=True)  # queued|processing|awaiting_moments|ready|failed|cancelled|archived|restoring
     last_completed_stage: str | None = None
     stage_timings: dict | None = Field(default=None, sa_column=_json())
     whisper_model: str = "small"
     keep_source: bool = False
     source_deleted_at: datetime | None = _ts_opt()
+    archive_note: dict | None = Field(default=None, sa_column=_json())  # P-21b: what archiving removed
     last_activity_at: datetime = _ts()
     first_opened_at: datetime | None = _ts_opt()
     created_at: datetime = _ts()

@@ -12,6 +12,8 @@ from app.api.schemas import (
     ERROR_RESPONSES,
     AiProvidersOut,
     AiRoutingIn,
+    CleanupOrphansIn,
+    CleanupOut,
     EmojiListOut,
     FontsOut,
     HealthOut,
@@ -21,6 +23,10 @@ from app.api.schemas import (
     ProfileItemOut,
     RenderQueueStatusOut,
     SettingsOut,
+    StorageLimitsIn,
+    StorageLimitsOut,
+    StorageReportOut,
+    StorageSummaryOut,
     StyleSchemaOut,
 )
 from app.core.config import BACKEND_DIR, REPO_DIR, Settings
@@ -28,7 +34,7 @@ from app.core.errors import AppError
 from app.db.engine import session_scope
 from app.domain.languages import LOW_CONFIDENCE_PROB, load_languages
 from app.domain.profiles import load_profiles
-from app.services import ai_providers
+from app.services import ai_providers, storage
 from app.services.render_queue import render_queue_status
 from app.services.settings_store import (
     get_ai_routing,
@@ -38,6 +44,7 @@ from app.services.settings_store import (
     put_app_settings,
     put_platform_duration_limits,
     set_render_paused,
+    set_storage_limits,
 )
 from scripts import check_setup
 
@@ -217,3 +224,30 @@ def emoji_file(file: str):
     if file not in {e["file"] for e in items}:
         raise AppError("NOT_FOUND", f"File emoji '{file}' tidak ditemukan di katalog.", status=404)
     return file_or_404(BACKEND_DIR / "assets" / "emoji" / file, "emoji", media_type="image/png")
+
+
+# ---------- storage (P-21) ----------
+
+@router.get("/storage", response_model=StorageReportOut)
+def get_storage(engine: Engine = Depends(get_engine_dep), settings: Settings = Depends(get_settings_dep)) -> dict:
+    return storage.storage_report(engine, settings)
+
+
+@router.get("/storage/summary", response_model=StorageSummaryOut)
+def get_storage_summary(engine: Engine = Depends(get_engine_dep),
+                        settings: Settings = Depends(get_settings_dep)) -> dict:
+    return storage.storage_summary(engine, settings)
+
+
+@router.post("/storage/cleanup-orphans", response_model=CleanupOut)
+def cleanup_orphans(body: CleanupOrphansIn, engine: Engine = Depends(get_engine_dep),
+                    settings: Settings = Depends(get_settings_dep)) -> dict:
+    return storage.cleanup_orphans(engine, settings, body.names)
+
+
+@router.put("/storage/limits", response_model=StorageLimitsOut)
+def put_storage_limits(body: StorageLimitsIn, engine: Engine = Depends(get_engine_dep)) -> dict:
+    with session_scope(engine) as s:
+        limits = set_storage_limits(s, body.model_dump(exclude_none=True))
+    storage.invalidate_cache()
+    return limits

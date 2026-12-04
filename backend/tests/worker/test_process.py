@@ -877,3 +877,54 @@ def test_cancel_during_range_download_leaves_no_complete_looking_file(settings, 
     assert not (pdir / "source_r0.mp4").exists()
 
 
+def test_moments_stage_forwards_should_abort_to_ollama_client(engine, settings, monkeypatch):
+    import httpx
+    import json
+    import time
+
+    pid, jid = _setup(engine, moment_source="ollama", last_completed_stage="signals", whisper_model="small")
+    d = settings.data_dir / "projects" / pid
+    (d / "transcripts" / "small").mkdir(parents=True)
+    rec = Recorder(settings)
+    (d / "transcripts" / "small" / "transcript.json").write_text(rec.transcript.model_dump_json(), encoding="utf-8")
+    (d / "meta.json").write_text(
+        VideoMeta(source_type="youtube", project_id=pid, title="Judul", duration=120.0).model_dump_json(),
+        encoding="utf-8",
+    )
+    (d / "signals.json").write_text(Signals().model_dump_json(), encoding="utf-8")
+
+    seen = {}
+
+    def fake_ollama_ctor(url, model, *, should_abort=None):
+        seen["should_abort"] = should_abort
+
+        class AbortableStream(httpx.SyncByteStream):
+            def __iter__(self):
+                yield json.dumps({"response": '{"candidates":', "done": False}).encode("utf-8") + b"\n"
+                with Session(engine) as s:
+                    queue.request_cancel(s, jid)
+                time.sleep(0.55)  # allow _Run.check_cancel 0.5s throttle to elapse
+                yield json.dumps({"response": " []}", "done": True}).encode("utf-8") + b"\n"
+
+        return process.OllamaClient.__new__(process.OllamaClient) if False else _make_client(url, model, should_abort, AbortableStream)
+
+    def _make_client(url, model, should_abort, stream_cls):
+        from app.providers.llm import OllamaClient as RealOllamaClient
+
+        return RealOllamaClient(
+            url,
+            model,
+            transport=httpx.MockTransport(lambda r: httpx.Response(200, stream=stream_cls())),
+            should_abort=should_abort,
+        )
+
+    monkeypatch.setattr(process, "OllamaClient", fake_ollama_ctor)
+
+    deps = ProcessDeps(settings=settings)
+    assert run_process_job(engine, jid, deps) == "done"
+    assert seen["should_abort"] is not None
+    p, j = _rows(engine, pid, jid)
+    assert p.status == "cancelled"
+    assert j.status == "cancelled"
+
+

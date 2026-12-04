@@ -105,14 +105,16 @@ def recover_stale(session: Session) -> int:
     """Return `running` jobs left by a dead worker to `queued`, keeping stage and resume_cursor.
 
     Jobs that already had `cancel_requested_at` set are finalized as `cancelled` (along with their
-    projects) instead of being re-queued. A crash is not an error, so the attempt consumed by the
+    projects, except a `restore` job's project, which `restore.settle_stuck_restores` returns to
+    `archived`) instead of being re-queued. A crash is not an error, so the attempt consumed by the
     interrupted claim for re-queued jobs is given back (floor 0).
     """
     current = now()
     cancelled_project_ids = [
         pid
         for pid in session.exec(
-            select(Job.project_id).where(Job.status == "running", Job.cancel_requested_at.is_not(None))
+            select(Job.project_id).where(Job.status == "running", Job.cancel_requested_at.is_not(None),
+                                         Job.type != "restore")
         ).all()
         if pid is not None
     ]
@@ -235,3 +237,15 @@ def mark_cancelled(session: Session, job_id: str) -> None:
     job.progress_detail = None
     session.add(job)
     session.commit()
+
+
+def cancel_if_queued(session: Session, job_id: str) -> bool:
+    """Atomically cancel a job only if it is still `queued`; returns True when cancelled."""
+    res = session.exec(
+        update(Job)
+        .where(Job.id == job_id, Job.status == "queued")
+        .values(status="cancelled", finished_at=now(), progress_detail=None)
+        .execution_options(synchronize_session=False)
+    )
+    session.commit()
+    return res.rowcount == 1
