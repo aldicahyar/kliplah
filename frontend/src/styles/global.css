@@ -2770,3 +2770,198 @@ textarea:focus-visible {
     animation: none;
   }
 }
+
+/* Penyimpanan (P-21): ringkasan, tabel per project, folder sisa, batas pengingat */
+.storage-summary {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.storage-warning {
+  margin: 0;
+  padding-left: 10px;
+  border-left: 4px solid var(--accent);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.storage-message {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+
+.storage-table-wrap {
+  overflow-x: auto;
+}
+
+.storage-table td,
+.storage-table th {
+  white-space: nowrap;
+}
+
+/* The expanded archive detail wraps inside the table width instead of widening it. */
+.storage-table .storage-detail-row td {
+  white-space: normal;
+}
+
+.storage-table td:first-child {
+  white-space: normal;
+  min-width: 180px;
+}
+
+.storage-subhead {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.storage-orphans,
+.storage-limits {
+  border-top: 1px solid var(--rule-strong);
+  padding-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.storage-orphan-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.storage-orphan-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 90px 120px;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--rule);
+  font-size: 14px;
+}
+
+.storage-orphan-name {
+  overflow-wrap: anywhere;
+}
+
+.storage-limits-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px 22px;
+}
+
+.storage-limit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.storage-alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 8px 0 8px 10px;
+  border-left: 4px solid var(--accent);
+  border-bottom: 1px solid var(--rule);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.storage-alert a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.storage-alert--rail {
+  margin: 0 0 4px;
+  border-bottom-color: var(--side-rule);
+}
+
+/* P-21b: rincian arsip, halaman Penyimpanan */
+.archive-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+  font-size: 14px;
+}
+
+.archive-detail--row {
+  margin: 0;
+  padding: 4px 0 8px;
+}
+
+.archive-detail-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+}
+
+.archive-detail-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.archive-detail-total {
+  font-weight: 700;
+}
+
+.archive-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 18px;
+}
+
+.storage-detail-row td {
+  white-space: normal;
+}
+
+.storage-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px 24px;
+}
+
+.storage-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
+.storage-filter .is-active {
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 3px;
+  text-underline-offset: 5px;
+}
+
+.storage-pager {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+}
+
+.proj-archived {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.proj-archived-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 18px;
+}

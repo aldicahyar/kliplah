@@ -24,6 +24,8 @@ import {
 import { ClaudeManualPanel } from "./ClaudeManualPanel";
 import { ConfirmBar } from "./ConfirmBar";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { RestoreButton } from "./RestoreButton";
+import { useCancelRestore } from "../api/storage";
 import { EditorialProgressBar } from "./EditorialProgressBar";
 import { StatusNotice } from "./StatusNotice";
 
@@ -355,10 +357,13 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
     Boolean(project.active_job) ||
     project.status === "processing" ||
     project.status === "queued";
+  const isRestoring = project.status === "restoring";
+  const isArchived = project.status === "archived" || isRestoring;
   const momentsCompleted =
-    project.last_completed_stage === "moments" ||
+    !isArchived &&
+    (project.last_completed_stage === "moments" ||
     project.last_completed_stage === "prepare" ||
-    project.status === "ready";
+    project.status === "ready");
   const proposedCount = project.clip_counts?.proposed ?? 0;
   const readyCount = project.clip_counts?.ready ?? 0;
   const replaceableCount = proposedCount + readyCount;
@@ -487,16 +492,22 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
 
         <div className="proj-bounds-row">
           <span className="tabular">{`Durasi klip: ${project.min_clip_sec}–${project.max_clip_sec} dtk`}</span>
-          <button
-            type="button"
-            className="link-act"
-            aria-expanded={editingBounds}
-            disabled={isMomentsRunning || boundsMutation.isPending || reanalyzeMutation.isPending}
-            onClick={handleOpenBoundsEditor}
-          >
-            Ubah
-          </button>
+          {!isArchived ? (
+            <button
+              type="button"
+              className="link-act"
+              aria-expanded={editingBounds}
+              disabled={isMomentsRunning || boundsMutation.isPending || reanalyzeMutation.isPending}
+              onClick={handleOpenBoundsEditor}
+            >
+              Ubah
+            </button>
+          ) : null}
         </div>
+
+        {isArchived ? (
+          <ArchivedNotice project={project} isRestoring={isRestoring} />
+        ) : null}
 
         {editingBounds ? (
           <div className="proj-bounds-editor">
@@ -802,5 +813,67 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
         />
       </div>
     </article>
+  );
+}
+
+const RESTORE_STAGE_LABELS: Record<string, string> = {
+  ingest: "Unduh video",
+  audio: "Audio",
+  proxy: "Proxy",
+};
+
+/** Archived project: source gone, link to the original video, and restore (or its progress with Batal). */
+function ArchivedNotice({ project, isRestoring }: { project: ProjectSummary; isRestoring: boolean }) {
+  const cancelRestore = useCancelRestore();
+  const [error, setError] = useState<string | null>(null);
+  const job = project.active_job;
+  const stage = job?.stage ? (RESTORE_STAGE_LABELS[job.stage] ?? job.stage) : null;
+  const pct = job ? Math.round((job.progress ?? 0) * 100) : 0;
+  const cancelling = Boolean(job?.cancel_requested_at);
+  return (
+    <div className="proj-archived">
+      {isRestoring ? (
+        <p className="key-footnote" role="status">
+          {job?.status === "running" && stage
+            ? `Memulihkan video: ${stage} ${pct}%`
+            : "Pemulihan video menunggu antrean."}
+          {cancelling ? " Membatalkan..." : ""}
+        </p>
+      ) : (
+        <p className="key-footnote">Video sumber sudah dihapus untuk menghemat ruang.</p>
+      )}
+      <div className="proj-archived-actions">
+        {project.youtube_url ? (
+          <a href={project.youtube_url} target="_blank" rel="noreferrer" className="link-act">
+            Buka video asli
+          </a>
+        ) : (
+          <span className="key-footnote">
+            {`${project.original_filename ?? "File asli"}: file unggahan, unggah ulang lewat project baru.`}
+          </span>
+        )}
+        {!isRestoring && project.youtube_url ? <RestoreButton projectId={project.id} /> : null}
+        {isRestoring ? (
+          <button
+            type="button"
+            className="link-act is-sub"
+            disabled={cancelling || cancelRestore.isPending}
+            onClick={() => {
+              setError(null);
+              cancelRestore.mutate(project.id, {
+                onError: (err) => setError(err instanceof Error ? err.message : "Gagal membatalkan pemulihan."),
+              });
+            }}
+          >
+            Batal
+          </button>
+        ) : null}
+      </div>
+      {error ? (
+        <p className="key-footnote" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
   );
 }

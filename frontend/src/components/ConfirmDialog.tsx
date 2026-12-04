@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 
 export interface ConfirmDialogProps {
   open: boolean;
@@ -9,6 +9,8 @@ export interface ConfirmDialogProps {
   onConfirm: () => void;
   onClose: () => void;
   pending?: boolean;
+  /** Optional details rendered under the body text. */
+  children?: ReactNode;
 }
 
 /** Accessible editorial confirmation modal built on native `<dialog>`. */
@@ -21,6 +23,7 @@ export function ConfirmDialog({
   onConfirm,
   onClose,
   pending = false,
+  children,
 }: ConfirmDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -77,6 +80,7 @@ export function ConfirmDialog({
           <p id={bodyId} className="ed-dialog-body">
             {body}
           </p>
+          {children}
           <div className="ed-dialog-actions">
             <button
               ref={cancelBtnRef}

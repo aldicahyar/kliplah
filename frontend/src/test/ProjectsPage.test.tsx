@@ -1615,4 +1615,111 @@ describe("ProjectsPage (/)", () => {
     const items = Array.from(card.querySelectorAll(".proj-meta-range-item")).map((el) => el.textContent);
     expect(items).toEqual(["00:09:40–00:10:12", "00:15:05–00:15:37"]);
   });
+
+  it("archived project row hides source actions and shows note (P-21)", async () => {
+    const archived = makeProject({
+      id: "proj-arch",
+      status: "archived",
+      last_completed_stage: "prepare",
+      active_job: null,
+      source_deleted_at: "2026-12-04T06:00:00Z",
+    });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([archived]);
+      return jsonResponse({}, 404);
+    });
+    renderProjectsApp();
+    const card = (await screen.findByText("Wawancara Pendiri Startup Lokal")).closest("article") as HTMLElement;
+    expect(within(card).getByText("DIARSIPKAN")).toBeInTheDocument();
+    expect(within(card).getByText("Video sumber sudah dihapus untuk menghemat ruang.")).toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: /Cari momen ulang/ })).not.toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Ubah" })).not.toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Lanjutkan" })).not.toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Hapus" })).toBeInTheDocument();
+  });
+
+  it("shows storage warning with Kelola penyimpanan link above the project list (P-21)", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([]);
+      if (url.endsWith("/api/system/storage/summary")) {
+        return jsonResponse({
+          data_total_bytes: 1,
+          disk_free_bytes: 1,
+          warnings: ["Data Kliplah sudah 2,3 GB, melewati batas 1 GB."],
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+    renderProjectsApp();
+    const main = await screen.findByRole("main");
+    const warning = await within(main).findByText("Data Kliplah sudah 2,3 GB, melewati batas 1 GB.");
+    const link = within(warning.parentElement as HTMLElement).getByRole("link", { name: "Kelola penyimpanan" });
+    expect(link).toHaveAttribute("href", "/penyimpanan");
+  });
+
+  it("archived project shows the original video link and Pulihkan video (P-21b)", async () => {
+    const archived = makeProject({
+      id: "proj-arch",
+      status: "archived",
+      last_completed_stage: "prepare",
+      active_job: null,
+    });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([archived]);
+      return jsonResponse({}, 404);
+    });
+    renderProjectsApp();
+    const card = (await screen.findByText("Wawancara Pendiri Startup Lokal")).closest("article") as HTMLElement;
+    expect(within(card).getByRole("link", { name: "Buka video asli" })).toHaveAttribute(
+      "href",
+      "https://www.youtube.com/watch?v=abc123",
+    );
+    expect(within(card).getByRole("button", { name: "Pulihkan video" })).toBeInTheDocument();
+  });
+
+  it("restoring project shows progress and Batal calls restore/cancel (P-21b)", async () => {
+    const user = userEvent.setup();
+    const restoring = makeProject({
+      id: "proj-rest",
+      status: "restoring",
+      last_completed_stage: "prepare",
+      active_job: {
+        ...makeProject().active_job!,
+        id: "job-r",
+        type: "restore",
+        project_id: "proj-rest",
+        status: "running",
+        stage: "ingest",
+        progress: 0.42,
+      },
+    });
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([restoring]);
+      if (url.endsWith("/api/projects/proj-rest/restore/cancel") && init?.method === "POST") {
+        return jsonResponse({ project: { ...restoring, status: "archived" }, state: "cancelling" });
+      }
+      return jsonResponse({}, 404);
+    });
+    renderProjectsApp();
+    const card = (await screen.findByText("Wawancara Pendiri Startup Lokal")).closest("article") as HTMLElement;
+    expect(within(card).getByText("MEMULIHKAN")).toBeInTheDocument();
+    expect(within(card).getByText("Memulihkan video: Unduh video 42%")).toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Pulihkan video" })).not.toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: /Cari momen ulang/ })).not.toBeInTheDocument();
+    const batal = within(card).getAllByRole("button", { name: "Batal" });
+    await user.click(batal[batal.length - 1]);
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([u, i]) => String(u).endsWith("/restore/cancel") && i?.method === "POST"),
+      ).toBe(true),
+    );
+  });
 });

@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import type { LocalProbeResult, ProbeResult } from "../api/projects";
 import { formatBytesMb, formatClipDuration } from "../lib/format";
 import { StatusNotice } from "./StatusNotice";
@@ -155,7 +156,15 @@ export function ProbePanel({ data, isLoading, errorMessage }: ProbePanelProps) {
           <div className="caps">CATATAN VIDEO</div>
           <ul className="status-notice-list">
             {data.warnings.map((warning) => (
-              <li key={warning}>{warning}</li>
+              <li key={warning}>
+                {warning}
+                {warning.startsWith("Unduhan ini") ? (
+                  <>
+                    {" "}
+                    <Link to="/penyimpanan">Kelola penyimpanan</Link>
+                  </>
+                ) : null}
+              </li>
             ))}
           </ul>
         </div>

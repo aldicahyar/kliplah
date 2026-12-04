@@ -9,6 +9,8 @@ export const PROJECT_STATUS_LABELS: Record<string, string> = {
   ready: "SIAP",
   failed: "GAGAL",
   cancelled: "DIBATALKAN",
+  archived: "DIARSIPKAN",
+  restoring: "MEMULIHKAN",
 };
 
 export const STAGE_LABELS: Record<string, string> = {

@@ -7,6 +7,7 @@ import { ReadyRenderPage } from "./pages/ReadyRenderPage";
 import { RejectedPage } from "./pages/RejectedPage";
 import { RenderedPage } from "./pages/RenderedPage";
 import { ReviewQueuePage } from "./pages/ReviewQueuePage";
+import { StoragePage } from "./pages/StoragePage";
 import { SettingsPage } from "./pages/SettingsPage";
 
 export function createAppQueryClient() {
@@ -32,6 +33,7 @@ export function AppRoutes() {
         <Route path="/selesai" element={<RenderedPage />} />
         <Route path="/ditolak" element={<RejectedPage />} />
         <Route path="/pengaturan" element={<SettingsPage />} />
+        <Route path="/penyimpanan" element={<StoragePage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

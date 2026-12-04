@@ -132,6 +132,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive Project
+         * @description Free space: delete the source, proxy and audio files; rendered clips and transcripts stay.
+         */
+        post: operations["archive_project_api_projects__project_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/restore-estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Restore Estimate
+         * @description Probe YouTube again: download size of the video to restore, plus a low-disk warning.
+         */
+        get: operations["restore_estimate_api_projects__project_id__restore_estimate_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Project
+         * @description Queue a re-download of an archived YouTube video (download, audio, proxy only).
+         */
+        post: operations["restore_project_api_projects__project_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/restore/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Restore */
+        post: operations["cancel_restore_api_projects__project_id__restore_cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/retry": {
         parameters: {
             query?: never;
@@ -893,6 +970,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/storage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Storage */
+        get: operations["get_storage_api_system_storage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/storage/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Storage Summary */
+        get: operations["get_storage_summary_api_system_storage_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/storage/cleanup-orphans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cleanup Orphans */
+        post: operations["cleanup_orphans_api_system_storage_cleanup_orphans_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/storage/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Storage Limits */
+        put: operations["put_storage_limits_api_system_storage_limits_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets": {
         parameters: {
             query?: never;
@@ -1013,6 +1158,14 @@ export interface components {
             /** Translate */
             translate: string[];
         };
+        /** ArchiveOut */
+        ArchiveOut: {
+            project: components["schemas"]["ProjectOut"];
+            /** Freed Bytes */
+            freed_bytes: number;
+            /** Failed */
+            failed: string[];
+        };
         /** Body_probe_file_project_api_projects_probe_file_post */
         Body_probe_file_project_api_projects_probe_file_post: {
             /** File */
@@ -1078,6 +1231,27 @@ export interface components {
              * @enum {string}
              */
             action: "ready" | "approve" | "reject" | "restore" | "render";
+        };
+        /** CleanupFailureOut */
+        CleanupFailureOut: {
+            /** Name */
+            name: string;
+            /** Reason */
+            reason: string;
+        };
+        /** CleanupOrphansIn */
+        CleanupOrphansIn: {
+            /** Names */
+            names: string[];
+        };
+        /** CleanupOut */
+        CleanupOut: {
+            /** Removed */
+            removed: string[];
+            /** Failed */
+            failed: components["schemas"]["CleanupFailureOut"][];
+            /** Freed Bytes */
+            freed_bytes: number;
         };
         /** ClipBoundsPatchIn */
         ClipBoundsPatchIn: {
@@ -1722,6 +1896,15 @@ export interface components {
             /** Signals */
             signals: string[];
         };
+        /** ProjectCancelOut */
+        ProjectCancelOut: {
+            project: components["schemas"]["ProjectOut"];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "cancelled" | "cancelling";
+        };
         /** ProjectCreate */
         ProjectCreate: {
             /** Content Type */
@@ -1765,12 +1948,6 @@ export interface components {
         ProjectCreatedOut: {
             project: components["schemas"]["ProjectOut"];
             job: components["schemas"]["JobOut"];
-        };
-        /** ProjectCancelOut */
-        ProjectCancelOut: {
-            project: components["schemas"]["ProjectOut"];
-            /** State */
-            state: "cancelled" | "cancelling";
         };
         /** ProjectDetailOut */
         ProjectDetailOut: {
@@ -1854,6 +2031,10 @@ export interface components {
             keep_source: boolean;
             /** Source Deleted At */
             source_deleted_at: string | null;
+            /** Archive Note */
+            archive_note?: {
+                [key: string]: unknown;
+            } | null;
             /**
              * Last Activity At
              * Format: date-time
@@ -1949,6 +2130,10 @@ export interface components {
             keep_source: boolean;
             /** Source Deleted At */
             source_deleted_at: string | null;
+            /** Archive Note */
+            archive_note?: {
+                [key: string]: unknown;
+            } | null;
             /**
              * Last Activity At
              * Format: date-time
@@ -2021,6 +2206,27 @@ export interface components {
             /** Queued */
             queued: string[];
         };
+        /** RestoreCancelOut */
+        RestoreCancelOut: {
+            project: components["schemas"]["ProjectOut"];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "cancelled" | "cancelling";
+        };
+        /** RestoreEstimateOut */
+        RestoreEstimateOut: {
+            /** Estimated Download Bytes */
+            estimated_download_bytes: number | null;
+            /** Disk Warning */
+            disk_warning: string | null;
+        };
+        /** RestoreOut */
+        RestoreOut: {
+            project: components["schemas"]["ProjectOut"];
+            job: components["schemas"]["JobOut"];
+        };
         /** SettingsOut */
         SettingsOut: {
             /** Moment Source */
@@ -2037,6 +2243,133 @@ export interface components {
             range_max_height: number;
         } & {
             [key: string]: unknown;
+        };
+        /** StorageClipScoreOut */
+        StorageClipScoreOut: {
+            /** Status */
+            status: string;
+            /** Score */
+            score: number;
+        };
+        /** StorageLimitsIn */
+        StorageLimitsIn: {
+            /** Data Max Gb */
+            data_max_gb?: number | null;
+            /** Disk Min Free Gb */
+            disk_min_free_gb?: number | null;
+            /** Archive After Days */
+            archive_after_days?: number | null;
+        };
+        /** StorageLimitsOut */
+        StorageLimitsOut: {
+            /** Data Max Gb */
+            data_max_gb: number;
+            /** Disk Min Free Gb */
+            disk_min_free_gb: number;
+            /** Archive After Days */
+            archive_after_days: number;
+        };
+        /** StorageModelsOut */
+        StorageModelsOut: {
+            /** Ollama */
+            ollama: number | null;
+            /** Whisper */
+            whisper: number | null;
+            /** Face */
+            face: number | null;
+        };
+        /** StorageOrphanOut */
+        StorageOrphanOut: {
+            /** Path Name */
+            path_name: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "projects" | "uploads";
+            /** Bytes */
+            bytes: number;
+            /**
+             * Modified At
+             * Format: date-time
+             */
+            modified_at: string;
+        };
+        /** StorageProjectOut */
+        StorageProjectOut: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Status */
+            status: string;
+            /** Source Type */
+            source_type: string;
+            /** Youtube Url */
+            youtube_url: string | null;
+            /** Original Filename */
+            original_filename: string | null;
+            usage: components["schemas"]["StorageUsageOut"];
+            /**
+             * Last Used At
+             * Format: date-time
+             */
+            last_used_at: string;
+            /** Clip Counts */
+            clip_counts: {
+                [key: string]: number;
+            };
+            /** Clip Scores */
+            clip_scores: components["schemas"]["StorageClipScoreOut"][];
+            /** Unrendered Count */
+            unrendered_count: number;
+            /** Archive Note */
+            archive_note: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** StorageReportOut */
+        StorageReportOut: {
+            /** Data Total Bytes */
+            data_total_bytes: number;
+            models: components["schemas"]["StorageModelsOut"];
+            /** Disk Free Bytes */
+            disk_free_bytes: number;
+            /** Disk Total Bytes */
+            disk_total_bytes: number;
+            /** Projects */
+            projects: components["schemas"]["StorageProjectOut"][];
+            /** Orphans */
+            orphans: components["schemas"]["StorageOrphanOut"][];
+            limits: components["schemas"]["StorageLimitsOut"];
+            /** Warnings */
+            warnings: string[];
+            /** Archive Suggestions */
+            archive_suggestions: string[];
+        };
+        /** StorageSummaryOut */
+        StorageSummaryOut: {
+            /** Data Total Bytes */
+            data_total_bytes: number;
+            /** Disk Free Bytes */
+            disk_free_bytes: number;
+            /** Warnings */
+            warnings: string[];
+        };
+        /** StorageUsageOut */
+        StorageUsageOut: {
+            /** Source */
+            source: number;
+            /** Proxy */
+            proxy: number;
+            /** Audio */
+            audio: number;
+            /** Clips */
+            clips: number;
+            /** Other */
+            other: number;
+            /** Total */
+            total: number;
         };
         /** StyleSchemaOut */
         StyleSchemaOut: {
@@ -2810,6 +3143,274 @@ export interface operations {
             };
         };
     };
+    archive_project_api_projects__project_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchiveOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    restore_estimate_api_projects__project_id__restore_estimate_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestoreEstimateOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    restore_project_api_projects__project_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestoreOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    cancel_restore_api_projects__project_id__restore_cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestoreCancelOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
     retry_project_api_projects__project_id__retry_post: {
         parameters: {
             query?: never;
@@ -2845,11 +3446,29 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    [name: string]: components["schemas"]["ErrorEnvelopeOut"];
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
                 };
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2879,6 +3498,15 @@ export interface operations {
                     "application/json": components["schemas"]["ProjectCancelOut"];
                 };
             };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -2890,6 +3518,24 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6162,6 +6808,274 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    get_storage_api_system_storage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageReportOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    get_storage_summary_api_system_storage_summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageSummaryOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    cleanup_orphans_api_system_storage_cleanup_orphans_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CleanupOrphansIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CleanupOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    put_storage_limits_api_system_storage_limits_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StorageLimitsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageLimitsOut"];
                 };
             };
             /** @description Bad Request */

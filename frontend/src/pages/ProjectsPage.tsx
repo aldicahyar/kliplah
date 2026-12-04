@@ -5,6 +5,7 @@ import { AppShell } from "../components/AppShell";
 import { ProjectForm } from "../components/ProjectForm";
 import { ProjectRow } from "../components/ProjectRow";
 import { StatusNotice } from "../components/StatusNotice";
+import { StorageAlert } from "../components/StorageAlert";
 import { useHighlightScroll } from "../lib/useHighlightScroll";
 
 function buildSummaryProse(
@@ -80,6 +81,8 @@ export function ProjectsPage() {
         </div>
         <span className="caps">PEKERJAAN BERJALAN</span>
       </header>
+
+      <StorageAlert />
 
       {isLoading ? (
         <p className="section-deck">Memuat daftar project...</p>

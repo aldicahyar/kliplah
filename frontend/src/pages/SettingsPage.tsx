@@ -20,6 +20,7 @@ import { EditorialCheckbox } from "../components/EditorialCheckbox";
 import { EditorialDropdown } from "../components/EditorialDropdown";
 import { LiquidButton } from "../components/LiquidButton";
 import { StatusNotice } from "../components/StatusNotice";
+import { StorageSection } from "../components/StorageSection";
 import { useToast } from "../components/Toast";
 
 type TaskKey = "moments" | "materials" | "translate";
@@ -847,6 +848,8 @@ export function SettingsPage() {
           </div>
         </form>
       ) : null}
+
+      <StorageSection />
     </AppShell>
   );
 }

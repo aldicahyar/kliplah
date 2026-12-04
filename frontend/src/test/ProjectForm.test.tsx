@@ -271,6 +271,27 @@ describe("ProjectForm", () => {
     ).toBeInTheDocument();
   });
 
+  it("probe panel shows disk warning alongside other warnings (P-21)", async () => {
+    const user = userEvent.setup();
+    const diskWarning = "Unduhan ini (sekitar 2048 MB) akan membuat sisa disk di bawah batas 20 GB.";
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/system/profiles")) return jsonResponse(PROFILES_RESPONSE);
+      if (url.endsWith("/api/system/languages")) return jsonResponse(LANGUAGES_RESPONSE);
+      if (url.endsWith("/api/style-templates")) return jsonResponse(STYLES_RESPONSE);
+      if (url.endsWith("/api/projects/probe") && init?.method === "POST") {
+        return jsonResponse({ ...PROBE_RESPONSE, warnings: [...PROBE_RESPONSE.warnings, diskWarning] });
+      }
+      return jsonResponse({}, 404);
+    });
+    renderProjectForm();
+    await user.type(screen.getByLabelText(/url youtube/i), "https://www.youtube.com/watch?v=test123");
+    await user.click(screen.getByRole("button", { name: /cek video/i }));
+    expect(await screen.findByText(diskWarning)).toBeInTheDocument();
+    expect(screen.getByText(/Video berdurasi panjang/i)).toBeInTheDocument();
+  });
+
   it(
     "submits YouTube JSON payload with parsed ranges and resets form, and submits local upload as FormData",
     async () => {

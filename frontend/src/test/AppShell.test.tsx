@@ -774,7 +774,8 @@ describe("AppShell & editorial foundation", () => {
     // B-04: Sidebar DOM node is preserved (not remounted) & focus moves to new main h1
     expect(asideAfter).toBe(asideBefore);
     expect(asideAfter.__marker).toBe("persisted");
-    expect(document.activeElement).toBe(newH1);
+    // focus moves in a requestAnimationFrame after the route renders
+    await waitFor(() => expect(document.activeElement).toBe(newH1));
     await waitFor(() => {
       const announcements = Array.from(document.querySelectorAll('[aria-live="polite"]'))
         .map((el) => el.textContent ?? "")
@@ -882,5 +883,51 @@ describe("AppShell & editorial foundation", () => {
     expect(rail).not.toBeNull();
     expect(main).not.toBeNull();
     expect(inner).not.toBeNull();
+  });
+
+  it("sidebar shows storage warning with link when summary has warnings (P-21)", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/storage/summary")) {
+        return new Response(
+          JSON.stringify({ data_total_bytes: 1, disk_free_bytes: 1, warnings: ["Sisa disk tinggal 12,0 GB, di bawah batas 20 GB."] }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response("{}", { status: 404, headers: { "Content-Type": "application/json" } });
+    });
+    renderShell(
+      <AppShell health={HEALTHY} summary="Ringkasan uji">
+        <div>Konten uji</div>
+      </AppShell>,
+    );
+    const aside = document.querySelector("aside") as HTMLElement;
+    const warning = await within(aside).findByText("Sisa disk tinggal 12,0 GB, di bawah batas 20 GB.");
+    expect(within(warning.parentElement as HTMLElement).getByRole("link", { name: "Kelola penyimpanan" })).toHaveAttribute(
+      "href",
+      "/penyimpanan",
+    );
+  });
+
+  it("no storage warning when summary is clean (P-21)", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/storage/summary")) {
+        return new Response(JSON.stringify({ data_total_bytes: 1, disk_free_bytes: 1, warnings: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response("{}", { status: 404, headers: { "Content-Type": "application/json" } });
+    });
+    renderShell(
+      <AppShell health={HEALTHY} summary="Ringkasan uji">
+        <div>Konten uji</div>
+      </AppShell>,
+    );
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith("/api/system/storage/summary"))).toBe(true),
+    );
+    expect(screen.queryByRole("link", { name: "Kelola penyimpanan" })).not.toBeInTheDocument();
   });
 });

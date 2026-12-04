@@ -20,6 +20,7 @@ import {
   type RenderQueueStatus,
 } from "../api/system";
 import { StatusNotice } from "./StatusNotice";
+import { StorageAlert } from "./StorageAlert";
 
 export interface SystemHealth {
   ffmpeg: boolean;
@@ -209,7 +210,8 @@ function AppShellFrame({
   queueActionPending,
   onPauseQueue,
   onResumeQueue,
-}: AppShellFrameProps & { slotStore?: AppShellSlotStore | null }) {
+  storageAlert,
+}: AppShellFrameProps & { slotStore?: AppShellSlotStore | null; storageAlert?: ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
   const slotValues = useSlotValue(slotStore ?? null);
@@ -413,6 +415,8 @@ function AppShellFrame({
               <div>{effectiveSummary}</div>
             </div>
           ) : null}
+
+          {storageAlert}
 
           {!sidebarCollapsed && effectiveSidebarExtra ? (
             <div className="rail-filters">{effectiveSidebarExtra}</div>
@@ -696,6 +700,7 @@ function AppShellRoot(
         queueActionPending={queueState.pending}
         onPauseQueue={queueState.pause}
         onResumeQueue={queueState.resume}
+        storageAlert={queryClient ? <StorageAlert className="storage-alert--rail" /> : null}
       >
         {props.children}
       </AppShellFrame>
