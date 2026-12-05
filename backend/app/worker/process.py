@@ -123,11 +123,12 @@ def default_ingest(
         path = Path(settings.data_dir) / "uploads" / project.id / (project.original_filename or "")
         return ingest_file(path, settings, project_id=project.id, ranges=project.ranges)
     app = _app_settings(settings)
-    extra = _accepted_kwargs(ingest_youtube, on_progress=on_progress, on_meta=on_meta)
+    dl_height = getattr(project, "download_max_height", None)
+    extra = _accepted_kwargs(ingest_youtube, on_progress=on_progress, on_meta=on_meta, max_height=dl_height)
     return ingest_youtube(
         project.youtube_url or "", settings, project_id=project.id, ranges=project.ranges,
         cookies_browser=app["cookies_browser"], encode_threads=app["encode_threads"],
-        range_max_height=app["range_max_height"], **extra,
+        range_max_height=dl_height if dl_height is not None else app["range_max_height"], **extra,
     )
 
 

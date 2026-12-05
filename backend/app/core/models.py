@@ -49,6 +49,8 @@ class VideoMeta(BaseModel):
     language: str | None = None  # hint from yt-dlp info["language"], normalized
     source_language: str | None = None  # transcript language actually used
     estimated_bytes: int | None = None
+    resolution_options: list[dict] = []  # V3 R-15: [{"height", "label", "estimated_bytes"}]
+    description: str | None = None  # V3 R-14: truncated video description for focus suggestions
 
 
 class Window(BaseModel):

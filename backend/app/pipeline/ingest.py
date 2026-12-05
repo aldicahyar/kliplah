@@ -96,6 +96,67 @@ def estimate_download_bytes(info: dict) -> int | None:
     return estimate_stream_bytes(info, dur)
 
 
+RESOLUTION_TIERS = (720, 1080, 1440, 2160)
+
+
+def resolution_options_from_info(info: dict) -> list[dict]:
+    """Return available download resolutions (720p..2160p) with P-18 size estimates."""
+    formats = info.get("formats") if isinstance(info, dict) else None
+    if not isinstance(formats, list) or not formats:
+        return []
+    duration = info.get("duration")
+    dur = float(duration) if _is_num(duration) and duration > 0 else None
+
+    audio_formats = [
+        f for f in formats
+        if isinstance(f, dict) and f.get("acodec") not in (None, "none") and f.get("vcodec") in (None, "none")
+    ]
+    best_audio = max(audio_formats, key=lambda f: float(f.get("abr") or f.get("tbr") or 0), default=None)
+    audio_bytes = estimate_stream_bytes(best_audio, dur) if best_audio is not None else None
+
+    video_formats = [
+        f for f in formats
+        if isinstance(f, dict)
+        and f.get("vcodec") not in (None, "none")
+        and _is_num(f.get("height"))
+        and f["height"] > 0
+    ]
+    out: list[dict] = []
+    prev_cap = 0
+    for height in RESOLUTION_TIERS:
+        # The option value is the yt-dlp height cap (`height<=cap`); a tier is offered only when a format falls
+        # between the previous cap and this one, so every option downloads something different. Exact-height
+        # matching missed widescreen (1920x800) and vertical (1080x1920) videos.
+        matches = [f for f in video_formats if prev_cap < int(f["height"]) <= height]
+        prev_cap = height
+        if not matches:
+            continue
+        best_v = max(
+            matches,
+            key=lambda f: (int(f["height"]), 1 if f.get("ext") == "mp4" else 0, float(f.get("tbr") or 0),
+                           float(f.get("filesize") or f.get("filesize_approx") or 0)),
+        )
+        v_bytes = estimate_stream_bytes(best_v, dur)
+        if best_v.get("acodec") not in (None, "none"):
+            est = v_bytes
+        elif v_bytes is not None and audio_bytes is not None:
+            est = v_bytes + audio_bytes
+        else:
+            est = None
+        out.append({"height": height, "label": f"{_resolution_class(best_v)}p", "estimated_bytes": est})
+    return out
+
+
+def _resolution_class(fmt: dict) -> int:
+    """'1080p'-style class of a format: 1920x800 and 1080x1920 are both 1080p; without width, the height."""
+    h = int(fmt["height"])
+    w = fmt.get("width")
+    if not _is_num(w) or w <= 0:
+        return h
+    w = int(w)
+    return max(min(w, h), int(round(max(w, h) * 9 / 16)))
+
+
 def meta_from_info(info: dict) -> VideoMeta:
     heat = [HeatPoint(start=h["start_time"], end=h["end_time"], value=h["value"])
             for h in (info.get("heatmap") or [])]
@@ -111,11 +172,15 @@ def meta_from_info(info: dict) -> VideoMeta:
         lang = normalize_language(raw_lang) if isinstance(raw_lang, str) else None
     except AppError:
         lang = None
+    raw_desc = info.get("description")
+    desc = raw_desc.strip()[:2000] if isinstance(raw_desc, str) and raw_desc.strip() else None
     return VideoMeta(source_type="youtube", project_id=info["id"], title=info.get("title") or info["id"],
                      channel=info.get("channel") or info.get("uploader"), duration=float(info.get("duration") or 0),
                      video_id=info["id"], heatmap=heat, chapters=chapters, subtitles=subtitles,
                      has_live_chat="live_chat" in subs, language=lang,
-                     estimated_bytes=estimate_download_bytes(info))
+                     estimated_bytes=estimate_download_bytes(info),
+                     resolution_options=resolution_options_from_info(info),
+                     description=desc)
 
 
 def ytdl_base_opts(settings: Settings, cookies_browser: str = "") -> dict:
@@ -419,6 +484,7 @@ def ingest_youtube(
     cookies_browser: str = "",
     encode_threads: int | None = None,
     range_max_height: int | None = None,
+    max_height: int | None = None,
     on_progress: Callable[[float, dict[str, Any] | None], None] | None = None,
     on_meta: Callable[[VideoMeta], None] | None = None,
 ) -> tuple[Path, VideoMeta]:
@@ -437,7 +503,7 @@ def ingest_youtube(
         first = cached.ranges[0]["file"] if cached.ranges else "source.mp4"
         return d / first, cached
 
-    h = settings.max_video_height
+    h = max_height if max_height is not None else settings.max_video_height
     base_opts = {
         **ytdl_base_opts(settings, cookies_browser),
         "format": video_format_selector(h),

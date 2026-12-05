@@ -907,5 +907,55 @@ def test_prepare_detaches_inactive_clip_jobs_and_skips_active_clip_jobs(engine, 
         assert s.get(Job, active_job_id).clip_id == busy_id
 
 
+def test_prepare_respects_frame_mode_full_face_and_auto(engine, settings, project_id, monkeypatch):
+    from app.core.models import ReframeSegment
+    from app.worker import prepare as prepare_mod
+
+    seen_keep_group: list[bool] = []
+
+    def fake_reframe_clip(src, ls, le, models_dir=None, *, keep_group=True):
+        seen_keep_group.append(keep_group)
+        return ([ReframeSegment(start=0.0, end=le - ls, mode="track", x=0.6, zoom=1.0)], (1920, 1080))
+
+    monkeypatch.setattr(prepare_mod, "reframe_clip", fake_reframe_clip)
+    deps = PrepareDeps(settings=settings, thumbnail=FakeMedia().thumbnail)
+
+    # full: skips reframe_clip and forces fit_blur
+    with Session(engine) as s:
+        p = s.get(Project, project_id)
+        p.frame_mode = "full"
+        p.content_type = "general"
+        s.add(p)
+        s.commit()
+    ids_full = build_clips_from_picks(engine, project_id, [_pick(0.0, 20.0, 90)], deps)
+    assert seen_keep_group == []
+    with Session(engine) as s:
+        c = s.get(Clip, ids_full[0])
+        assert all(seg["layout"] == "fit_blur" for seg in c.layout_segments)
+
+    # face: keep_group=False even for content_type="general"
+    with Session(engine) as s:
+        p = s.get(Project, project_id)
+        p.frame_mode = "face"
+        p.content_type = "general"
+        s.add(p)
+        s.commit()
+    ids_face = build_clips_from_picks(engine, project_id, [_pick(30.0, 50.0, 88)], deps)
+    assert seen_keep_group == [False]
+    with Session(engine) as s:
+        c = s.get(Clip, ids_face[0])
+        assert all(seg["layout"] == "face_crop" for seg in c.layout_segments)
+
+    # auto: keep_group=True for content_type="general"
+    with Session(engine) as s:
+        p = s.get(Project, project_id)
+        p.frame_mode = "auto"
+        p.content_type = "general"
+        s.add(p)
+        s.commit()
+    build_clips_from_picks(engine, project_id, [_pick(60.0, 80.0, 85)], deps)
+    assert seen_keep_group == [False, True]
+
+
 
 

@@ -188,6 +188,7 @@ def build_clips_from_picks(engine: Engine, project_id: str, picks: list[Pick], d
         project_source = project.transcript_source
         moment_source = project.moment_source
         content_type = project.content_type
+        frame_mode = getattr(project, "frame_mode", "auto") or "auto"
         project_style = dict(project.style or {})
         facecam_box = dict(project.facecam_box) if isinstance(project.facecam_box, dict) else project.facecam_box
         profile = profile_for(content_type)
@@ -260,11 +261,12 @@ def build_clips_from_picks(engine: Engine, project_id: str, picks: list[Pick], d
         le = max(ls, smap.to_local(rf, e))
         if deps.reframe is not None:
             segs, _ = deps.reframe(src, ls, le)
-        elif profile.key == "stream" and bool(facecam_box):
+        elif frame_mode == "full" or (profile.key == "stream" and bool(facecam_box)):
             segs = []
         else:
+            keep_group = False if frame_mode == "face" else keep_face_group(profile.key)
             segs, _ = reframe_clip(src, ls, le, models_dir=Path(deps.settings.data_dir) / "models",
-                                   keep_group=keep_face_group(profile.key))
+                                   keep_group=keep_group)
         cid = uuid.uuid4().hex
         thumb_loc[cid] = (src, max(0.0, smap.to_local(rf, s + min(1.0, (e - s) / 2))))
         piece = Piece(project_id=project_id, start=s, end=e)
@@ -276,6 +278,7 @@ def build_clips_from_picks(engine: Engine, project_id: str, picks: list[Pick], d
             signals=signals,
             clip_start=piece.start,
             clip_end=piece.end,
+            frame_mode=frame_mode,
         )
         hook_options = mats.hook_options or ([mats.hook] if mats.hook else [])
         hook_text = hook_options[0] if hook_options else mats.hook

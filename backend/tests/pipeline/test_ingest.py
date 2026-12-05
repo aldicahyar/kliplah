@@ -1017,3 +1017,63 @@ def test_probe_media_file_has_a_timeout(monkeypatch, tmp_path):
     assert seen.get("timeout") and seen["timeout"] <= 120
     assert e.value.code == "VALIDATION"
     assert "terlalu lama" in str(e.value)
+
+
+def test_resolution_options_from_info_filters_to_available_up_to_2160p():
+    info = {
+        "duration": 100.0,
+        "formats": [
+            {"format_id": "a1", "vcodec": "none", "acodec": "mp4a", "filesize": 5_000_000, "abr": 128},
+            {"format_id": "v480", "vcodec": "avc1", "acodec": "none", "height": 480, "filesize": 10_000_000},
+            {"format_id": "v720", "vcodec": "avc1", "acodec": "none", "height": 720, "filesize": 20_000_000},
+            {"format_id": "v1080", "vcodec": "avc1", "acodec": "none", "height": 1080, "filesize": 40_000_000},
+            {"format_id": "v4k", "vcodec": "vp9", "acodec": "none", "height": 2160, "filesize": 120_000_000},
+            {"format_id": "v8k", "vcodec": "av01", "acodec": "none", "height": 4320, "filesize": 400_000_000},
+        ],
+    }
+    opts = ingest.resolution_options_from_info(info)
+    assert opts == [
+        {"height": 720, "label": "720p", "estimated_bytes": 25_000_000},
+        {"height": 1080, "label": "1080p", "estimated_bytes": 45_000_000},
+        {"height": 2160, "label": "2160p", "estimated_bytes": 125_000_000},
+    ]
+
+
+def _vfmt(w, h, size):
+    return {"vcodec": "avc1", "acodec": "none", "width": w, "height": h, "filesize": size, "ext": "mp4"}
+
+
+def test_resolution_options_cover_widescreen_formats_by_height_cap():
+    """1920x800 is '1080p' even though its height is not 1080; the option value stays the yt-dlp height cap."""
+    info = {
+        "duration": 100.0,
+        "formats": [
+            {"vcodec": "none", "acodec": "mp4a", "filesize": 5_000_000, "abr": 128},
+            _vfmt(1280, 534, 10_000_000),
+            _vfmt(1920, 800, 20_000_000),
+            _vfmt(3840, 1600, 80_000_000),
+        ],
+    }
+    assert ingest.resolution_options_from_info(info) == [
+        {"height": 720, "label": "720p", "estimated_bytes": 15_000_000},
+        {"height": 1080, "label": "1080p", "estimated_bytes": 25_000_000},
+        {"height": 2160, "label": "2160p", "estimated_bytes": 85_000_000},
+    ]
+
+
+def test_resolution_options_cover_vertical_formats_with_truthful_labels():
+    """A vertical video's tall formats map to larger height caps; labels follow the picked format's class."""
+    info = {
+        "duration": 100.0,
+        "formats": [
+            {"vcodec": "none", "acodec": "mp4a", "filesize": 5_000_000, "abr": 128},
+            _vfmt(608, 1080, 8_000_000),
+            _vfmt(720, 1280, 12_000_000),
+            _vfmt(1080, 1920, 30_000_000),
+        ],
+    }
+    assert ingest.resolution_options_from_info(info) == [
+        {"height": 1080, "label": "608p", "estimated_bytes": 13_000_000},
+        {"height": 1440, "label": "720p", "estimated_bytes": 17_000_000},
+        {"height": 2160, "label": "1080p", "estimated_bytes": 35_000_000},
+    ]

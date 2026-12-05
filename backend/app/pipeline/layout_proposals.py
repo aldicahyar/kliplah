@@ -128,9 +128,12 @@ def propose_layout_segments(
     signals: Signals | None,
     clip_start: float,
     clip_end: float,
+    frame_mode: str = "auto",
 ) -> list[dict]:
-    """Propose normalized clip-relative layout segments for a content profile."""
+    """Propose normalized clip-relative layout segments for a content profile and frame_mode."""
     duration = round(max(0.0, clip_end - clip_start), 3) + 0.0
+    if frame_mode == "full":
+        return normalize_layout_segments([{"start": 0.0, "end": duration, "layout": "fit_blur", "params": {}}], duration)
     if content_type == "stream" and bool(facecam_box):
         return _propose_stream_facecam(signals, clip_start, clip_end, duration)
     return _propose_from_reframe(reframe, style, duration)
