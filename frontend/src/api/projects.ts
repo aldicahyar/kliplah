@@ -14,6 +14,7 @@ export type MomentsPart = components["schemas"]["MomentsPartOut"];
 export type MomentsImportResult = components["schemas"]["MomentsImportOut"];
 export type ClipBoundsPatchInput = components["schemas"]["ClipBoundsPatchIn"];
 export type ReanalyzeMomentsResult = components["schemas"]["ReanalyzeMomentsOut"];
+export type ApplyFrameModeResult = components["schemas"]["ApplyFrameModeOut"];
 export type Job = components["schemas"]["JobOut"];
 
 export const PROJECT_KEYS = {
@@ -48,6 +49,30 @@ export function useProbeProject() {
   return useMutation({
     mutationFn: (input: ProbeInput) =>
       apiFetch<ProbeResult>("/api/projects/probe", {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+  });
+}
+
+export interface SuggestFocusInput {
+  url?: string | null;
+  title: string;
+  description?: string | null;
+  chapters?: Array<Record<string, unknown>>;
+  subtitles?: Record<string, string[]> | null;
+  content_type?: string;
+}
+
+export interface SuggestFocusResult {
+  suggestions: string[];
+  ai: boolean;
+}
+
+export function useSuggestFocus() {
+  return useMutation({
+    mutationFn: (input: SuggestFocusInput) =>
+      apiFetch<SuggestFocusResult>("/api/projects/suggest-focus", {
         method: "POST",
         body: JSON.stringify(input),
       }),
@@ -181,19 +206,43 @@ export function useUpdateClipBounds() {
   });
 }
 
-export function useReanalyzeMoments() {
+/** V3 item 5: re-lay every unrendered clip with a frame mode now, without a new AI analysis. */
+export function useApplyFrameMode() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (projectId: string) =>
-      apiFetch<ReanalyzeMomentsResult>(`/api/projects/${projectId}/reanalyze-moments`, {
+    mutationFn: ({ projectId, frameMode }: { projectId: string; frameMode: string }) =>
+      apiFetch<ApplyFrameModeResult>(`/api/projects/${projectId}/apply-frame-mode`, {
         method: "POST",
+        body: JSON.stringify({ frame_mode: frameMode }),
       }),
-    onSuccess: (_data, projectId) =>
+    onSuccess: (_data, { projectId }) =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: PROJECT_KEYS.all }),
         queryClient.invalidateQueries({ queryKey: PROJECT_KEYS.detail(projectId) }),
         queryClient.invalidateQueries({ queryKey: ["clips"] }),
       ]),
+  });
+}
+
+export function useReanalyzeMoments() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (arg: string | { projectId: string; frameMode?: string }) => {
+      const projectId = typeof arg === "string" ? arg : arg.projectId;
+      const frameMode = typeof arg === "string" ? undefined : arg.frameMode;
+      return apiFetch<ReanalyzeMomentsResult>(`/api/projects/${projectId}/reanalyze-moments`, {
+        method: "POST",
+        body: frameMode ? JSON.stringify({ frame_mode: frameMode }) : undefined,
+      });
+    },
+    onSuccess: (_data, arg) => {
+      const projectId = typeof arg === "string" ? arg : arg.projectId;
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: PROJECT_KEYS.all }),
+        queryClient.invalidateQueries({ queryKey: PROJECT_KEYS.detail(projectId) }),
+        queryClient.invalidateQueries({ queryKey: ["clips"] }),
+      ]);
+    },
   });
 }
 

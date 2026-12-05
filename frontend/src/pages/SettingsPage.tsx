@@ -18,6 +18,7 @@ import {
 import { AppShell } from "../components/AppShell";
 import { EditorialCheckbox } from "../components/EditorialCheckbox";
 import { EditorialDropdown } from "../components/EditorialDropdown";
+import { FRAME_MODE_OPTIONS } from "../lib/format";
 import { LiquidButton } from "../components/LiquidButton";
 import { StatusNotice } from "../components/StatusNotice";
 import { StorageSection } from "../components/StorageSection";
@@ -33,6 +34,8 @@ interface SettingsDraft {
   cookies_browser: string;
   encode_threads: string;
   range_max_height: string;
+  max_upload_gb: string;
+  frame_mode: string;
 }
 
 interface RoutingDraft {
@@ -79,6 +82,12 @@ function toSettingsDraft(data: SystemSettings): SettingsDraft {
     cookies_browser: data.cookies_browser ?? "",
     encode_threads: String(Number.isFinite(data.encode_threads) ? data.encode_threads : 4),
     range_max_height: String(Number.isFinite(data.range_max_height) ? data.range_max_height : 720),
+    max_upload_gb: String(
+      Number.isFinite((data as { max_upload_gb?: number }).max_upload_gb)
+        ? (data as { max_upload_gb: number }).max_upload_gb
+        : 8,
+    ),
+    frame_mode: (data as { frame_mode?: string }).frame_mode ?? "auto",
   };
 }
 
@@ -355,11 +364,13 @@ export function SettingsPage() {
     const parsedMaxClips = parsePositiveInt(settingsDraft.max_clips);
     const parsedEncodeThreads = parsePositiveInt(settingsDraft.encode_threads);
     const parsedRangeMaxHeight = parsePositiveInt(settingsDraft.range_max_height);
+    const parsedMaxUploadGb = parsePositiveInt(settingsDraft.max_upload_gb);
 
     if (
       parsedMaxClips === null ||
       parsedEncodeThreads === null ||
-      parsedRangeMaxHeight === null
+      parsedRangeMaxHeight === null ||
+      parsedMaxUploadGb === null
     ) {
       notifyError("Nilai numerik pengaturan pipeline harus minimal 1.");
       return;
@@ -392,6 +403,8 @@ export function SettingsPage() {
           cookies_browser: settingsDraft.cookies_browser,
           encode_threads: parsedEncodeThreads,
           range_max_height: parsedRangeMaxHeight,
+          max_upload_gb: parsedMaxUploadGb,
+          frame_mode: settingsDraft.frame_mode,
         });
         setSettingsDraft(toSettingsDraft(savedSettings));
         setSettingsDirty(false);
@@ -588,6 +601,48 @@ export function SettingsPage() {
                     setSettingsDirty(true);
                     setSettingsDraft((prev) =>
                       prev ? { ...prev, range_max_height: event.target.value } : prev,
+                    );
+                  }}
+                />
+              </div>
+
+              <div className="form-field">
+                <label className="caps" htmlFor={`${formId}-max-upload-gb`}>
+                  Batas ukuran unggahan (GB)
+                </label>
+                <input
+                  id={`${formId}-max-upload-gb`}
+                  type="number"
+                  min={1}
+                  max={100}
+                  className="editorial-input tabular"
+                  value={settingsDraft.max_upload_gb}
+                  onChange={(event) => {
+                    setSettingsDirty(true);
+                    setSettingsDraft((prev) =>
+                      prev ? { ...prev, max_upload_gb: event.target.value } : prev,
+                    );
+                  }}
+                />
+              </div>
+
+              <div className="form-field">
+                <label className="caps" htmlFor={`${formId}-frame-mode`}>
+                  Bingkai bawaan
+                </label>
+                <EditorialDropdown
+                  id={`${formId}-frame-mode`}
+                  name="frame_mode"
+                  ariaLabel="Bingkai bawaan"
+                  value={settingsDraft.frame_mode}
+                  options={FRAME_MODE_OPTIONS.map((opt) => ({
+                    value: opt.value,
+                    label: opt.label,
+                  }))}
+                  onChange={(value) => {
+                    setSettingsDirty(true);
+                    setSettingsDraft((prev) =>
+                      prev ? { ...prev, frame_mode: value } : prev,
                     );
                   }}
                 />

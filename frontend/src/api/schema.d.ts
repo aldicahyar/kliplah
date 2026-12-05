@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/projects/suggest-focus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Suggest Focus Project */
+        post: operations["suggest_focus_project_api_projects_suggest_focus_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/probe": {
         parameters: {
             query?: never;
@@ -50,7 +67,7 @@ export interface paths {
         put?: never;
         /**
          * Probe File Project
-         * @description Inspect a selected local video file using ffprobe without creating a project.
+         * @description Inspect a selected local video file using ffprobe and stage it with an upload token.
          */
         post: operations["probe_file_project_api_projects_probe_file_post"];
         delete?: never;
@@ -70,7 +87,7 @@ export interface paths {
         put?: never;
         /**
          * Upload Project
-         * @description Stream the file to `uploads/_incoming/`; `create_project` moves it into `uploads/<id>/`.
+         * @description Stream the file (or consume a staged `upload_token`) to `uploads/_incoming/`; `create_project` moves it.
          */
         post: operations["upload_project_api_projects_upload_post"];
         delete?: never;
@@ -113,6 +130,26 @@ export interface paths {
         head?: never;
         /** Update Clip Bounds */
         patch: operations["update_clip_bounds_api_projects__project_id__clip_bounds_patch"];
+        trace?: never;
+    };
+    "/api/projects/{project_id}/apply-frame-mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply Frame Mode
+         * @description Re-lay every unrendered clip with this frame mode now, without a new AI analysis.
+         */
+        post: operations["apply_frame_mode_api_projects__project_id__apply_frame_mode_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/projects/{project_id}/reanalyze-moments": {
@@ -1178,6 +1215,19 @@ export interface components {
             /** Translate */
             translate: string[];
         };
+        /** ApplyFrameModeIn */
+        ApplyFrameModeIn: {
+            /** Frame Mode */
+            frame_mode: string;
+        };
+        /** ApplyFrameModeOut */
+        ApplyFrameModeOut: {
+            project: components["schemas"]["ProjectOut"];
+            /** Updated */
+            updated: number;
+            /** Skipped */
+            skipped: number;
+        };
         /** ArchiveOut */
         ArchiveOut: {
             project: components["schemas"]["ProjectOut"];
@@ -1199,7 +1249,9 @@ export interface components {
         /** Body_upload_project_api_projects_upload_post */
         Body_upload_project_api_projects_upload_post: {
             /** File */
-            file: string;
+            file?: string | null;
+            /** Upload Token */
+            upload_token?: string | null;
             /** Content Type */
             content_type?: string | null;
             /** Ranges */
@@ -1228,6 +1280,8 @@ export interface components {
             max_clip_sec?: number | null;
             /** Style Template Id */
             style_template_id?: string | null;
+            /** Frame Mode */
+            frame_mode?: string | null;
             /** Title */
             title?: string | null;
             /** Duration Sec */
@@ -1348,6 +1402,10 @@ export interface components {
             layout_segments: {
                 [key: string]: unknown;
             }[];
+            /** Auto Layout Segments */
+            auto_layout_segments?: {
+                [key: string]: unknown;
+            }[] | null;
             /** Style Override */
             style_override: {
                 [key: string]: unknown;
@@ -1443,6 +1501,10 @@ export interface components {
             layout_segments: {
                 [key: string]: unknown;
             }[];
+            /** Auto Layout Segments */
+            auto_layout_segments?: {
+                [key: string]: unknown;
+            }[] | null;
             /** Style Override */
             style_override: {
                 [key: string]: unknown;
@@ -1522,6 +1584,10 @@ export interface components {
             layout_segments: {
                 [key: string]: unknown;
             }[];
+            /** Auto Layout Segments */
+            auto_layout_segments?: {
+                [key: string]: unknown;
+            }[] | null;
             /** Style Override */
             style_override: {
                 [key: string]: unknown;
@@ -1663,6 +1729,12 @@ export interface components {
             whisper_model_cached: boolean;
             /** Disk Free Gb */
             disk_free_gb: number;
+            /** Ram Free Gb */
+            ram_free_gb?: number | null;
+            /** Ram Required Gb */
+            ram_required_gb?: number | null;
+            /** Ram Warning */
+            ram_warning?: string | null;
             /** Data Dir */
             data_dir: string;
             /** Db */
@@ -1750,6 +1822,10 @@ export interface components {
             chapters?: {
                 [key: string]: unknown;
             }[];
+            /** Upload Token */
+            upload_token?: string | null;
+            /** Ram Warning */
+            ram_warning?: string | null;
         };
         /** ManualClip */
         ManualClip: {
@@ -1856,6 +1932,8 @@ export interface components {
             title: string;
             /** Channel */
             channel: string | null;
+            /** Description */
+            description?: string | null;
             /** Duration */
             duration: number;
             /** Chapters */
@@ -1884,6 +1962,15 @@ export interface components {
             estimate: components["schemas"]["ProbeEstimateOut"];
             /** Estimated Download Bytes */
             estimated_download_bytes?: number | null;
+            /** Resolution Options */
+            resolution_options?: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Default Download Height
+             * @default 1080
+             */
+            default_download_height: number;
             /** Warnings */
             warnings: string[];
         } & {
@@ -1974,6 +2061,10 @@ export interface components {
             max_clip_sec?: number | null;
             /** Style Template Id */
             style_template_id?: string | null;
+            /** Frame Mode */
+            frame_mode?: string | null;
+            /** Download Max Height */
+            download_max_height?: number | null;
             /** Url */
             url: string;
             /** Title */
@@ -2066,6 +2157,13 @@ export interface components {
             } | null;
             /** Whisper Model */
             whisper_model: string;
+            /**
+             * Frame Mode
+             * @default auto
+             */
+            frame_mode: string;
+            /** Download Max Height */
+            download_max_height?: number | null;
             /** Keep Source */
             keep_source: boolean;
             /** Source Deleted At */
@@ -2169,6 +2267,13 @@ export interface components {
             } | null;
             /** Whisper Model */
             whisper_model: string;
+            /**
+             * Frame Mode
+             * @default auto
+             */
+            frame_mode: string;
+            /** Download Max Height */
+            download_max_height?: number | null;
             /** Keep Source */
             keep_source: boolean;
             /** Source Deleted At */
@@ -2201,6 +2306,11 @@ export interface components {
             active_job: components["schemas"]["JobOut"] | null;
             last_error: components["schemas"]["ProjectErrorOut"] | null;
             clip_counts: components["schemas"]["ClipCountsOut"];
+        };
+        /** ReanalyzeMomentsIn */
+        ReanalyzeMomentsIn: {
+            /** Frame Mode */
+            frame_mode?: string | null;
         };
         /** ReanalyzeMomentsOut */
         ReanalyzeMomentsOut: {
@@ -2288,6 +2398,16 @@ export interface components {
             encode_threads: number;
             /** Range Max Height */
             range_max_height: number;
+            /**
+             * Max Upload Gb
+             * @default 8
+             */
+            max_upload_gb: number;
+            /**
+             * Frame Mode
+             * @default auto
+             */
+            frame_mode: string;
         } & {
             [key: string]: unknown;
         };
@@ -2452,6 +2572,38 @@ export interface components {
              */
             updated_at: string;
         };
+        /** SuggestFocusIn */
+        SuggestFocusIn: {
+            /** Url */
+            url?: string | null;
+            /** Title */
+            title: string;
+            /** Description */
+            description?: string | null;
+            /**
+             * Chapters
+             * @default []
+             */
+            chapters: {
+                [key: string]: unknown;
+            }[];
+            /** Subtitles */
+            subtitles?: {
+                [key: string]: string[];
+            } | null;
+            /**
+             * Content Type
+             * @default general
+             */
+            content_type: string;
+        };
+        /** SuggestFocusOut */
+        SuggestFocusOut: {
+            /** Suggestions */
+            suggestions: string[];
+            /** Ai */
+            ai: boolean;
+        };
         /** TemplateCreate */
         TemplateCreate: {
             /** Name */
@@ -2506,6 +2658,75 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    suggest_focus_project_api_projects_suggest_focus_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuggestFocusIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestFocusOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
     probe_project_api_projects_probe_post: {
         parameters: {
             query?: never;
@@ -2785,7 +3006,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
                 "multipart/form-data": components["schemas"]["Body_upload_project_api_projects_upload_post"];
             };
@@ -3123,6 +3344,77 @@ export interface operations {
             };
         };
     };
+    apply_frame_mode_api_projects__project_id__apply_frame_mode_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyFrameModeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplyFrameModeOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
     reanalyze_moments_api_projects__project_id__reanalyze_moments_post: {
         parameters: {
             query?: never;
@@ -3132,7 +3424,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReanalyzeMomentsIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

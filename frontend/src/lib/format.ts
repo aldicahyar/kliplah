@@ -13,6 +13,16 @@ export const PROJECT_STATUS_LABELS: Record<string, string> = {
   restoring: "MEMULIHKAN",
 };
 
+export const FRAME_MODE_OPTIONS = [
+  { value: "auto", label: "Otomatis" },
+  { value: "full", label: "Penuh + blur" },
+  { value: "face", label: "Fokus wajah" },
+] as const;
+
+export function formatFrameMode(mode: string | null | undefined): string {
+  return FRAME_MODE_OPTIONS.find((opt) => opt.value === mode)?.label ?? "Otomatis";
+}
+
 export const STAGE_LABELS: Record<string, string> = {
   ingest: "Ingest",
   audio: "Audio",

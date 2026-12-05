@@ -29,6 +29,9 @@ export interface SystemHealth {
   ollama_model: boolean;
   whisper_model_cached: boolean;
   disk_free_gb: number;
+  ram_free_gb?: number | null;
+  ram_required_gb?: number | null;
+  ram_warning?: string | null;
   data_dir: string;
   db: boolean;
 }
@@ -114,6 +117,9 @@ function getHealthWarnings(health: SystemHealth | null | undefined): string[] {
   }
   if (typeof health.disk_free_gb === "number" && health.disk_free_gb < 2) {
     warnings.push(`RUANG DISK MENIPIS (${health.disk_free_gb.toFixed(1)} GB TERSISA)`);
+  }
+  if (health.ram_warning) {
+    warnings.push(health.ram_warning);
   }
   return warnings;
 }
