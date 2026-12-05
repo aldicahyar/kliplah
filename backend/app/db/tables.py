@@ -70,6 +70,8 @@ class Project(SQLModel, table=True):
     last_completed_stage: str | None = None
     stage_timings: dict | None = Field(default=None, sa_column=_json())
     whisper_model: str = "small"
+    frame_mode: str = "auto"  # V3 R-16: auto|full|face
+    download_max_height: int | None = None  # V3 R-15: 720|1080|1440|2160
     keep_source: bool = False
     source_deleted_at: datetime | None = _ts_opt()
     archive_note: dict | None = Field(default=None, sa_column=_json())  # P-21b: what archiving removed
@@ -94,6 +96,7 @@ class Clip(SQLModel, table=True):
     reason: str = ""
     pieces: list = Field(default_factory=list, sa_column=_json(nullable=False))
     layout_segments: list = Field(default_factory=list, sa_column=_json(nullable=False))
+    auto_layout_segments: list | None = Field(default=None, sa_column=_json())  # V3 1a: saved auto reframe segments before override
     style_override: dict = Field(default_factory=dict, sa_column=_json(nullable=False))
     style: dict | None = Field(default=None, sa_column=_json())
     overlays: list = Field(default_factory=list, sa_column=_json(nullable=False))

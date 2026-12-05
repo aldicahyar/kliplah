@@ -13,7 +13,7 @@ from app.core.config import Settings
 from app.core.errors import AppError
 
 DB_FILENAME = "kliplah.db"
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 10
 
 # Statements that bring a database from version ``v - 1`` to ``v``. Fresh databases are created
 # directly at SCHEMA_VERSION by ``create_all`` and never run these.
@@ -30,6 +30,13 @@ MIGRATIONS: dict[int, list[str]] = {
     6: ["ALTER TABLE job ADD COLUMN cancel_requested_at DATETIME"],
     7: ["ALTER TABLE project ADD COLUMN archive_note TEXT"],  # P-21b; source_deleted_at exists since v2
     8: ["ALTER TABLE project ADD COLUMN ai_report TEXT"],  # V2 P-14/P-20: how the AI moment search went
+    9: [
+        "ALTER TABLE clip ADD COLUMN auto_layout_segments TEXT",  # V3 1a: restore auto layout
+        "ALTER TABLE project ADD COLUMN frame_mode TEXT NOT NULL DEFAULT 'auto'",  # V3 R-16
+    ],
+    10: [
+        "ALTER TABLE project ADD COLUMN download_max_height INTEGER",  # V3 R-15
+    ],
 }
 
 _ADD_COLUMN = re.compile(r"ALTER TABLE (\w+) ADD COLUMN (\w+)", re.IGNORECASE)
