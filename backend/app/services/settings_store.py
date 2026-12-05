@@ -9,6 +9,7 @@ from app.db.tables import AppSetting
 from app.domain.profiles import profile_for
 
 MOMENT_SOURCES = ("claude_manual", "ollama", "api")
+FRAME_MODES = ("auto", "full", "face")
 COOKIE_BROWSERS = ("", "chrome", "edge", "firefox", "brave", "opera", "vivaldi")
 
 
@@ -16,7 +17,7 @@ def _defaults(settings: Settings | None = None) -> dict[str, Any]:
     cfg = settings or get_settings()
     return {"moment_source": cfg.default_moment_source, "max_clips": 8, "content_type": "general",
             "cookies_browser": "", "encode_threads": default_encode_threads(),
-            "range_max_height": DEFAULT_RANGE_MAX_HEIGHT}
+            "range_max_height": DEFAULT_RANGE_MAX_HEIGHT, "max_upload_gb": 8, "frame_mode": "auto"}
 
 
 def _validate(key: str, value: Any) -> None:
@@ -37,6 +38,11 @@ def _validate(key: str, value: Any) -> None:
         if not isinstance(value, int) or isinstance(value, bool) or value not in RANGE_MAX_HEIGHTS:
             opts = ", ".join(str(h) for h in RANGE_MAX_HEIGHTS)
             raise AppError("VALIDATION", f"range_max_height harus salah satu dari: {opts}.")
+    if key == "max_upload_gb":
+        if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= 100:
+            raise AppError("VALIDATION", "Batas ukuran unggahan harus bilangan bulat antara 1 sampai 100 GB.")
+    if key == "frame_mode" and value not in FRAME_MODES:
+        raise AppError("VALIDATION", f"Bingkai harus salah satu dari: {', '.join(FRAME_MODES)}.")
 
 
 def get_app_settings(session: Session, *, settings: Settings | None = None) -> dict[str, Any]:

@@ -8,6 +8,7 @@ import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.core.config import Settings, get_settings  # noqa: E402
+from app.services.memory import free_ram_gb  # noqa: E402
 
 PROBE_TIMEOUT = 2  # seconds; also used by the API health check, which must answer quickly
 
@@ -45,6 +46,7 @@ def collect(settings: Settings | None = None) -> dict[str, bool | float]:
         "ollama": tags is not None,
         "ollama_model": tags is not None and any(t in (s.ollama_model, f"{s.ollama_model}:latest") for t in tags),
         "disk_free_gb": round(shutil.disk_usage(probe).free / 1024**3, 1),
+        "ram_free_gb": free_ram_gb(),
     }
 
 

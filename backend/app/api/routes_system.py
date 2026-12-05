@@ -37,7 +37,7 @@ from app.core.errors import AppError
 from app.db.engine import session_scope
 from app.domain.languages import LOW_CONFIDENCE_PROB, load_languages
 from app.domain.profiles import load_profiles
-from app.services import ai_providers, storage
+from app.services import ai_providers, memory, storage
 from app.services.render_queue import render_queue_status
 from app.services.settings_store import (
     get_ai_routing,
@@ -93,6 +93,12 @@ def _tools(settings: Settings) -> dict[str, Any]:
         return {}
 
 
+def invalidate_health_cache(app: Any) -> None:
+    """Clear the cached tool probe so the next /health reflects updated settings immediately."""
+    with _health_lock:
+        app.state.health_tools = None
+
+
 def _cached_tools(request: Request, settings: Settings) -> dict[str, Any]:
     """Tool checks cached per app for HEALTH_CACHE_SEC; one request refreshes while others wait for it."""
     state = request.app.state
@@ -105,10 +111,26 @@ def _cached_tools(request: Request, settings: Settings) -> dict[str, Any]:
         return tools
 
 
+def _moments_use_ollama(engine: Engine, settings: Settings) -> bool:
+    """Whether the default moment search runs on Ollama: directly, or as an `api` route through Ollama."""
+    try:
+        with session_scope(engine) as s:
+            source = get_app_settings(s, settings=settings).get("moment_source")
+            if source == "ollama":
+                return True
+            return source == "api" and "ollama" in (get_ai_routing(s).get("moments") or [])
+    except Exception:
+        return False
+
+
 @router.get("/health", response_model=HealthOut)
 def health(request: Request, engine: Engine = Depends(get_engine_dep),
            settings: Settings = Depends(get_settings_dep)) -> dict:
     tools = _cached_tools(request, settings)
+    avail_ram = tools.get("ram_free_gb")
+    if not isinstance(avail_ram, (int, float)):
+        avail_ram = memory.free_ram_gb()
+    avail_ram = round(float(avail_ram), 1)
     return {
         "ffmpeg": bool(tools.get("ffmpeg", False)),
         "ffmpeg_has_libass": bool(tools.get("ffmpeg_has_libass", False)),
@@ -116,6 +138,10 @@ def health(request: Request, engine: Engine = Depends(get_engine_dep),
         "ollama_model": bool(tools.get("ollama_model", False)),
         "whisper_model_cached": _whisper_model_cached(settings.whisper_model),
         "disk_free_gb": tools.get("disk_free_gb", 0.0),
+        "ram_free_gb": avail_ram,
+        "ram_required_gb": memory.required_ram_gb(settings),
+        "ram_warning": (memory.ram_warning(settings, available_gb=avail_ram)
+                        if _moments_use_ollama(engine, settings) else None),
         "data_dir": str(Path(settings.data_dir).resolve()),
         "db": _db_ok(engine),
     }
@@ -153,10 +179,12 @@ def get_settings_route(engine: Engine = Depends(get_engine_dep),
 
 
 @router.put("/settings", response_model=SettingsOut)
-def put_settings_route(patch: dict[str, Any], engine: Engine = Depends(get_engine_dep),
+def put_settings_route(patch: dict[str, Any], request: Request, engine: Engine = Depends(get_engine_dep),
                        settings: Settings = Depends(get_settings_dep)) -> dict:
     with session_scope(engine) as s:
-        return put_app_settings(s, patch, settings=settings)
+        out = put_app_settings(s, patch, settings=settings)
+    invalidate_health_cache(request.app)
+    return out
 
 
 def _ai_providers_response(settings: Settings, routing: dict[str, Any]) -> dict[str, Any]:
@@ -180,10 +208,11 @@ def get_ai_providers_route(engine: Engine = Depends(get_engine_dep),
 
 
 @router.put("/ai-providers", response_model=AiProvidersOut)
-def put_ai_providers_route(body: AiRoutingIn, engine: Engine = Depends(get_engine_dep),
+def put_ai_providers_route(body: AiRoutingIn, request: Request, engine: Engine = Depends(get_engine_dep),
                            settings: Settings = Depends(get_settings_dep)) -> dict:
     with session_scope(engine) as s:
         routing = put_ai_routing(s, body.model_dump(exclude_none=True))
+    invalidate_health_cache(request.app)
     return _ai_providers_response(settings, routing)
 
 

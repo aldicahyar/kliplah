@@ -209,6 +209,8 @@ def test_settings_store_moment_sources_and_ai_routing_validation(session):
         "cookies_browser",
         "encode_threads",
         "range_max_height",
+        "max_upload_gb",
+        "frame_mode",
     }
 
     default_routing = get_ai_routing(session)

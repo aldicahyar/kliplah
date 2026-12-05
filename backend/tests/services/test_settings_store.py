@@ -25,6 +25,7 @@ def test_defaults(session):
     assert get_app_settings(session) == {
         "moment_source": "claude_manual", "max_clips": 8, "content_type": "general",
         "cookies_browser": "", "encode_threads": _default_threads(), "range_max_height": 720,
+        "max_upload_gb": 8, "frame_mode": "auto",
     }
 
 
@@ -38,6 +39,7 @@ def test_put_app_settings_persists_patch(session):
     assert out == {
         "moment_source": "ollama", "max_clips": 5, "content_type": "general",
         "cookies_browser": "", "encode_threads": _default_threads(), "range_max_height": 720,
+        "max_upload_gb": 8, "frame_mode": "auto",
     }
     assert get_app_settings(session) == out
     assert put_app_settings(session, {"content_type": "podcast"})["max_clips"] == 5
