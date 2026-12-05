@@ -316,6 +316,7 @@ export function ClipEntry({
             hookText={clip.hook_text}
             hookStyle={hookStyle}
             layoutSegments={clip.layout_segments}
+            autoLayoutSegments={(clip as { auto_layout_segments?: unknown }).auto_layout_segments}
             subtitles={clip.subtitles}
             subtitleStyle={resolveSubtitleOverlayStyle(
               projectStyle,

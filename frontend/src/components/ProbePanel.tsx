@@ -7,10 +7,12 @@ export interface LocalProbePanelProps {
   data: LocalProbeResult | undefined;
   isLoading: boolean;
   errorMessage?: string | null;
+  /** Free-RAM warning; the form passes it only when moments will run on Ollama. */
+  ramWarning?: string | null;
 }
 
 /** Editorial metadata summary panel for inspected local video files (`ffprobe`). */
-export function LocalProbePanel({ data, isLoading, errorMessage }: LocalProbePanelProps) {
+export function LocalProbePanel({ data, isLoading, errorMessage, ramWarning }: LocalProbePanelProps) {
   if (isLoading) {
     return (
       <section className="probe-panel" aria-live="polite">
@@ -58,18 +60,35 @@ export function LocalProbePanel({ data, isLoading, errorMessage }: LocalProbePan
           <dd>{data.has_audio ? "Audio: Tersedia" : "Audio: Tidak ada"}</dd>
         </div>
       </dl>
+
+      {ramWarning ? (
+        <div className="probe-warnings">
+          <div className="caps">CATATAN VIDEO</div>
+          <ul className="status-notice-list">
+            <li>{ramWarning}</li>
+          </ul>
+        </div>
+      ) : null}
     </section>
   );
+}
+
+export interface ProbeResolutionOption {
+  height: number;
+  label: string;
+  estimated_bytes?: number | null;
 }
 
 export interface ProbePanelProps {
   data: ProbeResult | undefined;
   isLoading: boolean;
   errorMessage: string | null;
+  selectedHeight?: number | null;
+  onSelectHeight?: (height: number) => void;
 }
 
 /** Editorial summary panel for YouTube probe metadata, signals, subtitle plan, and estimates. */
-export function ProbePanel({ data, isLoading, errorMessage }: ProbePanelProps) {
+export function ProbePanel({ data, isLoading, errorMessage, selectedHeight, onSelectHeight }: ProbePanelProps) {
   if (!isLoading && !errorMessage && !data) {
     return null;
   }
@@ -95,6 +114,14 @@ export function ProbePanel({ data, isLoading, errorMessage }: ProbePanelProps) {
   const translationLabel = data.subtitle_plan.needs_translation
     ? "Perlu terjemahan"
     : "Tanpa terjemahan";
+  const resolutionOptions =
+    ((data as { resolution_options?: ProbeResolutionOption[] }).resolution_options ?? []);
+  const selectedOpt =
+    selectedHeight != null
+      ? resolutionOptions.find((opt) => opt.height === selectedHeight)
+      : undefined;
+  const displayedBytes =
+    selectedOpt !== undefined ? selectedOpt.estimated_bytes : data.estimated_download_bytes;
 
   return (
     <section className="probe-panel" aria-label="Hasil pemeriksaan video">
@@ -144,12 +171,40 @@ export function ProbePanel({ data, isLoading, errorMessage }: ProbePanelProps) {
         <div className="probe-item">
           <dt className="caps">UKURAN UNDUHAN</dt>
           <dd className="tabular">
-            {typeof data.estimated_download_bytes === "number" && data.estimated_download_bytes > 0
-              ? `Perkiraan unduhan: sekitar ${formatBytesMb(data.estimated_download_bytes)}`
+            {typeof displayedBytes === "number" && displayedBytes > 0
+              ? `Perkiraan unduhan: sekitar ${formatBytesMb(displayedBytes)}`
               : "Ukuran unduhan belum diketahui"}
           </dd>
         </div>
       </dl>
+
+      {resolutionOptions.length > 0 && onSelectHeight ? (
+        <div className="probe-resolution-row">
+          <div className="caps">RESOLUSI UNDUHAN</div>
+          <div className="probe-resolution-options" role="radiogroup" aria-label="Resolusi unduhan">
+            {resolutionOptions.map((opt) => {
+              const active = opt.height === selectedHeight;
+              const sizeLabel =
+                typeof opt.estimated_bytes === "number" && opt.estimated_bytes > 0
+                  ? ` (${formatBytesMb(opt.estimated_bytes)})`
+                  : "";
+              return (
+                <button
+                  key={opt.height}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  className={`hook-option${active ? " is-active" : ""}`}
+                  onClick={() => onSelectHeight(opt.height)}
+                >
+                  {`${opt.label}${sizeLabel}`}
+                </button>
+              );
+            })}
+          </div>
+          <p className="key-footnote">Resolusi lebih tinggi membuat face_crop lebih tajam.</p>
+        </div>
+      ) : null}
 
       {data.warnings && data.warnings.length > 0 ? (
         <div className="probe-warnings">

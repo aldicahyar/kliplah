@@ -4,10 +4,11 @@ import {
   useCreateProject,
   useProbeLocalFile,
   useProbeProject,
+  useSuggestFocus,
   useUploadProject,
 } from "../api/projects";
-import { useAiProviders, useHealth, useLanguages, useProfiles, useStyleTemplates } from "../api/system";
-import { formatBytesMb, formatTimecode, parseRangePairs } from "../lib/format";
+import { useAiProviders, useHealth, useLanguages, useProfiles, useSystemSettings, useStyleTemplates } from "../api/system";
+import { FRAME_MODE_OPTIONS, formatBytesMb, formatTimecode, parseRangePairs } from "../lib/format";
 import { EditorialDropdown } from "./EditorialDropdown";
 import { LocalProbePanel, ProbePanel } from "./ProbePanel";
 import {
@@ -65,8 +66,10 @@ export function ProjectForm() {
   const { data: profiles } = useProfiles();
   const { data: languagesData } = useLanguages();
   const { data: styleTemplates } = useStyleTemplates();
+  const { data: appSettings } = useSystemSettings();
 
   const probeMutation = useProbeProject();
+  const suggestFocusMutation = useSuggestFocus();
   const localProbeMutation = useProbeLocalFile();
   const createMutation = useCreateProject();
   const uploadMutation = useUploadProject();
@@ -84,6 +87,9 @@ export function ProjectForm() {
   const [transcriptSource, setTranscriptSource] = useState("auto");
   const [styleTemplateId, setStyleTemplateId] = useState("");
   const [templateTouched, setTemplateTouched] = useState(false);
+  const [frameMode, setFrameMode] = useState("auto");
+  const [frameModeTouched, setFrameModeTouched] = useState(false);
+  const [downloadMaxHeight, setDownloadMaxHeight] = useState<number | null>(null);
 
   const [maxClipsRaw, setMaxClipsRaw] = useState("");
   const [minClipSecRaw, setMinClipSecRaw] = useState("");
@@ -103,6 +109,12 @@ export function ProjectForm() {
       setStyleTemplateId(defaultTemplateId);
     }
   }, [defaultTemplateId, styleTemplateId, templateTouched]);
+
+  useEffect(() => {
+    if (!frameModeTouched && appSettings?.frame_mode) {
+      setFrameMode(appSettings.frame_mode);
+    }
+  }, [appSettings, frameModeTouched]);
 
   const profileOptions = useMemo(() => {
     if (profiles && Object.keys(profiles).length > 0) {
@@ -224,6 +236,8 @@ export function ProjectForm() {
       const maxClips = parseOptionalPositiveInt(maxClipsRaw, "Maksimal klip");
 
       setProbedUrl(null);
+      setDownloadMaxHeight(null);
+      suggestFocusMutation.reset();
       probeMutation.mutate(
         {
           url: trimmedUrl,
@@ -235,7 +249,24 @@ export function ProjectForm() {
           max_clips: maxClips,
         },
         {
-          onSuccess: () => setProbedUrl(trimmedUrl),
+          onSuccess: (data) => {
+            setProbedUrl(trimmedUrl);
+            const opts = (data as { resolution_options?: Array<{ height: number }> }).resolution_options ?? [];
+            const defH = (data as { default_download_height?: number }).default_download_height ?? 1080;
+            if (opts.length > 0) {
+              const exact = opts.find((o) => o.height === defH);
+              const below = [...opts].filter((o) => o.height <= defH).sort((a, b) => b.height - a.height)[0];
+              setDownloadMaxHeight((exact ?? below ?? opts[0]).height);
+            }
+            suggestFocusMutation.mutate({
+              url: trimmedUrl,
+              title: data.title,
+              description: (data as { description?: string | null }).description ?? null,
+              chapters: data.chapters,
+              subtitles: data.subtitles,
+              content_type: contentType,
+            });
+          },
         },
       );
     } catch (err) {
@@ -286,6 +317,8 @@ export function ProjectForm() {
           min_clip_sec: minClipSec,
           max_clip_sec: maxClipSec,
           style_template_id: styleTemplateId || null,
+          frame_mode: frameMode,
+          download_max_height: probedUrl === trimmedUrl ? downloadMaxHeight : null,
         });
       } else {
         if (!selectedFile) {
@@ -297,9 +330,14 @@ export function ProjectForm() {
         const fileKey = `${selectedFile.name}:${selectedFile.size}:${selectedFile.lastModified}`;
         const matchedLocalProbe =
           localProbeMutation.data && probedFileKey === fileKey ? localProbeMutation.data : null;
+        const uploadToken = (matchedLocalProbe as { upload_token?: string | null } | null)?.upload_token;
 
         const formData = new FormData();
-        formData.append("file", selectedFile);
+        if (uploadToken) {
+          formData.append("upload_token", uploadToken);
+        } else {
+          formData.append("file", selectedFile);
+        }
         formData.append("content_type", contentType);
         if (ranges) {
           formData.append("ranges", JSON.stringify(ranges));
@@ -319,6 +357,7 @@ export function ProjectForm() {
         formData.append("target_language", targetLanguage);
         formData.append("transcript_source", transcriptSource);
         formData.append("moment_source", momentSource);
+        formData.append("frame_mode", frameMode);
         if (maxClips !== null) {
           formData.append("max_clips", String(maxClips));
         }
@@ -332,7 +371,17 @@ export function ProjectForm() {
           formData.append("style_template_id", styleTemplateId);
         }
 
-        await uploadMutation.mutateAsync(formData);
+        try {
+          await uploadMutation.mutateAsync(formData);
+        } catch (uploadErr) {
+          // The staged copy expired (or the server restarted): send the file itself instead of failing.
+          if (!(uploadToken && uploadErr instanceof ApiError && uploadErr.code === "UPLOAD_TOKEN_INVALID")) {
+            throw uploadErr;
+          }
+          formData.delete("upload_token");
+          formData.append("file", selectedFile);
+          await uploadMutation.mutateAsync(formData);
+        }
       }
 
       resetFormAfterSuccess();
@@ -422,6 +471,8 @@ export function ProjectForm() {
             data={probeMutation.data}
             isLoading={probeMutation.isPending}
             errorMessage={probeErrorMessage}
+            selectedHeight={probedUrl === youtubeUrl.trim() ? downloadMaxHeight : null}
+            onSelectHeight={setDownloadMaxHeight}
           />
         </div>
       ) : (
@@ -471,6 +522,7 @@ export function ProjectForm() {
                   : "Gagal memeriksa file video lokal."
                 : null
             }
+            ramWarning={momentSource === "ollama" ? (localProbeMutation.data?.ram_warning ?? null) : null}
           />
         </div>
       )}
@@ -563,6 +615,37 @@ export function ProjectForm() {
           value={focusPrompt}
           onChange={(e) => setFocusPrompt(e.target.value)}
         />
+        {sourceType === "youtube" && probedUrl === youtubeUrl.trim() && suggestFocusMutation.isPending ? (
+          <p className="key-footnote">Menyiapkan saran...</p>
+        ) : null}
+        {sourceType === "youtube" &&
+        probedUrl === youtubeUrl.trim() &&
+        suggestFocusMutation.data &&
+        suggestFocusMutation.data.suggestions.length > 0 ? (
+          <div className="focus-suggestions" aria-label="Saran fokus pencarian">
+            <div className="hook-options">
+              {suggestFocusMutation.data.suggestions.map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  className="hook-option"
+                  onClick={() =>
+                    setFocusPrompt((prev) => {
+                      const trimmed = prev.trim();
+                      if (!trimmed) return item;
+                      return trimmed.includes(item) ? prev : `${trimmed}; ${item}`;
+                    })
+                  }
+                >
+                  {item}
+                </button>
+              ))}
+            </div>
+            {!suggestFocusMutation.data.ai ? (
+              <span className="key-footnote">Saran tanpa AI</span>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       <div className="form-grid">
@@ -580,6 +663,26 @@ export function ProjectForm() {
               label: profile.label,
             }))}
             onChange={setContentType}
+          />
+        </div>
+
+        <div className="form-field">
+          <label htmlFor={`${formId}-frame-mode`} className="caps">
+            Bingkai
+          </label>
+          <EditorialDropdown
+            id={`${formId}-frame-mode`}
+            name="frame_mode"
+            ariaLabel="Bingkai"
+            value={frameMode}
+            options={FRAME_MODE_OPTIONS.map((opt) => ({
+              value: opt.value,
+              label: opt.label,
+            }))}
+            onChange={(value) => {
+              setFrameModeTouched(true);
+              setFrameMode(value);
+            }}
           />
         </div>
 

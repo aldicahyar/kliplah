@@ -26,6 +26,8 @@ export interface ClipSourcePlayerProps {
   hookStyle: HookOverlayStyle;
   /** V2 P-16: per-time layout on the clip output timeline (fit_blur, face_crop, ...). */
   layoutSegments?: unknown;
+  /** V3 1a: saved automatic reframe segments before user override. */
+  autoLayoutSegments?: unknown;
   /** V2 P-17: subtitle lines on the clip output timeline. */
   subtitles?: unknown;
   subtitleStyle?: SubtitleOverlayStyle;
@@ -53,6 +55,7 @@ export function ClipSourcePlayer({
   hookText,
   hookStyle,
   layoutSegments,
+  autoLayoutSegments,
   subtitles,
   subtitleStyle,
   durationSec,
@@ -150,6 +153,26 @@ export function ClipSourcePlayer({
       });
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : "Gagal mengubah tata letak klip.");
+    }
+  };
+
+  const hasUserOverride =
+    Array.isArray(layoutSegments) &&
+    layoutSegments.some(
+      (s) => Boolean(s && typeof s === "object" && (s as { user_override?: unknown }).user_override === true),
+    );
+  const canRestoreAuto = hasUserOverride && Array.isArray(autoLayoutSegments) && autoLayoutSegments.length > 0;
+
+  const restoreAutoLayout = async () => {
+    if (!Array.isArray(autoLayoutSegments) || autoLayoutSegments.length === 0) return;
+    setActionError(null);
+    try {
+      await layoutMutation.mutateAsync({
+        clipId,
+        layoutSegments: autoLayoutSegments,
+      });
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : "Gagal mengembalikan tata letak otomatis.");
     }
   };
 
@@ -395,6 +418,16 @@ export function ClipSourcePlayer({
             >
               Wajah
             </button>
+            {canRestoreAuto ? (
+              <button
+                type="button"
+                className="link-act is-sub"
+                disabled={layoutMutation.isPending}
+                onClick={() => void restoreAutoLayout()}
+              >
+                Kembalikan otomatis
+              </button>
+            ) : null}
           </span>
         </div>
 

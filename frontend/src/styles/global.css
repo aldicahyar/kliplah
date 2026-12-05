@@ -1102,6 +1102,28 @@ input[type="radio"]:checked::before {
   color: var(--ink);
 }
 
+.probe-resolution-row {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.probe-resolution-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.focus-suggestions {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 .probe-warnings {
   border-top: 1px solid var(--rule);
   padding-top: 10px;

@@ -3,12 +3,14 @@ import { ApiError } from "../api/client";
 import {
   useCancelProject,
   useDeleteProject,
+  useApplyFrameMode,
   useReanalyzeMoments,
   useRetryProject,
   useUpdateClipBounds,
   type ProjectSummary,
 } from "../api/projects";
 import {
+  FRAME_MODE_OPTIONS,
   PROJECT_STATUS_LABELS,
   STAGES_ORDER,
   STAGE_LABELS,
@@ -16,11 +18,13 @@ import {
   formatClipCountsSentence,
   formatDownloadSpeed,
   formatElapsedSince,
+  formatFrameMode,
   formatRangeLabel,
   formatStageDuration,
   formatStallNotice,
   formatTimecode,
 } from "../lib/format";
+import { EditorialDropdown } from "./EditorialDropdown";
 import { ClaudeManualPanel } from "./ClaudeManualPanel";
 import { ConfirmBar } from "./ConfirmBar";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -191,6 +195,7 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
   const [boundsError, setBoundsError] = useState<string | null>(null);
   const [boundsNotice, setBoundsNotice] = useState<string | null>(null);
   const [confirmingReanalyze, setConfirmingReanalyze] = useState(false);
+  const [reanalyzeFrameMode, setReanalyzeFrameMode] = useState(project.frame_mode ?? "auto");
   const [retryFailedOnly, setRetryFailedOnly] = useState(false);
   const [reanalyzeError, setReanalyzeError] = useState<string | null>(null);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
@@ -201,6 +206,11 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
   const deleteMutation = useDeleteProject();
   const boundsMutation = useUpdateClipBounds();
   const reanalyzeMutation = useReanalyzeMoments();
+  const frameMutation = useApplyFrameMode();
+  const [editingFrame, setEditingFrame] = useState(false);
+  const [frameChoice, setFrameChoice] = useState(project.frame_mode ?? "auto");
+  const [frameNotice, setFrameNotice] = useState<string | null>(null);
+  const [frameError, setFrameError] = useState<string | null>(null);
 
   const title = resolveProjectTitle(project);
   const statusLabel = PROJECT_STATUS_LABELS[project.status] ?? project.status;
@@ -371,6 +381,8 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
   const proposedCount = project.clip_counts?.proposed ?? 0;
   const readyCount = project.clip_counts?.ready ?? 0;
   const replaceableCount = proposedCount + readyCount;
+  const unrenderedClipCount =
+    replaceableCount + (project.clip_counts?.approved ?? 0) + (project.clip_counts?.render_failed ?? 0);
 
   // Minor: closing the editor (Esc or Batal) hands focus back to "Ubah" instead of dropping it on <body>.
   const closeBoundsEditor = () => {
@@ -426,10 +438,23 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
     }
   };
 
+  const handleApplyFrameMode = async () => {
+    setFrameError(null);
+    try {
+      const result = await frameMutation.mutateAsync({ projectId: project.id, frameMode: frameChoice });
+      setEditingFrame(false);
+      const skipped =
+        result.skipped > 0 ? ` ${result.skipped} klip tanpa wajah terdeteksi tidak diubah.` : "";
+      setFrameNotice(`Tata letak ${result.updated} klip diganti.${skipped}`);
+    } catch (err) {
+      setFrameError(err instanceof ApiError ? err.message : "Gagal mengganti bingkai klip.");
+    }
+  };
+
   const handleConfirmReanalyze = async () => {
     setReanalyzeError(null);
     try {
-      await reanalyzeMutation.mutateAsync(project.id);
+      await reanalyzeMutation.mutateAsync({ projectId: project.id, frameMode: reanalyzeFrameMode });
       setConfirmingReanalyze(false);
       setBoundsNotice(null);
     } catch (err) {
@@ -499,6 +524,77 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
           <span>{getSourceLabel(project)}</span>
           <span>{getMomentSourceLabel(project.moment_source)}</span>
         </div>
+
+        <div className="proj-bounds-row">
+          <span>{`Bingkai klip: ${formatFrameMode(project.frame_mode)}`}</span>
+          {!isArchived && unrenderedClipCount > 0 ? (
+            <button
+              type="button"
+              className="link-act"
+              aria-expanded={editingFrame}
+              disabled={isMomentsRunning || frameMutation.isPending}
+              onClick={() => {
+                setFrameChoice(project.frame_mode ?? "auto");
+                setFrameError(null);
+                setFrameNotice(null);
+                setEditingFrame(true);
+              }}
+            >
+              Ganti bingkai
+            </button>
+          ) : null}
+        </div>
+
+        {editingFrame ? (
+          <div className="proj-bounds-editor">
+            <div className="proj-bounds-fields">
+              <div className="proj-bounds-field" style={{ minWidth: 220 }}>
+                <label className="caps" htmlFor={`frame-mode-${project.id}`}>
+                  Bingkai baru
+                </label>
+                <EditorialDropdown
+                  id={`frame-mode-${project.id}`}
+                  ariaLabel="Bingkai baru"
+                  value={frameChoice}
+                  options={FRAME_MODE_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
+                  onChange={setFrameChoice}
+                />
+              </div>
+            </div>
+            <p className="key-footnote">
+              {`Berlaku langsung untuk ${unrenderedClipCount} klip yang belum dirender, tanpa cari momen ulang. Fokus wajah memakai wajah yang sudah terdeteksi; Otomatis mengembalikan tata letak hasil reframe.`}
+            </p>
+            <div className="proj-bounds-actions">
+              <button
+                type="button"
+                className="link-act"
+                disabled={frameMutation.isPending}
+                onClick={() => void handleApplyFrameMode()}
+              >
+                {frameMutation.isPending ? "Menerapkan..." : "Terapkan ke klip"}
+              </button>
+              <button
+                type="button"
+                className="link-act is-sub"
+                disabled={frameMutation.isPending}
+                onClick={() => setEditingFrame(false)}
+              >
+                Batal
+              </button>
+            </div>
+            {frameError ? (
+              <p className="key-footnote" role="alert">
+                {frameError}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
+        {frameNotice ? (
+          <p className="key-footnote" role="status">
+            {frameNotice}
+          </p>
+        ) : null}
 
         <div className="proj-bounds-row">
           <span className="tabular">{`Durasi klip: ${project.min_clip_sec}–${project.max_clip_sec} dtk`}</span>
@@ -667,6 +763,7 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
                   disabled={editingBounds || reanalyzeMutation.isPending || boundsMutation.isPending}
                   onClick={() => {
                     setRetryFailedOnly(aiNotice.retryFailedOnly);
+                    setReanalyzeFrameMode(project.frame_mode ?? "auto");
                     setConfirmingReanalyze(true);
                     setReanalyzeError(null);
                   }}
@@ -754,6 +851,7 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
               disabled={hasAnyActiveJob || editingBounds || reanalyzeMutation.isPending || boundsMutation.isPending}
               onClick={() => {
                 setRetryFailedOnly(false);
+                setReanalyzeFrameMode(project.frame_mode ?? "auto");
                 setConfirmingReanalyze(true);
                 setReanalyzeError(null);
               }}
@@ -802,6 +900,18 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
 
         {confirmingReanalyze ? (
           <div style={{ marginTop: 12 }}>
+            <div className="form-field" style={{ marginBottom: 12, maxWidth: 260 }}>
+              <label htmlFor={`reanalyze-frame-${project.id}`} className="caps">
+                Bingkai klip usulan
+              </label>
+              <EditorialDropdown
+                id={`reanalyze-frame-${project.id}`}
+                ariaLabel="Bingkai klip usulan"
+                value={reanalyzeFrameMode}
+                options={FRAME_MODE_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
+                onChange={setReanalyzeFrameMode}
+              />
+            </div>
             <ConfirmBar
               title="KONFIRMASI CARI MOMEN ULANG"
               ariaLabel="Konfirmasi cari momen ulang"
