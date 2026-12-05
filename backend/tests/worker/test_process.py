@@ -928,3 +928,31 @@ def test_moments_stage_forwards_should_abort_to_ollama_client(engine, settings, 
     assert j.status == "cancelled"
 
 
+
+
+def test_moments_stage_saves_ai_report_on_project(engine, settings):
+    """V2 P-14/P-20: how the AI search went is kept on the project after the stage ends."""
+    pid, jid = _setup(engine, moment_source="ollama", last_completed_stage="signals", whisper_model="small")
+    d = settings.data_dir / "projects" / pid
+    (d / "transcripts" / "small").mkdir(parents=True)
+    rec = Recorder(settings)
+    (d / "transcripts" / "small" / "transcript.json").write_text(rec.transcript.model_dump_json(), encoding="utf-8")
+    (d / "meta.json").write_text(
+        VideoMeta(source_type="youtube", project_id=pid, title="Judul", duration=120.0).model_dump_json(),
+        encoding="utf-8",
+    )
+    (d / "signals.json").write_text(Signals().model_dump_json(), encoding="utf-8")
+
+    def fake_analyze(t, meta, max_clips, min_sec, max_sec, ck, cfg, *, report=None):
+        report.windows_total, report.windows_ok = 3, 2
+        report.failed_windows = [1]
+        report.reason = "timeout"
+        return rec.picks
+
+    deps = rec.deps()
+    deps.analyze = fake_analyze
+    assert run_process_job(engine, jid, deps) == "done"
+    p, _ = _rows(engine, pid, jid)
+    assert p.ai_report["status"] == "partial"
+    assert p.ai_report["windows_total"] == 3 and p.ai_report["windows_ok"] == 2
+    assert p.ai_report["failed_windows"] == [1] and p.ai_report["reason"] == "timeout"

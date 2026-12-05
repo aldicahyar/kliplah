@@ -573,8 +573,22 @@ def heatmap_peak_ranges(
         if e > s:
             padded.append({"start": s, "end": e, "peak": round(peak, 4)})
 
+    # Padding can make neighbouring ranges overlap; merge again so suggestions never overlap (Minor).
+    rejoined: list[dict[str, float]] = []
+    for item in padded:
+        if rejoined and item["start"] <= rejoined[-1]["end"]:
+            last = rejoined[-1]
+            last["end"] = max(last["end"], item["end"])
+            last["peak"] = max(last["peak"], item["peak"])
+        else:
+            rejoined.append(dict(item))
+    padded = rejoined
+
     top = sorted(padded, key=lambda item: (-item["peak"], item["start"]))[:max_suggestions]
     return sorted(top, key=lambda item: item["start"])
+
+
+PROBE_FILE_TIMEOUT_SEC = 60
 
 
 def probe_media_file(path: Path, *, fallback_title: str | None = None) -> dict:
@@ -586,9 +600,14 @@ def probe_media_file(path: Path, *, fallback_title: str | None = None) -> dict:
             capture_output=True,
             text=True,
             check=True,
+            timeout=PROBE_FILE_TIMEOUT_SEC,
         )
         data = json.loads(proc.stdout or "{}")
-    except (subprocess.CalledProcessError, FileNotFoundError, json.JSONDecodeError) as e:
+    except FileNotFoundError as e:
+        raise IngestError("FFMPEG_MISSING", "ffprobe tidak ditemukan. Pasang ffmpeg (berisi ffprobe) lalu coba lagi.") from e
+    except subprocess.TimeoutExpired as e:
+        raise IngestError("VALIDATION", "ffprobe terlalu lama membaca file video; file mungkin rusak atau terlalu besar.") from e
+    except (subprocess.CalledProcessError, json.JSONDecodeError) as e:
         raise IngestError("VALIDATION", "Gagal membaca metadata file video dengan ffprobe.") from e
 
     fmt = data.get("format") or {}

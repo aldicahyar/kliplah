@@ -65,6 +65,15 @@ class FasterWhisperTranscriber:
             self._model = WhisperModel(self.model_name, device="cpu", compute_type="int8")
         return self._model
 
+    def release(self) -> None:
+        """Drop the Whisper model so its memory is free before the LLM loads (V2 P-20)."""
+        if self._model is None:
+            return
+        self._model = None
+        import gc
+
+        gc.collect()
+
     def _lock_language(self, info) -> None:
         raw_lang = getattr(info, "language", None)
         raw_prob = getattr(info, "language_probability", None)

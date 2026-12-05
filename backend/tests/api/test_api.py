@@ -374,7 +374,7 @@ def test_api_upload_with_ranges_and_metadata_succeeds(client, monkeypatch):
     p = r.json()["project"]
     assert p["ranges"] == [[0.0, 60.0]]
     assert p["title"] == "Judul Lokal"
-    assert p["duration_sec"] == 120.0
+    assert p["duration_sec"] == 180.0  # Minor: ffprobe's duration wins over the client's number for uploads
 
 
 def test_api_probe_file_returns_ffprobe_info_and_cleans_incoming(client, settings, monkeypatch):
@@ -755,7 +755,7 @@ def test_create_project_persists_probe_metadata_and_emits_v5_fields(client):
     assert blank.status_code == 201, blank.text
     assert blank.json()["project"]["title"] is None
     assert blank.json()["project"]["channel"] is None
-    assert blank.json()["project"]["duration_sec"] == 0.0
+    assert blank.json()["project"]["duration_sec"] is None
 
     neg = client.post("/api/projects", json={"url": VIDEO_URL, "duration_sec": -5})
     assert neg.status_code == 422
@@ -1003,3 +1003,138 @@ def test_cancel_and_resume_project_endpoints(client, engine):
     assert r_409.json()["error"]["code"] == "INVALID_STATE"
     assert client.get(f"/api/projects/{rid}").json()["project"]["status"] == "ready"
 
+
+
+def test_burned_subtitles_endpoint_detects_caches_and_suggests_offset(client, engine, settings, monkeypatch):
+    """V2 P-17: the review screen asks whether the source already has subtitles in its lower part."""
+    import app.services.projects as project_service
+
+    calls: list[str] = []
+
+    def fake_sample(video, n=16):
+        calls.append(video.name)
+        return ["frame"] * 4
+
+    monkeypatch.setattr(project_service, "sample_frames", fake_sample)
+    monkeypatch.setattr(project_service, "detect_burned_subtitles", lambda frames: {
+        "detected": True, "band_top": 0.82, "band_bottom": 0.92, "frames_checked": 4, "frames_with_text": 3})
+    p = Project(status="ready", style=default_style())
+    _add(engine, p)
+    pdir = settings.data_dir / "projects" / p.id
+    pdir.mkdir(parents=True)
+    (pdir / "proxy.mp4").write_bytes(b"x")
+
+    r = client.get(f"/api/projects/{p.id}/burned-subtitles")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["detected"] is True and body["band_top"] == 0.82
+    # band top 0.82 -> 346 px from the bottom in a face crop; Kliplah's default 420 already sits above it
+    assert body["subtitle_offset_y"] == 420 and body["suggested_offset_y"] == 420
+    assert body["overlaps_current"] is False
+    again = client.get(f"/api/projects/{p.id}/burned-subtitles").json()
+    assert again == body and calls == ["proxy.mp4"]  # cached in the project folder
+
+
+def test_burned_subtitles_endpoint_without_video_is_404(client, engine):
+    p = Project(status="ready")
+    _add(engine, p)
+    assert client.get(f"/api/projects/{p.id}/burned-subtitles").status_code == 404
+
+
+def test_burned_subtitles_endpoint_flags_overlap_with_a_low_subtitle(client, engine, settings, monkeypatch):
+    import app.services.projects as project_service
+
+    monkeypatch.setattr(project_service, "sample_frames", lambda video, n=16: ["f"])
+    monkeypatch.setattr(project_service, "detect_burned_subtitles", lambda frames: {
+        "detected": True, "band_top": 0.75, "band_bottom": 0.9, "frames_checked": 1, "frames_with_text": 1})
+    style = default_style()
+    style["subtitle"]["position"]["offset_y"] = 200
+    p = Project(status="ready", style=style)
+    _add(engine, p)
+    pdir = settings.data_dir / "projects" / p.id
+    pdir.mkdir(parents=True)
+    (pdir / "source.mp4").write_bytes(b"x")
+    body = client.get(f"/api/projects/{p.id}/burned-subtitles").json()
+    assert body["overlaps_current"] is True and body["suggested_offset_y"] == 520
+
+
+def test_upload_without_ranges_prefers_probed_duration_and_survives_probe_failure(client, monkeypatch):
+    from app.services import projects
+    from app.pipeline.ingest import IngestError
+
+    monkeypatch.setattr(projects, "probe_media_file", lambda path, fallback_title=None: {
+        "title": "v", "duration": 95.5, "width": 1280, "height": 720, "has_audio": True, "chapters": []})
+    r = client.post("/api/projects/upload", files={"file": ("v.mp4", b"\x00" * 16, "video/mp4")},
+                    data={"duration_sec": "0"})
+    assert r.status_code == 201, r.text
+    assert r.json()["project"]["duration_sec"] == 95.5
+
+    def broken(path, fallback_title=None):
+        raise IngestError("VALIDATION", "Gagal membaca metadata file video dengan ffprobe.")
+
+    monkeypatch.setattr(projects, "probe_media_file", broken)
+    r2 = client.post("/api/projects/upload", files={"file": ("w.mp4", b"\x00" * 16, "video/mp4")},
+                     data={"duration_sec": "42"})
+    assert r2.status_code == 201, r2.text  # the worker validates the file again; creation is not blocked
+    assert r2.json()["project"]["duration_sec"] == 42.0
+
+
+def test_clip_bounds_patch_has_an_upper_limit(client):
+    created = client.post("/api/projects", json={"url": VIDEO_URL}).json()
+    pid = created["project"]["id"]
+    r = client.patch(f"/api/projects/{pid}/clip-bounds", json={"min_clip_sec": 10, "max_clip_sec": 10**9})
+    assert r.status_code == 422
+    assert r.json()["error"]["code"] == "VALIDATION"
+
+
+def test_probe_file_reports_missing_ffprobe_as_server_error(client, monkeypatch):
+    from app.services import projects
+    from app.pipeline.ingest import IngestError
+
+    def missing(path, fallback_title=None):
+        raise IngestError("FFMPEG_MISSING", "ffprobe tidak ditemukan.")
+
+    monkeypatch.setattr(projects, "probe_media_file", missing)
+    r = client.post("/api/projects/probe-file", files={"file": ("v.mp4", b"\x00" * 16, "video/mp4")})
+    assert r.status_code == 503
+    assert r.json()["error"]["code"] == "FFMPEG_MISSING"
+
+
+def test_health_is_cached_briefly_so_a_busy_machine_does_not_stall_it(client, monkeypatch):
+    from app.api import routes_system
+
+    calls = []
+
+    def collect(settings=None):
+        calls.append(1)
+        return {"ffmpeg": True, "ollama": True, "ollama_model": True, "disk_free_gb": 10.0}
+
+    monkeypatch.setattr(routes_system.check_setup, "collect", collect)
+    first = client.get("/api/system/health").json()
+    second = client.get("/api/system/health").json()
+    assert first == second and first["ollama"] is True
+    assert len(calls) == 1
+
+
+def test_clip_patch_rejects_non_string_hook_and_upload_ranges_past_the_video(client, engine, monkeypatch):
+    # Minor (test gaps): a non-string hook_text and a range past the end of an uploaded file are refused cleanly.
+    from app.db.tables import Clip, Project
+    from app.services import projects
+
+    p = _add(engine, Project(status="ready", last_completed_stage="prepare", duration_sec=60.0))
+    c = _add(engine, Clip(project_id=p.id, origin="ai", rank=1, score=50, status="proposed", hook_text="h",
+                          hook_options=["h"], pieces=[{"start_sec": 0.0, "end_sec": 20.0}]))
+    r = client.patch(f"/api/clips/{c.id}", json={"hook_text": 123})
+    assert r.status_code == 422
+    assert r.json()["error"]["code"] == "VALIDATION"
+
+    monkeypatch.setattr(projects, "probe_media_file", lambda path, fallback_title=None: {
+        "title": "v", "duration": 100.0, "width": 1280, "height": 720, "has_audio": True, "chapters": []})
+    r2 = client.post("/api/projects/upload", files={"file": ("v.mp4", b"\x00" * 16, "video/mp4")},
+                     data={"ranges": "[[50, 400]]"})
+    assert r2.status_code == 201, r2.text
+    assert r2.json()["project"]["ranges"] == [[50.0, 100.0]]  # clamped to the probed length
+    r3 = client.post("/api/projects/upload", files={"file": ("w.mp4", b"\x00" * 16, "video/mp4")},
+                     data={"ranges": "[[400, 500]]"})
+    assert r3.status_code == 422, r3.text
+    assert r3.json()["error"]["code"] == "VALIDATION"

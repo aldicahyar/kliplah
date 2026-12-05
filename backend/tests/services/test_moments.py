@@ -168,7 +168,8 @@ def test_finish_requires_all_parts_unless_allowed(engine, settings):
 
 def test_finish_with_no_valid_clips_is_invalid_import(engine, settings):
     pid = _project(engine, settings, 40)
-    import_part(engine, pid, 1, _reply(_clip(0, 39)), settings=settings)  # inside the part, but 400 s > max 90 s
+    # inside the part, but ends before it starts (an over-long clip is trimmed since V2 P-15, so it is valid)
+    import_part(engine, pid, 1, _reply(_clip(5, 2)), settings=settings)
     with pytest.raises(AppError) as e:
         finish_moments(engine, pid, settings=settings)
     assert e.value.code == "INVALID_IMPORT"

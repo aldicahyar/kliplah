@@ -4,7 +4,7 @@ import time
 import httpx
 import pytest
 
-from app.providers.llm import LLMTimeout, LLMUnavailable, OllamaClient
+from app.providers.llm import LLMOutOfMemory, LLMTimeout, LLMUnavailable, OllamaClient
 from app.worker.cancel import JobCancelled
 
 
@@ -46,10 +46,11 @@ def test_ollama_missing_model_is_unavailable():
 def test_ollama_server_error_is_unavailable():
     # review I6: "model requires more system memory" comes back as HTTP 500
     c = OllamaClient("http://ollama", "qwen3:8b",
-                     transport=httpx.MockTransport(lambda r: httpx.Response(500, json={"error": "requires more system memory"})))
+                     transport=httpx.MockTransport(lambda r: httpx.Response(500, json={"error": "requires more system memory"})),
+                     sleep=lambda sec: None)
     with pytest.raises(LLMUnavailable) as e:
         c.complete_json("x", {})
-    assert "memory" in str(e.value)
+    assert "memori" in str(e.value)
 
 
 def test_ollama_non_json_body_returns_empty_text():
@@ -163,3 +164,80 @@ def test_ollama_client_remains_usable_after_watchdog_timeout():
         c.complete_json("first", {}, should_abort=lambda: False)
 
     assert c.complete_json("second", {}, should_abort=lambda: False) == '{"ok": true}'
+
+
+# --- V2 P-20: Ollama out-of-memory is transient: wait, retry, then retry with a smaller context -------------
+
+OOM_BODY = {"error": "llama runner process has terminated: out-of-memory: failed to allocate buffer for kv cache"}
+
+
+def _ok_stream(text: str = '{"ok": true}') -> httpx.Response:
+    return httpx.Response(200, content=json.dumps({"response": text, "done": True}).encode("utf-8"))
+
+
+def test_ollama_oom_twice_then_success_waits_and_returns_text():
+    calls: list[int] = []
+    sleeps: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(json.loads(request.content)["options"]["num_ctx"])
+        return httpx.Response(500, json=OOM_BODY) if len(calls) <= 2 else _ok_stream()
+
+    c = OllamaClient("http://ollama", "qwen3:4b", transport=httpx.MockTransport(handler), sleep=sleeps.append)
+    assert c.complete_json("x", {}) == '{"ok": true}'
+    assert calls == [8192, 8192, 8192]
+    assert sleeps == [20, 40]
+
+
+def test_ollama_oom_after_waits_retries_with_num_ctx_4096_and_keeps_it():
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        ctx = json.loads(request.content)["options"]["num_ctx"]
+        calls.append(ctx)
+        return _ok_stream() if ctx == 4096 else httpx.Response(500, json=OOM_BODY)
+
+    c = OllamaClient("http://ollama", "qwen3:4b", transport=httpx.MockTransport(handler), sleep=lambda s: None)
+    assert c.complete_json("x", {}) == '{"ok": true}'
+    assert calls == [8192, 8192, 8192, 8192, 4096]
+    c.complete_json("y", {})
+    assert calls[-1] == 4096  # the smaller context sticks for the rest of the job
+
+
+def test_ollama_oom_always_raises_out_of_memory():
+    c = OllamaClient("http://ollama", "qwen3:4b",
+                     transport=httpx.MockTransport(lambda r: httpx.Response(500, json=OOM_BODY)),
+                     sleep=lambda s: None)
+    with pytest.raises(LLMOutOfMemory) as e:
+        c.complete_json("x", {})
+    assert isinstance(e.value, LLMUnavailable)
+    assert "memori" in str(e.value)
+
+
+def test_ollama_other_500_is_not_retried():
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(500, json={"error": "unexpected EOF"})
+
+    c = OllamaClient("http://ollama", "qwen3:4b", transport=httpx.MockTransport(handler), sleep=lambda s: None)
+    with pytest.raises(LLMUnavailable) as e:
+        c.complete_json("x", {})
+    assert not isinstance(e.value, LLMOutOfMemory)
+    assert len(calls) == 1
+
+
+def test_ollama_oom_wait_stops_when_job_is_cancelled():
+    flag = {"abort": False}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        flag["abort"] = True  # the user cancels while Ollama is out of memory
+        return httpx.Response(500, json=OOM_BODY)
+
+    c = OllamaClient("http://ollama", "qwen3:4b", transport=httpx.MockTransport(handler),
+                     should_abort=lambda: flag["abort"])
+    t0 = time.monotonic()
+    with pytest.raises(JobCancelled):
+        c.complete_json("x", {})
+    assert time.monotonic() - t0 < 3

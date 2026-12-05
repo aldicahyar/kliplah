@@ -105,3 +105,42 @@ def test_reframe_clip_falls_back_when_face_model_unavailable(monkeypatch, tmp_pa
     monkeypatch.setattr(reframe, "detect_scenes", lambda v, a, b: [(0.0, b - a)])
     segs, layout = reframe.reframe_clip(tmp_path / "x.mp4", 10.0, 40.0, models_dir=tmp_path)
     assert layout == "fit_blur" and [(s.start, s.end, s.mode) for s in segs] == [(0.0, 30.0, "general")]
+
+
+# --- V2 P-16: face_crop must not cut people out when two faces stand far apart ------------------------------
+
+
+def test_two_far_apart_faces_in_frame_go_wide_even_with_an_active_speaker():
+    s = two_people(lambda i: 0.1, lambda i: 0.5 * (i % 2))
+    seg = collapse_scene(0, 5, s, None, keep_group=True)
+    assert seg.mode == "wide" and seg.x == 0.5
+
+
+def test_two_close_faces_are_framed_together_at_their_center():
+    s = [[Face(0.40, 0.08, 0.1), Face(0.52, 0.08, 0.5 * (i % 2))] for i in range(9)]  # hugging, both fit
+    seg = collapse_scene(0, 5, s, None, keep_group=True)
+    assert seg.mode == "track" and seg.x == pytest.approx(0.5)  # center 0.46 snaps to the middle
+
+
+def test_two_close_faces_off_center_keep_their_shared_center():
+    s = [[Face(0.18, 0.08, 0.1), Face(0.30, 0.08, 0.5 * (i % 2))] for i in range(9)]
+    seg = collapse_scene(0, 5, s, None, keep_group=True)
+    assert seg.mode == "track" and seg.x == pytest.approx(0.24)
+
+
+def test_small_background_face_does_not_force_wide():
+    s = [[Face(0.25, 0.2, 0.5 * (i % 2)), Face(0.85, 0.06, 0.1)] for i in range(9)]
+    seg = collapse_scene(0, 5, s, None, keep_group=True)
+    assert seg.mode == "track" and seg.x == pytest.approx(0.25)
+
+
+def test_group_rule_is_off_for_speaker_crop_profiles():
+    s = two_people(lambda i: 0.1, lambda i: 0.5 * (i % 2))
+    assert collapse_scene(0, 5, s, None, keep_group=False).x == pytest.approx(0.75)
+
+
+def test_prepare_keeps_groups_except_for_podcasts():
+    from app.worker.prepare import keep_face_group
+
+    assert keep_face_group("variety") is True and keep_face_group("general") is True
+    assert keep_face_group("podcast") is False

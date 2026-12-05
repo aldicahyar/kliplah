@@ -4,7 +4,10 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends
+import threading
+import time
+
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy import Engine, text
 
 from app.api.deps import file_or_404, get_engine_dep, get_settings_dep
@@ -78,6 +81,10 @@ def _db_ok(engine: Engine) -> bool:
         return False
 
 
+HEALTH_CACHE_SEC = 15.0  # tool checks take up to ~3 s on a busy machine; the sidebar polls health (Minor)
+_health_lock = threading.Lock()
+
+
 def _tools(settings: Settings) -> dict[str, Any]:
     try:
         return check_setup.collect(settings)
@@ -86,9 +93,22 @@ def _tools(settings: Settings) -> dict[str, Any]:
         return {}
 
 
+def _cached_tools(request: Request, settings: Settings) -> dict[str, Any]:
+    """Tool checks cached per app for HEALTH_CACHE_SEC; one request refreshes while others wait for it."""
+    state = request.app.state
+    with _health_lock:
+        cached = getattr(state, "health_tools", None)
+        if cached is not None and time.monotonic() - cached[0] < HEALTH_CACHE_SEC:
+            return cached[1]
+        tools = _tools(settings)
+        state.health_tools = (time.monotonic(), tools)
+        return tools
+
+
 @router.get("/health", response_model=HealthOut)
-def health(engine: Engine = Depends(get_engine_dep), settings: Settings = Depends(get_settings_dep)) -> dict:
-    tools = _tools(settings)
+def health(request: Request, engine: Engine = Depends(get_engine_dep),
+           settings: Settings = Depends(get_settings_dep)) -> dict:
+    tools = _cached_tools(request, settings)
     return {
         "ffmpeg": bool(tools.get("ffmpeg", False)),
         "ffmpeg_has_libass": bool(tools.get("ffmpeg_has_libass", False)),

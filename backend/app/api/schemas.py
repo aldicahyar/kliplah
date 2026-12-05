@@ -94,6 +94,7 @@ class ProjectOut(BaseModel):
     keep_source: bool
     source_deleted_at: datetime | None
     archive_note: dict[str, Any] | None = None
+    ai_report: dict[str, Any] | None = None
     last_activity_at: datetime
     first_opened_at: datetime | None
     created_at: datetime
@@ -119,8 +120,19 @@ class ProjectCancelOut(BaseModel):
 class ClipBoundsPatchIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    min_clip_sec: StrictInt = Field(ge=1)
-    max_clip_sec: StrictInt = Field(ge=1)
+    min_clip_sec: StrictInt = Field(ge=1, le=600)  # 10 minutes: far above any short-video platform limit
+    max_clip_sec: StrictInt = Field(ge=1, le=600)
+
+
+class BurnedSubtitlesOut(BaseModel):
+    detected: bool
+    band_top: float | None
+    band_bottom: float | None
+    frames_checked: int
+    frames_with_text: int
+    subtitle_offset_y: int
+    suggested_offset_y: int
+    overlaps_current: bool
 
 
 class ReanalyzeMomentsOut(BaseModel):

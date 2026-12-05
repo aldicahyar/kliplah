@@ -24,6 +24,21 @@ class LLMRateLimited(LLMUnavailable):
     """Provider returned HTTP 429 rate limit."""
 
 
+class LLMOutOfMemory(LLMUnavailable):
+    """Ollama could not load the model: the machine ran out of memory (V2 P-20)."""
+
+
+OOM_MARKERS = ("out-of-memory", "out of memory", "system memory", "failed to allocate")
+OOM_RETRY_DELAYS = (20.0, 40.0, 80.0)
+OOM_FALLBACK_NUM_CTX = 4096
+DEFAULT_NUM_CTX = 8192
+
+
+def _is_oom(text: str) -> bool:
+    low = text.lower()
+    return any(m in low for m in OOM_MARKERS)
+
+
 class LLMClient(Protocol):
     def complete_json(self, prompt: str, schema: dict) -> str:
         """Raw model text for a prompt, constrained to a JSON schema."""
@@ -33,8 +48,13 @@ class LLMClient(Protocol):
 class OllamaClient:
     def __init__(self, url: str, model: str, timeout: float = 600.0,
                  transport: httpx.BaseTransport | None = None,
-                 should_abort: Callable[[], bool] | None = None):
+                 should_abort: Callable[[], bool] | None = None,
+                 sleep: Callable[[float], None] | None = None,
+                 oom_retry_delays: Sequence[float] = OOM_RETRY_DELAYS):
         self.model = model
+        self.num_ctx = DEFAULT_NUM_CTX
+        self._sleep = sleep
+        self._oom_retry_delays = tuple(oom_retry_delays)
         self._url = url
         self._timeout = timeout
         self._transport = transport
@@ -45,14 +65,52 @@ class OllamaClient:
     def model_label(self) -> str:
         return f"ollama:{self.model}"
 
+    def _wait(self, sec: float, abort_fn: Callable[[], bool] | None) -> None:
+        """Sleep `sec`, waking early (JobCancelled) when the job is cancelled."""
+        if self._sleep is not None:
+            self._sleep(sec)
+            if abort_fn is not None and abort_fn():
+                raise JobCancelled("Dibatalkan pengguna")
+            return
+        end = time.monotonic() + sec
+        while True:
+            if abort_fn is not None and abort_fn():
+                raise JobCancelled("Dibatalkan pengguna")
+            left = end - time.monotonic()
+            if left <= 0:
+                return
+            time.sleep(min(0.5, left))
+
     def complete_json(self, prompt: str, schema: dict, *,
                       should_abort: Callable[[], bool] | None = None) -> str:
+        """Model text; an out-of-memory load is retried after waits, then once with a smaller context."""
         abort_fn = should_abort if should_abort is not None else self._should_abort
+        delays = list(self._oom_retry_delays)
+        while True:
+            try:
+                return self._complete_once(prompt, schema, abort_fn)
+            except LLMOutOfMemory as e:
+                if delays:
+                    delay = delays.pop(0)
+                    logger.warning("Ollama kehabisan memori; coba lagi dalam %.0f dtk (num_ctx %d).",
+                                   delay, self.num_ctx)
+                    self._wait(delay, abort_fn)
+                    continue
+                if self.num_ctx > OOM_FALLBACK_NUM_CTX:
+                    logger.warning("Ollama tetap kehabisan memori; coba lagi dengan num_ctx %d.", OOM_FALLBACK_NUM_CTX)
+                    self.num_ctx = OOM_FALLBACK_NUM_CTX
+                    continue
+                raise LLMOutOfMemory(
+                    f"Ollama kehabisan memori saat memuat {self.model} (sudah dicoba ulang dan dengan konteks "
+                    f"{OOM_FALLBACK_NUM_CTX}). Tutup aplikasi lain lalu cari momen ulang."
+                ) from e
+
+    def _complete_once(self, prompt: str, schema: dict, abort_fn: Callable[[], bool] | None) -> str:
         if abort_fn is not None and abort_fn():
             raise JobCancelled("Dibatalkan pengguna")
 
         body = {"model": self.model, "prompt": prompt, "format": schema, "stream": True, "think": False,
-                "options": {"temperature": 0.3, "num_ctx": 8192}}
+                "options": {"temperature": 0.3, "num_ctx": self.num_ctx}}
         deadline = (time.monotonic() + self._timeout) if self._timeout is not None else None
         aborted = threading.Event()
         timed_out = threading.Event()
@@ -98,6 +156,8 @@ class OllamaClient:
                     raise LLMUnavailable(f"Model {self.model} belum diunduh (jalankan: ollama pull {self.model}).")
                 if r.status_code >= 500:
                     r.read()
+                    if _is_oom(r.text):
+                        raise LLMOutOfMemory(f"Ollama kehabisan memori (HTTP {r.status_code}): {r.text[:200]}")
                     raise LLMUnavailable(f"Ollama error {r.status_code}: {r.text[:200]}")
                 r.raise_for_status()
 

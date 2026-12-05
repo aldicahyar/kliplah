@@ -73,6 +73,7 @@ class Project(SQLModel, table=True):
     keep_source: bool = False
     source_deleted_at: datetime | None = _ts_opt()
     archive_note: dict | None = Field(default=None, sa_column=_json())  # P-21b: what archiving removed
+    ai_report: dict | None = Field(default=None, sa_column=_json())  # V2 P-14/P-20: AnalysisReport.to_dict()
     last_activity_at: datetime = _ts()
     first_opened_at: datetime | None = _ts_opt()
     created_at: datetime = _ts()

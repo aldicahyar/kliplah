@@ -568,7 +568,8 @@ def test_create_project_persists_and_normalizes_probe_metadata(engine, settings)
     )
     assert blank.title is None
     assert blank.channel is None
-    assert blank.duration_sec == 0.0 and isinstance(blank.duration_sec, float)
+    # Minor: 0 means "unknown" (a probe that found no duration), never a real length that would reject every clip
+    assert blank.duration_sec is None
 
 
 def test_create_project_rejects_invalid_probe_metadata(engine, settings):

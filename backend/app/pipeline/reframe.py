@@ -18,6 +18,9 @@ MOVING = 0.12           # cx std above this: subject moves too much for a fixed 
 SWITCH = 1.25           # a new speaker must be this much more active to take the frame
 PREV_NEAR = 0.10
 MERGE_DX = 0.04
+PROMINENT = 0.5         # V2 P-16: a face at least half as wide as the biggest is a person in the shot
+GROUP_SHARE = 0.5       # ...and when two such faces share this many face frames, frame them together
+CROP_W_16_9 = (9 / 16) / (16 / 9)  # 9:16 crop width as a share of a 16:9 frame
 FACE_MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/face_landmarker/"
                   "face_landmarker/float16/1/face_landmarker.task")
 
@@ -45,7 +48,25 @@ def _snap(x: float) -> float:
     return 0.5 if abs(x - 0.5) < CENTER_SNAP else x
 
 
-def collapse_scene(start: float, end: float, samples: list[list[Face]], prev_x: float | None) -> ReframeSegment:
+def _group_frame(frames: list[list[Face]], with_faces: int, crop_w: float) -> tuple[float, float] | None:
+    """Median left/right edges of the prominent faces when two or more of them usually share the frame."""
+    spans = []
+    for faces in frames:
+        if not faces:
+            continue
+        biggest = max(f.width for f in faces)
+        big = [f for f in faces if f.width >= PROMINENT * biggest]
+        if len(big) >= 2:
+            spans.append((min(f.cx - f.width / 2 for f in big), max(f.cx + f.width / 2 for f in big)))
+    if not spans or len(spans) < GROUP_SHARE * with_faces:
+        return None
+    return statistics.median(a for a, _ in spans), statistics.median(b for _, b in spans)
+
+
+def collapse_scene(start: float, end: float, samples: list[list[Face]], prev_x: float | None, *,
+                   keep_group: bool = False, crop_w: float = CROP_W_16_9) -> ReframeSegment:
+    """One crop for a scene. With `keep_group` (V2 P-16), two or more people in the shot are never cut:
+    they are framed together when they fit in the 9:16 crop, otherwise the scene shows the whole frame."""
     frames = []
     for faces in samples:
         if faces:
@@ -56,6 +77,13 @@ def collapse_scene(start: float, end: float, samples: list[list[Face]], prev_x: 
     with_faces = sum(1 for f in frames if f)
     if not samples or with_faces < 0.5 * len(samples):
         return ReframeSegment(start=start, end=end, mode="general", x=0.5)
+    if keep_group:
+        group = _group_frame(frames, with_faces, crop_w)
+        if group is not None:
+            left, right = group
+            if right - left > crop_w:
+                return ReframeSegment(start=start, end=end, mode="wide", x=0.5)
+            return ReframeSegment(start=start, end=end, mode="track", x=round(_snap((left + right) / 2), 4))
 
     tracks: list[list[Face]] = []
     for faces in frames:
@@ -238,7 +266,8 @@ def video_size(video: Path) -> tuple[int, int]:
 
 
 def reframe_clip(video: Path, clip_start: float, clip_end: float,
-                 models_dir: Path | None = None) -> tuple[list[ReframeSegment], Literal["face_crop", "fit_blur"]]:
+                 models_dir: Path | None = None, *,
+                 keep_group: bool = False) -> tuple[list[ReframeSegment], Literal["face_crop", "fit_blur"]]:
     if models_dir is None:
         from app.core.config import get_settings
 
@@ -253,7 +282,8 @@ def reframe_clip(video: Path, clip_start: float, clip_end: float,
     try:
         segs, prev = [], None
         for a, b in detect_scenes(video, clip_start, clip_end):
-            seg = collapse_scene(a, b, sample_faces(video, clip_start + a, clip_start + b, sampler), prev)
+            seg = collapse_scene(a, b, sample_faces(video, clip_start + a, clip_start + b, sampler), prev,
+                                 keep_group=keep_group)
             if seg.mode == "track":
                 prev = seg.x
             segs.append(seg)

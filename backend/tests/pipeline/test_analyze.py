@@ -13,7 +13,8 @@ from app.pipeline.analyze import (
     select_top,
     write_materials,
 )
-from app.providers.llm import LLMUnavailable
+from app.pipeline.analyze import AnalysisReport
+from app.providers.llm import LLMOutOfMemory, LLMTimeout, LLMUnavailable
 from tests.helpers import make_transcript
 
 
@@ -112,23 +113,23 @@ def test_find_candidates_reuses_checkpoints(t, tmp_path):
     same_model_down.model = "fake"
     again = find_candidates(t, w, same_model_down, 30, 90, checkpoint_dir=tmp_path)
     assert again == first
-    with pytest.raises(LLMUnavailable):  # another model has its own checkpoints
-        find_candidates(t, w, RaisingLLM(), 30, 90, checkpoint_dir=tmp_path)
+    # another model has its own checkpoints, so nothing cached is reused for it
+    assert find_candidates(t, w, RaisingLLM(), 30, 90, checkpoint_dir=tmp_path) == []
 
 
-def test_find_candidates_propagates_unavailable(t):
-    with pytest.raises(LLMUnavailable):
-        find_candidates(t, [Window(index=0, start_sentence=0, end_sentence=39)], RaisingLLM(), 30, 90)
+def test_find_candidates_records_unavailable_instead_of_raising(t):
+    report = AnalysisReport()
+    out = find_candidates(t, [Window(index=0, start_sentence=0, end_sentence=39)], RaisingLLM(), 30, 90,
+                          report=report)
+    assert out == []
+    assert report.windows_total == 1 and report.windows_ok == 0 and report.failed_windows == [0]
+    assert report.reason == "unavailable"
 
 
 def test_fit_duration_extends_short_clip(t):
     c = fit_duration(cand(t, 10, 12), t, 30, 90)  # ~17 s
     assert c is not None and 30 <= c.end - c.start <= 90
     assert c.start == t.sentences[c.start_sentence].start and c.end == t.sentences[c.end_sentence].end
-
-
-def test_fit_duration_rejects_too_long(t):
-    assert fit_duration(cand(t, 0, 30), t, 30, 90) is None
 
 
 def test_select_top_orders_by_final_score(t):
@@ -221,9 +222,12 @@ def test_import_external_builds_candidates_and_materials(t, meta):
 def test_import_external_accepts_bare_list_and_applies_limits(t, meta):
     from app.pipeline.analyze import import_external
 
-    raw = [_ext_clip(0, 8, 80, "a"), _ext_clip(2, 9, 70, "dup"), _ext_clip(0, 39, 90, "too long")]
+    raw = [_ext_clip(0, 8, 80, "a"), _ext_clip(2, 9, 70, "dup"), _ext_clip(20, 39, 60, "too long")]
     out = import_external(t, meta, raw, max_clips=8, min_sec=30, max_sec=90)
-    assert [c.hook for c, _ in out] == ["a"]  # duplicate and over-long clip dropped
+    # duplicate dropped; the over-long clip is trimmed to the limit (V2 P-15), not dropped
+    assert [c.hook for c, _ in out] == ["a", "too long"]
+    trimmed = out[1][0]
+    assert trimmed.start_sentence == 20 and trimmed.end - trimmed.start <= 90
 
 
 def test_import_external_rejects_reply_without_valid_clips(t, meta):
@@ -776,3 +780,172 @@ def test_analyze_reports_windows_then_materials_progress(meta, tmp_path):
         (0.92, {"phase": "materials", "part": 2, "total_parts": 2}),
         (0.99, {"phase": "materials", "part": 2, "total_parts": 2}),
     ]
+
+
+# --- V2 P-15: fit_duration trims over-long moments instead of dropping them ---------------------------------
+
+
+def test_fit_duration_trims_36s_candidate_to_max_35_keeping_hook_start(t):
+    c = cand(t, 0, 5)  # 0.0 -> 35.76 s
+    assert c.end - c.start > 35
+    f = fit_duration(c, t, 15, 35)
+    assert f is not None
+    assert f.start_sentence == 0 and f.end_sentence == 4
+    assert 15 <= f.end - f.start <= 35
+
+
+def test_fit_duration_trim_keeps_peak_sentence_matching_hook(t):
+    c = cand(t, 0, 5).model_copy(update={"hook": t.sentences[5].text})  # the peak is the last sentence
+    f = fit_duration(c, t, 15, 35)
+    assert f is not None
+    assert f.end_sentence == 5 and f.start_sentence == 1
+
+
+def test_fit_duration_trims_long_candidate_far_over_max(t):
+    f = fit_duration(cand(t, 0, 30), t, 30, 90)
+    assert f is not None and f.start_sentence == 0
+    assert 30 <= f.end - f.start <= 90
+
+
+def test_fit_duration_drops_only_when_trimming_is_impossible():
+    from tests.helpers import make_transcript as mk
+
+    long_sents = mk(4, each=40.0)  # every sentence ~38 s, longer than max 35
+    c = Candidate(start_sentence=0, end_sentence=1, start=long_sents.sentences[0].start,
+                  end=long_sents.sentences[1].end, llm_score=50, category=None, reason="r", hook="h")
+    assert fit_duration(c, long_sents, 15, 35) is None
+
+
+def test_fit_duration_extends_toward_context_before_the_moment(t):
+    f = fit_duration(cand(t, 10, 11), t, 15, 35)  # ~11.8 s, needs one more sentence
+    assert f is not None and f.start_sentence == 9 and f.end_sentence == 11
+
+
+# --- V2 P-14: one failed AI window must not throw away the other windows' results -------------------------
+
+
+class ScriptedLLM:
+    """Replies per call: a string is returned, an exception instance is raised."""
+
+    model = "fake"
+
+    def __init__(self, script):
+        self.script = list(script)
+        self.prompts = []
+
+    def complete_json(self, prompt, schema):
+        self.prompts.append(prompt)
+        item = self.script.pop(0) if self.script else '{"candidates": []}'
+        if isinstance(item, BaseException):
+            raise item
+        return item
+
+
+def _three_windows():
+    return [
+        Window(index=0, start_sentence=0, end_sentence=12),
+        Window(index=1, start_sentence=13, end_sentence=25),
+        Window(index=2, start_sentence=26, end_sentence=39),
+    ]
+
+
+def test_window_2_of_3_failing_keeps_candidates_of_windows_1_and_3(t, tmp_path):
+    down = LLMUnavailable("down")
+    # window index 1 fails, and so does the first half of its split retry
+    llm = ScriptedLLM([found(0, 6, 70), down, down, found(0, 6, 60)])
+    report = AnalysisReport()
+    out = find_candidates(t, _three_windows(), llm, 30, 90, checkpoint_dir=tmp_path, report=report)
+    assert sorted(c.start_sentence for c in out) == [0, 26]
+    assert report.windows_total == 3 and report.windows_ok == 2 and report.failed_windows == [1]
+    assert report.status == "partial"
+    # successful windows are checkpointed, the failed one is not (so "Ulangi bagian yang gagal" redoes only it)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["analyze_fake_30-90_0.json", "analyze_fake_30-90_2.json"]
+
+
+def test_failed_window_is_retried_as_two_halves(t, tmp_path):
+    llm = ScriptedLLM([LLMTimeout("slow"), found(0, 5, 70), found(0, 5, 65)])
+    report = AnalysisReport()
+    w = [Window(index=0, start_sentence=0, end_sentence=39)]
+    out = find_candidates(t, w, llm, 30, 90, checkpoint_dir=tmp_path, report=report)
+    assert sorted(c.start_sentence for c in out) == [0, 20]
+    assert report.windows_ok == 1 and report.failed_windows == []
+    assert "[0] (00:00)" in llm.prompts[1] and "[0] (02:00)" in llm.prompts[2]
+    assert (tmp_path / "analyze_fake_30-90_0.json").exists()
+
+
+def test_retry_failed_windows_reuses_checkpoints_of_successful_ones(t, tmp_path):
+    down = LLMUnavailable("down")
+    find_candidates(t, _three_windows(), ScriptedLLM([found(0, 6, 70), down, down, found(0, 6, 60)]),
+                    30, 90, checkpoint_dir=tmp_path, report=AnalysisReport())
+    again = ScriptedLLM([found(0, 6, 55)])
+    report = AnalysisReport()
+    out = find_candidates(t, _three_windows(), again, 30, 90, checkpoint_dir=tmp_path, report=report)
+    assert len(again.prompts) == 1  # only the window that failed asks the model again
+    assert sorted(c.start_sentence for c in out) == [0, 13, 26]
+    assert report.status == "ok"
+
+
+def test_out_of_memory_stops_remaining_windows_and_marks_them_failed(t):
+    llm = ScriptedLLM([found(0, 6, 70), LLMOutOfMemory("oom")])
+    report = AnalysisReport()
+    out = find_candidates(t, _three_windows(), llm, 30, 90, report=report)
+    assert len(llm.prompts) == 2  # no split retry and no third window after running out of memory
+    assert len(out) == 1
+    assert report.failed_windows == [1, 2] and report.reason == "out_of_memory" and report.stopped_early
+
+
+def test_two_consecutive_failed_windows_stop_the_rest(t):
+    windows = [Window(index=i, start_sentence=i * 8, end_sentence=i * 8 + 7) for i in range(5)]
+    report = AnalysisReport()
+    llm = ScriptedLLM([LLMUnavailable("down")] * 20)
+    assert find_candidates(t, windows, llm, 30, 90, report=report) == []
+    assert report.failed_windows == [0, 1, 2, 3, 4] and report.stopped_early
+    assert len(llm.prompts) == 4  # two windows, each tried whole and then its first half
+
+
+def test_window_progress_counts_failed_parts(t):
+    events = []
+    llm = ScriptedLLM([found(0, 6, 70), LLMOutOfMemory("oom")])
+    find_candidates(t, _three_windows(), llm, 30, 90, on_progress=lambda f, d: events.append(d))
+    assert events[-1] == {"phase": "windows", "part": 3, "total_parts": 3, "failed_parts": 2}
+
+
+def test_analyze_uses_partial_ai_results_and_reports_partial(t, meta, tmp_path):
+    llm = ScriptedLLM([found(0, 6, 70), LLMOutOfMemory("oom"), MATERIALS])
+    report = AnalysisReport()
+    windows = _three_windows()
+    import app.pipeline.analyze as an
+
+    orig = an.make_windows
+    an.make_windows = lambda *a, **k: windows
+    try:
+        out = analyze(t, meta, llm, 8, 30, 90, tmp_path, report=report)
+    finally:
+        an.make_windows = orig
+    assert len(out) == 1
+    c, _ = out[0]
+    assert not c.no_ai and c.llm_score == 70 and c.generated_by_model == "fake"
+    d = report.to_dict()
+    assert d["status"] == "partial" and d["windows_total"] == 3 and d["windows_ok"] == 1
+    assert d["failed_windows"] == [1, 2] and d["fallback"] is False
+
+
+def test_analyze_all_windows_failed_falls_back_with_clear_label(t, meta, tmp_path):
+    report = AnalysisReport()
+    out = analyze(t, meta, ScriptedLLM([LLMOutOfMemory("oom")]), 8, 30, 90, tmp_path, report=report)
+    assert out and all(c.no_ai and c.generated_by_model == "fallback:no_ai" for c, _ in out)
+    assert all("memori tidak cukup" in c.reason for c, _ in out)
+    d = report.to_dict()
+    assert d["status"] == "failed" and d["fallback"] is True and d["reason"] == "out_of_memory"
+
+
+def test_analyze_reports_trimmed_and_dropped_by_duration(meta, tmp_path):
+    tt = make_transcript(40)
+    llm = ScriptedLLM([json.dumps({"candidates": [
+        {"start_sentence": 0, "end_sentence": 5, "score": 70, "category": "hot_take", "reason": "r", "hook": "a"},
+        {"start_sentence": 10, "end_sentence": 13, "score": 60, "category": "hot_take", "reason": "r", "hook": "b"},
+    ]}), MATERIALS, MATERIALS])
+    report = AnalysisReport()
+    out = analyze(tt, meta, llm, 8, 15, 35, tmp_path, report=report)
+    assert len(out) == 2
+    assert report.trimmed == 1 and report.dropped_duration == 0

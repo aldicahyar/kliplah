@@ -46,6 +46,12 @@ THUMB_WIDTH = 360
 PROXY_HEIGHT = 480
 
 
+
+def keep_face_group(content_type: str) -> bool:
+    """V2 P-16: frame everyone in the shot instead of cropping to the speaker, except for podcasts,
+    where the speaker crop is the point (two hosts side by side, one talking)."""
+    return content_type != "podcast"
+
 def make_thumbnail(src: Path, t: float, out: Path) -> None:
     """One JPEG frame at `t` seconds, 360 px wide."""
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -257,7 +263,8 @@ def build_clips_from_picks(engine: Engine, project_id: str, picks: list[Pick], d
         elif profile.key == "stream" and bool(facecam_box):
             segs = []
         else:
-            segs, _ = reframe_clip(src, ls, le, models_dir=Path(deps.settings.data_dir) / "models")
+            segs, _ = reframe_clip(src, ls, le, models_dir=Path(deps.settings.data_dir) / "models",
+                                   keep_group=keep_face_group(profile.key))
         cid = uuid.uuid4().hex
         thumb_loc[cid] = (src, max(0.0, smap.to_local(rf, s + min(1.0, (e - s) / 2))))
         piece = Piece(project_id=project_id, start=s, end=e)

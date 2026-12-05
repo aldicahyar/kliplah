@@ -6,6 +6,7 @@ import logging
 import re
 import statistics
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
@@ -26,7 +27,7 @@ from app.pipeline.llm_json import (
 from app.pipeline.signals import Signals, signal_bonus
 from app.pipeline.texttiling import topic_boundaries
 from app.pipeline.windows import make_windows
-from app.providers.llm import LLMClient, LLMUnavailable
+from app.providers.llm import LLMClient, LLMOutOfMemory, LLMRateLimited, LLMTimeout, LLMUnavailable
 
 log = logging.getLogger(__name__)
 
@@ -41,6 +42,69 @@ TEXT_SIMILARITY_MAX = 0.70
 PROFANITY_PATH = Path(__file__).resolve().parents[1] / "data" / "profanity_id_en.json"
 SCORE_MEDIAN_MAX = 70.0
 SCORE_MEDIAN_TARGET = 55.0
+MAX_CONSECUTIVE_WINDOW_FAILURES = 2
+MIN_SPLIT_SENTENCES = 6
+FALLBACK_REASON = "Dipilih dari pergantian topik (tanpa skor AI)"
+FAILURE_TEXT = {
+    "out_of_memory": "memori tidak cukup",
+    "timeout": "model terlalu lama merespons",
+    "rate_limited": "batas laju penyedia AI",
+    "unavailable": "AI tidak tersedia",
+}
+
+
+@dataclass
+class AnalysisReport:
+    """How the AI moment search went (V2 P-14/P-20), saved on the project as `ai_report`."""
+
+    windows_total: int = 0
+    windows_ok: int = 0
+    failed_windows: list[int] = field(default_factory=list)
+    reason: str | None = None  # out_of_memory|timeout|rate_limited|unavailable
+    message: str | None = None
+    stopped_early: bool = False
+    fallback: bool = False
+    trimmed: int = 0
+    dropped_duration: int = 0
+    model: str | None = None
+
+    @property
+    def status(self) -> str:
+        if self.fallback:
+            return "failed" if self.failed_windows else "no_candidates"
+        return "partial" if self.failed_windows else "ok"
+
+    def record_failure(self, index: int, exc: LLMUnavailable) -> None:
+        if index not in self.failed_windows:
+            self.failed_windows.append(index)
+        if self.reason != "out_of_memory":  # running out of memory is the reason worth showing
+            self.reason = _failure_reason(exc)
+            self.message = str(exc)[:300]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "status": self.status,
+            "windows_total": self.windows_total,
+            "windows_ok": self.windows_ok,
+            "failed_windows": list(self.failed_windows),
+            "reason": self.reason,
+            "message": self.message,
+            "stopped_early": self.stopped_early,
+            "fallback": self.fallback,
+            "trimmed": self.trimmed,
+            "dropped_duration": self.dropped_duration,
+            "model": self.model,
+        }
+
+
+def _failure_reason(exc: LLMUnavailable) -> str:
+    if isinstance(exc, LLMOutOfMemory):
+        return "out_of_memory"
+    if isinstance(exc, LLMTimeout):
+        return "timeout"
+    if isinstance(exc, LLMRateLimited):
+        return "rate_limited"
+    return "unavailable"
 
 
 def _mmss(sec: float) -> str:
@@ -149,35 +213,83 @@ def _find_window_candidates(
     return found
 
 
+def _find_window_or_halves(
+    t: Transcript, w: Window, llm: LLMClient, min_sec: int, max_sec: int, max_per_window: int,
+    checkpoint_dir: Path | None, criteria: str, focus: str, tag: str, translated: bool,
+) -> list[Candidate]:
+    """One window; when the model fails on it (timeout, error), try its two halves as smaller prompts.
+
+    Out of memory is not split: a smaller prompt does not help when the model cannot load at all.
+    """
+    args = (min_sec, max_sec, max_per_window)
+    try:
+        return _find_window_candidates(t, w, llm, *args, checkpoint_dir, criteria, focus, tag, translated)
+    except LLMOutOfMemory:
+        raise
+    except LLMUnavailable as e:
+        if w.end_sentence - w.start_sentence + 1 < MIN_SPLIT_SENTENCES:
+            raise
+        log.warning("window %d failed (%s); retrying as two halves", w.index, e)
+    mid = (w.start_sentence + w.end_sentence) // 2
+    found: list[Candidate] = []
+    for a, b in ((w.start_sentence, mid), (mid + 1, w.end_sentence)):
+        half = Window(index=w.index, start_sentence=a, end_sentence=b)
+        found.extend(_find_window_candidates(t, half, llm, *args, None, criteria, focus, tag, translated))
+    if checkpoint_dir is not None:
+        key = f"analyze_{_model_name(llm)}_{min_sec}-{max_sec}_{w.index}{tag}.json"
+        atomic_write_json(checkpoint_dir / key, [c.model_dump() for c in found])
+    return found
+
+
 def find_candidates(
     t: Transcript, windows: list[Window], llm: LLMClient, min_sec: int, max_sec: int,
     max_per_window: int = 4, checkpoint_dir: Path | None = None,
     content_type: str = "general", focus_prompt: str | None = None,
     translated: bool = False,
     on_progress: Callable[[float, dict[str, Any] | None], None] | None = None,
+    report: AnalysisReport | None = None,
 ) -> list[Candidate]:
+    """Candidates from every window that worked; a failed window is recorded in `report`, never fatal (V2 P-14).
+
+    After running out of memory, or after MAX_CONSECUTIVE_WINDOW_FAILURES failed windows in a row, the rest
+    are not tried (they are recorded as failed and can be retried later; successful windows are checkpointed).
+    """
+    rep = report if report is not None else AnalysisReport()
     out: list[Candidate] = []
     criteria = profile_criteria_line(content_type)
     focus = focus_block(focus_prompt)
     tag = _prompt_tag(content_type, focus_prompt)
     total_windows = len(windows)
+    rep.windows_total = total_windows
+    consecutive = 0
+
+    def _detail(idx: int) -> dict[str, Any]:
+        d: dict[str, Any] = {"phase": "windows", "part": idx + 1, "total_parts": total_windows}
+        if rep.failed_windows:
+            d["failed_parts"] = len(rep.failed_windows)
+        return d
+
     for idx, w in enumerate(windows):
         if total_windows > 0 and on_progress is not None:
-            on_progress(
-                round(idx / total_windows, 4),
-                {"phase": "windows", "part": idx + 1, "total_parts": total_windows},
-            )
-        out.extend(
-            _find_window_candidates(
-                t, w, llm, min_sec, max_sec, max_per_window, checkpoint_dir,
-                criteria, focus, tag, translated,
-            )
-        )
+            on_progress(round(idx / total_windows, 4), _detail(idx))
+        if rep.stopped_early:
+            rep.failed_windows.append(w.index)
+        else:
+            try:
+                out.extend(_find_window_or_halves(
+                    t, w, llm, min_sec, max_sec, max_per_window, checkpoint_dir,
+                    criteria, focus, tag, translated,
+                ))
+                rep.windows_ok += 1
+                consecutive = 0
+            except LLMUnavailable as e:
+                log.warning("window %d failed: %s", w.index, e)
+                rep.record_failure(w.index, e)
+                consecutive += 1
+                if isinstance(e, LLMOutOfMemory) or consecutive >= MAX_CONSECUTIVE_WINDOW_FAILURES:
+                    rep.stopped_early = True
         if total_windows > 0 and on_progress is not None:
-            on_progress(
-                round((idx + 1) / total_windows, 4),
-                {"phase": "windows", "part": idx + 1, "total_parts": total_windows},
-            )
+            on_progress(round((idx + 1) / total_windows, 4), _detail(idx))
     return out
 
 
@@ -219,22 +331,47 @@ def fit_duration(c: Candidate, t: Transcript, min_sec: int, max_sec: int,
     dur = lambda a, b: t.sentences[b].end - t.sentences[a].start  # noqa: E731
     same_range = lambda a, b: source_map is None or source_map.locate_span(  # noqa: E731
         t.sentences[a].start, t.sentences[b].end) is not None
-    go_right = True
+    # V2 P-15: too long -> trim edge sentences instead of dropping the moment. The first sentence is the
+    # opening hook and a sentence matching the model's hook is the peak; the tail goes first unless it is the peak.
+    peak = _peak_sentence(c, t)
+    while dur(s, e) > max_sec:
+        if s == e:
+            return None
+        if e != peak:
+            e -= 1
+        else:
+            s += 1
+    # Too short -> grow, alternating and starting with the context before the moment, never past max_sec.
+    go_left = True
     while dur(s, e) < min_sec:
-        can_right = e < last and same_range(s, e + 1)
-        can_left = s > 0 and same_range(s - 1, e)
-        if go_right and can_right:
-            e += 1
-        elif can_left:
+        can_right = e < last and same_range(s, e + 1) and dur(s, e + 1) <= max_sec
+        can_left = s > 0 and same_range(s - 1, e) and dur(s - 1, e) <= max_sec
+        if go_left and can_left:
             s -= 1
         elif can_right:
             e += 1
+        elif can_left:
+            s -= 1
         else:
             return None
-        go_right = not go_right
-    if dur(s, e) > max_sec:
-        return None
+        go_left = not go_left
     return _span(t, c, s, e)
+
+
+PEAK_MATCH_MIN = 0.6
+
+
+def _peak_sentence(c: Candidate, t: Transcript) -> int | None:
+    """The sentence inside the candidate whose text best matches its hook, when the match is close."""
+    hook = (c.hook or "").strip().casefold()
+    if not hook:
+        return None
+    best, best_ratio = None, 0.0
+    for i in range(c.start_sentence, c.end_sentence + 1):
+        ratio = SequenceMatcher(None, hook, t.sentences[i].text.casefold()).ratio()
+        if ratio > best_ratio:
+            best, best_ratio = i, ratio
+    return best if best_ratio >= PEAK_MATCH_MIN else None
 
 
 def heatmap_bonus(start: float, end: float, heatmap: list[HeatPoint]) -> int:
@@ -342,7 +479,7 @@ def fallback_candidates(t: Transcript, heatmap: list[HeatPoint], min_sec: int = 
         audio_v = _max_overlap(start, end, signals.audio) if signals else 0.0
         score = min(100, hm_b + sig_b + round(20 * max(hm_v, chat_v, audio_v))) if has_signal else 0
         out.append(Candidate(start_sentence=s, end_sentence=e, start=start, end=end, llm_score=None,
-                             category=None, reason="Dipilih dari pergantian topik (tanpa skor AI)", hook="",
+                             category=None, reason=FALLBACK_REASON, hook="",
                              heatmap_bonus=hm_b, signal_bonus=sig_b, score=score, no_ai=True))
     if not any(c.score > 0 for c in out):
         return _spread_evenly(out, n)
@@ -520,42 +657,50 @@ def analyze(
     focus_prompt: str | None = None, source_map: SourceMap | None = None,
     translated: bool = False, materials_llm: LLMClient | None = None,
     on_progress: Callable[[float, dict[str, Any] | None], None] | None = None,
+    report: AnalysisReport | None = None,
 ) -> list[tuple[Candidate, Materials]]:
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
     windows = make_windows(t.sentences, topic_boundaries(t.sentences))
     mat_llm = materials_llm if materials_llm is not None else llm
-    llm_ok = True
 
     def _windows_progress(frac: float, detail: dict[str, Any] | None) -> None:
         if on_progress is not None:
             on_progress(round(frac * 0.85, 4), detail)
 
-    try:
-        raw = find_candidates(
-            t, windows, llm, min_sec, max_sec, checkpoint_dir=checkpoint_dir,
-            content_type=content_type, focus_prompt=focus_prompt, translated=translated,
-            on_progress=_windows_progress if on_progress is not None else None,
-        )
-    except LLMUnavailable as e:
-        log.warning("LLM unavailable, using topic fallback: %s", e)
-        raw, llm_ok = [], False
+    rep = report if report is not None else AnalysisReport()
+    raw = find_candidates(
+        t, windows, llm, min_sec, max_sec, checkpoint_dir=checkpoint_dir,
+        content_type=content_type, focus_prompt=focus_prompt, translated=translated,
+        on_progress=_windows_progress if on_progress is not None else None,
+        report=rep,
+    )
+    llm_ok = rep.windows_ok > 0
     moments_model = _effective_model(llm) if llm_ok else "fallback:no_ai"
     fitted: list[Candidate] = []
     for c in raw:
         f = fit_duration(c, t, min_sec, max_sec, source_map=source_map)
         if f is not None and source_map is not None:
             f = fit_to_ranges(f, t, source_map, min_sec=min_sec)
-        if f is not None:
-            fitted.append(f)
+        if f is None:
+            rep.dropped_duration += 1
+            continue
+        if f.end - f.start < c.end - c.start:
+            rep.trimmed += 1
+        fitted.append(f)
     fitted = normalize_scores(fitted)
     chosen = dedupe(select_top(fitted, meta.heatmap, len(fitted), signals=signals, content_type=content_type),
                     t)[:max_clips]
     if not chosen:
         chosen = fallback_candidates(t, meta.heatmap, min_sec=min_sec, max_sec=max_sec, n=max_clips,
                                      signals=signals, content_type=content_type, source_map=source_map)
-        llm_ok = False if not raw else llm_ok
-        if not llm_ok:
-            moments_model = "fallback:no_ai"
+        llm_ok = False
+        moments_model = "fallback:no_ai"
+        rep.fallback = True
+        if rep.failed_windows:
+            why = FAILURE_TEXT.get(rep.reason or "", "AI tidak tersedia")
+            chosen = [c.model_copy(update={"reason": f"{FALLBACK_REASON}; analisis AI gagal: {why}"})
+                      for c in chosen]
+    rep.model = moments_model
     out = []
     total_chosen = len(chosen)
     for idx, c in enumerate(chosen):

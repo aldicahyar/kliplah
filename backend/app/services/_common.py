@@ -15,6 +15,7 @@ STATUS = {
     "INVALID_URL": 400,
     "AGE_RESTRICTED": 400,
     "OLLAMA_UNAVAILABLE": 503,
+    "FFMPEG_MISSING": 503,
 }
 
 T = TypeVar("T", bound=SQLModel)

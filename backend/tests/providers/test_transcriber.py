@@ -277,3 +277,37 @@ def test_detection_confidence_boundary_059_vs_060(tmp_path):
 
     t_ok.transcribe_chunk(p, 1.0, 2.0)
     assert model_ok.languages == [None, "en"]
+
+
+def test_release_drops_loaded_model_and_is_idempotent():
+    from app.providers.transcriber import FasterWhisperTranscriber
+
+    tr = FasterWhisperTranscriber("small")
+    tr._model = object()
+    tr.release()
+    assert tr._model is None
+    tr.release()  # nothing loaded: no error
+
+
+def test_default_transcribe_releases_whisper_even_when_transcription_fails(monkeypatch, tmp_path):
+    import app.worker.process as process
+
+    released: list[bool] = []
+
+    class FakeTranscriber:
+        def __init__(self, *a, **k):
+            pass
+
+        def release(self):
+            released.append(True)
+
+    def boom(*a, **k):
+        raise RuntimeError("decode failed")
+
+    monkeypatch.setattr(process, "FasterWhisperTranscriber", FakeTranscriber)
+    monkeypatch.setattr(process, "transcribe", boom)
+    import pytest
+
+    with pytest.raises(RuntimeError):
+        process.default_transcribe(tmp_path / "a.wav", 10.0, tmp_path, "small", [])
+    assert released == [True]

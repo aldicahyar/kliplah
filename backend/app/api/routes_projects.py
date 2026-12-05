@@ -12,6 +12,7 @@ from sqlalchemy import Engine
 
 from app.api.deps import dump, file_or_404, get_engine_dep, get_settings_dep
 from app.api.schemas import (
+    BurnedSubtitlesOut,
     ERROR_RESPONSES,
     ArchiveOut,
     RestoreCancelOut,
@@ -227,6 +228,16 @@ def reanalyze_moments(
         "job": dump(result["job"]),
         "replaceable_clip_count": result["replaceable_clip_count"],
     }
+
+
+@router.get("/{project_id}/burned-subtitles", response_model=BurnedSubtitlesOut)
+def burned_subtitles(
+    project_id: str,
+    engine: Engine = Depends(get_engine_dep),
+    settings: Settings = Depends(get_settings_dep),
+) -> dict:
+    """V2 P-17: does the source already show subtitles in its lower part (cheap frame check, cached)?"""
+    return projects.burned_subtitles(engine, project_id, settings=settings)
 
 
 @router.post("/{project_id}/archive", response_model=ArchiveOut)

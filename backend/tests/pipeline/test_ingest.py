@@ -975,3 +975,45 @@ def test_probe_youtube_uses_download_selector_and_reports_size(monkeypatch):
     assert seen_opts[0]["format"] == ingest.video_format_selector(s.max_video_height)
     assert meta.estimated_bytes == 1_000_050
 
+
+
+def test_heatmap_peak_ranges_merges_ranges_that_overlap_after_padding():
+    # Minor: two short peaks 18 s apart stay separate before padding (gap > 15 s), but +/-10 s padding makes them
+    # overlap; the suggestions must not overlap, so they are merged again after padding.
+    pts = [
+        ingest.HeatPoint(start=100, end=105, value=0.9),
+        ingest.HeatPoint(start=123, end=128, value=0.8),
+    ]
+    peaks = ingest.heatmap_peak_ranges(pts, duration=600.0)
+    assert peaks == [{"start": 90.0, "end": 138.0, "peak": 0.9}]
+
+
+def test_probe_media_file_reports_missing_ffprobe_as_server_error(monkeypatch, tmp_path):
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"v")
+
+    def missing(*a, **kw):
+        raise FileNotFoundError("ffprobe")
+
+    monkeypatch.setattr(ingest.subprocess, "run", missing)
+    with pytest.raises(ingest.IngestError) as e:
+        ingest.probe_media_file(video)
+    assert e.value.code == "FFMPEG_MISSING"
+    assert "ffprobe" in str(e.value)
+
+
+def test_probe_media_file_has_a_timeout(monkeypatch, tmp_path):
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"v")
+    seen = {}
+
+    def slow(cmd, **kw):
+        seen.update(kw)
+        raise ingest.subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+
+    monkeypatch.setattr(ingest.subprocess, "run", slow)
+    with pytest.raises(ingest.IngestError) as e:
+        ingest.probe_media_file(video)
+    assert seen.get("timeout") and seen["timeout"] <= 120
+    assert e.value.code == "VALIDATION"
+    assert "terlalu lama" in str(e.value)

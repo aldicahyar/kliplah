@@ -28,7 +28,7 @@ from app.domain.languages import safe_normalize_language
 from app.domain.profiles import profile_for
 from app.domain.ranges import RangeFile, SourceMap
 from app.domain.translation import load_translation, merge_lines, missing_sentences, save_translation, translated_view
-from app.pipeline.analyze import analyze
+from app.pipeline.analyze import AnalysisReport, analyze
 from app.pipeline.audio import detect_silences, extract_audio
 from app.pipeline.audio_peaks import audio_loudness, audio_peaks
 from app.pipeline.corrections import apply_corrections, load_corrections
@@ -146,8 +146,13 @@ def default_transcribe(wav: Path, duration: float, tdir: Path, whisper_model: st
         target_language=target_language,
         allow_uncatalogued_language=True,
     )
-    return transcribe(wav, duration, tdir, transcriber, whisper_model, corrections,
-                      on_progress=on_progress, language=language)
+    try:
+        return transcribe(wav, duration, tdir, transcriber, whisper_model, corrections,
+                          on_progress=on_progress, language=language)
+    finally:
+        release = getattr(transcriber, "release", None)
+        if callable(release):
+            release()  # V2 P-20: free Whisper before Ollama loads its model in the Momen stage
 
 
 def _effective_model(llm: LLMClient | None) -> str:
@@ -389,7 +394,7 @@ class _Run:
         return {
             "title": self.project.title or meta.title,
             "channel": self.project.channel or meta.channel,
-            "duration_sec": self.project.duration_sec if self.project.duration_sec is not None else meta.duration,
+            "duration_sec": self.project.duration_sec or meta.duration,  # 0/None = unknown, use the probe
             "video_id": self.project.video_id or meta.video_id,
             "has_heatmap": bool(self.project.has_heatmap or meta.heatmap),
         }
@@ -616,6 +621,7 @@ class _Run:
             else self.transcript
         )
         progress_cb = self._progress_reporter("moments", throttle_sec=0.0, min_delta=0.0)
+        report = AnalysisReport()
         if self.deps.analyze is default_analyze:
             moments_llm = _build_task_llm(
                 "moments", p.moment_source, self.settings, engine=self.engine, should_abort=self._should_abort
@@ -627,7 +633,7 @@ class _Run:
                 if p.moment_source == "api"
                 else moments_llm
             )
-            extra = _accepted_kwargs(analyze, on_progress=progress_cb)
+            extra = _accepted_kwargs(analyze, on_progress=progress_cb, report=report)
             picks = analyze(
                 t, self.meta, moments_llm, p.max_clips, min_sec, max_sec, ck,
                 signals=sigs, content_type=p.content_type, focus_prompt=p.focus_prompt,
@@ -643,9 +649,11 @@ class _Run:
                 source_map=smap,
                 translated=self.needs_translation,
                 on_progress=progress_cb,
+                report=report,
             )
             picks = self.deps.analyze(t, self.meta, p.max_clips, min_sec, max_sec, ck, self.settings, **extra)
         save_picks(self.dir / "picks.json", picks)
+        self.save_project(ai_report=report.to_dict() if "report" in extra else None)
 
     def stage_prepare(self) -> None:
         picks = load_picks(self.dir / "picks.json")

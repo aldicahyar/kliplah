@@ -22,6 +22,7 @@ from app.domain.languages import (
 from app.domain.layouts import FACECAM_LAYOUTS
 from app.domain.profiles import profile_for
 from app.domain.ranges import normalize_ranges
+from app.pipeline.burned_subs import detect_burned_subtitles, sample_frames, suggested_offset_y
 from app.pipeline.ingest import (
     IngestError,
     heatmap_peak_ranges,
@@ -97,7 +98,9 @@ def _normalize_duration_sec(value: Any) -> float | None:
         return None
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
         raise err("VALIDATION", "Durasi video harus berupa angka tidak negatif.")
-    return 0.0 if value == 0 else float(value)
+    # 0 means the probe found no duration: store "unknown" so the worker uses the real one (a 0 s project would
+    # reject every clip). (keputusan Minor: normalise to None instead of refusing, so a blank probe still creates.)
+    return None if value == 0 else float(value)
 
 
 def _upload_filename(upload_path: Path, original_filename: str | None) -> str:
@@ -293,12 +296,17 @@ def create_project(engine: Engine, *, url: str | None = None, upload_path: Path 
     if transcript_source not in TRANSCRIPT_SOURCES:
         raise err("VALIDATION", f"Sumber transkrip harus salah satu dari: {', '.join(TRANSCRIPT_SOURCES)}.")
     upload_duration: float | None = None
-    if upload_path is not None and ranges:
+    if upload_path is not None:
+        # The server's own ffprobe wins over the duration the client sent (Minor). Without ranges a failed probe
+        # does not block creation: the worker validates the file again and reports a clear error.
         try:
             probed_upload = probe_media_file(upload_path, fallback_title=Path(filename).stem)
-            upload_duration = float(probed_upload["duration"])
+            upload_duration = float(probed_upload["duration"]) or None
         except IngestError as e:
-            raise err(e.code, str(e)) from e
+            if ranges:
+                raise err(e.code, str(e)) from e
+        if upload_duration is not None:
+            norm_duration_sec = upload_duration
     with domain_errors("ranges"):
         norm_ranges = normalize_ranges(ranges, upload_duration)
     stored_ranges = [[s, e] for s, e in norm_ranges] if norm_ranges else None
@@ -634,6 +642,7 @@ def reanalyze_moments(
 
         project.last_completed_stage = "signals"
         project.status = "queued"
+        project.ai_report = None  # the new Momen run writes a fresh one
         project.updated_at = utcnow()
         s.add(project)
         job = queue.enqueue(s, "process", project_id)
@@ -648,3 +657,37 @@ def reanalyze_moments(
     if moments_dir.exists():
         shutil.rmtree(moments_dir, ignore_errors=True)
     return result
+
+
+BURNED_SUBS_FILE = "burned_subs.json"
+
+
+def burned_subtitles(engine: Engine, project_id: str, *, settings: Settings | None = None) -> dict[str, Any]:
+    """Whether the source has subtitles burned into its lower part (V2 P-17), cached in the project folder.
+
+    `suggested_offset_y` is the subtitle bottom offset (px of 1920) that keeps Kliplah's subtitles above
+    that text in a face crop, and `overlaps_current` says whether the project's current offset is lower.
+    """
+    settings = settings or get_settings()
+    from app.core.fs import atomic_write_json, project_dir, read_json
+    from app.domain.style import effective_style
+    from app.services.storage import ensure_source_available
+
+    with session_scope(engine) as s:
+        project = fetch(s, Project, project_id, "Project")
+        ensure_source_available(project)
+        current = int(effective_style(project.style or {}, {})["subtitle"]["position"]["offset_y"])
+    pdir = project_dir(settings, project_id)
+    cache = pdir / BURNED_SUBS_FILE
+    found = read_json(cache)
+    if not isinstance(found, dict):
+        video = next((v for v in (pdir / "proxy.mp4", pdir / "proxy_r0.mp4", pdir / "source.mp4") if v.exists()),
+                     None)
+        if video is None:
+            raise err("NOT_FOUND", "Video sumber atau proxy belum tersedia untuk project ini.")
+        found = detect_burned_subtitles(sample_frames(video, n=16))
+        atomic_write_json(cache, found)
+    band_top = found.get("band_top")
+    suggested = suggested_offset_y(band_top, current) if found.get("detected") and band_top is not None else current
+    return {**found, "subtitle_offset_y": current, "suggested_offset_y": suggested,
+            "overlaps_current": bool(found.get("detected")) and suggested > current}

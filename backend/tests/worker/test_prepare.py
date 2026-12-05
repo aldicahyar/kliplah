@@ -162,8 +162,9 @@ def test_prepare_project_clips_forwards_settings_and_normalizes_layouts(engine, 
 
     seen = {}
 
-    def fake_reframe(video, start, end, models_dir=None):
+    def fake_reframe(video, start, end, models_dir=None, keep_group=False):
         seen["models_dir"] = models_dir
+        seen["keep_group"] = keep_group
         # intentional small gap (0.2 s) and unrounded end to verify normalize_layout_segments runs
         return [ReframeSegment(start=0.0, end=5.0, mode="track", x=0.4),
                 ReframeSegment(start=5.2, end=round(end - start - 0.1, 3), mode="wide", x=0.5)], "face_crop"
@@ -175,6 +176,7 @@ def test_prepare_project_clips_forwards_settings_and_normalizes_layouts(engine, 
 
     prepare_project_clips(engine, project_id, [_pick(10.0, 40.0, 85)], settings=settings)
     assert seen["models_dir"] == settings.data_dir / "models"
+    assert seen["keep_group"] is True  # V2 P-16: non-podcast projects never crop people out of a group shot
     [clip] = _clips(engine, project_id)
     dur = round(clip.pieces[0]["end"] - clip.pieces[0]["start"], 3)
     assert clip.layout_segments[0]["start"] == 0.0
@@ -273,7 +275,7 @@ def test_prepare_reframes_range_file_with_local_times(engine, settings, monkeypa
     (d / "meta.json").write_text(meta.model_dump_json(), encoding="utf-8")
 
     seen_reframe, seen_thumbs, seen_proxies = [], [], []
-    monkeypatch.setattr(prepare, "reframe_clip", lambda src, a, b, models_dir=None: (
+    monkeypatch.setattr(prepare, "reframe_clip", lambda src, a, b, models_dir=None, keep_group=False: (
         seen_reframe.append((src.name, a, b))
         or ([ReframeSegment(start=0.0, end=round(b - a, 3), mode="track", x=0.5)], "face_crop")
     ))
