@@ -47,6 +47,7 @@ function makeProject(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
     last_completed_stage: "clips",
     stage_timings: null,
     whisper_model: "medium",
+    frame_mode: "auto",
     keep_source: false,
     source_deleted_at: null,
     last_activity_at: "2026-11-30T06:00:00Z",
@@ -828,6 +829,7 @@ describe("ReviewQueuePage (/tinjau)", () => {
     );
 
     // whole-clip layout controls
+    expect(screen.queryByRole("button", { name: "Kembalikan otomatis" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Penuh" }));
     await waitFor(() =>
       expect(patches).toContainEqual({
@@ -837,6 +839,63 @@ describe("ReviewQueuePage (/tinjau)", () => {
             { start: 0, end: 10, layout: "fit_blur", params: {}, piece_index: 0, user_override: true },
           ],
         },
+      }),
+    );
+  });
+
+  it("shows 'Kembalikan otomatis' when layout has user_override + auto_layout_segments and restores it on click", async () => {
+    const user = userEvent.setup();
+    const autoSegs = [
+      { start: 0, end: 4, layout: "fit_blur", params: {}, piece_index: 0, user_override: false },
+      { start: 4, end: 10, layout: "face_crop", params: { x: 0.6, zoom: 1 }, piece_index: 0, user_override: false },
+    ];
+    const overrideSegs = [
+      { start: 0, end: 10, layout: "fit_blur", params: {}, piece_index: 0, user_override: true },
+    ];
+    const patches: Array<{ url: string; body: unknown }> = [];
+    const clip = makeClip({
+      id: "clip-restore-auto",
+      project_id: "proj-1",
+      pieces: [{ project_id: "proj-1", start: 0, end: 10 }],
+      layout_segments: overrideSegs,
+      auto_layout_segments: autoSegs,
+    } as Partial<ClipCrossItem>);
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/system/health") return jsonResponse(HEALTHY_SYSTEM);
+      if (url === "/api/projects") return jsonResponse([makeProject({ id: "proj-1" })]);
+      if (url.startsWith("/api/clips?")) return jsonResponse(makeClipList([clip]));
+      if (url === "/api/projects/proj-1/transcript") {
+        return jsonResponse({ language: "id", duration: 600, words: [], sentences: [] });
+      }
+      if (url === "/api/projects/proj-1/burned-subtitles") return jsonResponse({ detected: false });
+      if (url === "/api/clips/clip-restore-auto" && init?.method === "PATCH") {
+        const body = JSON.parse(String(init.body));
+        patches.push({ url, body });
+        return jsonResponse({ ...clip, layout_segments: autoSegs, auto_layout_segments: null });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/tinjau"]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    const thumb = await screen.findByRole("button", { name: /Putar cuplikan sumber/i });
+    await user.click(thumb);
+
+    const restoreBtn = await screen.findByRole("button", { name: "Kembalikan otomatis" });
+    await user.click(restoreBtn);
+    await waitFor(() =>
+      expect(patches).toContainEqual({
+        url: "/api/clips/clip-restore-auto",
+        body: { layout_segments: autoSegs },
       }),
     );
   });
@@ -984,5 +1043,81 @@ describe("ReviewQueuePage (/tinjau)", () => {
     const targetHeading = await screen.findByRole("heading", { level: 3, name: "Klip Halaman Dua" });
     expect(targetHeading.closest("article")).toHaveAttribute("data-highlighted", "true");
     expect(targetHeading.closest("article")).toHaveClass("is-search-highlighted");
+  });
+
+  it("rolls back only target clip hook_text on concurrent PATCH failure without clobbering sibling updates", async () => {
+    const user = userEvent.setup();
+    let rejectPatch!: (err: Error) => void;
+    let refetchCount = 0;
+
+    const clip1 = makeClip({
+      id: "clip-r1",
+      hook_text: "Hook Lama 1",
+      hook_options: ["Hook Lama 1", "Hook Baru 1"],
+      status: "proposed",
+    });
+    const clip2 = makeClip({
+      id: "clip-r2",
+      hook_text: "Hook Klip 2",
+      hook_options: ["Hook Klip 2"],
+      status: "proposed",
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url === "/api/system/health") return jsonResponse(HEALTHY_SYSTEM);
+      if (url === "/api/projects") return jsonResponse([makeProject()]);
+      if (url.startsWith("/api/clips?")) {
+        refetchCount += 1;
+        return jsonResponse(
+          makeClipList(
+            refetchCount === 1
+              ? [clip1, clip2]
+              : [clip1, { ...clip2, hook_text: "Diperbarui Bersamaan" }],
+          ),
+        );
+      }
+      if (url === "/api/clips/clip-r1" && init?.method === "PATCH") {
+        return new Promise((_resolve, reject) => {
+          rejectPatch = reject;
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/tinjau"]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await screen.findByRole("heading", { level: 3, name: "Hook Lama 1" });
+    await user.click(screen.getByRole("button", { name: "Hook Baru 1" }));
+
+    // Optimistic update applied immediately
+    expect(screen.getByRole("heading", { level: 3, name: "Hook Baru 1" })).toBeInTheDocument();
+
+    // Simulate concurrent cache update to clip-r2 while clip-r1 PATCH is in-flight
+    client.setQueriesData({ queryKey: ["clips", "list"] }, (old: unknown) => {
+      const data = old as { items: ClipCrossItem[]; total: number; page: number; page_size: number } | undefined;
+      if (!data) return data;
+      return {
+        ...data,
+        items: data.items.map((item) =>
+          item.id === "clip-r2" ? { ...item, hook_text: "Diperbarui Bersamaan" } : item,
+        ),
+      };
+    });
+    expect(await screen.findByRole("heading", { level: 3, name: "Diperbarui Bersamaan" })).toBeInTheDocument();
+
+    // Now clip-r1 PATCH fails: clip-r1 rolls back, clip-r2 stays "Diperbarui Bersamaan"
+    rejectPatch(new Error("Network failure"));
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { level: 3, name: "Hook Lama 1" })).toBeInTheDocument(),
+    );
+    expect(await screen.findByRole("heading", { level: 3, name: "Diperbarui Bersamaan" })).toBeInTheDocument();
   });
 });

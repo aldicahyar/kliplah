@@ -48,6 +48,7 @@ function makeProject(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
     last_completed_stage: "translate",
     stage_timings: null,
     whisper_model: "medium",
+    frame_mode: "auto",
     keep_source: false,
     source_deleted_at: null,
     last_activity_at: "2026-11-30T06:00:00Z",
@@ -1145,6 +1146,56 @@ describe("ProjectsPage (/)", () => {
     expect(activeScope.getByRole("button", { name: "Ubah" })).toBeDisabled();
   });
 
+  it("applies a frame mode to unrendered clips at once without reanalysis and reports skipped clips (V3 item 5)", async () => {
+    const user = userEvent.setup();
+    const bodies: Array<Record<string, unknown>> = [];
+    const proj = makeProject({
+      id: "proj-frame-1",
+      title: "Video Bingkai",
+      status: "ready",
+      last_completed_stage: "prepare",
+      active_job: null,
+      frame_mode: "auto",
+      clip_counts: { proposed: 2, ready: 0, approved: 1, rejected: 0, rendering: 0, rendered: 0, render_failed: 0 },
+    } as Partial<ProjectSummary>);
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([proj]);
+      if (url.endsWith("/api/projects/proj-frame-1/apply-frame-mode") && init?.method === "POST") {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        bodies.push(body);
+        return jsonResponse({
+          project: { ...proj, frame_mode: body.frame_mode },
+          updated: body.frame_mode === "face" ? 2 : 3,
+          skipped: body.frame_mode === "face" ? 1 : 0,
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+    const card = within((await screen.findByText("Video Bingkai")).closest("article")!);
+    expect(card.getByText(/Bingkai klip: Otomatis/)).toBeInTheDocument();
+
+    await user.click(card.getByRole("button", { name: "Ganti bingkai" }));
+    await user.click(card.getByRole("button", { name: /bingkai baru/i }));
+    await user.click(screen.getByRole("option", { name: "Penuh + blur" }));
+    await user.click(card.getByRole("button", { name: "Terapkan ke klip" }));
+
+    await waitFor(() => expect(bodies).toEqual([{ frame_mode: "full" }]));
+    expect(await card.findByText("Tata letak 3 klip diganti.")).toBeInTheDocument();
+
+    await user.click(card.getByRole("button", { name: "Ganti bingkai" }));
+    await user.click(card.getByRole("button", { name: /bingkai baru/i }));
+    await user.click(screen.getByRole("option", { name: "Fokus wajah" }));
+    await user.click(card.getByRole("button", { name: "Terapkan ke klip" }));
+    expect(
+      await card.findByText("Tata letak 2 klip diganti. 1 klip tanpa wajah terdeteksi tidak diubah."),
+    ).toBeInTheDocument();
+  });
+
   it("shows reanalyze moments confirmation naming only proposed+ready count and disables while any project job is running (P-09)", async () => {
     const user = userEvent.setup();
     let reanalyzeCalls = 0;
@@ -1193,8 +1244,14 @@ describe("ProjectsPage (/)", () => {
       }
       if (url.endsWith("/api/projects/proj-re-1/reanalyze-moments") && init?.method === "POST") {
         reanalyzeCalls += 1;
+        const body = init.body ? JSON.parse(String(init.body)) : {};
         return jsonResponse({
-          project: { ...readyProj, status: "queued", last_completed_stage: "signals" },
+          project: {
+            ...readyProj,
+            frame_mode: (body as { frame_mode?: string }).frame_mode ?? readyProj.frame_mode,
+            status: "queued",
+            last_completed_stage: "signals",
+          },
           job: { ...makeProject().active_job!, status: "queued", stage: null },
           replaceable_clip_count: 5,
         });
@@ -1221,6 +1278,10 @@ describe("ProjectsPage (/)", () => {
     expect(reanalyzeRegion).toHaveTextContent(/Perhatian: 2 klip siap render akan dihapus/i);
     expect(reanalyzeRegion).toHaveTextContent(/sudah masuk antrean render/i);
     expect(reanalyzeRegion).not.toHaveTextContent(/sudah disetujui/i);
+
+    const reanalyzeFrameBtn = readyScope.getByRole("button", { name: /bingkai klip usulan/i });
+    await user.click(reanalyzeFrameBtn);
+    await user.click(readyScope.getByRole("option", { name: "Penuh + blur" }));
 
     await user.click(readyScope.getByRole("button", { name: /Ya, cari momen ulang/i }));
     await waitFor(() => {

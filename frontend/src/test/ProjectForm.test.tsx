@@ -395,6 +395,324 @@ describe("ProjectForm", () => {
   10_000,
   );
 
+  it("sends upload_token instead of re-uploading file when probe-file returns upload_token", async () => {
+    const user = userEvent.setup();
+    let capturedFormData: FormData | null = null;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/system/profiles")) return jsonResponse(PROFILES_RESPONSE);
+      if (url.endsWith("/api/system/languages")) return jsonResponse(LANGUAGES_RESPONSE);
+      if (url.endsWith("/api/style-templates")) return jsonResponse(STYLES_RESPONSE);
+      if (url.endsWith("/api/projects/probe-file") && init?.method === "POST") {
+        return jsonResponse({
+          filename: "besar.mp4",
+          title: "Video Besar",
+          duration: 120,
+          width: 1920,
+          height: 1080,
+          has_audio: true,
+          chapters: [],
+          upload_token: "a".repeat(32),
+        });
+      }
+      if (url.endsWith("/api/projects/upload") && init?.method === "POST") {
+        capturedFormData = init.body as FormData;
+        return jsonResponse(
+          {
+            project: {
+              id: "proj-tok",
+              source_type: "upload",
+              youtube_url: null,
+              video_id: null,
+              original_filename: "besar.mp4",
+              title: "Video Besar",
+              channel: null,
+              duration_sec: 120,
+              has_heatmap: false,
+              content_type: "general",
+              ranges: null,
+              focus_prompt: null,
+              source_language: null,
+              target_language: "id",
+              transcript_source: "auto",
+              moment_source: "ollama",
+              max_clips: 8,
+              min_clip_sec: 30,
+              max_clip_sec: 90,
+              style_template_id: null,
+              status: "queued",
+              last_completed_stage: null,
+              created_at: "2026-12-02T08:00:00Z",
+              updated_at: "2026-12-02T08:00:00Z",
+            },
+            job: { id: "job-tok", status: "queued", stage: null, progress: 0 },
+          },
+          201,
+        );
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    renderProjectForm();
+    await user.click(screen.getByRole("radio", { name: /unggah file lokal/i }));
+    const file = new File(["video-bytes"], "besar.mp4", { type: "video/mp4" });
+    await user.upload(screen.getByLabelText(/file video lokal/i), file);
+    await screen.findByText("Video Besar");
+    await user.click(screen.getByRole("button", { name: /mulai proses project/i }));
+
+    await waitFor(() => expect(capturedFormData).toBeInstanceOf(FormData));
+    expect(capturedFormData!.get("upload_token")).toBe("a".repeat(32));
+    expect(capturedFormData!.get("file")).toBeNull();
+  });
+
+  it("falls back to sending the file when the upload token is rejected, and shows the RAM warning for Ollama", async () => {
+    const user = userEvent.setup();
+    const sent: Array<{ token: FormDataEntryValue | null; file: FormDataEntryValue | null }> = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/system/profiles")) return jsonResponse(PROFILES_RESPONSE);
+      if (url.endsWith("/api/system/languages")) return jsonResponse(LANGUAGES_RESPONSE);
+      if (url.endsWith("/api/style-templates")) return jsonResponse(STYLES_RESPONSE);
+      if (url.endsWith("/api/projects/probe-file") && init?.method === "POST") {
+        return jsonResponse({
+          filename: "lama.mp4",
+          title: "Video Lama",
+          duration: 60,
+          width: 1280,
+          height: 720,
+          has_audio: true,
+          chapters: [],
+          upload_token: "c".repeat(32),
+          ram_warning: "RAM bebas (1.5 GB) kurang dari perkiraan kebutuhan qwen3:4b (4.0 GB)",
+        });
+      }
+      if (url.endsWith("/api/projects/upload") && init?.method === "POST") {
+        const body = init.body as FormData;
+        sent.push({ token: body.get("upload_token"), file: body.get("file") });
+        if (body.get("upload_token")) {
+          return jsonResponse(
+            { error: { code: "UPLOAD_TOKEN_INVALID", message: "Token unggahan sudah kedaluwarsa." } },
+            422,
+          );
+        }
+        return jsonResponse(
+          {
+            project: { id: "proj-file", source_type: "upload", title: "Video Lama", status: "queued" },
+            job: { id: "job-file", status: "queued", stage: null, progress: 0 },
+          },
+          201,
+        );
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    renderProjectForm();
+    await user.click(screen.getByRole("radio", { name: /unggah file lokal/i }));
+    const file = new File(["video-bytes"], "lama.mp4", { type: "video/mp4" });
+    await user.upload(screen.getByLabelText(/file video lokal/i), file);
+    await screen.findByText("Video Lama");
+    expect(screen.getByText(/RAM bebas \(1\.5 GB\)/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /mulai proses project/i }));
+
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[0]).toEqual({ token: "c".repeat(32), file: null });
+    expect(sent[1].token).toBeNull();
+    expect(sent[1].file).toBeInstanceOf(File);
+    expect(await screen.findByText("Project ditambahkan ke antrean.")).toBeInTheDocument();
+  });
+
+  it("defaults Bingkai from /api/system/settings and sends selected frame_mode on submit (R-16)", async () => {
+    const user = userEvent.setup();
+    let capturedBody: Record<string, unknown> | null = null;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/system/profiles")) return jsonResponse(PROFILES_RESPONSE);
+      if (url.endsWith("/api/system/languages")) return jsonResponse(LANGUAGES_RESPONSE);
+      if (url.endsWith("/api/style-templates")) return jsonResponse(STYLES_RESPONSE);
+      if (url.endsWith("/api/system/settings")) {
+        return jsonResponse({
+          moment_source: "ollama",
+          max_clips: 8,
+          content_type: "general",
+          cookies_browser: "",
+          encode_threads: 4,
+          range_max_height: 720,
+          max_upload_gb: 8,
+          frame_mode: "full",
+        });
+      }
+      if (url.endsWith("/api/projects") && init?.method === "POST") {
+        capturedBody = JSON.parse(String(init.body));
+        return jsonResponse(
+          {
+            project: {
+              id: "proj-fm",
+              source_type: "youtube",
+              youtube_url: "https://www.youtube.com/watch?v=abc123",
+              video_id: "abc123",
+              original_filename: null,
+              title: null,
+              channel: null,
+              duration_sec: null,
+              has_heatmap: false,
+              content_type: "general",
+              ranges: null,
+              focus_prompt: null,
+              source_language: null,
+              target_language: "id",
+              transcript_source: "auto",
+              moment_source: "ollama",
+              max_clips: 8,
+              min_clip_sec: 30,
+              max_clip_sec: 90,
+              style_template_id: null,
+              frame_mode: "face",
+              status: "queued",
+              last_completed_stage: null,
+              created_at: "2026-12-02T08:00:00Z",
+              updated_at: "2026-12-02T08:00:00Z",
+            },
+            job: { id: "job-fm", status: "queued", stage: null, progress: 0 },
+          },
+          201,
+        );
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    renderProjectForm();
+    const frameBtn = await screen.findByRole("button", { name: /bingkai/i });
+    await waitFor(() => expect(frameBtn).toHaveTextContent(/penuh \+ blur/i));
+
+    await user.click(frameBtn);
+    await user.click(screen.getByRole("option", { name: "Fokus wajah" }));
+    await user.type(screen.getByLabelText(/url youtube/i), "https://www.youtube.com/watch?v=abc123");
+    await user.click(screen.getByRole("button", { name: /mulai proses project/i }));
+
+    await waitFor(() => expect(capturedBody).not.toBeNull());
+    expect(capturedBody!.frame_mode).toBe("face");
+  });
+
+  it("renders available resolution options after probe, updates size, and sends download_max_height on submit (R-15)", async () => {
+    const user = userEvent.setup();
+    let capturedBody: Record<string, unknown> | null = null;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/system/profiles")) return jsonResponse(PROFILES_RESPONSE);
+      if (url.endsWith("/api/system/languages")) return jsonResponse(LANGUAGES_RESPONSE);
+      if (url.endsWith("/api/style-templates")) return jsonResponse(STYLES_RESPONSE);
+      if (url.endsWith("/api/system/settings")) return jsonResponse({ frame_mode: "auto", max_upload_gb: 8 });
+      if (url.endsWith("/api/projects/probe") && init?.method === "POST") {
+        return jsonResponse({
+          ...PROBE_RESPONSE,
+          estimated_download_bytes: 45_000_000,
+          default_download_height: 1080,
+          resolution_options: [
+            { height: 720, label: "720p", estimated_bytes: 25_000_000 },
+            { height: 1080, label: "1080p", estimated_bytes: 45_000_000 },
+            { height: 1440, label: "1440p", estimated_bytes: 85_000_000 },
+          ],
+        });
+      }
+      if (url.endsWith("/api/projects") && init?.method === "POST") {
+        capturedBody = JSON.parse(String(init.body));
+        return jsonResponse({
+          project: {
+            id: "proj-res",
+            source_type: "youtube",
+            youtube_url: "https://www.youtube.com/watch?v=abc123",
+            video_id: "abc123",
+            original_filename: null,
+            title: "Test",
+            channel: null,
+            duration_sec: 120,
+            has_heatmap: false,
+            content_type: "general",
+            ranges: null,
+            focus_prompt: null,
+            source_language: null,
+            target_language: "id",
+            transcript_source: "auto",
+            moment_source: "ollama",
+            max_clips: 8,
+            min_clip_sec: 30,
+            max_clip_sec: 90,
+            style_template_id: null,
+            frame_mode: "auto",
+            download_max_height: 1440,
+            status: "queued",
+            last_completed_stage: null,
+            created_at: "2026-12-02T08:00:00Z",
+            updated_at: "2026-12-02T08:00:00Z",
+          },
+          job: { id: "job-res", status: "queued", stage: null, progress: 0 },
+        }, 201);
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    renderProjectForm();
+    await user.type(screen.getByLabelText(/url youtube/i), "https://www.youtube.com/watch?v=abc123");
+    await user.click(screen.getByRole("button", { name: /cek video/i }));
+
+    expect(await screen.findByText(/face_crop lebih tajam/i)).toBeInTheDocument();
+    const opt1440 = screen.getByRole("radio", { name: /1440p/i });
+    await user.click(opt1440);
+    expect(opt1440).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText(/sekitar 81 MB/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /mulai proses project/i }));
+    await waitFor(() => expect(capturedBody).not.toBeNull());
+    expect(capturedBody!.download_max_height).toBe(1440);
+  });
+
+  it("loads clickable 'Cari apa?' suggestions asynchronously after probe with 'tanpa AI' fallback label (R-14)", async () => {
+    const user = userEvent.setup();
+    let resolveSuggest!: (res: Response) => void;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/system/profiles")) return jsonResponse(PROFILES_RESPONSE);
+      if (url.endsWith("/api/system/languages")) return jsonResponse(LANGUAGES_RESPONSE);
+      if (url.endsWith("/api/style-templates")) return jsonResponse(STYLES_RESPONSE);
+      if (url.endsWith("/api/system/settings")) return jsonResponse({ frame_mode: "auto", max_upload_gb: 8 });
+      if (url.endsWith("/api/projects/probe") && init?.method === "POST") {
+        return jsonResponse(PROBE_RESPONSE);
+      }
+      if (url.endsWith("/api/projects/suggest-focus") && init?.method === "POST") {
+        return new Promise((resolve) => {
+          resolveSuggest = resolve;
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    renderProjectForm();
+    await user.type(screen.getByLabelText(/url youtube/i), "https://www.youtube.com/watch?v=abc123");
+    await user.click(screen.getByRole("button", { name: /cek video/i }));
+
+    expect(await screen.findByText("Menyiapkan saran...")).toBeInTheDocument();
+    // Submit button must NOT be blocked while suggestions load
+    expect(screen.getByRole("button", { name: /mulai proses project/i })).toBeEnabled();
+
+    resolveSuggest(jsonResponse({ suggestions: ["Debat strategi", "Tips tim kecil"], ai: false }));
+
+    const chip = await screen.findByRole("button", { name: "Debat strategi" });
+    expect(screen.getByText("Saran tanpa AI")).toBeInTheDocument();
+    await user.click(chip);
+    expect(screen.getByLabelText(/cari apa\?/i)).toHaveValue("Debat strategi");
+  });
+
   it("shows Indonesian local validation errors and API 400/422 errors", async () => {
     const user = userEvent.setup();
 
