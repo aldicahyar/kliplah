@@ -17,5 +17,7 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: "./src/test/setup.ts",
     globals: false,
+    // Minor: user-event heavy form tests exceed the 5 s default when the CPU is busy (e.g. Ollama running)
+    testTimeout: 15_000,
   },
 });

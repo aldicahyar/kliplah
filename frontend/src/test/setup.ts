@@ -65,3 +65,9 @@ if (typeof HTMLDialogElement !== "undefined") {
     };
   }
 }
+
+// jsdom has no 2D canvas; the preview's blurred backdrop (V2 P-16) simply skips drawing without one.
+Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
+  configurable: true,
+  value: () => null,
+});

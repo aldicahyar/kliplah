@@ -33,6 +33,12 @@ const TRANSCRIPT_SOURCE_OPTIONS = [
   { value: "youtube_auto", label: "Subtitel otomatis YouTube" },
 ] as const;
 
+/** A local file has no YouTube subtitles: offer only what can work (Minor). */
+const UPLOAD_TRANSCRIPT_SOURCE_OPTIONS = [
+  { value: "auto", label: "Otomatis (Whisper)" },
+  { value: "whisper", label: "Transkrip lokal (Whisper)" },
+] as const;
+
 function parseOptionalPositiveInt(raw: string, label: string): number | null {
   const trimmed = raw.trim();
   if (!trimmed) {
@@ -378,6 +384,7 @@ export function ProjectForm() {
               onChange={() => {
                 setSourceType("upload");
                 setFormError(null);
+                if (transcriptSource.startsWith("youtube")) setTranscriptSource("auto");
               }}
             />
             <span>Unggah file lokal</span>
@@ -430,6 +437,8 @@ export function ProjectForm() {
                 type="file"
                 accept="video/*,.mp4,.mkv,.mov,.webm"
                 className="sr-only"
+                tabIndex={-1}
+                aria-hidden="true"
                 onChange={(e) => handleSelectLocalFile(e.target.files?.[0] ?? null)}
               />
               <button
@@ -455,6 +464,13 @@ export function ProjectForm() {
                 : undefined
             }
             isLoading={localProbeMutation.isPending}
+            errorMessage={
+              localProbeMutation.error
+                ? localProbeMutation.error instanceof ApiError
+                  ? localProbeMutation.error.message
+                  : "Gagal memeriksa file video lokal."
+                : null
+            }
           />
         </div>
       )}
@@ -613,7 +629,7 @@ export function ProjectForm() {
             name="transcript_source"
             ariaLabel="Sumber transkrip"
             value={transcriptSource}
-            options={TRANSCRIPT_SOURCE_OPTIONS.map((option) => ({
+            options={(sourceType === "upload" ? UPLOAD_TRANSCRIPT_SOURCE_OPTIONS : TRANSCRIPT_SOURCE_OPTIONS).map((option) => ({
               value: option.value,
               label: option.label,
             }))}

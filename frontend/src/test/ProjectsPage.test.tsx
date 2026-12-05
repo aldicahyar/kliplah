@@ -1235,6 +1235,11 @@ describe("ProjectsPage (/)", () => {
     readyScope.getByLabelText(/Minimal \(dtk\)/i).focus();
     await user.keyboard("{Escape}");
     expect(ubahBtn).toHaveAttribute("aria-expanded", "false");
+    expect(ubahBtn).toHaveFocus(); // Minor: Esc returns focus to "Ubah"
+
+    await user.click(ubahBtn);
+    await user.click(readyScope.getByRole("button", { name: "Batal" }));
+    expect(ubahBtn).toHaveFocus(); // and so does Batal
 
     await user.click(ubahBtn);
     const minEnterInput = readyScope.getByLabelText(/Minimal \(dtk\)/i);
@@ -1248,6 +1253,67 @@ describe("ProjectsPage (/)", () => {
     const css = readFileSync(resolve(process.cwd(), "src/styles/global.css"), "utf-8");
     expect(css).toContain(".link-act:disabled");
     expect(css).toContain("border-bottom-color: var(--accent)");
+  });
+
+  it("V2 P-14/P-20: shows a partial AI run with 'Ulangi bagian yang gagal' and an out-of-memory failure with 'Cari momen ulang'", async () => {
+    const user = userEvent.setup();
+    let reanalyzeCalls = 0;
+    const partialProj = makeProject({
+      id: "proj-partial",
+      title: "Project Sebagian",
+      status: "ready",
+      last_completed_stage: "prepare",
+      active_job: null,
+      clip_counts: { proposed: 3, ready: 0, approved: 0, rendering: 0, rendered: 0, render_failed: 0, rejected: 0 },
+      ai_report: {
+        status: "partial", windows_total: 8, windows_ok: 7, failed_windows: [3], reason: "timeout",
+        message: "x", stopped_early: false, fallback: false, trimmed: 1, dropped_duration: 0, model: "ollama:qwen3:4b",
+      },
+    } as Partial<ProjectSummary>);
+    const oomProj = makeProject({
+      id: "proj-oom",
+      title: "Project Kehabisan Memori",
+      status: "ready",
+      last_completed_stage: "prepare",
+      active_job: null,
+      ai_report: {
+        status: "failed", windows_total: 4, windows_ok: 0, failed_windows: [0, 1, 2, 3], reason: "out_of_memory",
+        message: "x", stopped_early: true, fallback: true, trimmed: 0, dropped_duration: 0, model: "fallback:no_ai",
+      },
+    } as Partial<ProjectSummary>);
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([partialProj, oomProj]);
+      if (url.endsWith("/api/projects/proj-partial/reanalyze-moments") && init?.method === "POST") {
+        reanalyzeCalls += 1;
+        return jsonResponse({
+          project: { ...partialProj, status: "queued", last_completed_stage: "signals" },
+          job: { ...makeProject().active_job!, status: "queued", stage: null },
+          replaceable_clip_count: 3,
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+
+    const partialCard = (await screen.findByText("Project Sebagian")).closest("article")!;
+    const partial = within(partialCard);
+    expect(partial.getByText("ANALISIS AI SELESAI SEBAGIAN")).toBeInTheDocument();
+    expect(partial.getByText(/Analisis AI selesai sebagian: 7 dari 8 bagian/)).toBeInTheDocument();
+    await user.click(partial.getByRole("button", { name: "Ulangi bagian yang gagal" }));
+    const region = partial.getByRole("region", { name: /Konfirmasi cari momen ulang/i });
+    expect(region).toHaveTextContent(/hanya bagian yang gagal ditanyakan ulang/i);
+    expect(region).toHaveTextContent(/Akan mengganti 3 klip/i);
+    await user.click(partial.getByRole("button", { name: /Ya, cari momen ulang/i }));
+    await waitFor(() => expect(reanalyzeCalls).toBe(1));
+
+    const oomCard = screen.getByText("Project Kehabisan Memori").closest("article")!;
+    const oom = within(oomCard);
+    expect(oom.getByRole("alert")).toHaveTextContent(/Analisis AI gagal: memori tidak cukup/);
+    expect(oom.getByRole("button", { name: "Cari momen ulang" })).toBeEnabled();
   });
 
   it("renders aggregate download speed in MB/dtk and KB/dtk, fallback '-', and hides percent when total unknown (P-13)", async () => {

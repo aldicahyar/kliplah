@@ -135,6 +135,16 @@ describe("search index helpers (P-05)", () => {
     expect(missed.pages).toHaveLength(0);
   });
 
+  it("Minor: an empty query lists the newest items in corpus order, not alphabetically", () => {
+    const projects = [
+      makeProject({ id: "p-new", title: "Zebra terbaru" }),
+      makeProject({ id: "p-mid", title: "Mangga" }),
+      makeProject({ id: "p-old", title: "Apel terlama" }),
+    ];
+    const groups = buildSearchGroups("", { routes: [], projects, clips: [] });
+    expect(groups.projects.map((h) => h.id)).toEqual(["p-new", "p-mid", "p-old"]);
+  });
+
   it("ranks primary title matches ahead of secondary matches, caps groups at 8, and maps status routes", () => {
     const manyProjects = Array.from({ length: 12 }, (_, idx) =>
       makeProject({

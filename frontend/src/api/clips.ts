@@ -265,3 +265,16 @@ export function useUpdatePlatformUpload() {
     onSuccess: invalidate,
   });
 }
+
+/** V2 P-16: replace a clip's layout segments (review controls "Penuh" / "Wajah"). */
+export function useUpdateClipLayout() {
+  const invalidate = useInvalidateClips();
+  return useMutation({
+    mutationFn: ({ clipId, layoutSegments }: { clipId: string; layoutSegments: unknown[] }) =>
+      apiFetch<ClipWithStyleOut>(`/api/clips/${clipId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ layout_segments: layoutSegments }),
+      }),
+    onSuccess: invalidate,
+  });
+}

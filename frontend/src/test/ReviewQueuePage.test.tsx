@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -548,6 +548,9 @@ describe("ReviewQueuePage (/tinjau)", () => {
     await waitFor(() => {
       expect(within(card).getByRole("alert")).toHaveTextContent("Gagal menyimpan hook sementara.");
     });
+    // Minor: the hook error is announced once, in the card, not again in the page banner
+    expect(screen.getAllByText("Gagal menyimpan hook sementara.")).toHaveLength(1);
+    expect(screen.queryByText("GAGAL MEMPROSES ANTREAN")).toBeNull();
     expect(screen.getByRole("heading", { level: 3, name: "Hook kedua pilihan" })).toBeInTheDocument();
     expect(hook2Btn).toHaveAttribute("aria-pressed", "true");
   });
@@ -635,7 +638,7 @@ describe("ReviewQueuePage (/tinjau)", () => {
     const video = container.querySelector("video") as HTMLVideoElement | null;
     expect(video).not.toBeNull();
     expect(video?.getAttribute("src")).toBe("/api/projects/proj-ranged/proxy?range=1");
-    expect(screen.getByText("Cuplikan sumber — bukan hasil akhir 9:16")).toBeInTheDocument();
+    expect(screen.getByText("Pratinjau 9:16 — perkiraan hasil akhir")).toBeInTheDocument();
     expect(await screen.findByText("Kalimat pertama di bagian satu.")).toBeInTheDocument();
     expect(screen.getByText("Kalimat lanjutan di bagian dua.")).toBeInTheDocument();
     expect(screen.queryByText("Kalimat di luar klip.")).not.toBeInTheDocument();
@@ -672,6 +675,170 @@ describe("ReviewQueuePage (/tinjau)", () => {
     const callsBeforeSpace = playSpy.mock.calls.length + pauseSpy.mock.calls.length;
     fireEvent.keyDown(window, { key: " ", code: "Space" });
     expect(playSpy.mock.calls.length + pauseSpy.mock.calls.length).toBeGreaterThan(callsBeforeSpace);
+  });
+
+  it("Minor: the player stops at the clip end between timeupdate events and pauses the old proxy before switching range", async () => {
+    const user = userEvent.setup();
+    const project = makeProject({ id: "proj-two", title: "Dua Rentang", ranges: [[60, 300], [600, 900]] });
+    const clip = makeClip({
+      id: "clip-two",
+      project_id: "proj-two",
+      hook_text: "Dua bagian",
+      pieces: [
+        { project_id: "proj-two", start: 100, end: 110 },
+        { project_id: "proj-two", start: 700, end: 705 },
+      ],
+      duration_sec: 15,
+    });
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      frames.push(cb);
+      return frames.length;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
+    const pauseSpy = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/system/health") return jsonResponse(HEALTHY_SYSTEM);
+      if (url === "/api/projects") return jsonResponse([project]);
+      if (url.startsWith("/api/clips?")) return jsonResponse(makeClipList([clip]));
+      if (url === "/api/projects/proj-two/transcript") {
+        return jsonResponse({ language: "id", duration: 1200, words: [], sentences: [] });
+      }
+      if (url === "/api/projects/proj-two/burned-subtitles") return jsonResponse({}, 404);
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    const runFrame = () => act(() => frames.splice(0).forEach((cb) => cb(performance.now())));
+
+    const { container } = renderReviewQueue();
+    await screen.findByRole("heading", { level: 3, name: "Dua bagian" });
+    await user.click(screen.getByRole("button", { name: /Putar cuplikan sumber/i }));
+    const video = container.querySelector("video") as HTMLVideoElement;
+    expect(video.getAttribute("src")).toBe("/api/projects/proj-two/proxy?range=0");
+
+    // Piece 1 ends (range 0 local 50 s): no timeupdate fired, the animation frame alone moves to range 1
+    // and pauses the range-0 video before its source is swapped.
+    Object.defineProperty(video, "currentTime", { value: 50, writable: true, configurable: true });
+    pauseSpy.mockClear();
+    runFrame();
+    await waitFor(() => expect(video.getAttribute("src")).toBe("/api/projects/proj-two/proxy?range=1"));
+    expect(pauseSpy).toHaveBeenCalled();
+
+    // Piece 2 ends (range 1 local 105 s): the frame loop stops playback right at the end.
+    Object.defineProperty(video, "currentTime", { value: 105, writable: true, configurable: true });
+    pauseSpy.mockClear();
+    runFrame();
+    await waitFor(() => expect(screen.getByRole("button", { name: /Putar ulang/i })).toBeInTheDocument());
+    expect(pauseSpy).toHaveBeenCalled();
+  });
+
+  it("V2 P-16/P-17: preview follows layout segments, shows subtitles, offers moving subtitles above burned text, and sets a whole-clip layout", async () => {
+    const user = userEvent.setup();
+    const project = makeProject({
+      id: "proj-h2h",
+      title: "Variety Korea",
+      style: { subtitle: { size: 96, position: { anchor: "bottom", offset_y: 200 } } },
+      ai_report: {
+        status: "partial", windows_total: 8, windows_ok: 7, failed_windows: [1], reason: "timeout",
+        message: "x", stopped_early: false, fallback: false, trimmed: 0, dropped_duration: 0, model: "ollama:qwen3:4b",
+      },
+    } as Partial<ProjectSummary>);
+    const clip = makeClip({
+      id: "clip-h2h",
+      project_id: "proj-h2h",
+      hook_text: "Kue sebesar ini?",
+      pieces: [{ project_id: "proj-h2h", start: 100, end: 110 }],
+      duration_sec: 10,
+      layout_segments: [
+        { start: 0, end: 4, layout: "fit_blur", params: {}, piece_index: 0 },
+        { start: 4, end: 10, layout: "face_crop", params: { x: 0.6893, zoom: 1 }, piece_index: 0 },
+      ],
+      subtitles: [
+        { id: 0, start: 0.5, end: 2, text: "kenapa kuenya", words: [] },
+        { id: 1, start: 5, end: 7, text: "besar sekali", words: [] },
+      ],
+    });
+    const patches: { url: string; body: unknown }[] = [];
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      if (url === "/api/system/health") return jsonResponse(HEALTHY_SYSTEM);
+      if (url === "/api/projects" && method === "GET") return jsonResponse([project]);
+      if (url.startsWith("/api/clips?") && method === "GET") return jsonResponse(makeClipList([clip]));
+      if (url === "/api/projects/proj-h2h/transcript") {
+        return jsonResponse({ language: "id", duration: 600, words: [], sentences: [] });
+      }
+      if (url === "/api/projects/proj-h2h/burned-subtitles") {
+        return jsonResponse({
+          detected: true, band_top: 0.82, band_bottom: 0.92, frames_checked: 16, frames_with_text: 11,
+          subtitle_offset_y: 200, suggested_offset_y: 386, overlaps_current: true,
+        });
+      }
+      if (method === "PATCH") {
+        patches.push({ url, body: JSON.parse(String(init?.body)) });
+        return jsonResponse(url.startsWith("/api/clips/") ? clip : project);
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`);
+    });
+
+    const { container } = renderReviewQueue();
+    await screen.findByRole("heading", { level: 3, name: "Kue sebesar ini?" });
+    expect(await screen.findByText("ANALISIS AI TIDAK LENGKAP")).toBeInTheDocument();
+    expect(screen.getByText(/Variety Korea: Analisis AI selesai sebagian: 7 dari 8 bagian/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Putar cuplikan sumber/i }));
+    const video = container.querySelector("video") as HTMLVideoElement;
+    const wrap = container.querySelector(".clip-source-video-wrap") as HTMLElement;
+
+    // t = 1 s: whole frame over a blurred backdrop, never object-fit: cover; first subtitle line shown
+    Object.defineProperty(video, "currentTime", { value: 101, writable: true, configurable: true });
+    fireEvent.timeUpdate(video);
+    await waitFor(() => expect(screen.getByTestId("clip-subtitle-overlay")).toHaveTextContent("kenapa kuenya"));
+    expect(wrap.dataset.layout).toBe("fit_blur");
+    expect(video.style.objectFit).toBe("contain");
+    expect(container.querySelector(".clip-source-backdrop")).not.toBeNull();
+    expect(screen.getByText("Tata letak saat ini: Penuh + latar blur")).toBeInTheDocument();
+    const sub = screen.getByTestId("clip-subtitle-overlay");
+    expect(sub.style.bottom).toBe(`${(200 / 1920) * 100}%`);
+
+    // t = 5.5 s: face crop at the renderer's window, second line shown
+    Object.defineProperty(video, "currentTime", { value: 105.5, writable: true, configurable: true });
+    fireEvent.timeUpdate(video);
+    await waitFor(() => expect(screen.getByTestId("clip-subtitle-overlay")).toHaveTextContent("besar sekali"));
+    expect(wrap.dataset.layout).toBe("face_crop");
+    expect(video.style.objectFit).toBe("cover");
+    expect(video.style.objectPosition.startsWith("77.")).toBe(true);
+    expect(screen.getByText("Tata letak saat ini: Wajah")).toBeInTheDocument();
+
+    // t = 8 s: no subtitle line on screen
+    Object.defineProperty(video, "currentTime", { value: 108, writable: true, configurable: true });
+    fireEvent.timeUpdate(video);
+    await waitFor(() => expect(screen.queryByTestId("clip-subtitle-overlay")).toBeNull());
+
+    // burned subtitles in the source: offer to move Kliplah's subtitles up
+    expect(await screen.findByText(/sudah punya subtitel tertanam di 82–92% tinggi bingkai/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Geser subtitel ke atas" }));
+    await waitFor(() =>
+      expect(patches).toContainEqual({
+        url: "/api/projects/proj-h2h",
+        body: { style: { subtitle: { position: { offset_y: 386 } } } },
+      }),
+    );
+
+    // whole-clip layout controls
+    await user.click(screen.getByRole("button", { name: "Penuh" }));
+    await waitFor(() =>
+      expect(patches).toContainEqual({
+        url: "/api/clips/clip-h2h",
+        body: {
+          layout_segments: [
+            { start: 0, end: 10, layout: "fit_blur", params: {}, piece_index: 0, user_override: true },
+          ],
+        },
+      }),
+    );
   });
 
   it("filters by Project via EditorialDropdown, highlights ?highlight= clip with focus, and blocks ReviewQueue hotkeys during dropdown keyboard use", async () => {
@@ -725,6 +892,13 @@ describe("ReviewQueuePage (/tinjau)", () => {
     await waitFor(() => {
       expect(clipUrls.some((u) => u.includes("project_id=proj-1"))).toBe(true);
     });
+
+    // Minor: after a pick, focus is back on the closed trigger; J/K must work again without clicking elsewhere
+    await waitFor(() => expect(projectBtn).toHaveFocus());
+    expect(projectBtn).toHaveAttribute("aria-expanded", "false");
+    const firstCard = (await screen.findByRole("heading", { level: 3, name: "Klip Pertama" })).closest("article")!;
+    await user.keyboard("k");
+    await waitFor(() => expect(firstCard).toHaveAttribute("data-focused", "true"));
   });
 
   it("keeps inline player open and toggles playback on Space right after clicking thumbnail (B-02)", async () => {
@@ -762,13 +936,13 @@ describe("ReviewQueuePage (/tinjau)", () => {
     thumbBtn.focus();
     await user.click(thumbBtn);
 
-    const videoEl = await screen.findByText(/Cuplikan sumber — bukan hasil akhir 9:16/i);
+    const videoEl = await screen.findByText(/Pratinjau 9:16 — perkiraan hasil akhir/i);
     expect(videoEl).toBeInTheDocument();
     const playCallsBefore = playMock.mock.calls.length;
 
     await user.keyboard(" ");
 
-    expect(screen.getByText(/Cuplikan sumber — bukan hasil akhir 9:16/i)).toBeInTheDocument();
+    expect(screen.getByText(/Pratinjau 9:16 — perkiraan hasil akhir/i)).toBeInTheDocument();
     expect(document.querySelectorAll("video").length).toBe(1);
     expect(playMock.mock.calls.length + pauseMock.mock.calls.length).toBeGreaterThan(playCallsBefore);
   });

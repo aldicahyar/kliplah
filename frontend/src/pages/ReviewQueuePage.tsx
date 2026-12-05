@@ -15,6 +15,7 @@ import { AppShell } from "../components/AppShell";
 import { ClipEntry } from "../components/ClipEntry";
 import { EditorialDropdown } from "../components/EditorialDropdown";
 import { StatusNotice } from "../components/StatusNotice";
+import { describeAiReport } from "../lib/aiReport";
 import { useHighlightScroll, useLocateHighlightPage } from "../lib/useHighlightScroll";
 import { resolveProjectSearchTitle } from "../lib/search";
 
@@ -25,8 +26,16 @@ interface LastAction {
   type: "ready" | "reject";
 }
 
-function isEditableElement(target: EventTarget | null): boolean {
+/** Keys a focused, closed dropdown trigger needs for itself (open it, move into the menu). */
+const DROPDOWN_TRIGGER_KEYS = new Set([" ", "Enter", "ArrowDown", "ArrowUp"]);
+
+function isEditableElement(target: EventTarget | null, key = ""): boolean {
   if (!(target instanceof HTMLElement)) return false;
+  // Minor: after a pick the focus returns to the closed trigger; review shortcuts must work again from there.
+  const dropdown = target.closest(".ed-dropdown");
+  if (dropdown && !dropdown.classList.contains("is-open") && target.closest(".ed-dropdown-trigger")) {
+    return DROPDOWN_TRIGGER_KEYS.has(key);
+  }
   const tag = target.tagName.toLowerCase();
   if (tag === "input" || tag === "textarea" || tag === "select") {
     return true;
@@ -87,6 +96,18 @@ export function ReviewQueuePage() {
     }
     return map;
   }, [projectsQuery.data]);
+
+  // V2 P-14/P-20: projects of the clips on screen whose AI moment search was partial or failed
+  const aiNotices = useMemo(() => {
+    const shown = new Set(items.map((c) => c.project_id).filter(Boolean));
+    const out: string[] = [];
+    for (const p of projectsQuery.data ?? []) {
+      if (!shown.has(p.id)) continue;
+      const notice = describeAiReport((p as { ai_report?: Record<string, unknown> | null }).ai_report);
+      if (notice) out.push(`${resolveProjectSearchTitle(p)}: ${notice.message}`);
+    }
+    return out;
+  }, [items, projectsQuery.data]);
 
   const highlightQueryParams = useMemo(
     () => ({
@@ -203,7 +224,7 @@ export function ReviewQueuePage() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
-      if (isEditableElement(event.target)) return;
+      if (isEditableElement(event.target, event.key)) return;
       if (document.querySelector('[role="listbox"], .search-morph.is-open')) return;
 
       const key = event.key.toLowerCase();
@@ -272,8 +293,7 @@ export function ReviewQueuePage() {
     restoreMutation.error?.message ||
     bulkMutation.error?.message ||
     rejectBelowMutation.error?.message ||
-    hookMutation.error?.message ||
-    null;
+    null; // hook errors are shown in their clip card only (Minor: no duplicate alert)
 
   const sidebarExtra = (
     <div className="filter-rail">
@@ -392,6 +412,15 @@ export function ReviewQueuePage() {
 
       {feedbackNotice ? (
         <StatusNotice role="status" title="PEMBARUAN ANTREAN" message={feedbackNotice} />
+      ) : null}
+
+      {aiNotices.length > 0 ? (
+        <StatusNotice
+          role="status"
+          title="ANALISIS AI TIDAK LENGKAP"
+          message="Ulangi bagian yang gagal atau cari momen ulang dari halaman Project."
+          items={aiNotices}
+        />
       ) : null}
 
       {clipsQuery.isLoading ? (

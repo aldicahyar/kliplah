@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { ApiError } from "../api/client";
 import {
   useCancelProject,
@@ -28,6 +28,7 @@ import { RestoreButton } from "./RestoreButton";
 import { useCancelRestore } from "../api/storage";
 import { EditorialProgressBar } from "./EditorialProgressBar";
 import { StatusNotice } from "./StatusNotice";
+import { describeAiReport, momentsProgressText } from "../lib/aiReport";
 
 export interface ProjectRowProps {
   project: ProjectSummary;
@@ -42,6 +43,7 @@ interface ProgressDetail {
   eta_sec?: number | null;
   part?: number;
   total_parts?: number;
+  failed_parts?: number;
 }
 
 const URL_ONLY_RE = /^https?:\/\/\S+$/i;
@@ -100,10 +102,7 @@ function buildProgressDetailText(
     typeof detail?.total_parts === "number" &&
     detail.total_parts > 0
   ) {
-    if (detail.phase === "materials") {
-      return `Menulis materi klip (${detail.part} dari ${detail.total_parts})`;
-    }
-    return `Momen: ${detail.part} dari ${detail.total_parts} bagian`;
+    return momentsProgressText(detail);
   }
 
   if (activeStage === "ingest" && detail) {
@@ -186,11 +185,13 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [retryError, setRetryError] = useState<string | null>(null);
   const [editingBounds, setEditingBounds] = useState(false);
+  const boundsButtonRef = useRef<HTMLButtonElement | null>(null);
   const [minClipInput, setMinClipInput] = useState(() => String(project.min_clip_sec));
   const [maxClipInput, setMaxClipInput] = useState(() => String(project.max_clip_sec));
   const [boundsError, setBoundsError] = useState<string | null>(null);
   const [boundsNotice, setBoundsNotice] = useState<string | null>(null);
   const [confirmingReanalyze, setConfirmingReanalyze] = useState(false);
+  const [retryFailedOnly, setRetryFailedOnly] = useState(false);
   const [reanalyzeError, setReanalyzeError] = useState<string | null>(null);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
@@ -364,9 +365,19 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
     (project.last_completed_stage === "moments" ||
     project.last_completed_stage === "prepare" ||
     project.status === "ready");
+  const aiNotice = momentsCompleted && !hasAnyActiveJob
+    ? describeAiReport((project as { ai_report?: Record<string, unknown> | null }).ai_report)
+    : null;
   const proposedCount = project.clip_counts?.proposed ?? 0;
   const readyCount = project.clip_counts?.ready ?? 0;
   const replaceableCount = proposedCount + readyCount;
+
+  // Minor: closing the editor (Esc or Batal) hands focus back to "Ubah" instead of dropping it on <body>.
+  const closeBoundsEditor = () => {
+    setEditingBounds(false);
+    setBoundsError(null);
+    window.setTimeout(() => boundsButtonRef.current?.focus(), 0);
+  };
 
   const handleOpenBoundsEditor = () => {
     setMinClipInput(String(project.min_clip_sec));
@@ -440,8 +451,7 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
     }
     if (event.key === "Escape") {
       event.preventDefault();
-      setEditingBounds(false);
-      setBoundsError(null);
+      closeBoundsEditor();
     }
   };
 
@@ -496,6 +506,7 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
             <button
               type="button"
               className="link-act"
+              ref={boundsButtonRef}
               aria-expanded={editingBounds}
               disabled={isMomentsRunning || boundsMutation.isPending || reanalyzeMutation.isPending}
               onClick={handleOpenBoundsEditor}
@@ -561,10 +572,7 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
                 type="button"
                 className="link-act is-sub"
                 disabled={boundsMutation.isPending}
-                onClick={() => {
-                  setEditingBounds(false);
-                  setBoundsError(null);
-                }}
+                onClick={closeBoundsEditor}
               >
                 Batal
               </button>
@@ -646,6 +654,30 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
           </div>
         </div>
 
+        {aiNotice ? (
+          <div style={{ marginTop: 12 }}>
+            <StatusNotice
+              role={aiNotice.role}
+              title={aiNotice.title}
+              message={aiNotice.message}
+              action={
+                <button
+                  type="button"
+                  className="link-act"
+                  disabled={editingBounds || reanalyzeMutation.isPending || boundsMutation.isPending}
+                  onClick={() => {
+                    setRetryFailedOnly(aiNotice.retryFailedOnly);
+                    setConfirmingReanalyze(true);
+                    setReanalyzeError(null);
+                  }}
+                >
+                  {aiNotice.actionLabel}
+                </button>
+              }
+            />
+          </div>
+        ) : null}
+
         {project.status === "failed" && project.last_error ? (
           <div style={{ marginTop: 12 }}>
             <StatusNotice
@@ -721,6 +753,7 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
               className="link-act"
               disabled={hasAnyActiveJob || editingBounds || reanalyzeMutation.isPending || boundsMutation.isPending}
               onClick={() => {
+                setRetryFailedOnly(false);
                 setConfirmingReanalyze(true);
                 setReanalyzeError(null);
               }}
@@ -772,7 +805,7 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
             <ConfirmBar
               title="KONFIRMASI CARI MOMEN ULANG"
               ariaLabel="Konfirmasi cari momen ulang"
-              message={`Akan mengganti ${replaceableCount} klip (${proposedCount} usulan baru, ${readyCount} siap render${readyCount > 0 ? " — beserta pilihan hook dan urutannya" : ""}) dengan pencarian momen baru berdurasi ${project.min_clip_sec}–${project.max_clip_sec} dtk.${readyCount > 0 ? ` Perhatian: ${readyCount} klip siap render akan dihapus dan dibuat ulang sebagai usulan baru.` : ""} Klip yang sudah masuk antrean render, sedang dirender, selesai render, gagal render, atau ditolak tidak akan disentuh.`}
+              message={`${retryFailedOnly ? "Bagian yang sudah berhasil dipakai ulang dari simpanan; hanya bagian yang gagal ditanyakan ulang ke AI, lalu momen dipilih ulang. " : ""}Akan mengganti ${replaceableCount} klip (${proposedCount} usulan baru, ${readyCount} siap render${readyCount > 0 ? " — beserta pilihan hook dan urutannya" : ""}) dengan pencarian momen baru berdurasi ${project.min_clip_sec}–${project.max_clip_sec} dtk.${readyCount > 0 ? ` Perhatian: ${readyCount} klip siap render akan dihapus dan dibuat ulang sebagai usulan baru.` : ""} Klip yang sudah masuk antrean render, sedang dirender, selesai render, gagal render, atau ditolak tidak akan disentuh.`}
               confirmLabel="Ya, cari momen ulang"
               cancelLabel="Batal"
               pending={reanalyzeMutation.isPending}

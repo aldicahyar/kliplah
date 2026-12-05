@@ -132,6 +132,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/burned-subtitles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Burned Subtitles
+         * @description V2 P-17: does the source already show subtitles in its lower part (cheap frame check, cached)?
+         */
+        get: operations["burned_subtitles_api_projects__project_id__burned_subtitles_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/archive": {
         parameters: {
             query?: never;
@@ -1232,6 +1252,25 @@ export interface components {
              */
             action: "ready" | "approve" | "reject" | "restore" | "render";
         };
+        /** BurnedSubtitlesOut */
+        BurnedSubtitlesOut: {
+            /** Detected */
+            detected: boolean;
+            /** Band Top */
+            band_top: number | null;
+            /** Band Bottom */
+            band_bottom: number | null;
+            /** Frames Checked */
+            frames_checked: number;
+            /** Frames With Text */
+            frames_with_text: number;
+            /** Subtitle Offset Y */
+            subtitle_offset_y: number;
+            /** Suggested Offset Y */
+            suggested_offset_y: number;
+            /** Overlaps Current */
+            overlaps_current: boolean;
+        };
         /** CleanupFailureOut */
         CleanupFailureOut: {
             /** Name */
@@ -2035,6 +2074,10 @@ export interface components {
             archive_note?: {
                 [key: string]: unknown;
             } | null;
+            /** Ai Report */
+            ai_report?: {
+                [key: string]: unknown;
+            } | null;
             /**
              * Last Activity At
              * Format: date-time
@@ -2132,6 +2175,10 @@ export interface components {
             source_deleted_at: string | null;
             /** Archive Note */
             archive_note?: {
+                [key: string]: unknown;
+            } | null;
+            /** Ai Report */
+            ai_report?: {
                 [key: string]: unknown;
             } | null;
             /**
@@ -3094,6 +3141,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReanalyzeMomentsOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    burned_subtitles_api_projects__project_id__burned_subtitles_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BurnedSubtitlesOut"];
                 };
             };
             /** @description Bad Request */

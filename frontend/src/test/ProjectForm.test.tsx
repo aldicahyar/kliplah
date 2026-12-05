@@ -684,6 +684,40 @@ describe("ProjectForm", () => {
     expect(capturedForm!.get("duration_sec")).toBe("740");
   });
 
+  it("Minor: local file probe errors are shown, the hidden file input is not a Tab stop, and transcript sources fit a local file", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/system/profiles")) return jsonResponse(PROFILES_RESPONSE);
+      if (url.endsWith("/api/system/languages")) return jsonResponse(LANGUAGES_RESPONSE);
+      if (url.endsWith("/api/style-templates")) return jsonResponse(STYLES_RESPONSE);
+      if (url.endsWith("/api/projects/probe-file") && init?.method === "POST") {
+        return jsonResponse(
+          { error: { code: "VALIDATION", message: "Gagal membaca metadata file video dengan ffprobe." } },
+          422,
+        );
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectForm();
+    await user.click(screen.getByLabelText(/unggah file lokal/i));
+
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    expect(fileInput).toHaveAttribute("tabindex", "-1");
+
+    await user.upload(fileInput, new File(["x"], "rusak.mp4", { type: "video/mp4" }));
+    expect(await screen.findByText("Gagal membaca metadata file video dengan ffprobe.")).toBeInTheDocument();
+
+    const transcript = screen.getByRole("button", { name: /Sumber transkrip/i });
+    expect(transcript).toHaveTextContent("Otomatis (Whisper)");
+    expect(transcript).not.toHaveTextContent(/YouTube/);
+    await user.click(transcript);
+    const list = screen.getByRole("listbox", { name: "Sumber transkrip" });
+    expect(within(list).queryByRole("option", { name: /YouTube/ })).toBeNull();
+  });
+
   it("loads style templates from /api/style-templates, selects default template, and hides YouTube suggestions when URL changes (B-03, B-07)", async () => {
     const user = userEvent.setup();
     const seenUrls: string[] = [];

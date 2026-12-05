@@ -214,3 +214,136 @@ export function buildHookTextShadow(outlineColor: string, widthPx: number): stri
     `${w}px ${w}px 0 ${outlineColor}`,
   ].join(", ");
 }
+
+// --- V2 P-16/P-17: preview follows layout segments and shows subtitles -----------------------------------
+
+export interface LayoutSegmentLike {
+  start: number;
+  end: number;
+  layout: string;
+  params?: Record<string, unknown>;
+  piece_index?: number;
+  user_override?: boolean;
+}
+
+export interface SubtitleLineLike {
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface SubtitleOverlayStyle {
+  enabled: boolean;
+  color: string;
+  outlineColor: string;
+  outlineWidthPx: number;
+  uppercase: boolean;
+  /** Subtitle bottom edge, % of the 9:16 frame height from the bottom (render `offset_y` / 1920). */
+  bottomPct: number;
+  /** Font size as % of the frame height (render `size` / 1920). */
+  fontPct: number;
+}
+
+const OUTPUT_H = 1920;
+
+function isSegment(v: unknown): v is LayoutSegmentLike {
+  if (!v || typeof v !== "object") return false;
+  const r = v as Record<string, unknown>;
+  return typeof r.start === "number" && typeof r.end === "number" && typeof r.layout === "string";
+}
+
+/** The layout segment covering output time `t` (the last one past the end), or null. */
+export function activeLayoutAt(segments: unknown, t: number): LayoutSegmentLike | null {
+  if (!Array.isArray(segments)) return null;
+  const segs = segments.filter(isSegment);
+  if (segs.length === 0) return null;
+  return segs.find((s) => t >= s.start && t < s.end) ?? (t >= segs[segs.length - 1].end ? segs[segs.length - 1] : segs[0]);
+}
+
+/** CSS `object-position` x % that shows the same 9:16 window the renderer crops at face `x` (0..1). */
+export function cropObjectPositionPct(x: number, videoAspect: number): number {
+  const aspect = Number.isFinite(videoAspect) && videoAspect > 0 ? videoAspect : 16 / 9;
+  const cropW = 9 / 16 / aspect;
+  if (cropW >= 1) return 50;
+  const p = (x - cropW / 2) / (1 - cropW);
+  return Math.min(100, Math.max(0, p * 100));
+}
+
+/** Clip output time for the player at `currentTime` inside playback segment `index`. */
+export function outputTimeAt(playback: PlaybackSegment[], index: number, currentTime: number): number {
+  let offset = 0;
+  for (let i = 0; i < index && i < playback.length; i += 1) {
+    offset += Math.max(0, playback[i].localEnd - playback[i].localStart);
+  }
+  const seg = playback[index];
+  if (!seg) return offset;
+  const within = Math.min(Math.max(currentTime - seg.localStart, 0), seg.localEnd - seg.localStart);
+  return offset + within;
+}
+
+/** Text of the subtitle line on screen at output time `t`, or null. */
+export function activeSubtitleAt(subtitles: unknown, t: number): string | null {
+  if (!Array.isArray(subtitles)) return null;
+  for (const raw of subtitles) {
+    if (!raw || typeof raw !== "object") continue;
+    const line = raw as Record<string, unknown>;
+    if (typeof line.start !== "number" || typeof line.end !== "number" || typeof line.text !== "string") continue;
+    if (t >= line.start && t < line.end) return line.text;
+  }
+  return null;
+}
+
+function pick<T>(clip: Record<string, unknown>, proj: Record<string, unknown>, key: string, ok: (v: unknown) => v is T, fallback: T): T {
+  if (ok(clip[key])) return clip[key] as T;
+  if (ok(proj[key])) return proj[key] as T;
+  return fallback;
+}
+
+const isStr = (v: unknown): v is string => typeof v === "string";
+const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const isBool = (v: unknown): v is boolean => typeof v === "boolean";
+
+/** Subtitle overlay look from project style + clip `style_override` (defaults match the renderer). */
+export function resolveSubtitleOverlayStyle(
+  projectStyle: Record<string, unknown> | null | undefined,
+  clipStyleOverride: Record<string, unknown> | null | undefined,
+): SubtitleOverlayStyle {
+  const proj = (projectStyle?.subtitle as Record<string, unknown> | undefined) ?? {};
+  const clip = (clipStyleOverride?.subtitle as Record<string, unknown> | undefined) ?? {};
+  const projPos = (proj.position as Record<string, unknown> | undefined) ?? {};
+  const clipPos = (clip.position as Record<string, unknown> | undefined) ?? {};
+  const offsetY = pick(clipPos, projPos, "offset_y", isNum, 420);
+  const size = pick(clip, proj, "size", isNum, 104);
+  const outline = pick(clip, proj, "outline_width", isNum, 8);
+  return {
+    enabled: pick(clip, proj, "enabled", isBool, true),
+    color: pick(clip, proj, "color", isStr, "#FFFFFF"),
+    outlineColor: pick(clip, proj, "outline_color", isStr, "#000000"),
+    outlineWidthPx: Math.max(1, Math.min(3, Math.round(outline / 3.5))),
+    uppercase: pick(clip, proj, "uppercase", isBool, false),
+    bottomPct: (offsetY / OUTPUT_H) * 100,
+    fontPct: (size / OUTPUT_H) * 100,
+  };
+}
+
+const LAYOUT_LABELS: Record<string, string> = {
+  fit_blur: "Penuh + latar blur",
+  fit_solid: "Penuh + latar polos",
+  face_crop: "Wajah",
+};
+
+export function layoutLabel(layout: string | null | undefined): string {
+  return (layout && LAYOUT_LABELS[layout]) || "Tata letak khusus (pratinjau disederhanakan)";
+}
+
+/** One segment over the whole clip for the review controls: "full" (fit_blur) or "face" (face_crop). */
+export function wholeClipLayout(kind: "full" | "face", segments: unknown, duration: number): LayoutSegmentLike[] {
+  const end = Math.round(Math.max(0, duration) * 1000) / 1000;
+  if (kind === "full") {
+    return [{ start: 0, end, layout: "fit_blur", params: {}, piece_index: 0, user_override: true }];
+  }
+  const faces = (Array.isArray(segments) ? segments.filter(isSegment) : []).filter((s) => s.layout === "face_crop");
+  const longest = faces.sort((a, b) => b.end - b.start - (a.end - a.start))[0];
+  const x = longest && isNum(longest.params?.x) ? (longest.params?.x as number) : 0.5;
+  return [{ start: 0, end, layout: "face_crop", params: { x, zoom: 1 }, piece_index: 0, user_override: true }];
+}

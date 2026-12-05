@@ -1,11 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useProjectTranscript } from "../api/projects";
+import { ApiError } from "../api/client";
+import { useUpdateClipLayout } from "../api/clips";
+import { useBurnedSubtitles, useProjectTranscript, useSetSubtitleOffset } from "../api/projects";
 import {
+  activeLayoutAt,
+  activeSubtitleAt,
   buildHookTextShadow,
+  cropObjectPositionPct,
   extractClipSentences,
+  layoutLabel,
   normalizeClipPieces,
+  outputTimeAt,
   resolvePiecePlaybackSegments,
+  wholeClipLayout,
   type HookOverlayStyle,
+  type SubtitleOverlayStyle,
 } from "../lib/clipPreview";
 
 export interface ClipSourcePlayerProps {
@@ -15,6 +24,12 @@ export interface ClipSourcePlayerProps {
   projectRanges: number[][] | null | undefined;
   hookText: string;
   hookStyle: HookOverlayStyle;
+  /** V2 P-16: per-time layout on the clip output timeline (fit_blur, face_crop, ...). */
+  layoutSegments?: unknown;
+  /** V2 P-17: subtitle lines on the clip output timeline. */
+  subtitles?: unknown;
+  subtitleStyle?: SubtitleOverlayStyle;
+  durationSec?: number;
   playToggleSeq: number;
   onClose: () => void;
 }
@@ -37,6 +52,10 @@ export function ClipSourcePlayer({
   projectRanges,
   hookText,
   hookStyle,
+  layoutSegments,
+  subtitles,
+  subtitleStyle,
+  durationSec,
   playToggleSeq,
   onClose,
 }: ClipSourcePlayerProps) {
@@ -53,7 +72,16 @@ export function ClipSourcePlayer({
   const [isPlaying, setIsPlaying] = useState(true);
   const [isEnded, setIsEnded] = useState(false);
   const [mediaError, setMediaError] = useState<string | null>(null);
+  const [outTime, setOutTime] = useState(0);
+  const [videoAspect, setVideoAspect] = useState(16 / 9);
+  const [actionError, setActionError] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const blurCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const ctxCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
+  const layoutMutation = useUpdateClipLayout();
+  const offsetMutation = useSetSubtitleOffset();
+  const burnedQuery = useBurnedSubtitles(projectId, true);
   const playButtonRef = useRef<HTMLButtonElement | null>(null);
   const shouldAutoPlayRef = useRef(true);
   const prevToggleSeqRef = useRef(playToggleSeq);
@@ -63,6 +91,76 @@ export function ClipSourcePlayer({
   }, [clipId]);
 
   const activeSegment = segments[segmentIndex] ?? segments[0] ?? null;
+  const activeLayout = activeLayoutAt(layoutSegments, outTime);
+  const layoutName = activeLayout?.layout ?? "fit_blur";
+  const isCrop = layoutName === "face_crop";
+  const cropX = typeof activeLayout?.params?.x === "number" ? (activeLayout.params.x as number) : 0.5;
+  const cropZoom =
+    typeof activeLayout?.params?.zoom === "number" && (activeLayout.params.zoom as number) > 1
+      ? (activeLayout.params.zoom as number)
+      : 1;
+  const subtitleText =
+    subtitleStyle?.enabled !== false ? activeSubtitleAt(subtitles, outTime) : null;
+  const totalDuration =
+    typeof durationSec === "number" && durationSec > 0
+      ? durationSec
+      : segments.reduce((sum, s) => sum + Math.max(0, s.localEnd - s.localStart), 0);
+
+  // Follow the player closely while playing, so subtitles and layout switches line up with speech.
+  useEffect(() => {
+    if (!isPlaying || typeof window === "undefined" || typeof window.requestAnimationFrame !== "function") {
+      return undefined;
+    }
+    let raf = 0;
+    const tick = () => {
+      const video = videoRef.current;
+      if (video) {
+        setOutTime(outputTimeAt(segments, segmentIndex, video.currentTime));
+        boundaryRef.current(); // Minor: stop or switch piece on time, not up to ~250 ms late on the next timeupdate
+        const canvas = blurCanvasRef.current;
+        if (canvas && ctxCanvasRef.current !== canvas) {
+          ctxCanvasRef.current = canvas; // ask for the context once per canvas (jsdom has none)
+          try {
+            ctxRef.current = canvas.getContext("2d");
+          } catch {
+            ctxRef.current = null;
+          }
+        }
+        const ctx = canvas && !isCrop ? ctxRef.current : null;
+        if (canvas && ctx && video.readyState >= 2) {
+          try {
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          } catch {
+            // a frame that cannot be drawn yet: keep the previous background
+          }
+        }
+      }
+      raf = window.requestAnimationFrame(tick);
+    };
+    raf = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(raf);
+  }, [isPlaying, segments, segmentIndex, isCrop]);
+
+  const applyLayout = async (kind: "full" | "face") => {
+    setActionError(null);
+    try {
+      await layoutMutation.mutateAsync({
+        clipId,
+        layoutSegments: wholeClipLayout(kind, layoutSegments, totalDuration),
+      });
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : "Gagal mengubah tata letak klip.");
+    }
+  };
+
+  const moveSubtitlesUp = async (offsetY: number) => {
+    setActionError(null);
+    try {
+      await offsetMutation.mutateAsync({ projectId, offsetY });
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : "Gagal menggeser subtitel.");
+    }
+  };
 
   const transcriptQuery = useProjectTranscript(projectId, true);
   const matchedSentences = useMemo(
@@ -97,6 +195,27 @@ export function ClipSourcePlayer({
       }
     }
   };
+
+  // End of the current piece: go to the next piece (pausing the old proxy first when the source changes) or stop.
+  const checkBoundary = () => {
+    const video = videoRef.current;
+    if (!video || !activeSegment || video.currentTime < activeSegment.localEnd - 0.05) return;
+    if (segmentIndex < segments.length - 1) {
+      const nextIdx = segmentIndex + 1;
+      if (segments[nextIdx].src !== activeSegment.src) {
+        video.pause();
+      }
+      setSegmentIndex(nextIdx);
+      seekAndPlay(nextIdx, true);
+    } else if (!video.paused || isPlaying) {
+      video.pause();
+      shouldAutoPlayRef.current = false;
+      setIsPlaying(false);
+      setIsEnded(true);
+    }
+  };
+  const boundaryRef = useRef(checkBoundary);
+  boundaryRef.current = checkBoundary;
 
   const handleReplay = () => {
     setIsEnded(false);
@@ -157,7 +276,7 @@ export function ClipSourcePlayer({
     >
       <div className="clip-source-head">
         <span className="caps clip-source-badge">
-          Cuplikan sumber — bukan hasil akhir 9:16
+          Pratinjau 9:16 — perkiraan hasil akhir
         </span>
         {segments.length > 1 ? (
           <span className="tabular key-footnote">
@@ -170,16 +289,40 @@ export function ClipSourcePlayer({
       </div>
 
       <div className="clip-source-stage">
-        <div className="clip-source-video-wrap">
+        <div
+          className={`clip-source-video-wrap${isCrop ? " is-crop" : " is-fit"}`}
+          data-layout={layoutName}
+        >
+          {!isCrop ? (
+            <canvas
+              ref={blurCanvasRef}
+              className={`clip-source-backdrop${layoutName === "fit_solid" ? " is-solid" : ""}`}
+              width={48}
+              height={85}
+              aria-hidden="true"
+            />
+          ) : null}
           <video
             ref={videoRef}
             className="clip-source-video"
+            style={
+              isCrop
+                ? {
+                    objectFit: "cover",
+                    objectPosition: `${cropObjectPositionPct(cropX, videoAspect)}% 50%`,
+                    transform: cropZoom > 1 ? `scale(${cropZoom})` : undefined,
+                  }
+                : { objectFit: "contain" }
+            }
             src={activeSegment.src}
             preload="metadata"
             playsInline
             onLoadedMetadata={() => {
               const video = videoRef.current;
               if (!video) return;
+              if (video.videoWidth > 0 && video.videoHeight > 0) {
+                setVideoAspect(video.videoWidth / video.videoHeight);
+              }
               try {
                 video.currentTime = activeSegment.localStart;
               } catch {
@@ -193,18 +336,8 @@ export function ClipSourcePlayer({
             onTimeUpdate={() => {
               const video = videoRef.current;
               if (!video) return;
-              if (video.currentTime >= activeSegment.localEnd - 0.05) {
-                if (segmentIndex < segments.length - 1) {
-                  const nextIdx = segmentIndex + 1;
-                  setSegmentIndex(nextIdx);
-                  seekAndPlay(nextIdx, true);
-                } else {
-                  video.pause();
-                  shouldAutoPlayRef.current = false;
-                  setIsPlaying(false);
-                  setIsEnded(true);
-                }
-              }
+              setOutTime(outputTimeAt(segments, segmentIndex, video.currentTime));
+              checkBoundary();
             }}
             onError={() => {
               setMediaError("Video proxy sumber belum tersedia untuk project ini.");
@@ -225,7 +358,72 @@ export function ClipSourcePlayer({
               {hookText}
             </div>
           ) : null}
+
+          {subtitleText && subtitleStyle ? (
+            <div
+              className="clip-subtitle-overlay"
+              data-testid="clip-subtitle-overlay"
+              style={{
+                bottom: `${subtitleStyle.bottomPct}%`,
+                color: subtitleStyle.color,
+                fontSize: `${subtitleStyle.fontPct}cqh`,
+                textTransform: subtitleStyle.uppercase ? "uppercase" : undefined,
+                textShadow: buildHookTextShadow(subtitleStyle.outlineColor, subtitleStyle.outlineWidthPx),
+              }}
+            >
+              {subtitleText}
+            </div>
+          ) : null}
         </div>
+
+        <div className="clip-layout-row">
+          <span className="key-footnote">{`Tata letak saat ini: ${layoutLabel(layoutName)}`}</span>
+          <span className="clip-layout-actions" role="group" aria-label="Tata letak seluruh klip">
+            <button
+              type="button"
+              className="link-act is-sub"
+              disabled={layoutMutation.isPending}
+              onClick={() => void applyLayout("full")}
+            >
+              Penuh
+            </button>
+            <button
+              type="button"
+              className="link-act is-sub"
+              disabled={layoutMutation.isPending}
+              onClick={() => void applyLayout("face")}
+            >
+              Wajah
+            </button>
+          </span>
+        </div>
+
+        {burnedQuery.data?.detected ? (
+          <div className="clip-burned-note" role="status">
+            <span className="key-footnote">
+              {`Video sumber sudah punya subtitel tertanam di ${Math.round((burnedQuery.data.band_top ?? 0) * 100)}–${Math.round((burnedQuery.data.band_bottom ?? 0) * 100)}% tinggi bingkai. `}
+              {burnedQuery.data.overlaps_current
+                ? "Subtitel Kliplah bisa menimpanya pada tata letak Wajah."
+                : "Subtitel Kliplah sudah berada di atasnya."}
+            </span>
+            {burnedQuery.data.overlaps_current ? (
+              <button
+                type="button"
+                className="link-act"
+                disabled={offsetMutation.isPending}
+                onClick={() => void moveSubtitlesUp(burnedQuery.data.suggested_offset_y)}
+              >
+                Geser subtitel ke atas
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+
+        {actionError ? (
+          <p className="clip-hook-error" role="alert">
+            {actionError}
+          </p>
+        ) : null}
 
         <div className="clip-source-controls">
           {!isEnded ? (

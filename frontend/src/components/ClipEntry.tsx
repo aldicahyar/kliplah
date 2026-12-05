@@ -1,7 +1,12 @@
 import { useState, type ReactNode } from "react";
 import type { ClipCrossItem } from "../api/clips";
 import type { PlatformLimits } from "../api/system";
-import { buildHookTextShadow, resolveHookOverlayStyle } from "../lib/clipPreview";
+import { formatModelLabel } from "../lib/aiReport";
+import {
+  buildHookTextShadow,
+  resolveHookOverlayStyle,
+  resolveSubtitleOverlayStyle,
+} from "../lib/clipPreview";
 import { ClipSourcePlayer } from "./ClipSourcePlayer";
 
 export interface ClipEntryProps {
@@ -127,7 +132,7 @@ export function ClipEntry({
   const timecodeRange = extractTimecodeRange(clip.pieces);
   const captionLabel = timecodeRange ? `${timecodeRange} · ${durationLabel}` : durationLabel;
   const hookOptions = Array.isArray(clip.hook_options) ? clip.hook_options.filter(Boolean) : [];
-  const modelLabel = clip.generated_by_model?.trim();
+  const modelLabel = formatModelLabel(clip.generated_by_model);
   const durationWarning = buildDurationWarning(clip.duration_sec, platformLimits);
   const hookStyle = resolveHookOverlayStyle(
     projectStyle,
@@ -256,7 +261,7 @@ export function ClipEntry({
           {clip.category ? <span className="caps">{clip.category}</span> : null}
           <span className="tabular">{durationLabel}</span>
           {modelLabel ? (
-            <span className="caps clip-model-tag">{`MODEL: ${modelLabel.toUpperCase()}`}</span>
+            <span className="caps clip-model-tag">{modelLabel}</span>
           ) : null}
           {metaExtra}
         </div>
@@ -310,6 +315,13 @@ export function ClipEntry({
             projectRanges={projectRanges}
             hookText={clip.hook_text}
             hookStyle={hookStyle}
+            layoutSegments={clip.layout_segments}
+            subtitles={clip.subtitles}
+            subtitleStyle={resolveSubtitleOverlayStyle(
+              projectStyle,
+              (clip.style_override as Record<string, unknown> | undefined) ?? null,
+            )}
+            durationSec={clip.duration_sec}
             playToggleSeq={playToggleSeq}
             onClose={() => onTogglePreview?.(clip.id)}
           />

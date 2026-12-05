@@ -213,3 +213,35 @@ export function useCancelProject() {
       ]),
   });
 }
+
+export type BurnedSubtitles = components["schemas"]["BurnedSubtitlesOut"];
+
+/** V2 P-17: whether the source already shows subtitles in its lower part (checked once, cached by the API). */
+export function useBurnedSubtitles(projectId: string | null | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: ["projects", projectId ?? "", "burned-subtitles"] as const,
+    queryFn: ({ signal }) =>
+      apiFetch<BurnedSubtitles>(`/api/projects/${projectId}/burned-subtitles`, { signal }),
+    enabled: enabled && Boolean(projectId),
+    staleTime: Infinity,
+    retry: false,
+  });
+}
+
+/** V2 P-17: move the project's subtitles up (bottom offset in px of the 1920 px tall frame). */
+export function useSetSubtitleOffset() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ projectId, offsetY }: { projectId: string; offsetY: number }) =>
+      apiFetch<unknown>(`/api/projects/${projectId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ style: { subtitle: { position: { offset_y: offsetY } } } }),
+      }),
+    onSuccess: (_data, { projectId }) =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: PROJECT_KEYS.all }),
+        queryClient.invalidateQueries({ queryKey: ["projects", projectId, "burned-subtitles"] }),
+        queryClient.invalidateQueries({ queryKey: ["clips"] }),
+      ]),
+  });
+}

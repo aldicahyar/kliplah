@@ -234,7 +234,8 @@ export function buildSearchGroups(
 
   const sortHits = (hits: SearchHit[]) =>
     hits
-      .sort((a, b) => b.score - a.score || a.title.localeCompare(b.title))
+      // an empty query keeps the corpus order (newest first) instead of A-Z (Minor)
+      .sort((a, b) => b.score - a.score || (tokens.length > 0 ? a.title.localeCompare(b.title) : 0))
       .slice(0, MAX_SEARCH_GROUP_RESULTS);
 
   return {

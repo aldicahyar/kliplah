@@ -2,6 +2,7 @@ import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import {
   useCallback,
   useContext,
+  useDeferredValue,
   useEffect,
   useId,
   useMemo,
@@ -23,7 +24,12 @@ import {
 interface CorpusData {
   projects: ProjectSummary[];
   clips: ClipCrossItem[];
+  /** One of the two lists failed to load; the other is still searchable (Minor). */
+  partial: boolean;
 }
+
+/** Reopening search within this window reuses the corpus instead of reloading every clip page (Minor). */
+const SEARCH_CORPUS_FRESH_MS = 30_000;
 
 export interface SearchMorphProps {
   routes: readonly SearchRouteItem[];
@@ -43,25 +49,36 @@ function SearchCorpusObserver({
   const query = useQuery<CorpusData>({
     queryKey: ["search", "corpus"],
     enabled,
-    staleTime: 0,
+    staleTime: SEARCH_CORPUS_FRESH_MS,
     gcTime: 5 * 60_000,
     queryFn: async ({ signal }) => {
-      const [projects, clips] = await Promise.all([
+      const [projects, clips] = await Promise.allSettled([
         apiFetch<ProjectSummary[]>("/api/projects", { signal }),
         fetchAllClipsForSearch(signal),
       ]);
-      return { projects, clips };
+      if (projects.status === "rejected" && clips.status === "rejected") {
+        throw projects.reason;
+      }
+      return {
+        projects: projects.status === "fulfilled" ? projects.value : [],
+        clips: clips.status === "fulfilled" ? clips.value : [],
+        partial: projects.status === "rejected" || clips.status === "rejected",
+      };
     },
   });
 
   const refetchRef = useRef(query.refetch);
   refetchRef.current = query.refetch;
   const lastSeqRef = useRef(0);
+  const dataUpdatedAtRef = useRef(query.dataUpdatedAt);
+  dataUpdatedAtRef.current = query.dataUpdatedAt;
 
   useEffect(() => {
     if (enabled && openSeq > 0 && openSeq !== lastSeqRef.current) {
       lastSeqRef.current = openSeq;
-      void refetchRef.current();
+      if (Date.now() - dataUpdatedAtRef.current >= SEARCH_CORPUS_FRESH_MS) {
+        void refetchRef.current();
+      }
     }
   }, [enabled, openSeq]);
 
@@ -101,6 +118,8 @@ export function SearchMorph({
   const [openSeq, setOpenSeq] = useState(0);
   const [queryText, setQueryText] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  // Typing stays responsive on a large corpus: results follow the text at lower priority (Minor).
+  const deferredQuery = useDeferredValue(queryText);
   const [corpusState, setCorpusState] = useState<{
     data?: CorpusData;
     isFetching: boolean;
@@ -211,12 +230,12 @@ export function SearchMorph({
 
   const groups = useMemo(
     () =>
-      buildSearchGroups(queryText, {
+      buildSearchGroups(deferredQuery, {
         routes,
         projects: corpusState.data?.projects ?? [],
         clips: corpusState.data?.clips ?? [],
       }),
-    [corpusState.data?.clips, corpusState.data?.projects, queryText, routes],
+    [corpusState.data?.clips, corpusState.data?.projects, deferredQuery, routes],
   );
 
   const flatHits = useMemo<SearchHit[]>(
@@ -331,7 +350,7 @@ export function SearchMorph({
                 <button
                   type="button"
                   className="search-close-btn caps"
-                  aria-label="Tutup pencarian"
+                  aria-label="Esc, tutup pencarian"
                   onClick={() => closeSearch(true)}
                 >
                   Esc
@@ -348,7 +367,11 @@ export function SearchMorph({
                   <p className="search-results-status">Memuat daftar project dan klip...</p>
                 ) : corpusState.isError && !corpusState.data ? (
                   <p className="search-results-status">
-                    Sebagian data gagal dimuat; menampilkan menu.
+                    Daftar project dan klip gagal dimuat; menampilkan menu.
+                  </p>
+                ) : corpusState.data?.partial ? (
+                  <p className="search-results-status">
+                    Sebagian data gagal dimuat; hasil mungkin belum lengkap.
                   </p>
                 ) : null}
 

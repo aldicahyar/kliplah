@@ -1347,6 +1347,63 @@ input[type="radio"]:checked::before {
   background: #0f100a;
   border: 1px solid var(--rule-strong);
   overflow: hidden;
+  container-type: size; /* subtitle size follows the frame height, like the 1920 px render */
+}
+
+/* V2 P-16: fit layouts show the whole 16:9 frame over a blurred copy of itself, as the render does. */
+.clip-source-backdrop {
+  position: absolute;
+  inset: -8%;
+  width: 116%;
+  height: 116%;
+  filter: blur(14px) brightness(0.7);
+  z-index: 0;
+}
+
+.clip-source-backdrop.is-solid {
+  filter: none;
+  background: #0f100a;
+}
+
+.clip-source-video-wrap .clip-source-video {
+  position: relative;
+  z-index: 1;
+}
+
+/* V2 P-17: subtitles on the preview, bottom offset and size scaled from the 1920 px tall frame. */
+.clip-subtitle-overlay {
+  position: absolute;
+  left: 5%;
+  right: 5%;
+  z-index: 3;
+  pointer-events: none;
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 1.15;
+  text-align: center;
+  text-wrap: balance;
+  word-break: break-word;
+}
+
+.clip-layout-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
+}
+
+.clip-layout-actions {
+  display: inline-flex;
+  gap: 12px;
+}
+
+.clip-burned-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
+  border-top: 1px solid var(--rule);
+  padding-top: 8px;
 }
 
 .clip-source-video-wrap .clip-hook-overlay {
@@ -1356,7 +1413,7 @@ input[type="radio"]:checked::before {
 .clip-source-video {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain; /* never crop the sides by default (V2 P-16); face_crop sets cover + position inline */
   display: block;
 }
 
@@ -1402,7 +1459,8 @@ input[type="radio"]:checked::before {
 .clip-thumb-img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain; /* whole source frame, not a centre crop that hides people at the sides */
+  background: #0f100a;
   display: block;
 }
 

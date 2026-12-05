@@ -125,3 +125,88 @@ describe("clipPreview helpers", () => {
     });
   });
 });
+
+// --- V2 P-16/P-17: preview follows the clip's layout segments and shows its subtitles ----------------------
+import {
+  activeLayoutAt,
+  activeSubtitleAt,
+  cropObjectPositionPct,
+  layoutLabel,
+  outputTimeAt,
+  resolveSubtitleOverlayStyle,
+  wholeClipLayout,
+} from "../lib/clipPreview";
+
+describe("layout-aware preview helpers", () => {
+  const segs = [
+    { start: 0, end: 2.4, layout: "fit_blur", params: {}, piece_index: 0 },
+    { start: 2.4, end: 5.3, layout: "face_crop", params: { x: 0.6893, zoom: 1 }, piece_index: 0 },
+  ];
+
+  it("picks the layout segment at an output time", () => {
+    expect(activeLayoutAt(segs, 0)?.layout).toBe("fit_blur");
+    expect(activeLayoutAt(segs, 3)?.layout).toBe("face_crop");
+    expect(activeLayoutAt(segs, 99)?.layout).toBe("face_crop"); // past the end: last segment
+    expect(activeLayoutAt([], 1)).toBeNull();
+    expect(activeLayoutAt("bad", 1)).toBeNull();
+  });
+
+  it("maps a face crop x to the same window the renderer cuts", () => {
+    // 16:9 source: crop width 0.3164; x=0.5 centered, x at the edges clamps
+    expect(cropObjectPositionPct(0.5, 16 / 9)).toBeCloseTo(50, 5);
+    expect(cropObjectPositionPct(0.05, 16 / 9)).toBe(0);
+    expect(cropObjectPositionPct(0.98, 16 / 9)).toBe(100);
+    expect(cropObjectPositionPct(0.6893, 16 / 9)).toBeCloseTo(77.7, 1);
+  });
+
+  it("turns the player position into clip output time across pieces", () => {
+    const playback = [
+      { index: 0, src: "a", localStart: 10, localEnd: 20, sourceStart: 10, sourceEnd: 20 },
+      { index: 1, src: "a", localStart: 50, localEnd: 55, sourceStart: 50, sourceEnd: 55 },
+    ];
+    expect(outputTimeAt(playback, 0, 12.5)).toBeCloseTo(2.5);
+    expect(outputTimeAt(playback, 1, 51)).toBeCloseTo(11);
+    expect(outputTimeAt(playback, 1, 40)).toBeCloseTo(10); // before the piece start: clamp
+  });
+
+  it("finds the subtitle line on screen", () => {
+    const subs = [
+      { id: 0, start: 0.2, end: 1.5, text: "kenapa kue" },
+      { id: 1, start: 1.5, end: 3, text: "nya besar sekali" },
+    ];
+    expect(activeSubtitleAt(subs, 0.1)).toBeNull();
+    expect(activeSubtitleAt(subs, 1.0)).toBe("kenapa kue");
+    expect(activeSubtitleAt(subs, 1.5)).toBe("nya besar sekali");
+    expect(activeSubtitleAt(subs, 3.2)).toBeNull();
+    expect(activeSubtitleAt(null, 1)).toBeNull();
+  });
+
+  it("resolves the subtitle look from project style and clip override", () => {
+    const s = resolveSubtitleOverlayStyle(
+      { subtitle: { size: 96, color: "#FFFFFF", uppercase: true, position: { anchor: "bottom", offset_y: 420 } } },
+      { subtitle: { color: "#FFE14D" } },
+    );
+    expect(s.enabled).toBe(true);
+    expect(s.color).toBe("#FFE14D");
+    expect(s.uppercase).toBe(true);
+    expect(s.bottomPct).toBeCloseTo((420 / 1920) * 100, 3);
+    expect(s.fontPct).toBeCloseTo((96 / 1920) * 100, 3);
+    expect(resolveSubtitleOverlayStyle({ subtitle: { enabled: false } }, null).enabled).toBe(false);
+  });
+
+  it("labels layouts in Indonesian", () => {
+    expect(layoutLabel("fit_blur")).toBe("Penuh + latar blur");
+    expect(layoutLabel("face_crop")).toBe("Wajah");
+    expect(layoutLabel("stack")).toBe("Tata letak khusus (pratinjau disederhanakan)");
+  });
+
+  it("builds whole-clip layouts for the Penuh and Wajah controls", () => {
+    expect(wholeClipLayout("full", segs, 5.3)).toEqual([
+      { start: 0, end: 5.3, layout: "fit_blur", params: {}, piece_index: 0, user_override: true },
+    ]);
+    expect(wholeClipLayout("face", segs, 5.3)).toEqual([
+      { start: 0, end: 5.3, layout: "face_crop", params: { x: 0.6893, zoom: 1 }, piece_index: 0, user_override: true },
+    ]);
+    expect(wholeClipLayout("face", [], 4)[0].params).toEqual({ x: 0.5, zoom: 1 });
+  });
+});

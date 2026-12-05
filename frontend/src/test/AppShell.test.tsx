@@ -603,6 +603,10 @@ describe("AppShell & editorial foundation", () => {
     expect(clipResult).toHaveTextContent(/Siniar Teknologi Lokal/i);
     expect(clipResult).toHaveTextContent(/Ditolak/i);
 
+    // Minor: the close button's accessible name contains its visible text "Esc"
+    expect(screen.getByRole("button", { name: /^Esc,/ })).toBeInTheDocument();
+    const clipFetchesAfterFirstOpen = fetchCalls.filter((u) => u.includes("/api/clips")).length;
+
     // Esc closes search and restores focus cleanly back to previous element
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
@@ -613,6 +617,34 @@ describe("AppShell & editorial foundation", () => {
     document.body.focus();
     await user.keyboard("/");
     expect(await screen.findByRole("combobox", { name: /cari project, klip/i })).toBeInTheDocument();
+    // Minor: reopening right away reuses the fresh corpus instead of reloading every clip page
+    expect(fetchCalls.filter((u) => u.includes("/api/clips")).length).toBe(clipFetchesAfterFirstOpen);
+  });
+
+  it("Minor: when clips fail to load, projects still show and the notice says only part failed", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const json = (body: unknown, status = 200) =>
+        new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+      if (url.includes("/api/system/health")) return json(HEALTHY);
+      if (url.includes("/api/projects")) {
+        return json([{ id: "proj-sebagian", title: "Siniar Tetap Muncul", channel: "Kanal", status: "ready" }]);
+      }
+      if (url.includes("/api/clips")) return json({ error: { code: "UNKNOWN", message: "rusak" } }, 500);
+      return json({}, 404);
+    });
+
+    renderShell(
+      <AppShell health={HEALTHY}>
+        <div />
+      </AppShell>,
+    );
+    await user.keyboard("{Control>}k{/Control}");
+    const searchInput = await screen.findByRole("combobox", { name: /cari project, klip/i });
+    await user.type(searchInput, "siniar");
+    expect(await screen.findByRole("option", { name: /Siniar Tetap Muncul/i })).toBeInTheDocument();
+    expect(screen.getByText(/Sebagian data gagal dimuat/i)).toBeInTheDocument();
   });
 
   it("navigates via Enter from SearchMorph to the clip's route and highlights the matching row (P-05)", async () => {
