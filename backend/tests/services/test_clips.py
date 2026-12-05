@@ -474,6 +474,43 @@ def test_patch_clip_compilation_facecam_checked_per_piece(engine, settings, read
     assert e.value.message == "Kotak facecam belum diatur untuk potongan ini. Atur atau deteksi dulu."
 
 
+def test_patch_clip_saves_and_restores_auto_layout_segments(engine, settings, ready_project, make_clip):
+    clip = make_clip(0.0, 10.0)
+    auto_segs = [
+        {"start": 0.0, "end": 4.0, "layout": "fit_blur", "params": {}, "piece_index": 0, "user_override": False},
+        {"start": 4.0, "end": 10.0, "layout": "face_crop", "params": {"x": 0.6, "zoom": 1.0}, "piece_index": 0, "user_override": False},
+    ]
+    saved_auto = clips.patch_clip(engine, clip.id, {"layout_segments": auto_segs}, settings=settings).layout_segments
+
+    # First manual override saves auto_layout_segments
+    over1 = clips.patch_clip(
+        engine,
+        clip.id,
+        {"layout_segments": [{"start": 0.0, "end": 10.0, "layout": "fit_blur", "params": {}, "user_override": True}]},
+        settings=settings,
+    )
+    assert over1.auto_layout_segments == saved_auto
+
+    # Second manual override keeps original auto_layout_segments
+    over2 = clips.patch_clip(
+        engine,
+        clip.id,
+        {"layout_segments": [{"start": 0.0, "end": 10.0, "layout": "face_crop", "params": {"x": 0.5, "zoom": 1.0}, "user_override": True}]},
+        settings=settings,
+    )
+    assert over2.auto_layout_segments == saved_auto
+
+    # Restoring auto_layout_segments clears auto_layout_segments
+    restored = clips.patch_clip(
+        engine,
+        clip.id,
+        {"layout_segments": over2.auto_layout_segments},
+        settings=settings,
+    )
+    assert restored.layout_segments == saved_auto
+    assert restored.auto_layout_segments is None
+
+
 def test_stack_secondary_outside_ranges_rejected(engine, settings, ready_project, make_clip):
     from app.core.models import VideoMeta
 
@@ -665,3 +702,61 @@ def test_update_platform_uploads(engine, make_clip):
     with pytest.raises(AppError) as e:
         clips.update_platform_uploads(engine, clip.id, "youtube", True)
     assert e.value.code == "VALIDATION" and e.value.status == 422
+
+
+def _auto_face(dur=10.0, x=0.6):
+    return [
+        {"start": 0.0, "end": 4.0, "layout": "fit_blur", "params": {}, "piece_index": 0, "user_override": False},
+        {"start": 4.0, "end": dur, "layout": "face_crop", "params": {"x": x, "zoom": 1.0}, "piece_index": 0,
+         "user_override": False},
+    ]
+
+
+def test_apply_frame_mode_full_then_auto_restores_without_reanalysis(engine, settings, ready_project, make_clip):
+    project, _ = ready_project
+    a = make_clip(0.0, 10.0, layout_segments=_auto_face())
+    b = make_clip(20.0, 30.0, status="approved", rank=2, layout_segments=_auto_face())
+    rejected = make_clip(40.0, 50.0, status="rejected", rank=3, layout_segments=_auto_face())
+    rendered = make_clip(50.0, 60.0, status="rendered", rank=4, layout_segments=_auto_face())
+
+    out = clips.apply_frame_mode(engine, project.id, "full", settings=settings)
+    assert (out["updated"], out["skipped"]) == (2, 0)
+    assert out["project"].frame_mode == "full"
+    with Session(engine) as s:
+        got_a = s.get(Clip, a.id)
+        assert [(g["layout"], g["user_override"]) for g in got_a.layout_segments] == [("fit_blur", True)]
+        assert got_a.layout_segments[0]["end"] == 10.0
+        assert got_a.auto_layout_segments is not None
+        assert s.get(Clip, b.id).layout_segments[0]["layout"] == "fit_blur"
+        # Rejected and already-rendered clips are not touched (no surprise re-render).
+        assert s.get(Clip, rejected.id).layout_segments[1]["layout"] == "face_crop"
+        assert s.get(Clip, rendered.id).layout_segments[1]["layout"] == "face_crop"
+
+    back = clips.apply_frame_mode(engine, project.id, "auto", settings=settings)
+    assert back["updated"] == 2
+    with Session(engine) as s:
+        got_a = s.get(Clip, a.id)
+        assert [g["layout"] for g in got_a.layout_segments] == ["fit_blur", "face_crop"]
+        assert not any(g["user_override"] for g in got_a.layout_segments)
+        assert got_a.auto_layout_segments is None
+
+
+def test_apply_frame_mode_face_uses_detected_face_and_skips_clips_without_faces(engine, settings, ready_project,
+                                                                               make_clip):
+    project, _ = ready_project
+    with_face = make_clip(0.0, 10.0, layout_segments=_auto_face(x=0.3))
+    no_face = make_clip(20.0, 30.0, rank=2)  # fixture default: fit_blur only, no face found
+
+    out = clips.apply_frame_mode(engine, project.id, "face", settings=settings)
+    assert (out["updated"], out["skipped"]) == (1, 1)
+    with Session(engine) as s:
+        segs = s.get(Clip, with_face.id).layout_segments
+        assert [(g["layout"], g["params"]["x"], g["user_override"]) for g in segs] == [("face_crop", 0.3, True)]
+        assert s.get(Clip, no_face.id).layout_segments[0]["layout"] == "fit_blur"
+
+
+def test_apply_frame_mode_rejects_unknown_mode(engine, settings, ready_project):
+    project, _ = ready_project
+    with pytest.raises(AppError) as e:
+        clips.apply_frame_mode(engine, project.id, "bogus", settings=settings)
+    assert e.value.code == "VALIDATION"

@@ -1,7 +1,10 @@
 """Project service: create (YouTube link or upload), list, get, delete, retry and update."""
 import copy
+import json
 import math
+import re
 import shutil
+import tempfile
 import uuid
 from pathlib import Path
 from typing import Any, Literal
@@ -30,10 +33,11 @@ from app.pipeline.ingest import (
     probe_media_file,
     probe_youtube,
 )
-from app.pipeline.youtube_subs import TRANSCRIPT_SOURCES, resolve_subtitle_plan
+from app.pipeline.youtube_subs import TRANSCRIPT_SOURCES, download_subs, resolve_subtitle_plan
 from app.services import styles
+from app.providers.llm import OOM_FALLBACK_NUM_CTX, OllamaClient
 from app.services._common import domain_errors, err, fetch
-from app.services.settings_store import MOMENT_SOURCES, get_app_settings
+from app.services.settings_store import FRAME_MODES, MOMENT_SOURCES, get_app_settings
 from app.worker import queue
 
 UPDATABLE = ("style", "facecam_box", "keep_source", "content_type")
@@ -210,15 +214,35 @@ def probe(engine: Engine, url: str, *, ranges: list | None = None, source_langua
         breakdown = {k: 0 for k in breakdown}
     warnings = _probe_warnings(effective_dur, plan, cand_lang, needs_tr, resolved_moment)
     est_bytes = meta.estimated_bytes
-    if est_bytes is not None and norm and meta.duration > 0:
-        est_bytes = int(round(est_bytes * (effective_dur / meta.duration)))
+    scale = (effective_dur / meta.duration) if (norm and meta.duration > 0) else None
+    if est_bytes is not None and scale is not None:
+        est_bytes = int(round(est_bytes * scale))
+    res_options = [
+        {
+            "height": opt["height"],
+            "label": opt["label"],
+            "estimated_bytes": (
+                int(round(opt["estimated_bytes"] * scale))
+                if opt.get("estimated_bytes") is not None and scale is not None
+                else opt.get("estimated_bytes")
+            ),
+        }
+        for opt in (meta.resolution_options or [])
+    ]
+    with session_scope(engine) as s:
+        range_default_h = int(get_app_settings(s, settings=settings).get("range_max_height", 720))
+    default_dl_height = range_default_h if norm else int(settings.max_video_height)
+    from app.services.memory import ram_warning
     from app.services.storage import disk_space_warning
 
     if (disk_warning := disk_space_warning(engine, settings, est_bytes)) is not None:
         warnings.append(disk_warning)
+    if resolved_moment == "ollama" and (mem_warning := ram_warning(settings)) is not None:
+        warnings.append(mem_warning)
     return {
         "title": meta.title,
         "channel": meta.channel,
+        "description": meta.description,
         "duration": meta.duration,
         "chapters": meta.chapters,
         "has_heatmap": bool(meta.heatmap),
@@ -235,8 +259,137 @@ def probe(engine: Engine, url: str, *, ranges: list | None = None, source_langua
         "translation_engine": "ollama" if resolved_moment == "ollama" else "claude",
         "estimate": {"process_minutes": process_minutes, "breakdown": breakdown, "disk_gb": disk_gb},
         "estimated_download_bytes": est_bytes,
+        "resolution_options": res_options,
+        "default_download_height": default_dl_height,
         "warnings": warnings,
     }
+
+
+_SUB_TAG = re.compile(r"<[^>]+>")
+_TIMESTAMP_LINE = re.compile(r"^\(?\d{1,2}:\d{2}(?::\d{2})?\)?(\s|$)")
+
+
+def _description_lines(description: str | None) -> list[str]:
+    """Short plain lines of a video description: no links, hashtags, mentions or chapter timestamps."""
+    out: list[str] = []
+    for line in (description or "").splitlines():
+        t = line.strip(" -*\t•")
+        low = t.lower()
+        if len(t) < 4 or len(t) > 80 or "http" in low or "www." in low:
+            continue
+        if t.startswith(("#", "@")) or _TIMESTAMP_LINE.match(t):
+            continue
+        out.append(t)
+    return out
+
+
+def _heuristic_focus_suggestions(title: str, chapters: list[dict] | None,
+                                 description: str | None = None) -> list[str]:
+    """Chapter titles first; with fewer than 3, short description lines; with none at all, parts of the title."""
+    out: list[str] = []
+    seen: set[str] = set()
+
+    def add(text: str) -> None:
+        t = text.strip()
+        if t and t.lower() not in seen and len(out) < 5:
+            seen.add(t.lower())
+            out.append(t)
+
+    for ch in chapters or []:
+        add(str(ch.get("title") or ""))
+    if len(out) < 3:
+        for line in _description_lines(description):
+            add(line)
+    if not out and title:
+        for part in title.replace("|", "\n").replace(" - ", "\n").splitlines()[:3]:
+            add(part)
+    return out
+
+
+def _fetch_sub_snippet(url: str, subtitles: dict[str, list[str]] | None, settings: Settings,
+                       cookies_browser: str = "") -> str | None:
+    if not url or not subtitles:
+        return None
+    manual = subtitles.get("manual") or []
+    auto = subtitles.get("auto") or []
+    kind: str | None = "manual" if manual else ("auto" if auto else None)
+    lang = (manual[0] if manual else (auto[0] if auto else None))
+    if not kind or not lang:
+        return None
+    try:
+        vid = parse_youtube_id(url)
+        with tempfile.TemporaryDirectory() as tmp:
+            sub_path = download_subs(vid, lang, kind, Path(tmp), settings, cookies_browser=cookies_browser)
+            raw = sub_path.read_text(encoding="utf-8", errors="ignore")
+            lines: list[str] = []
+            for ln in raw.splitlines():
+                t = _SUB_TAG.sub("", ln).strip()
+                if not t or "-->" in t or t.isdigit() or t.startswith(("WEBVTT", "Kind:", "Language:", "NOTE")):
+                    continue
+                if not lines or lines[-1] != t:  # auto captions repeat each line while it scrolls
+                    lines.append(t)
+            return " ".join(lines)[:2500] or None
+    except Exception:
+        return None
+
+
+SUGGEST_FOCUS_TIMEOUT_SEC = 20.0
+_SUGGEST_FOCUS_SCHEMA = {
+    "type": "object",
+    "properties": {"suggestions": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 5}},
+    "required": ["suggestions"],
+}
+
+
+def suggest_focus(
+    engine: Engine,
+    *,
+    url: str | None = None,
+    title: str,
+    description: str | None = None,
+    chapters: list[dict] | None = None,
+    subtitles: dict[str, list[str]] | None = None,
+    content_type: str = "general",
+    settings: Settings | None = None,
+) -> dict:
+    """Suggest 3-5 clickable 'Cari apa?' focus prompts via Ollama (20s timeout), falling back to chapters."""
+    settings = settings or get_settings()
+    with session_scope(engine) as s:
+        cookies_browser = str(get_app_settings(s, settings=settings).get("cookies_browser", ""))
+
+    snippet = _fetch_sub_snippet(url or "", subtitles, settings, cookies_browser) if url else None
+    chapter_titles = [str(c.get("title") or "").strip() for c in (chapters or []) if str(c.get("title") or "").strip()]
+    parts = [f"Judul: {title}", f"Jenis konten: {content_type}"]
+    if snippet:
+        parts.append(f"Cuplikan subtitel: {snippet}")
+    else:
+        if description:
+            parts.append(f"Deskripsi: {description[:1000]}")
+        if chapter_titles:
+            parts.append("Bab: " + "; ".join(chapter_titles[:12]))
+
+    prompt = (
+        "Kamu asisten editor video pendek. Dari info video di bawah, tulis 3 sampai 5 topik fokus pencarian klip "
+        "yang singkat (maks. 8 kata) dan spesifik, dalam Bahasa Indonesia. Balas hanya JSON "
+        '{"suggestions": ["..."]}.\n\n' + "\n".join(parts)
+    )
+    try:
+        # 20 s in total: no OOM back-off (20/40/80 s), the small context up front so an OOM does not retry, and an
+        # abort function so the client's watchdog enforces the deadline even while tokens trickle in.
+        client = OllamaClient(settings.ollama_url, settings.ollama_model, timeout=SUGGEST_FOCUS_TIMEOUT_SEC,
+                              should_abort=lambda: False, oom_retry_delays=())
+        client.num_ctx = OOM_FALLBACK_NUM_CTX
+        raw = client.complete_json(prompt, _SUGGEST_FOCUS_SCHEMA)
+        res = json.loads(raw) if isinstance(raw, str) else raw
+        raw_list = res.get("suggestions") if isinstance(res, dict) else None
+        if isinstance(raw_list, list):
+            cleaned = [x.strip() for x in raw_list if isinstance(x, str) and x.strip()][:5]
+            if cleaned:
+                return {"suggestions": cleaned, "ai": True}
+    except Exception:  # Ollama off, timeout, OOM or an invalid reply: suggestions never block the form
+        pass
+
+    return {"suggestions": _heuristic_focus_suggestions(title, chapters, description), "ai": False}
 
 
 def probe_local_file(path: Path, *, original_filename: str | None = None) -> dict:
@@ -259,6 +412,8 @@ def create_project(engine: Engine, *, url: str | None = None, upload_path: Path 
                    target_language: str = "id", transcript_source: str = "auto",
                    moment_source: str | None = None, max_clips: int | None = None, min_clip_sec: int | None = None,
                    max_clip_sec: int | None = None, style_template_id: str | None = None,
+                   frame_mode: str | None = None,
+                   download_max_height: int | None = None,
                    title: str | None = None, channel: str | None = None, duration_sec: float | None = None,
                    settings: Settings | None = None) -> Project:
     """Create a `queued` project and enqueue its `process` job. An upload is moved into `uploads/<id>/`."""
@@ -295,6 +450,10 @@ def create_project(engine: Engine, *, url: str | None = None, upload_path: Path 
         raise err("VALIDATION", f"Sumber momen harus salah satu dari: {', '.join(MOMENT_SOURCES)}.")
     if transcript_source not in TRANSCRIPT_SOURCES:
         raise err("VALIDATION", f"Sumber transkrip harus salah satu dari: {', '.join(TRANSCRIPT_SOURCES)}.")
+    if frame_mode is not None and frame_mode not in FRAME_MODES:
+        raise err("VALIDATION", f"Bingkai harus salah satu dari: {', '.join(FRAME_MODES)}.")
+    if download_max_height is not None and download_max_height not in (720, 1080, 1440, 2160):
+        raise err("VALIDATION", "Resolusi unduhan harus salah satu dari: 720p, 1080p, 1440p, atau 2160p.")
     upload_duration: float | None = None
     if upload_path is not None:
         # The server's own ffprobe wins over the duration the client sent (Minor). Without ranges a failed probe
@@ -334,6 +493,8 @@ def create_project(engine: Engine, *, url: str | None = None, upload_path: Path 
             content_type=resolved_type, ranges=stored_ranges, focus_prompt=focus_prompt,
             source_language=norm_source, target_language=norm_target, transcript_source=transcript_source,
             moment_source=moment_source or app["moment_source"],
+            frame_mode=frame_mode or app.get("frame_mode", "auto"),
+            download_max_height=download_max_height,
             max_clips=max_clips if max_clips is not None else app["max_clips"],
             min_clip_sec=min_sec, max_clip_sec=max_sec, style=copy.deepcopy(template.style),
             style_template_id=template.id, whisper_model=settings.whisper_model, status="queued")
@@ -599,10 +760,13 @@ def reanalyze_moments(
     engine: Engine,
     project_id: str,
     *,
+    frame_mode: str | None = None,
     settings: Settings | None = None,
 ) -> dict[str, Any]:
     """Rewind completed Momen+Siapkan back to `signals` and enqueue a fresh process job."""
     settings = settings or get_settings()
+    if frame_mode is not None and frame_mode not in FRAME_MODES:
+        raise err("VALIDATION", f"Bingkai harus salah satu dari: {', '.join(FRAME_MODES)}.")
     from app.core.fs import project_dir
     from app.services.storage import ensure_source_available
     from app.worker.process import transcript_dir
@@ -643,6 +807,8 @@ def reanalyze_moments(
         project.last_completed_stage = "signals"
         project.status = "queued"
         project.ai_report = None  # the new Momen run writes a fresh one
+        if frame_mode is not None:
+            project.frame_mode = frame_mode
         project.updated_at = utcnow()
         s.add(project)
         job = queue.enqueue(s, "process", project_id)

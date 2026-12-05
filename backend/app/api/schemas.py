@@ -91,6 +91,8 @@ class ProjectOut(BaseModel):
     last_completed_stage: str | None
     stage_timings: dict[str, float] | None
     whisper_model: str
+    frame_mode: str = "auto"
+    download_max_height: int | None = None
     keep_source: bool
     source_deleted_at: datetime | None
     archive_note: dict[str, Any] | None = None
@@ -135,6 +137,12 @@ class BurnedSubtitlesOut(BaseModel):
     overlaps_current: bool
 
 
+class ApplyFrameModeOut(BaseModel):
+    project: ProjectOut
+    updated: int
+    skipped: int
+
+
 class ReanalyzeMomentsOut(BaseModel):
     project: ProjectOut
     job: JobOut
@@ -170,6 +178,7 @@ class ProbeOut(BaseModel):
 
     title: str
     channel: str | None
+    description: str | None = None
     duration: float
     chapters: list[dict[str, Any]]
     has_heatmap: bool
@@ -182,7 +191,14 @@ class ProbeOut(BaseModel):
     translation_engine: str
     estimate: ProbeEstimateOut
     estimated_download_bytes: int | None = None
+    resolution_options: list[dict[str, Any]] = Field(default_factory=list)
+    default_download_height: int = 1080
     warnings: list[str]
+
+
+class SuggestFocusOut(BaseModel):
+    suggestions: list[str]
+    ai: bool
 
 
 class LocalProbeOut(BaseModel):
@@ -193,6 +209,8 @@ class LocalProbeOut(BaseModel):
     height: int | None = None
     has_audio: bool
     chapters: list[dict[str, Any]] = Field(default_factory=list)
+    upload_token: str | None = None
+    ram_warning: str | None = None
 
 
 class MomentsPartOut(BaseModel):
@@ -231,6 +249,7 @@ class ClipOut(BaseModel):
     reason: str
     pieces: list[dict[str, Any]]
     layout_segments: list[dict[str, Any]]
+    auto_layout_segments: list[dict[str, Any]] | None = None
     style_override: dict[str, Any]
     style: dict[str, Any] | None
     overlays: list[dict[str, Any]]
@@ -274,6 +293,9 @@ class HealthOut(BaseModel):
     ollama_model: bool
     whisper_model_cached: bool
     disk_free_gb: float
+    ram_free_gb: float | None = None
+    ram_required_gb: float | None = None
+    ram_warning: str | None = None
     data_dir: str
     db: bool
 
@@ -316,6 +338,8 @@ class SettingsOut(BaseModel):
     cookies_browser: str
     encode_threads: int
     range_max_height: int
+    max_upload_gb: int = 8
+    frame_mode: str = "auto"
 
 
 class FontItemOut(BaseModel):

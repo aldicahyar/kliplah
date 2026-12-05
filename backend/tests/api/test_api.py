@@ -234,7 +234,7 @@ def test_system_profiles_settings_and_health(client, monkeypatch):
     monkeypatch.setattr(routes_system.check_setup, "_ollama_tags", lambda url: None)
     h = client.get("/api/system/health").json()
     assert set(h) == {"ffmpeg", "ffmpeg_has_libass", "ollama", "ollama_model", "whisper_model_cached",
-                      "disk_free_gb", "data_dir", "db"}
+                      "disk_free_gb", "ram_free_gb", "ram_required_gb", "ram_warning", "data_dir", "db"}
     assert h["db"] is True and h["ollama"] is False and h["ollama_model"] is False
 
 
@@ -403,7 +403,9 @@ def test_api_probe_file_returns_ffprobe_info_and_cleans_incoming(client, setting
     assert body["width"] == 1920 and body["height"] == 1080
     assert body["has_audio"] is True
     assert len(body["chapters"]) == 1
-    assert list((settings.data_dir / "uploads" / "_incoming").iterdir()) == []
+    assert body["upload_token"]
+    staged_names = sorted(p.name for p in (settings.data_dir / "uploads" / "_incoming").iterdir())
+    assert staged_names == [f"{body['upload_token']}.json", f"{body['upload_token']}.mp4"]
 
 
 def test_create_project_api_accepts_source_language(client, monkeypatch):
@@ -883,13 +885,16 @@ def test_upload_ranges_validation_probe_file_checks_and_safe_suffix(client, engi
     from app.services import projects as project_service
 
     monkeypatch.setattr(project_service, "probe_local_file", fake_probe_capture)
-    for bad_name in ("a.mp4:evil", "bad.mp<4", f"long.{'x' * 300}", "good.mp4"):
+    for bad_name in ("a.mp4:evil", "bad.mp<4", f"long.{'x' * 300}", "good.mp4", "UPPER.MP4", "dua.titik.mp4", "tanpa_ekstensi"):
         r = client.post("/api/projects/probe-file", files={"file": (bad_name, b"bytes", "video/mp4")})
         assert r.status_code == 200
     assert "." not in seen_paths[0]
     assert "." not in seen_paths[1]
     assert "." not in seen_paths[2]
     assert seen_paths[3].endswith(".mp4")
+    assert seen_paths[4].endswith(".MP4")
+    assert seen_paths[5].endswith(".mp4")
+    assert "." not in seen_paths[6]
 
     # C-01: /upload with ranges out of file duration or <10s returns 422 and leaves no project/file
     monkeypatch.setattr(
@@ -904,6 +909,8 @@ def test_upload_ranges_validation_probe_file_checks_and_safe_suffix(client, engi
             "chapters": [],
         },
     )
+    incoming_dir = Path(settings.data_dir) / "uploads" / "_incoming"
+    before_upload = set(incoming_dir.iterdir()) if incoming_dir.exists() else set()
     bad_upload = client.post(
         "/api/projects/upload",
         files={"file": ("clip.mp4", b"fakevideo", "video/mp4")},
@@ -912,8 +919,8 @@ def test_upload_ranges_validation_probe_file_checks_and_safe_suffix(client, engi
     assert bad_upload.status_code == 422
     assert bad_upload.json()["error"]["code"] == "VALIDATION"
     assert client.get("/api/projects").json() == []
-    incoming_dir = Path(settings.data_dir) / "uploads" / "_incoming"
-    assert not any(incoming_dir.iterdir()) if incoming_dir.exists() else True
+    after_upload = set(incoming_dir.iterdir()) if incoming_dir.exists() else set()
+    assert after_upload == before_upload
 
     too_short_upload = client.post(
         "/api/projects/upload",
@@ -1138,3 +1145,399 @@ def test_clip_patch_rejects_non_string_hook_and_upload_ranges_past_the_video(cli
                      data={"ranges": "[[400, 500]]"})
     assert r3.status_code == 422, r3.text
     assert r3.json()["error"]["code"] == "VALIDATION"
+
+
+def test_health_warns_when_free_ram_below_ollama_plus_whisper_and_cache_clears_on_settings_change(client, monkeypatch):
+    from app.api import routes_system
+    from app.services import memory
+
+    calls = []
+
+    def collect(settings=None):
+        calls.append(1)
+        return {"ffmpeg": True, "ollama": True, "ollama_model": True, "disk_free_gb": 20.0, "ram_free_gb": 2.1}
+
+    monkeypatch.setattr(routes_system.check_setup, "collect", collect)
+    monkeypatch.setattr(memory, "free_ram_gb", lambda: 2.1)
+
+    h = client.get("/api/system/health").json()
+    assert h["ram_free_gb"] == 2.1
+    assert h["ram_required_gb"] >= 4.0  # qwen3:4b (4 GB); Whisper is released before Momen
+    assert h["ram_warning"] is None  # moments do not run on Ollama by default
+    assert len(calls) == 1
+
+    # Updating settings invalidates health cache so next /health re-probes
+    r = client.put("/api/system/settings", json={"moment_source": "ollama"})
+    assert r.status_code == 200
+    client.get("/api/system/health")
+    assert len(calls) == 2
+
+    # Updating AI providers also invalidates health cache
+    r_ai = client.put("/api/system/ai-providers", json={"moments": ["ollama"]})
+    assert r_ai.status_code == 200
+    client.get("/api/system/health")
+    assert len(calls) == 3
+
+
+def test_probe_warns_when_free_ram_is_insufficient_for_ollama(client, monkeypatch):
+    from app.core.models import VideoMeta
+    from app.services import memory, projects
+
+    monkeypatch.setattr(
+        projects,
+        "probe_youtube",
+        lambda url, settings=None, cookies_browser=None: VideoMeta(
+            project_id="probe", source_type="youtube", video_id="vid1", title="Test", channel="Ch", duration=120.0,
+            subtitles={"manual": [], "auto": []}, heatmap=[], has_live_chat=False,
+        ),
+    )
+    monkeypatch.setattr(memory, "free_ram_gb", lambda: 1.8)
+    r = client.post("/api/projects/probe", json={"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "moment_source": "ollama"})
+    assert r.status_code == 200
+    warnings = r.json()["warnings"]
+    assert any("RAM bebas (1.8 GB)" in w for w in warnings)
+
+
+def test_probe_file_returns_upload_token_and_upload_accepts_token_and_rejects_expired(client, settings, monkeypatch):
+    import json
+    from pathlib import Path
+    from app.services import projects
+
+    monkeypatch.setattr(projects, "probe_media_file", lambda path, fallback_title=None: {
+        "title": "Lokal Token", "duration": 60.0, "width": 1280, "height": 720, "has_audio": True, "chapters": []})
+
+    pr = client.post("/api/projects/probe-file", files={"file": ("lokal.mp4", b"video-bytes-123", "video/mp4")})
+    assert pr.status_code == 200, pr.text
+    token = pr.json()["upload_token"]
+    assert token
+
+    # Create project using upload_token (no second file upload)
+    up = client.post("/api/projects/upload", data={"upload_token": token, "title": "Pakai Token"})
+    assert up.status_code == 201, up.text
+    pid = up.json()["project"]["id"]
+    assert (Path(settings.data_dir) / "uploads" / pid / "lokal.mp4").read_bytes() == b"video-bytes-123"
+
+    # Reusing consumed token fails cleanly
+    reuse = client.post("/api/projects/upload", data={"upload_token": token})
+    assert reuse.status_code == 422
+
+    # Expired token (> 1 hour) is rejected and cleaned up
+    pr2 = client.post("/api/projects/probe-file", files={"file": ("lama.mp4", b"old-bytes", "video/mp4")})
+    assert pr2.status_code == 200
+    tok2 = pr2.json()["upload_token"]
+    incoming = Path(settings.data_dir) / "uploads" / "_incoming"
+    meta_file = incoming / f"{tok2}.json"
+    meta = json.loads(meta_file.read_text(encoding="utf-8"))
+    meta["created_at"] = 1.0  # epoch -> expired
+    meta_file.write_text(json.dumps(meta), encoding="utf-8")
+
+    exp = client.post("/api/projects/upload", data={"upload_token": tok2})
+    assert exp.status_code == 422
+    assert "kedaluwarsa" in exp.json()["error"]["message"].lower()
+    assert not meta_file.exists()
+
+
+def test_upload_respects_max_upload_gb_setting(client, settings, monkeypatch):
+    from pathlib import Path
+    from app.api import routes_projects
+
+    assert client.get("/api/system/settings").json()["max_upload_gb"] == 8
+    bad = client.put("/api/system/settings", json={"max_upload_gb": 0})
+    assert bad.status_code == 422
+
+    monkeypatch.setattr(routes_projects, "_MAX_UPLOAD_BYTES_PER_GB", 10)  # 1 GB -> 10 bytes for test
+    assert client.put("/api/system/settings", json={"max_upload_gb": 1}).status_code == 200
+
+    r = client.post("/api/projects/probe-file", files={"file": ("big.mp4", b"0" * 25, "video/mp4")})
+    assert r.status_code in (413, 422)
+    assert "melebihi batas unggahan" in r.json()["error"]["message"].lower()
+    incoming = Path(settings.data_dir) / "uploads" / "_incoming"
+    assert not any(incoming.iterdir())
+
+
+def test_frame_mode_setting_and_project_creation(client, monkeypatch):
+    from app.services import projects
+
+    assert client.get("/api/system/settings").json()["frame_mode"] == "auto"
+    assert client.put("/api/system/settings", json={"frame_mode": "invalid"}).status_code == 422
+    assert client.put("/api/system/settings", json={"frame_mode": "face"}).json()["frame_mode"] == "face"
+
+    # Default from settings when omitted
+    r1 = client.post("/api/projects", json={"url": VIDEO_URL})
+    assert r1.status_code == 201, r1.text
+    assert r1.json()["project"]["frame_mode"] == "face"
+
+    # Explicit override on YouTube project
+    r2 = client.post("/api/projects", json={"url": VIDEO_URL, "frame_mode": "full"})
+    assert r2.status_code == 201, r2.text
+    assert r2.json()["project"]["frame_mode"] == "full"
+
+    # Explicit override on local upload
+    monkeypatch.setattr(projects, "probe_media_file", lambda path, fallback_title=None: {
+        "title": "v", "duration": 60.0, "width": 1280, "height": 720, "has_audio": True, "chapters": []})
+    r3 = client.post(
+        "/api/projects/upload",
+        files={"file": ("v.mp4", b"\x00" * 16, "video/mp4")},
+        data={"frame_mode": "auto"},
+    )
+    assert r3.status_code == 201, r3.text
+    assert r3.json()["project"]["frame_mode"] == "auto"
+
+
+def test_probe_returns_resolution_options_and_project_stores_download_max_height(client, monkeypatch):
+    from app.core.models import VideoMeta
+    from app.services import projects
+
+    monkeypatch.setattr(
+        projects,
+        "probe_youtube",
+        lambda url, settings=None, cookies_browser=None: VideoMeta(
+            project_id="probe", source_type="youtube", video_id="vid1", title="Test", channel="Ch", duration=100.0,
+            subtitles={"manual": [], "auto": []}, heatmap=[], has_live_chat=False,
+            estimated_bytes=45_000_000,
+            resolution_options=[
+                {"height": 720, "label": "720p", "estimated_bytes": 25_000_000},
+                {"height": 1080, "label": "1080p", "estimated_bytes": 45_000_000},
+                {"height": 1440, "label": "1440p", "estimated_bytes": 85_000_000},
+            ],
+        ),
+    )
+
+    pr = client.post("/api/projects/probe", json={"url": VIDEO_URL})
+    assert pr.status_code == 200
+    body = pr.json()
+    assert body["default_download_height"] == 1080
+    assert [o["height"] for o in body["resolution_options"]] == [720, 1080, 1440]
+
+    # With ranges, default follows range_max_height (720) and scales sizes proportionally
+    pr_r = client.post("/api/projects/probe", json={"url": VIDEO_URL, "ranges": [[0, 50]]})
+    assert pr_r.status_code == 200
+    body_r = pr_r.json()
+    assert body_r["default_download_height"] == 720
+    assert body_r["resolution_options"][0]["estimated_bytes"] == 12_500_000
+
+    # Invalid height rejected; valid height saved on project
+    bad = client.post("/api/projects", json={"url": VIDEO_URL, "download_max_height": 4320})
+    assert bad.status_code == 422
+
+    ok = client.post("/api/projects", json={"url": VIDEO_URL, "download_max_height": 1440})
+    assert ok.status_code == 201
+    assert ok.json()["project"]["download_max_height"] == 1440
+
+
+def test_suggest_focus_uses_ollama_and_falls_back_to_chapters_without_ai(client, monkeypatch):
+    from app.services import projects
+
+    class FakeOllama:
+        def __init__(self, *a, **kw):
+            pass
+
+        def complete_json(self, prompt, schema, **kw):
+            return json.dumps({"suggestions": ["Momen lucu", "Debat strategi", "Tips praktis"]})
+
+    monkeypatch.setattr(projects, "OllamaClient", FakeOllama)
+    r = client.post(
+        "/api/projects/suggest-focus",
+        json={
+            "title": "Podcast Startup",
+            "description": "Membahas produk lokal",
+            "chapters": [{"start": 0, "end": 60, "title": "Pembuka"}],
+            "content_type": "podcast",
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert r.json() == {"suggestions": ["Momen lucu", "Debat strategi", "Tips praktis"], "ai": True}
+
+    # When Ollama fails, fall back to heuristic chapter titles with ai=False
+    class BrokenOllama:
+        def __init__(self, *a, **kw):
+            pass
+
+        def complete_json(self, prompt, schema, **kw):
+            raise RuntimeError("Ollama down")
+
+    monkeypatch.setattr(projects, "OllamaClient", BrokenOllama)
+    r2 = client.post(
+        "/api/projects/suggest-focus",
+        json={
+            "title": "Podcast Startup",
+            "chapters": [
+                {"start": 0, "end": 60, "title": "Risiko Modal Awal"},
+                {"start": 60, "end": 120, "title": "Strategi Harga"},
+                {"start": 120, "end": 180, "title": "Kesalahan Rekrutmen"},
+            ],
+        },
+    )
+    assert r2.status_code == 200, r2.text
+    assert r2.json() == {
+        "suggestions": ["Risiko Modal Awal", "Strategi Harga", "Kesalahan Rekrutmen"],
+        "ai": False,
+    }
+
+
+def test_reanalyze_moments_accepts_optional_frame_mode(client, engine):
+    from app.db.tables import Project
+
+    p = _add(engine, Project(status="ready", last_completed_stage="prepare", duration_sec=120.0, frame_mode="auto"))
+
+    bad = client.post(f"/api/projects/{p.id}/reanalyze-moments", json={"frame_mode": "invalid"})
+    assert bad.status_code == 422
+
+    ok = client.post(f"/api/projects/{p.id}/reanalyze-moments", json={"frame_mode": "full"})
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["project"]["frame_mode"] == "full"
+
+
+def _real_ollama_with(monkeypatch, handler):
+    import httpx
+    from app.providers import llm
+    from app.services import projects
+
+    real = llm.OllamaClient
+    monkeypatch.setattr(projects, "OllamaClient",
+                        lambda *a, **kw: real(*a, transport=httpx.MockTransport(handler), **kw))
+
+
+def test_suggest_focus_works_with_real_ollama_client(client, monkeypatch):
+    import json as _json
+
+    import httpx
+
+    seen = []
+
+    def ok(req):
+        seen.append(_json.loads(req.content))
+        reply = _json.dumps({"suggestions": ["Momen lucu", "Tips praktis", "Debat strategi"]})
+        return httpx.Response(200, text=_json.dumps({"response": reply, "done": True}) + "\n")
+
+    _real_ollama_with(monkeypatch, ok)
+    r = client.post("/api/projects/suggest-focus", json={"title": "Podcast Startup", "chapters": []})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"suggestions": ["Momen lucu", "Tips praktis", "Debat strategi"], "ai": True}
+    assert isinstance(seen[0]["format"], dict)  # a JSON schema, not a prompt string
+    assert "Podcast Startup" in seen[0]["prompt"]
+
+
+def test_suggest_focus_fails_fast_when_ollama_is_out_of_memory(client, monkeypatch):
+    import time as _time
+
+    import httpx
+
+    calls = []
+
+    def oom(req):
+        calls.append(1)
+        return httpx.Response(500, text='{"error":"model requires more system memory than is available"}')
+
+    _real_ollama_with(monkeypatch, oom)
+    t0 = _time.monotonic()
+    r = client.post("/api/projects/suggest-focus", json={
+        "title": "Podcast Startup", "chapters": [{"start": 0, "end": 60, "title": "Pembuka"}]})
+    assert r.status_code == 200, r.text
+    assert r.json()["ai"] is False
+    assert len(calls) == 1  # no 20/40/80 s OOM backoff and no second num_ctx attempt
+    assert _time.monotonic() - t0 < 5
+
+
+def test_suggest_focus_heuristic_uses_description_lines_without_chapters(client, monkeypatch):
+    class BrokenOllama:
+        def __init__(self, *a, **kw):
+            pass
+
+        def complete_json(self, prompt, schema, **kw):
+            raise RuntimeError("Ollama down")
+
+    from app.services import projects
+
+    monkeypatch.setattr(projects, "OllamaClient", BrokenOllama)
+    r = client.post("/api/projects/suggest-focus", json={
+        "title": "Wawancara Lengkap",
+        "description": "Cara memulai bisnis kopi\nhttps://contoh.id/link\n#kopi #bisnis\n\nKesalahan umum pemula\n"
+                       "Strategi harga yang tepat\n00:00 Pembuka",
+    })
+    body = r.json()
+    assert body["ai"] is False
+    assert body["suggestions"][:3] == ["Cara memulai bisnis kopi", "Kesalahan umum pemula", "Strategi harga yang tepat"]
+    assert not any("http" in s or s.startswith("#") for s in body["suggestions"])
+
+
+def test_upload_token_survives_a_validation_error_and_can_be_retried(client, settings, monkeypatch):
+    from pathlib import Path
+
+    from app.services import projects
+
+    monkeypatch.setattr(projects, "probe_media_file", lambda path, fallback_title=None: {
+        "title": "Lokal", "duration": 60.0, "width": 1280, "height": 720, "has_audio": True, "chapters": []})
+    token = client.post("/api/projects/probe-file",
+                        files={"file": ("lokal.mp4", b"video-bytes", "video/mp4")}).json()["upload_token"]
+
+    bad = client.post("/api/projects/upload", data={"upload_token": token, "frame_mode": "bogus"})
+    assert bad.status_code == 422
+    assert bad.json()["error"]["code"] == "VALIDATION"
+
+    ok = client.post("/api/projects/upload", data={"upload_token": token})
+    assert ok.status_code == 201, ok.text
+    pid = ok.json()["project"]["id"]
+    assert (Path(settings.data_dir) / "uploads" / pid / "lokal.mp4").read_bytes() == b"video-bytes"
+
+
+def test_unknown_upload_token_has_its_own_error_code(client):
+    r = client.post("/api/projects/upload", data={"upload_token": "b" * 32})
+    assert r.status_code == 422
+    assert r.json()["error"]["code"] == "UPLOAD_TOKEN_INVALID"
+
+
+def test_health_ram_warning_only_when_moments_use_ollama(client, settings, monkeypatch):
+    from app.api import routes_system
+    from app.services import memory
+
+    monkeypatch.setattr(routes_system.check_setup, "collect", lambda settings=None: {
+        "ffmpeg": True, "ollama": True, "ollama_model": True, "disk_free_gb": 20.0, "ram_free_gb": 2.1})
+
+    h = client.get("/api/system/health").json()
+    assert h["ram_warning"] is None  # default moment source is not Ollama
+    # Whisper is released before Momen (V2), so the peak is the larger model, not the sum.
+    assert h["ram_required_gb"] == max(memory.estimate_ollama_ram_gb(settings.ollama_model),
+                                       memory.estimate_whisper_ram_gb(settings.whisper_model))
+
+    assert client.put("/api/system/settings", json={"moment_source": "ollama"}).status_code == 200
+    h2 = client.get("/api/system/health").json()
+    assert h2["ram_warning"] is not None and "2.1 GB" in h2["ram_warning"]
+
+
+def test_probe_file_reports_ram_warning(client, monkeypatch):
+    from app.services import memory, projects
+
+    monkeypatch.setattr(projects, "probe_media_file", lambda path, fallback_title=None: {
+        "title": "Lokal", "duration": 60.0, "width": 1280, "height": 720, "has_audio": True, "chapters": []})
+    monkeypatch.setattr(memory, "free_ram_gb", lambda: 1.5)
+    r = client.post("/api/projects/probe-file", files={"file": ("lokal.mp4", b"v", "video/mp4")})
+    assert r.status_code == 200, r.text
+    assert "1.5 GB" in r.json()["ram_warning"]
+
+
+def test_apply_frame_mode_endpoint(client, engine):
+    from sqlmodel import Session
+
+    from app.db.tables import Clip, Project
+
+    with Session(engine, expire_on_commit=False) as s:
+        p = Project(status="ready", whisper_model="small", duration_sec=60.0, last_completed_stage="prepare")
+        s.add(p)
+        s.commit()
+        c = Clip(project_id=p.id, origin="ai", rank=1, score=70, status="proposed",
+                 pieces=[{"project_id": p.id, "start": 0.0, "end": 10.0}],
+                 layout_segments=[{"start": 0.0, "end": 10.0, "layout": "face_crop", "params": {"x": 0.4, "zoom": 1.0},
+                                   "piece_index": 0, "user_override": False}])
+        s.add(c)
+        s.commit()
+
+    r = client.post(f"/api/projects/{p.id}/apply-frame-mode", json={"frame_mode": "full"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert (body["updated"], body["skipped"]) == (1, 0)
+    assert body["project"]["frame_mode"] == "full"
+    assert client.get(f"/api/clips/{c.id}").json()["layout_segments"][0]["layout"] == "fit_blur"
+
+    bad = client.post(f"/api/projects/{p.id}/apply-frame-mode", json={"frame_mode": "bogus"})
+    assert bad.status_code == 422

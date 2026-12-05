@@ -492,6 +492,15 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
             return clip
         for f in changed:
             setattr(clip, f, new[f])  # JSON columns are not mutation-tracked: assign new values
+        if pieces_changed:
+            clip.auto_layout_segments = None
+        elif "layout_segments" in changed:
+            new_is_override = any(seg.get("user_override") for seg in new["layout_segments"])
+            old_is_override = any(seg.get("user_override") for seg in before["layout_segments"])
+            if new_is_override and not old_is_override and clip.auto_layout_segments is None:
+                clip.auto_layout_segments = copy.deepcopy(before["layout_segments"])
+            elif not new_is_override:
+                clip.auto_layout_segments = None
         if clip.status == "rendered" and any(f in RERENDER_FIELDS for f in changed):
             clip.needs_rerender = True
         clip.updated_at = utcnow()
@@ -671,3 +680,65 @@ def create_manual(engine: Engine, project_id: str, start: float, end: float, *,
                     status="proposed")
         s.add(clip)
         return clip
+
+
+# V3 item 5: change the layout of every unrendered clip at once, without a new AI analysis.
+FRAME_MODE_TARGET_STATUSES = ("proposed", "ready", "approved", "render_failed")
+
+
+def _is_override(segments: list | None) -> bool:
+    return any(isinstance(g, dict) and g.get("user_override") for g in segments or [])
+
+
+def _frame_mode_layout(clip: Clip, frame_mode: str) -> list[dict] | None:
+    """The new layout for `clip`, or None to leave it as it is (already there, or no face was ever found)."""
+    current = list(clip.layout_segments or [])
+    auto = clip.auto_layout_segments if _is_override(current) else current
+    if frame_mode == "auto":
+        if _is_override(current) and clip.auto_layout_segments:
+            return copy.deepcopy(clip.auto_layout_segments)
+        return None
+    end = round(max((float(g.get("end", 0.0)) for g in current if isinstance(g, dict)), default=0.0), 3)
+    if end <= 0:
+        return None
+    if frame_mode == "full":
+        return [{"start": 0.0, "end": end, "layout": "fit_blur", "params": {}, "piece_index": 0,
+                 "user_override": True}]
+    # face: the same as the per-clip "Wajah" button, centred on the longest face the reframe found.
+    faces = [g for g in auto or [] if isinstance(g, dict) and g.get("layout") == "face_crop"]
+    if not faces:
+        return None
+    longest = max(faces, key=lambda g: float(g.get("end", 0.0)) - float(g.get("start", 0.0)))
+    x = (longest.get("params") or {}).get("x", 0.5)
+    return [{"start": 0.0, "end": end, "layout": "face_crop", "params": {"x": x, "zoom": 1.0}, "piece_index": 0,
+             "user_override": True}]
+
+
+def apply_frame_mode(engine: Engine, project_id: str, frame_mode: str, *,
+                     settings: Settings | None = None) -> dict[str, Any]:
+    """Set the project's frame mode and re-lay its unrendered clips now (`auto` restores the saved reframe).
+    Rejected, rendering and rendered clips are left alone. Returns counts of clips changed and skipped."""
+    from app.services.settings_store import FRAME_MODES
+
+    settings = settings or get_settings()
+    if frame_mode not in FRAME_MODES:
+        raise err("VALIDATION", f"Bingkai harus salah satu dari: {', '.join(FRAME_MODES)}.")
+    with session_scope(engine) as s:
+        project = fetch(s, Project, project_id, "Project")
+        project.frame_mode = frame_mode
+        project.updated_at = utcnow()
+        s.add(project)
+        targets = list(s.exec(select(Clip).where(Clip.project_id == project_id,
+                                                 Clip.status.in_(FRAME_MODE_TARGET_STATUSES))).all())
+        plans = [(c.id, _frame_mode_layout(c, frame_mode)) for c in targets]
+    updated = skipped = 0
+    for clip_id, layout in plans:
+        if layout is None:
+            if frame_mode == "face":
+                skipped += 1  # no face found in this clip: it keeps its layout
+            continue
+        patch_clip(engine, clip_id, {"layout_segments": layout}, settings=settings)
+        updated += 1
+    with session_scope(engine) as s:
+        project = fetch(s, Project, project_id, "Project")
+    return {"project": project, "updated": updated, "skipped": skipped}

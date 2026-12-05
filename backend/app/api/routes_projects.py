@@ -2,11 +2,12 @@
 import json
 import re
 import shutil
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, Query, Request, Response, UploadFile
 from pydantic import BaseModel, field_validator
 from sqlalchemy import Engine
 
@@ -32,13 +33,17 @@ from app.api.schemas import (
     ProjectOut,
     ProjectSummaryOut,
     ReanalyzeMomentsOut,
+    ApplyFrameModeOut,
     RerenderAllOut,
+    SuggestFocusOut,
     TranslationImportOut,
 )
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.fs import read_json
-from app.services import clips, moments, projects, storage, translation
+from app.db.engine import session_scope
+from app.services import clips, memory, moments, projects, storage, translation
+from app.services.settings_store import get_app_settings
 from app.worker.process import transcript_dir
 
 router = APIRouter(prefix="/projects", tags=["projects"], responses=ERROR_RESPONSES)
@@ -56,6 +61,8 @@ class ProjectOptions(BaseModel):
     min_clip_sec: int | None = None
     max_clip_sec: int | None = None
     style_template_id: str | None = None
+    frame_mode: str | None = None
+    download_max_height: int | None = None
 
 
 class ProjectCreate(ProjectOptions):
@@ -90,6 +97,30 @@ class ManualClip(BaseModel):
 def _created(engine: Engine, project) -> dict:
     _, job = projects.get_project(engine, project.id)
     return {"project": dump(project), "job": dump(job)}
+
+
+class SuggestFocusIn(BaseModel):
+    url: str | None = None
+    title: str
+    description: str | None = None
+    chapters: list[dict[str, Any]] = []
+    subtitles: dict[str, list[str]] | None = None
+    content_type: str = "general"
+
+
+@router.post("/suggest-focus", response_model=SuggestFocusOut)
+def suggest_focus_project(body: SuggestFocusIn, engine: Engine = Depends(get_engine_dep),
+                          settings: Settings = Depends(get_settings_dep)) -> dict:
+    return projects.suggest_focus(
+        engine,
+        url=body.url,
+        title=body.title,
+        description=body.description,
+        chapters=body.chapters,
+        subtitles=body.subtitles,
+        content_type=body.content_type,
+        settings=settings,
+    )
 
 
 @router.post("/probe", response_model=ProbeOut)
@@ -128,6 +159,9 @@ def _parse_ranges(raw: str | None) -> list | None:
 
 
 _SAFE_SUFFIX_RE = re.compile(r"^\.[A-Za-z0-9]{1,8}$")
+_TOKEN_RE = re.compile(r"^[0-9a-f]{32}$")
+_TOKEN_TTL_SEC = 3600.0
+_MAX_UPLOAD_BYTES_PER_GB = 1024 ** 3
 
 
 def _safe_upload_suffix(filename: str | None) -> str:
@@ -135,51 +169,142 @@ def _safe_upload_suffix(filename: str | None) -> str:
     return suffix if _SAFE_SUFFIX_RE.fullmatch(suffix) else ""
 
 
+def _max_upload_gb(engine: Engine, settings: Settings) -> int:
+    with session_scope(engine) as s:
+        return int(get_app_settings(s, settings=settings).get("max_upload_gb", 8))
+
+
+def _cleanup_expired_incoming(incoming: Path, now: float) -> None:
+    for item in list(incoming.iterdir()):
+        if not item.is_file():
+            continue
+        if item.suffix == ".json":
+            meta = read_json(item) or {}
+            created_at = meta.get("created_at")
+            if isinstance(created_at, (int, float)) and now - float(created_at) > _TOKEN_TTL_SEC:
+                target_name = meta.get("path")
+                if isinstance(target_name, str) and target_name:
+                    (incoming / Path(target_name).name).unlink(missing_ok=True)
+                item.unlink(missing_ok=True)
+                continue
+        try:
+            if now - item.stat().st_mtime > _TOKEN_TTL_SEC:
+                item.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _stream_upload_with_limit(src, dst: Path, max_gb: int) -> None:
+    limit = max_gb * _MAX_UPLOAD_BYTES_PER_GB
+    written = 0
+    with open(dst, "wb") as out:
+        while True:
+            chunk = src.read(1024 * 1024)
+            if not chunk:
+                break
+            written += len(chunk)
+            if written > limit:
+                out.close()
+                dst.unlink(missing_ok=True)
+                raise AppError("VALIDATION", f"Ukuran file melebihi batas unggahan {max_gb} GB.", status=413)
+            out.write(chunk)
+
+
 @router.post("/probe-file", response_model=LocalProbeOut)
 def probe_file_project(
     file: UploadFile = File(...),
+    engine: Engine = Depends(get_engine_dep),
     settings: Settings = Depends(get_settings_dep),
 ) -> dict:
-    """Inspect a selected local video file using ffprobe without creating a project."""
+    """Inspect a selected local video file using ffprobe and stage it with an upload token."""
     incoming = Path(settings.data_dir) / "uploads" / "_incoming"
     incoming.mkdir(parents=True, exist_ok=True)
+    _cleanup_expired_incoming(incoming, time.time())
+    token = uuid.uuid4().hex
     suffix = _safe_upload_suffix(file.filename)
-    tmp = incoming / f"{uuid.uuid4().hex}{suffix}"
+    staged = incoming / f"{token}{suffix}"
+    meta_path = incoming / f"{token}.json"
     try:
-        with open(tmp, "wb") as out:
-            shutil.copyfileobj(file.file, out, length=1024 * 1024)
-        return projects.probe_local_file(tmp, original_filename=file.filename)
-    finally:
-        tmp.unlink(missing_ok=True)
+        _stream_upload_with_limit(file.file, staged, _max_upload_gb(engine, settings))
+        result = projects.probe_local_file(staged, original_filename=file.filename)
+        meta_path.write_text(
+            json.dumps({"path": staged.name, "filename": file.filename, "created_at": time.time()}),
+            encoding="utf-8",
+        )
+        # The form shows this only when the project's moments will run on Ollama.
+        return {**result, "upload_token": token, "ram_warning": memory.ram_warning(settings)}
+    except Exception:
+        staged.unlink(missing_ok=True)
+        meta_path.unlink(missing_ok=True)
+        raise
 
 
 @router.post("/upload", status_code=201, response_model=ProjectCreatedOut)
-def upload_project(file: UploadFile = File(...), content_type: str | None = Form(None),
+def upload_project(file: UploadFile | None = File(None), upload_token: str | None = Form(None),
+                   content_type: str | None = Form(None),
                    ranges: str | None = Form(None), focus_prompt: str | None = Form(None),
                    source_language: str | None = Form(None), target_language: str = Form("id"),
                    transcript_source: str = Form("auto"), moment_source: str | None = Form(None),
                    max_clips: int | None = Form(None), min_clip_sec: int | None = Form(None),
                    max_clip_sec: int | None = Form(None), style_template_id: str | None = Form(None),
+                   frame_mode: str | None = Form(None),
                    title: str | None = Form(None), duration_sec: float | None = Form(None),
                    engine: Engine = Depends(get_engine_dep), settings: Settings = Depends(get_settings_dep)) -> dict:
-    """Stream the file to `uploads/_incoming/`; `create_project` moves it into `uploads/<id>/`."""
+    """Stream the file (or consume a staged `upload_token`) to `uploads/_incoming/`; `create_project` moves it."""
     options = ProjectOptions(content_type=content_type, ranges=_parse_ranges(ranges), focus_prompt=focus_prompt,
                              source_language=source_language, target_language=target_language,
                              transcript_source=transcript_source, moment_source=moment_source,
                              max_clips=max_clips, min_clip_sec=min_clip_sec, max_clip_sec=max_clip_sec,
-                             style_template_id=style_template_id)
+                             style_template_id=style_template_id, frame_mode=frame_mode)
     incoming = Path(settings.data_dir) / "uploads" / "_incoming"
     incoming.mkdir(parents=True, exist_ok=True)
-    tmp = incoming / uuid.uuid4().hex
-    try:
-        with open(tmp, "wb") as out:
-            shutil.copyfileobj(file.file, out, length=1024 * 1024)
-        project = projects.create_project(engine, upload_path=tmp, original_filename=file.filename,
-                                          title=title, duration_sec=duration_sec,
-                                          **options.model_dump(), settings=settings)
-    finally:
-        tmp.unlink(missing_ok=True)  # already moved on success
-    return _created(engine, project)
+    _cleanup_expired_incoming(incoming, time.time())
+
+    if file is not None:
+        tmp = incoming / uuid.uuid4().hex
+        try:
+            _stream_upload_with_limit(file.file, tmp, _max_upload_gb(engine, settings))
+            project = projects.create_project(engine, upload_path=tmp, original_filename=file.filename,
+                                              title=title, duration_sec=duration_sec,
+                                              **options.model_dump(), settings=settings)
+        finally:
+            tmp.unlink(missing_ok=True)  # already moved on success
+        return _created(engine, project)
+
+    if upload_token:
+        # UPLOAD_TOKEN_INVALID lets the form fall back to sending the file itself.
+        if not _TOKEN_RE.fullmatch(upload_token):
+            raise AppError("UPLOAD_TOKEN_INVALID", "Token unggahan tidak valid. Pilih ulang file video.", status=422)
+        meta_path = incoming / f"{upload_token}.json"
+        meta = read_json(meta_path)
+        if not isinstance(meta, dict):
+            raise AppError("UPLOAD_TOKEN_INVALID",
+                           "Token unggahan sudah kedaluwarsa atau tidak ditemukan. Pilih ulang file video.", status=422)
+        created_at = meta.get("created_at")
+        staged_name = meta.get("path")
+        staged = (incoming / Path(staged_name).name) if isinstance(staged_name, str) and staged_name else None
+        if (
+            not isinstance(created_at, (int, float))
+            or time.time() - float(created_at) > _TOKEN_TTL_SEC
+            or staged is None
+            or not staged.is_file()
+        ):
+            meta_path.unlink(missing_ok=True)
+            if staged is not None:
+                staged.unlink(missing_ok=True)
+            raise AppError("UPLOAD_TOKEN_INVALID", "Token unggahan sudah kedaluwarsa. Pilih ulang file video.",
+                           status=422)
+        # A failed create (e.g. a validation error in the form) keeps the staged file and token, so the user can
+        # fix the form and submit again without re-uploading; expiry cleanup still removes it after an hour.
+        project = projects.create_project(
+            engine, upload_path=staged, original_filename=meta.get("filename"),
+            title=title, duration_sec=duration_sec, **options.model_dump(), settings=settings,
+        )
+        meta_path.unlink(missing_ok=True)
+        staged.unlink(missing_ok=True)  # already moved into uploads/<id>/
+        return _created(engine, project)
+
+    raise AppError("VALIDATION", "File video atau token unggahan wajib diisi.", status=422)
 
 
 @router.get("", response_model=list[ProjectSummaryOut])
@@ -216,13 +341,32 @@ def update_clip_bounds(
     return dump(projects.update_clip_bounds(engine, project_id, body.min_clip_sec, body.max_clip_sec))
 
 
+class ApplyFrameModeIn(BaseModel):
+    frame_mode: str
+
+
+@router.post("/{project_id}/apply-frame-mode", response_model=ApplyFrameModeOut)
+def apply_frame_mode(project_id: str, body: ApplyFrameModeIn, engine: Engine = Depends(get_engine_dep),
+                     settings: Settings = Depends(get_settings_dep)) -> dict:
+    """Re-lay every unrendered clip with this frame mode now, without a new AI analysis."""
+    result = clips.apply_frame_mode(engine, project_id, body.frame_mode, settings=settings)
+    return {"project": dump(result["project"]), "updated": result["updated"], "skipped": result["skipped"]}
+
+
+class ReanalyzeMomentsIn(BaseModel):
+    frame_mode: str | None = None
+
+
 @router.post("/{project_id}/reanalyze-moments", response_model=ReanalyzeMomentsOut)
 def reanalyze_moments(
     project_id: str,
+    body: ReanalyzeMomentsIn | None = Body(None),
     engine: Engine = Depends(get_engine_dep),
     settings: Settings = Depends(get_settings_dep),
 ) -> dict:
-    result = projects.reanalyze_moments(engine, project_id, settings=settings)
+    result = projects.reanalyze_moments(
+        engine, project_id, frame_mode=body.frame_mode if body is not None else None, settings=settings,
+    )
     return {
         "project": dump(result["project"]),
         "job": dump(result["job"]),

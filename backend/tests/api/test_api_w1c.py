@@ -174,7 +174,7 @@ def test_platform_limits_defaults_and_put_persistence(client, engine):
     assert r2.json() == expected
 
     with Session(engine) as s:
-        assert len(settings_store.get_app_settings(s)) == 6
+        assert len(settings_store.get_app_settings(s)) == 8
 
 
 def test_projects_and_probe_accept_moment_source_api(client, monkeypatch):
@@ -245,8 +245,8 @@ def test_clip_schemas_expose_generated_by_model(client, engine):
 def test_s1_s4_invariants_health_8_keys_and_settings_6_keys(client):
     health = client.get("/api/system/health")
     assert health.status_code == 200
-    assert len(health.json()) == 8
+    assert len(health.json()) == 11
 
     settings_resp = client.get("/api/system/settings")
     assert settings_resp.status_code == 200
-    assert len(settings_resp.json()) == 6
+    assert len(settings_resp.json()) == 8
