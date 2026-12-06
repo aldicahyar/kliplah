@@ -134,6 +134,25 @@ class Job(SQLModel, table=True):
     finished_at: datetime | None = _ts_opt()
 
 
+class JobStep(SQLModel, table=True):
+    __tablename__ = "job_step"
+
+    id: str = Field(default_factory=_uuid, primary_key=True)
+    job_id: str = Field(foreign_key="job.id", index=True)
+    project_id: str = Field(foreign_key="project.id", index=True)
+    stage: str
+    seq: int
+    key: str
+    label: str
+    part: int | None = None
+    total_parts: int | None = None
+    status: str = "running"  # running|done|failed|retried|cached|skipped|cancelled|interrupted
+    started_at: datetime = _ts()
+    finished_at: datetime | None = _ts_opt()
+    activity: str | None = None
+    detail: dict | None = Field(default=None, sa_column=_json())
+
+
 class StyleTemplate(SQLModel, table=True):
     id: str = Field(default_factory=_uuid, primary_key=True)
     name: str = Field(unique=True)

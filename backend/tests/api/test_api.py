@@ -1605,3 +1605,156 @@ def test_ollama_resident_gb_reads_api_ps(settings, monkeypatch):
 
     monkeypatch.setattr(memory, "_PS_TRANSPORT", httpx.MockTransport(down))
     assert memory.ollama_resident_gb(settings) == 0.0
+
+
+def test_get_steps_endpoint_and_current_step_in_project_list(client, engine):
+    from datetime import datetime, timedelta, timezone
+
+    from app.db.tables import Job, JobStep
+
+    now = datetime.now(timezone.utc)
+    p_run = _add(
+        engine,
+        Project(status="processing", title="Sedang jalan", max_clips=3, style=default_style()),
+    )
+    p_idle = _add(
+        engine,
+        Project(status="ready", title="Sudah selesai", style=default_style()),
+    )
+
+    old_job = _add(
+        engine,
+        Job(
+            type="process",
+            project_id=p_run.id,
+            status="succeeded",
+            created_at=now - timedelta(hours=1),
+            started_at=now - timedelta(hours=1),
+            finished_at=now - timedelta(minutes=45),
+        ),
+    )
+    cur_job = _add(
+        engine,
+        Job(
+            type="process",
+            project_id=p_run.id,
+            status="running",
+            stage="moments",
+            progress=0.35,
+            created_at=now - timedelta(minutes=10),
+            started_at=now - timedelta(minutes=10),
+            stage_started_at=now - timedelta(minutes=9),
+            last_progress_at=now - timedelta(seconds=3),
+        ),
+    )
+
+    with Session(engine) as s:
+        s.add_all([
+            # Job lama: ingest + moments (moments must be superseded by cur_job)
+            JobStep(
+                job_id=old_job.id, project_id=p_run.id, stage="ingest", seq=1,
+                key="ingest.info", label="Mengambil info video", status="done",
+                started_at=now - timedelta(minutes=59), finished_at=now - timedelta(minutes=58),
+            ),
+            JobStep(
+                job_id=old_job.id, project_id=p_run.id, stage="moments", seq=2,
+                key="moments.window", label="Bagian 1 lama", part=1, total_parts=2, status="done",
+                started_at=now - timedelta(minutes=55), finished_at=now - timedelta(minutes=53),
+            ),
+            # Job baru: moments step 1 done (60s duration, with candidates) + step 2 running (20s elapsed)
+            JobStep(
+                job_id=cur_job.id, project_id=p_run.id, stage="moments", seq=1,
+                key="moments.window", label="Bagian 1 dari 3", part=1, total_parts=3, status="done",
+                started_at=now - timedelta(seconds=90), finished_at=now - timedelta(seconds=30),
+                detail={
+                    "candidates": [
+                        {"start": 10.0, "end": 40.0, "hook": "Hook satu", "score": 88},
+                        {"start": 100.0, "end": 130.0, "hook": "Hook dua", "score": 76},
+                    ]
+                },
+            ),
+            JobStep(
+                job_id=cur_job.id, project_id=p_run.id, stage="moments", seq=2,
+                key="moments.window", label="Bagian 2 dari 3", part=2, total_parts=3, status="running",
+                started_at=now - timedelta(seconds=20), activity="writing",
+                detail={"tokens": 150, "tok_per_sec": 2.5},
+            ),
+        ])
+        s.commit()
+
+    clip1 = _add(
+        engine,
+        Clip(
+            project_id=p_run.id, origin="ai", rank=1, score=88, status="proposed",
+            pieces=[{"project_id": p_run.id, "start": 20.0, "end": 40.0}],
+        ),
+    )
+    _add(
+        engine,
+        Clip(
+            project_id=p_run.id, origin="ai", rank=2, score=76, status="rejected",
+            pieces=[{"project_id": p_run.id, "start": 100.0, "end": 130.0}],
+        ),
+    )
+
+    # 404 for unknown project
+    missing = client.get("/api/projects/tidak-ada/steps")
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "NOT_FOUND"
+
+    # Full steps response
+    res = client.get(f"/api/projects/{p_run.id}/steps")
+    assert res.status_code == 200, res.text
+    stages = res.json()["stages"]
+    assert set(stages.keys()) == {"ingest", "moments"}
+    assert stages["ingest"]["job_id"] == old_job.id
+    assert stages["ingest"]["eta_sec"] is None
+    assert [s["key"] for s in stages["ingest"]["steps"]] == ["ingest.info"]
+
+    assert stages["moments"]["job_id"] == cur_job.id
+    assert stages["moments"]["eta_sec"] is not None
+    # avg(120s from old_job, 60s from cur_job) = 90s; remaining = (3-2)*90 + max(0, 90 - 20) = 160s (approx)
+    assert stages["moments"]["eta_sec"] == pytest.approx(160.0, abs=5.0)
+    m_steps = stages["moments"]["steps"]
+    assert [s["seq"] for s in m_steps] == [1, 2]
+    cands = m_steps[0]["detail"]["candidates"]
+    assert cands[0]["chosen"] is True and cands[0]["clip_id"] == clip1.id
+    assert cands[1]["chosen"] is False and cands[1]["clip_id"] is None
+
+    # Stage query filter
+    only_m = client.get(f"/api/projects/{p_run.id}/steps?stage=moments")
+    assert only_m.status_code == 200
+    assert set(only_m.json()["stages"].keys()) == {"moments"}
+    empty_p = client.get(f"/api/projects/{p_run.id}/steps?stage=prepare")
+    assert empty_p.status_code == 200
+    assert empty_p.json() == {"stages": {}}
+
+    # Read-time mark_chosen: rejecting clip1 and adding clip2 updates chosen/clip_id without rewriting steps
+    assert client.post(f"/api/clips/{clip1.id}/reject").status_code == 200
+    clip2 = _add(
+        engine,
+        Clip(
+            project_id=p_run.id, origin="ai", rank=3, score=90, status="ready",
+            pieces=[{"project_id": p_run.id, "start": 100.0, "end": 125.0}],
+        ),
+    )
+    reread = client.get(f"/api/projects/{p_run.id}/steps?stage=moments").json()
+    cands2 = reread["stages"]["moments"]["steps"][0]["detail"]["candidates"]
+    assert cands2[0]["chosen"] is False and cands2[0]["clip_id"] is None
+    assert cands2[1]["chosen"] is True and cands2[1]["clip_id"] == clip2.id
+
+    # Project list summary includes current_step for running job and None for idle project
+    plist = client.get("/api/projects").json()
+    by_id = {item["id"]: item for item in plist}
+    cur_step = by_id[p_run.id]["current_step"]
+    assert cur_step is not None
+    assert cur_step["stage"] == "moments"
+    assert cur_step["label"] == "Bagian 2 dari 3"
+    assert cur_step["activity"] == "writing"
+    assert cur_step["part"] == 2
+    assert cur_step["total_parts"] == 3
+    assert cur_step["tokens"] == 150
+    assert cur_step["tok_per_sec"] == 2.5
+    assert cur_step["eta_sec"] == pytest.approx(160.0, abs=5.0)
+    assert cur_step["last_update_at"] is not None
+    assert by_id[p_idle.id]["current_step"] is None

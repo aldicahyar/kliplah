@@ -15,6 +15,7 @@ from pydantic import ValidationError
 
 from app.core.fs import atomic_write_json, read_json
 from app.core.models import Candidate, HeatPoint, Materials, PlatformCaption, Transcript, VideoMeta, Window
+from app.core.steps import NULL_STEPS, StepHandle, StepRecorder
 from app.domain.profiles import profile_for
 from app.domain.ranges import SourceMap
 from app.pipeline.llm_json import (
@@ -158,6 +159,34 @@ def _ask_json(llm: LLMClient, prompt: str, schema: dict, attempts: int) -> dict 
     return None
 
 
+def window_checkpoint_path(
+    checkpoint_dir: Path | None,
+    llm: LLMClient,
+    min_sec: int,
+    max_sec: int,
+    index: int,
+    tag: str,
+) -> Path | None:
+    """Checkpoint path for one analyzed window, shared by cache checks and writers."""
+    if checkpoint_dir is None:
+        return None
+    return checkpoint_dir / f"analyze_{_model_name(llm)}_{min_sec}-{max_sec}_{index}{tag}.json"
+
+
+def _candidate_summaries(cands: list[Candidate]) -> list[dict[str, Any]]:
+    return [
+        {"start": float(c.start), "end": float(c.end), "hook": (c.hook or "")[:80], "score": c.llm_score}
+        for c in cands
+    ]
+
+
+def _window_label(t: Transcript, w: Window, part: int, total_parts: int) -> str:
+    return (
+        f"Bagian {part} dari {total_parts} · "
+        f"menit {_mmss(t.sentences[w.start_sentence].start)}–{_mmss(t.sentences[w.end_sentence].end)}"
+    )
+
+
 def _find_window_candidates(
     t: Transcript,
     w: Window,
@@ -170,13 +199,18 @@ def _find_window_candidates(
     focus: str,
     tag: str,
     translated: bool,
+    step: StepHandle | None = None,
 ) -> list[Candidate]:
     n = len(t.sentences)
-    key = f"analyze_{_model_name(llm)}_{min_sec}-{max_sec}_{w.index}{tag}.json"
-    ck = checkpoint_dir / key if checkpoint_dir else None
+    ck = window_checkpoint_path(checkpoint_dir, llm, min_sec, max_sec, w.index, tag)
     cached = read_json(ck) if ck else None
     if cached is not None:
-        return [Candidate.model_validate(c) for c in cached]
+        found = [Candidate.model_validate(c) for c in cached]
+        if step is not None:
+            step.end("cached", candidates=_candidate_summaries(found))
+        return found
+    if step is not None:
+        step.activity("reading")
     lines = [
         f"[{s.i - w.start_sentence}] ({_mmss(s.start)}) {s.text}"
         for s in t.sentences[w.start_sentence: w.end_sentence + 1]
@@ -191,9 +225,21 @@ def _find_window_candidates(
         focus=focus,
         translation_note=TRANSLATION_NOTE if translated else "",
     )
-    data = _ask_json(llm, prompt, FIND_MOMENTS_SCHEMA, attempts=3)
+    has_listener = hasattr(llm, "stream_listener")
+    prev_listener = llm.stream_listener if has_listener else None
+    if step is not None and has_listener:
+        llm.stream_listener = step.tokens
+    try:
+        data = _ask_json(llm, prompt, FIND_MOMENTS_SCHEMA, attempts=3)
+    finally:
+        if step is not None and has_listener:
+            llm.stream_listener = prev_listener
+    if step is not None:
+        step.activity("checking")
     if data is None:
         log.warning("window %d skipped: model never returned valid JSON", w.index)
+        if step is not None:
+            step.end("done", candidates=[])
         return []
     found: list[Candidate] = []
     for raw in (data.get("candidates") or [])[:max_per_window]:
@@ -210,34 +256,59 @@ def _find_window_candidates(
         )
     if ck:
         atomic_write_json(ck, [c.model_dump() for c in found])
+    if step is not None:
+        step.end("done", candidates=_candidate_summaries(found))
     return found
 
 
 def _find_window_or_halves(
     t: Transcript, w: Window, llm: LLMClient, min_sec: int, max_sec: int, max_per_window: int,
     checkpoint_dir: Path | None, criteria: str, focus: str, tag: str, translated: bool,
+    steps: StepRecorder = NULL_STEPS,
+    part: int | None = None,
+    total_parts: int | None = None,
+    label: str | None = None,
 ) -> list[Candidate]:
     """One window; when the model fails on it (timeout, error), try its two halves as smaller prompts.
 
     Out of memory is not split: a smaller prompt does not help when the model cannot load at all.
     """
     args = (min_sec, max_sec, max_per_window)
+    win_part = part if part is not None else w.index + 1
+    win_total = total_parts if total_parts is not None else win_part
+    win_label = label or _window_label(t, w, win_part, win_total)
+    h = steps.begin("moments.window", win_label, part=win_part, total_parts=win_total)
     try:
-        return _find_window_candidates(t, w, llm, *args, checkpoint_dir, criteria, focus, tag, translated)
-    except LLMOutOfMemory:
+        return _find_window_candidates(t, w, llm, *args, checkpoint_dir, criteria, focus, tag, translated, step=h)
+    except LLMOutOfMemory as e:
+        h.end("failed", error=str(e)[:300])
         raise
     except LLMUnavailable as e:
         if w.end_sentence - w.start_sentence + 1 < MIN_SPLIT_SENTENCES:
+            h.end("failed", error=str(e)[:300])
             raise
+        h.end("retried", error=str(e)[:300])
         log.warning("window %d failed (%s); retrying as two halves", w.index, e)
     mid = (w.start_sentence + w.end_sentence) // 2
     found: list[Candidate] = []
-    for a, b in ((w.start_sentence, mid), (mid + 1, w.end_sentence)):
+    for h_idx, (a, b) in enumerate(((w.start_sentence, mid), (mid + 1, w.end_sentence)), start=1):
         half = Window(index=w.index, start_sentence=a, end_sentence=b)
-        found.extend(_find_window_candidates(t, half, llm, *args, None, criteria, focus, tag, translated))
-    if checkpoint_dir is not None:
-        key = f"analyze_{_model_name(llm)}_{min_sec}-{max_sec}_{w.index}{tag}.json"
-        atomic_write_json(checkpoint_dir / key, [c.model_dump() for c in found])
+        half_h = steps.begin(
+            "moments.window_half",
+            f"Bagian {win_part} · belahan {h_idx} dari 2",
+            part=h_idx,
+            total_parts=2,
+        )
+        try:
+            found.extend(_find_window_candidates(
+                t, half, llm, *args, None, criteria, focus, tag, translated, step=half_h,
+            ))
+        except LLMUnavailable as half_err:
+            half_h.end("failed", error=str(half_err)[:300])
+            raise
+    ck = window_checkpoint_path(checkpoint_dir, llm, min_sec, max_sec, w.index, tag)
+    if ck is not None:
+        atomic_write_json(ck, [c.model_dump() for c in found])
     return found
 
 
@@ -248,6 +319,7 @@ def find_candidates(
     translated: bool = False,
     on_progress: Callable[[float, dict[str, Any] | None], None] | None = None,
     report: AnalysisReport | None = None,
+    steps: StepRecorder = NULL_STEPS,
 ) -> list[Candidate]:
     """Candidates from every window that worked; a failed window is recorded in `report`, never fatal (V2 P-14).
 
@@ -272,13 +344,17 @@ def find_candidates(
     for idx, w in enumerate(windows):
         if total_windows > 0 and on_progress is not None:
             on_progress(round(idx / total_windows, 4), _detail(idx))
+        label = _window_label(t, w, idx + 1, total_windows)
         if rep.stopped_early:
             rep.failed_windows.append(w.index)
+            h = steps.begin("moments.window", label, part=idx + 1, total_parts=total_windows)
+            h.end("skipped", error="Dihentikan setelah kegagalan berturut-turut")
         else:
             try:
                 out.extend(_find_window_or_halves(
                     t, w, llm, min_sec, max_sec, max_per_window, checkpoint_dir,
                     criteria, focus, tag, translated,
+                    steps=steps, part=idx + 1, total_parts=total_windows, label=label,
                 ))
                 rep.windows_ok += 1
                 consecutive = 0
@@ -658,6 +734,7 @@ def analyze(
     translated: bool = False, materials_llm: LLMClient | None = None,
     on_progress: Callable[[float, dict[str, Any] | None], None] | None = None,
     report: AnalysisReport | None = None,
+    steps: StepRecorder = NULL_STEPS,
 ) -> list[tuple[Candidate, Materials]]:
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
     windows = make_windows(t.sentences, topic_boundaries(t.sentences))
@@ -672,10 +749,11 @@ def analyze(
         t, windows, llm, min_sec, max_sec, checkpoint_dir=checkpoint_dir,
         content_type=content_type, focus_prompt=focus_prompt, translated=translated,
         on_progress=_windows_progress if on_progress is not None else None,
-        report=rep,
+        report=rep, steps=steps,
     )
     llm_ok = rep.windows_ok > 0
     moments_model = _effective_model(llm) if llm_ok else "fallback:no_ai"
+    select_h = steps.begin("moments.select", "Menyeleksi dan menggabungkan kandidat")
     fitted: list[Candidate] = []
     for c in raw:
         f = fit_duration(c, t, min_sec, max_sec, source_map=source_map)
@@ -701,6 +779,13 @@ def analyze(
             chosen = [c.model_copy(update={"reason": f"{FALLBACK_REASON}; analisis AI gagal: {why}"})
                       for c in chosen]
     rep.model = moments_model
+    select_h.end(
+        "done",
+        chosen=len(chosen),
+        trimmed=rep.trimmed,
+        dropped=rep.dropped_duration,
+        fallback=rep.fallback,
+    )
     out = []
     total_chosen = len(chosen)
     for idx, c in enumerate(chosen):
@@ -709,12 +794,21 @@ def analyze(
                 round(0.85 + 0.14 * (idx / total_chosen), 4),
                 {"phase": "materials", "part": idx + 1, "total_parts": total_chosen},
             )
+        mat_h = steps.begin(
+            "moments.materials",
+            f"Bahan klip {idx + 1} dari {total_chosen}",
+            part=idx + 1,
+            total_parts=total_chosen,
+        )
         if c.no_ai or not llm_ok:
             out.append((c.model_copy(update={"generated_by_model": "fallback:no_ai"}), _default_materials(t, c)))
+            mat_h.end("done", fallback=True)
         else:
             ck = checkpoint_dir / f"materials_{_model_name(mat_llm)}_{c.start_sentence}_{c.end_sentence}.json"
             cached = read_json(ck)
             mat_model: str | None = None
+            mat_cached = False
+            mat_fallback = False
             if cached is not None:
                 m = Materials.model_validate(cached)
                 m = m.model_copy(update={
@@ -722,6 +816,7 @@ def analyze(
                     "hook_options": normalize_hooks(m.hook_options) if m.hook_options else [],
                 })
                 mat_model = _effective_model(mat_llm)
+                mat_cached = True
             else:
                 try:
                     m = _llm_materials(c, t, mat_llm)
@@ -729,6 +824,7 @@ def analyze(
                     m = None
                 if m is None:
                     m = _default_materials(t, c)  # not cached: a later run retries the LLM
+                    mat_fallback = True
                 else:
                     mat_model = _effective_model(mat_llm)
                     atomic_write_json(ck, m.model_dump())
@@ -741,6 +837,12 @@ def analyze(
             if clean_hook != m.hook or hook_options != m.hook_options:
                 m = m.model_copy(update={"hook": clean_hook, "hook_options": hook_options})
             out.append((c.model_copy(update={"hook": clean_hook, "generated_by_model": gen_model}), m))
+            if mat_cached:
+                mat_h.end("cached")
+            elif mat_fallback:
+                mat_h.end("done", fallback=True)
+            else:
+                mat_h.end("done")
         if on_progress is not None:
             on_progress(
                 round(0.85 + 0.14 * ((idx + 1) / total_chosen), 4),

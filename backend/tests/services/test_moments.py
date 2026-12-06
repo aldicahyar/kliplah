@@ -491,3 +491,26 @@ def test_manual_prompt_requests_three_hooks_and_stays_identical_otherwise(engine
     assert len(clip_example["hooks"]) == 3
     assert all(isinstance(h, str) and h.strip() for h in clip_example["hooks"])
 
+
+def test_manual_import_records_import_step(engine, settings):
+    from app.db.tables import JobStep
+
+    pid = _project(engine, settings, 40)
+    import_part(engine, pid, 1, _reply(_clip(0, 4, score=80, hook="Satu"), _clip(15, 19, score=75, hook="Dua")),
+                settings=settings)
+    job = finish_moments(engine, pid, settings=settings)
+
+    with Session(engine) as s:
+        steps = list(s.exec(select(JobStep).where(JobStep.job_id == job.id).order_by(JobStep.seq)).all())
+
+    assert len(steps) == 1
+    step = steps[0]
+    assert step.job_id == job.id
+    assert step.project_id == pid
+    assert step.stage == "moments"
+    assert step.seq == 1
+    assert step.key == "moments.import"
+    assert step.label == "Momen diimpor dari Claude (2 momen)"
+    assert step.status == "done"
+    assert step.finished_at is not None
+

@@ -9,13 +9,13 @@ import uuid
 from pathlib import Path
 from typing import Any, Literal
 
-from sqlalchemy import Engine, func
+from sqlalchemy import Engine, delete, func, or_
 from sqlmodel import Session, col, select
 
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.db.engine import session_scope
-from app.db.tables import Clip, Job, Project, StyleTemplate, utcnow
+from app.db.tables import Clip, Job, JobStep, Project, StyleTemplate, utcnow
 from app.domain.languages import (
     is_weak_local_translation,
     language_name,
@@ -34,7 +34,7 @@ from app.pipeline.ingest import (
     probe_youtube,
 )
 from app.pipeline.youtube_subs import TRANSCRIPT_SOURCES, download_subs, resolve_subtitle_plan
-from app.services import styles
+from app.services import steps, styles
 from app.providers.llm import OOM_FALLBACK_NUM_CTX, OllamaClient
 from app.services._common import domain_errors, err, fetch
 from app.services.settings_store import FRAME_MODES, MOMENT_SOURCES, get_app_settings
@@ -580,22 +580,40 @@ def _clip_counts_by_project(session: Session, project_ids: list[str]) -> dict[st
     return counts
 
 
+def _serialize_current_step(step: dict[str, Any] | None) -> dict[str, Any] | None:
+    if step is None:
+        return None
+    ts = step.get("last_update_at")
+    return {
+        **step,
+        "last_update_at": ts.isoformat() if hasattr(ts, "isoformat") else ts,
+    }
+
+
 def enrich_project_summaries(engine: Engine, items: list[Project]) -> list[dict]:
-    """Attach batched `active_job`, `last_error`, and `clip_counts` to `Project` rows without N+1 queries."""
+    """Attach batched `active_job`, `last_error`, `clip_counts`, and `current_step` without N+1 queries."""
     if not items:
         return []
     ids = [p.id for p in items]
     failed_ids = [p.id for p in items if p.status == "failed"]
+    max_clips_by_project = {p.id: p.max_clips for p in items}
     with session_scope(engine) as s:
         active_jobs = _active_jobs_by_project(s, ids)
         last_errors = _last_errors_by_project(s, failed_ids)
         clip_counts = _clip_counts_by_project(s, ids)
+        current_steps = steps.current_steps_for_jobs(
+            s,
+            active_jobs,
+            utcnow(),
+            max_clips_by_project=max_clips_by_project,
+        )
         return [
             {
                 **p.model_dump(mode="json"),
                 "active_job": None if (job := active_jobs.get(p.id)) is None else job.model_dump(mode="json"),
                 "last_error": last_errors.get(p.id),
                 "clip_counts": clip_counts[p.id],
+                "current_step": _serialize_current_step(current_steps.get(p.id)),
             }
             for p in items
         ]
@@ -627,7 +645,16 @@ def delete_project(engine: Engine, project_id: str, *, settings: Settings | None
         other = s.exec(select(Job).where(col(Job.clip_id).in_(clip_ids))).all() if clip_ids else []
         if any(j.status == "running" for j in other):
             raise err("INVALID_STATE", "Klip project ini sedang dirender; tunggu sampai selesai sebelum menghapus.")
-        for job in {j.id: j for j in [*jobs, *other]}.values():
+        all_jobs = {j.id: j for j in [*jobs, *other]}
+        job_ids = list(all_jobs.keys())
+        step_filter = (
+            or_(JobStep.project_id == project_id, col(JobStep.job_id).in_(job_ids))
+            if job_ids
+            else JobStep.project_id == project_id
+        )
+        s.exec(delete(JobStep).where(step_filter).execution_options(synchronize_session=False))
+        s.flush()
+        for job in all_jobs.values():
             s.delete(job)
         s.flush()
         for clip in clips:

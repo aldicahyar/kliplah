@@ -241,3 +241,44 @@ def test_ollama_oom_wait_stops_when_job_is_cancelled():
     with pytest.raises(JobCancelled):
         c.complete_json("x", {})
     assert time.monotonic() - t0 < 3
+
+
+def test_stream_listener_receives_cumulative_token_counts():
+    lines = "\n".join([
+        json.dumps({"response": "a"}),
+        json.dumps({"response": ""}),
+        json.dumps({"response": "b", "done": True}),
+    ])
+    c = OllamaClient(
+        "http://ollama",
+        "qwen3:4b",
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, content=lines.encode("utf-8"))),
+    )
+    seen: list[int] = []
+    c.stream_listener = seen.append
+
+    result = c.complete_json("x", {})
+
+    assert result == "ab"
+    assert seen == [1, 2]
+
+
+def test_stream_listener_errors_do_not_break_completion():
+    lines = "\n".join([
+        json.dumps({"response": "a"}),
+        json.dumps({"response": ""}),
+        json.dumps({"response": "b", "done": True}),
+    ])
+    c = OllamaClient(
+        "http://ollama",
+        "qwen3:4b",
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, content=lines.encode("utf-8"))),
+    )
+
+    def broken_listener(_count: int) -> None:
+        raise RuntimeError("boom")
+
+    c.stream_listener = broken_listener
+
+    assert c.complete_json("x", {}) == "ab"
+

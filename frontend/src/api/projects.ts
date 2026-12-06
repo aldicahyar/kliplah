@@ -16,6 +16,10 @@ export type ClipBoundsPatchInput = components["schemas"]["ClipBoundsPatchIn"];
 export type ReanalyzeMomentsResult = components["schemas"]["ReanalyzeMomentsOut"];
 export type ApplyFrameModeResult = components["schemas"]["ApplyFrameModeOut"];
 export type Job = components["schemas"]["JobOut"];
+export type CurrentStep = components["schemas"]["CurrentStepOut"];
+export type JobStep = components["schemas"]["JobStepOut"];
+export type StageSteps = components["schemas"]["StageStepsOut"];
+export type ProjectSteps = components["schemas"]["ProjectStepsOut"];
 
 export const PROJECT_KEYS = {
   all: ["projects"] as const,
@@ -23,6 +27,8 @@ export const PROJECT_KEYS = {
   momentsExport: (projectId: string) => ["projects", projectId, "moments-export"] as const,
   clips: (projectId: string) => ["projects", projectId, "clips"] as const,
   transcript: (projectId: string) => ["projects", projectId, "transcript"] as const,
+  steps: (projectId: string, stage?: string | null) =>
+    ["projects", projectId, "steps", stage ?? "all"] as const,
 };
 
 export function useProjects(options?: { refetchInterval?: number | false }) {
@@ -42,6 +48,24 @@ export function useProjectDetail(
     queryFn: ({ signal }) => apiFetch<ProjectDetail>(`/api/projects/${projectId}`, { signal }),
     enabled: Boolean(projectId),
     refetchInterval: options?.refetchInterval,
+  });
+}
+
+/** Fetch persisted `job_step` rows for one stage (or all stages) of a project; polls every 2s while `opts.live` is true. */
+export function useProjectSteps(
+  projectId: string,
+  stage: string | null,
+  opts: { live: boolean },
+) {
+  return useQuery({
+    queryKey: PROJECT_KEYS.steps(projectId, stage),
+    queryFn: ({ signal }) =>
+      apiFetch<ProjectSteps>(
+        `/api/projects/${projectId}/steps?stage=${encodeURIComponent(stage ?? "")}`,
+        { signal },
+      ),
+    enabled: Boolean(projectId) && Boolean(stage),
+    refetchInterval: opts.live ? 2000 : false,
   });
 }
 

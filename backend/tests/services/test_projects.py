@@ -2,7 +2,7 @@ import pytest
 from sqlmodel import Session, select
 
 from app.core.errors import AppError
-from app.db.tables import Clip, Job, Project
+from app.db.tables import Clip, Job, JobStep, Project
 from app.domain.style import deep_merge, default_style
 from app.services import projects, styles
 
@@ -113,6 +113,45 @@ def test_delete_project_removes_rows_and_folders(engine, settings, ready_project
         assert s.get(Project, project.id) is None
         assert s.exec(select(Clip)).all() == [] and s.exec(select(Job)).all() == []
     assert not (settings.data_dir / "projects" / project.id).exists() and not up.exists()
+
+
+def test_delete_project_removes_job_step_rows_respecting_foreign_keys(engine, settings, ready_project):
+    project, _ = ready_project
+    other_project = projects.create_project(engine, url=URL, settings=settings)
+    with Session(engine) as s:
+        job = Job(type="process", project_id=project.id, status="succeeded")
+        other_job = s.exec(select(Job).where(Job.project_id == other_project.id)).one()
+        s.add(job)
+        s.flush()
+        s.add(
+            JobStep(
+                job_id=job.id,
+                project_id=project.id,
+                stage="moments",
+                seq=1,
+                key="moments.window",
+                label="Bagian 1 dari 1",
+                status="done",
+            )
+        )
+        s.add(
+            JobStep(
+                job_id=other_job.id,
+                project_id=other_project.id,
+                stage="ingest",
+                seq=1,
+                key="ingest.info",
+                label="Mengambil info video",
+                status="running",
+            )
+        )
+        s.commit()
+
+    projects.delete_project(engine, project.id, settings=settings)
+    with Session(engine) as s:
+        assert s.get(Project, project.id) is None
+        assert s.exec(select(JobStep).where(JobStep.project_id == project.id)).all() == []
+        assert len(s.exec(select(JobStep).where(JobStep.project_id == other_project.id)).all()) == 1
 
 
 def test_delete_project_refused_while_job_running(engine, settings, ready_project):

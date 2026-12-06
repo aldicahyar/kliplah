@@ -61,6 +61,47 @@ class ClipCountsOut(BaseModel):
     rejected: int
 
 
+class CurrentStepOut(BaseModel):
+    stage: str
+    label: str
+    activity: str | None = None
+    part: int | None = None
+    total_parts: int | None = None
+    eta_sec: float | None = None
+    last_update_at: datetime
+    tokens: int | None = None
+    tok_per_sec: float | None = None
+
+
+class JobStepOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    job_id: str
+    project_id: str
+    stage: str
+    seq: int
+    key: str
+    label: str
+    part: int | None = None
+    total_parts: int | None = None
+    status: str
+    started_at: datetime
+    finished_at: datetime | None = None
+    activity: str | None = None
+    detail: dict[str, Any] | None = None
+
+
+class StageStepsOut(BaseModel):
+    job_id: str
+    steps: list[JobStepOut]
+    eta_sec: float | None = None
+
+
+class ProjectStepsOut(BaseModel):
+    stages: dict[str, StageStepsOut]
+
+
 class ProjectOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -107,6 +148,7 @@ class ProjectSummaryOut(ProjectOut):
     active_job: JobOut | None
     last_error: ProjectErrorOut | None
     clip_counts: ClipCountsOut
+    current_step: CurrentStepOut | None = None
 
 
 class ProjectCreatedOut(BaseModel):

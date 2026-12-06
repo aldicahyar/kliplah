@@ -24,6 +24,7 @@ from app.domain.translation import load_translation, merge_lines, save_translati
 from app.pipeline.analyze import focus_block, import_external, profile_criteria_line, transcript_lines
 from app.pipeline.llm_json import parse_llm_json, render_prompt
 from app.pipeline.signals import load_signals
+from app.services.steps import DbStepRecorder
 from app.services.translation import needs_translation
 from app.worker import queue
 from app.worker.process import save_picks, transcript_dir
@@ -232,5 +233,9 @@ def finish_moments(engine: Engine, project_id: str, allow_missing: bool = False,
         p.updated_at = utcnow()
         session.add(p)
         job = queue.enqueue(session, "process", project_id)
+        DbStepRecorder(session, job.id, project_id, "moments").begin(
+            "moments.import",
+            f"Momen diimpor dari Claude ({len(picks)} momen)",
+        ).end("done")
     shutil.rmtree(ctx.moments_dir, ignore_errors=True)  # this round is used up; picks.json now holds the result
     return job

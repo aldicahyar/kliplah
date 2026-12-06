@@ -949,3 +949,254 @@ def test_analyze_reports_trimmed_and_dropped_by_duration(meta, tmp_path):
     out = analyze(tt, meta, llm, 8, 15, 35, tmp_path, report=report)
     assert len(out) == 2
     assert report.trimmed == 1 and report.dropped_duration == 0
+
+
+# --- Langkah tahap Momen (Task 3) -------------------------------------------------------------------------
+
+
+class _FakeStepHandle:
+    def __init__(self, key: str, label: str, part: int | None, total_parts: int | None) -> None:
+        self.key = key
+        self.label = label
+        self.part = part
+        self.total_parts = total_parts
+        self.activities: list[str] = []
+        self.token_calls: list[int] = []
+        self.updates: list[dict] = []
+        self.status: str | None = None
+        self.detail: dict = {}
+        self._writing_started = False
+
+    def activity(self, name: str) -> None:
+        self.activities.append(name)
+
+    def update(self, **detail) -> None:
+        self.updates.append(dict(detail))
+        self.detail.update(detail)
+
+    def tokens(self, count: int) -> None:
+        self.token_calls.append(count)
+        self.detail["tokens"] = count
+        if not self._writing_started:
+            self._writing_started = True
+            self.activities.append("writing")
+
+    def end(self, status: str = "done", **detail) -> None:
+        self.status = status
+        self.detail.update(detail)
+
+
+class _FakeStepRecorder:
+    def __init__(self) -> None:
+        self.steps: list[_FakeStepHandle] = []
+
+    def begin(
+        self,
+        key: str,
+        label: str,
+        *,
+        part: int | None = None,
+        total_parts: int | None = None,
+    ) -> _FakeStepHandle:
+        handle = _FakeStepHandle(key, label, part, total_parts)
+        self.steps.append(handle)
+        return handle
+
+
+class _StreamingScriptedLLM:
+    model = "fake-stream"
+
+    def __init__(self, script, tokens_per_reply=(1, 2), initial_listener=None):
+        self.script = list(script)
+        self.tokens_per_reply = tuple(tokens_per_reply)
+        self.stream_listener = initial_listener
+        self.prompts = []
+
+    def complete_json(self, prompt, schema):
+        self.prompts.append(prompt)
+        item = self.script.pop(0) if self.script else '{"candidates": []}'
+        if isinstance(item, BaseException):
+            raise item
+        if self.stream_listener is not None:
+            for count in self.tokens_per_reply:
+                self.stream_listener(count)
+        return item
+
+
+def test_window_steps_follow_reading_writing_checking():
+    from tests.helpers import sents
+    from app.core.models import Transcript
+
+    long_hook = "H" * 100
+    tr = Transcript(
+        language="id",
+        duration=30.0,
+        words=[],
+        sentences=sents(["satu.", "dua.", "tiga.", "empat.", "lima."], each=6.0),
+    )
+    w = [Window(index=0, start_sentence=0, end_sentence=4)]
+    reply = json.dumps({
+        "candidates": [{
+            "start_sentence": 0,
+            "end_sentence": 4,
+            "score": 75,
+            "category": "hot_take",
+            "reason": "alasan",
+            "hook": long_hook,
+        }]
+    })
+    sentinel = lambda _n: None  # noqa: E731
+    llm = _StreamingScriptedLLM([reply], tokens_per_reply=(1, 2), initial_listener=sentinel)
+    steps = _FakeStepRecorder()
+
+    out = find_candidates(tr, w, llm, 15, 45, steps=steps)
+
+    assert len(out) == 1
+    assert llm.stream_listener is sentinel  # restored in finally
+    assert len(steps.steps) == 1
+    step = steps.steps[0]
+    assert step.key == "moments.window"
+    assert step.label == "Bagian 1 dari 1 · menit 00:00–00:30"
+    assert (step.part, step.total_parts) == (1, 1)
+    assert step.activities == ["reading", "writing", "checking"]
+    assert step.token_calls == [1, 2]
+    assert step.status == "done"
+    assert step.detail["candidates"] == [{
+        "start": 0.0,
+        "end": 30.0,
+        "hook": "H" * 80,
+        "score": 75,
+    }]
+
+    # Non-streaming client without stream_listener attribute skips writing activity cleanly
+    plain_llm = FakeLLM([reply])
+    plain_steps = _FakeStepRecorder()
+    find_candidates(tr, w, plain_llm, 15, 45, steps=plain_steps)
+    assert not hasattr(plain_llm, "stream_listener")
+    assert plain_steps.steps[0].activities == ["reading", "checking"]
+    assert plain_steps.steps[0].status == "done"
+
+
+def test_cached_window_step(t, tmp_path):
+    from app.core.fs import atomic_write_json
+    from app.pipeline.analyze import window_checkpoint_path
+
+    w = Window(index=0, start_sentence=0, end_sentence=19)
+    seed_llm = FakeLLM([found(0, 6, 72)])
+    ck = window_checkpoint_path(tmp_path, seed_llm, 30, 90, w.index, "")
+    assert ck is not None
+    find_candidates(t, [w], seed_llm, 30, 90, checkpoint_dir=tmp_path)
+    assert ck.exists()
+
+    down_llm = RaisingLLM()
+    down_llm.model = "fake"
+    steps = _FakeStepRecorder()
+    cached_out = find_candidates(t, [w], down_llm, 30, 90, checkpoint_dir=tmp_path, steps=steps)
+
+    assert len(cached_out) == 1
+    assert len(steps.steps) == 1
+    step = steps.steps[0]
+    assert step.key == "moments.window"
+    assert step.status == "cached"
+    assert step.activities == []
+    assert step.detail["candidates"] == [{
+        "start": float(t.sentences[0].start),
+        "end": float(t.sentences[6].end),
+        "hook": "hook",
+        "score": 72,
+    }]
+
+
+def test_failed_window_split_into_halves_records_retried_and_half_steps(t, tmp_path):
+    from app.worker.cancel import JobCancelled
+
+    w = [Window(index=0, start_sentence=0, end_sentence=39)]
+    llm = _StreamingScriptedLLM([LLMTimeout("terlalu lama"), found(0, 5, 70), found(0, 5, 65)], tokens_per_reply=(1,))
+    steps = _FakeStepRecorder()
+
+    out = find_candidates(t, w, llm, 30, 90, checkpoint_dir=tmp_path, steps=steps)
+
+    assert sorted(c.start_sentence for c in out) == [0, 20]
+    assert [s.key for s in steps.steps] == ["moments.window", "moments.window_half", "moments.window_half"]
+
+    main, h1, h2 = steps.steps
+    assert main.status == "retried"
+    assert main.detail["error"] == "terlalu lama"
+    assert (h1.label, h1.part, h1.total_parts, h1.status) == ("Bagian 1 · belahan 1 dari 2", 1, 2, "done")
+    assert h1.activities == ["reading", "writing", "checking"]
+    assert len(h1.detail["candidates"]) == 1
+    assert (h2.label, h2.part, h2.total_parts, h2.status) == ("Bagian 1 · belahan 2 dari 2", 2, 2, "done")
+    assert h2.activities == ["reading", "writing", "checking"]
+    assert len(h2.detail["candidates"]) == 1
+
+    # Half failure marks the half failed; OOM marks window failed and remaining windows skipped
+    oom_steps = _FakeStepRecorder()
+    oom_llm = _StreamingScriptedLLM([found(0, 6, 70), LLMOutOfMemory("kehabisan memori")])
+    find_candidates(t, _three_windows(), oom_llm, 30, 90, steps=oom_steps)
+    assert [(s.key, s.status) for s in oom_steps.steps] == [
+        ("moments.window", "done"),
+        ("moments.window", "failed"),
+        ("moments.window", "skipped"),
+    ]
+    assert oom_steps.steps[1].detail["error"] == "kehabisan memori"
+    assert oom_steps.steps[2].detail["error"] == "Dihentikan setelah kegagalan berturut-turut"
+
+    # Half 2 failing marks half 2 as failed
+    half_fail_steps = _FakeStepRecorder()
+    half_fail_llm = _StreamingScriptedLLM([LLMTimeout("lambat"), found(0, 5, 70), LLMUnavailable("putus")])
+    find_candidates(t, w, half_fail_llm, 30, 90, steps=half_fail_steps)
+    assert [(s.key, s.status) for s in half_fail_steps.steps] == [
+        ("moments.window", "retried"),
+        ("moments.window_half", "done"),
+        ("moments.window_half", "failed"),
+    ]
+    assert half_fail_steps.steps[2].detail["error"] == "putus"
+
+    # JobCancelled must propagate without closing the step and must restore stream_listener
+    cancel_steps = _FakeStepRecorder()
+    cancel_llm = _StreamingScriptedLLM([JobCancelled("batal")], initial_listener=None)
+    with pytest.raises(JobCancelled):
+        find_candidates(t, w, cancel_llm, 30, 90, steps=cancel_steps)
+    assert cancel_llm.stream_listener is None
+    assert cancel_steps.steps[0].status is None  # left running for run_process_job to mark cancelled
+
+
+def test_select_and_materials_steps_recorded(meta, tmp_path):
+    from app.core.fs import atomic_write_json
+
+    long_t = make_transcript(90, each=6.0)
+    long_meta = meta.model_copy(update={"duration": long_t.duration})
+    ck_dir = tmp_path / "ck"
+    ck_dir.mkdir()
+    # Pre-seed materials checkpoint for clip 1 (sentences 0..8)
+    atomic_write_json(ck_dir / "materials_fake_0_8.json", json.loads(MATERIALS))
+
+    # Window 1 -> cand(0..8, score 68 -> chosen[0], cached), Window 2 -> cand(0..8 inside window 2, score 60 -> chosen[1], done)
+    llm = FakeLLM([found(0, 8, 68), found(0, 8, 60), MATERIALS])
+    steps = _FakeStepRecorder()
+
+    out = analyze(long_t, long_meta, llm, max_clips=2, min_sec=30, max_sec=90, checkpoint_dir=ck_dir, steps=steps)
+
+    assert len(out) == 2
+    keys = [s.key for s in steps.steps]
+    assert keys == ["moments.window", "moments.window", "moments.select", "moments.materials", "moments.materials"]
+
+    select_step = steps.steps[2]
+    assert select_step.label == "Menyeleksi dan menggabungkan kandidat"
+    assert select_step.status == "done"
+    assert select_step.detail == {"chosen": 2, "trimmed": 0, "dropped": 0, "fallback": False}
+
+    mat1, mat2 = steps.steps[3], steps.steps[4]
+    assert (mat1.label, mat1.part, mat1.total_parts, mat1.status) == ("Bahan klip 1 dari 2", 1, 2, "cached")
+    assert (mat2.label, mat2.part, mat2.total_parts, mat2.status) == ("Bahan klip 2 dari 2", 2, 2, "done")
+    assert "fallback" not in mat2.detail
+
+    # Fallback mode sets fallback=True on moments.select and moments.materials
+    fb_steps = _FakeStepRecorder()
+    fb_out = analyze(long_t, long_meta, RaisingLLM(), max_clips=2, min_sec=30, max_sec=90,
+                     checkpoint_dir=tmp_path / "fb", steps=fb_steps)
+    assert len(fb_out) == 2
+    fb_select = [s for s in fb_steps.steps if s.key == "moments.select"][0]
+    assert fb_select.detail["fallback"] is True
+    fb_mats = [s for s in fb_steps.steps if s.key == "moments.materials"]
+    assert len(fb_mats) == 2 and all(s.status == "done" and s.detail.get("fallback") is True for s in fb_mats)

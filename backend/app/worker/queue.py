@@ -10,6 +10,7 @@ from sqlmodel import Session, select
 
 from app.core.errors import AppError
 from app.db.tables import Job, Project
+from app.services.steps import close_open
 
 MAX_ATTEMPTS = 4  # 1 run + 3 retries (spec 8: delays 1, 2, 4 s)
 ACTIVE_STATUSES = ("queued", "running")
@@ -110,14 +111,22 @@ def recover_stale(session: Session) -> int:
     interrupted claim for re-queued jobs is given back (floor 0).
     """
     current = now()
+    running_rows = session.exec(
+        select(Job.id, Job.project_id, Job.type, Job.cancel_requested_at).where(Job.status == "running")
+    ).all()
+    cancelled_job_ids = [jid for jid, _, _, cancel_at in running_rows if cancel_at is not None]
     cancelled_project_ids = [
         pid
-        for pid in session.exec(
-            select(Job.project_id).where(Job.status == "running", Job.cancel_requested_at.is_not(None),
-                                         Job.type != "restore")
-        ).all()
-        if pid is not None
+        for _, pid, jtype, cancel_at in running_rows
+        if cancel_at is not None and jtype != "restore" and pid is not None
     ]
+    interrupted_job_ids = [jid for jid, _, _, cancel_at in running_rows if cancel_at is None]
+
+    for jid in cancelled_job_ids:
+        close_open(session, jid, "cancelled", finished_at=current, commit=False)
+    for jid in interrupted_job_ids:
+        close_open(session, jid, "interrupted", finished_at=current, commit=False)
+
     session.exec(
         update(Job)
         .where(Job.status == "running", Job.cancel_requested_at.is_not(None))
@@ -197,6 +206,7 @@ def fail_job(session: Session, job_id: str, err: AppError) -> None:
     """Retryable errors are retried up to 3 times (1, 2, 4 s); the 4th failed attempt is `failed`."""
     job = _get(session, job_id)
     current = now()
+    close_open(session, job_id, "failed", finished_at=current, commit=False)
     if err.retryable and job.attempts < MAX_ATTEMPTS:
         delay = 2 ** max(job.attempts - 1, 0)
         job.status = "queued"
@@ -230,11 +240,13 @@ def is_cancel_requested(session: Session, job_id: str) -> bool:
 
 
 def mark_cancelled(session: Session, job_id: str) -> None:
-    """Finalize a cancelled job and clear volatile progress detail."""
+    """Finalize a cancelled job, close open steps, and clear volatile progress detail."""
     job = _get(session, job_id)
+    current = now()
     job.status = "cancelled"
-    job.finished_at = now()
+    job.finished_at = current
     job.progress_detail = None
+    close_open(session, job_id, "cancelled", finished_at=current, commit=False)
     session.add(job)
     session.commit()
 

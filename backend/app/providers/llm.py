@@ -60,6 +60,7 @@ class OllamaClient:
         self._transport = transport
         self._should_abort = should_abort
         self._http = httpx.Client(base_url=url, timeout=timeout, transport=transport)
+        self.stream_listener: Callable[[int], None] | None = None
 
     @property
     def model_label(self) -> str:
@@ -117,6 +118,7 @@ class OllamaClient:
         stop_watch = threading.Event()
         resp_ref: list[httpx.Response | None] = [None]
         parts: list[str] = []
+        token_count = 0
 
         def _close_active() -> None:
             r_cur = resp_ref[0]
@@ -178,6 +180,13 @@ class OllamaClient:
                         part = chunk.get("response", "")
                         if isinstance(part, str):
                             parts.append(part)
+                            if part:
+                                token_count += 1
+                                if self.stream_listener is not None:
+                                    try:
+                                        self.stream_listener(token_count)
+                                    except Exception as exc:
+                                        logger.debug("stream_listener gagal: %s", exc)
                         if chunk.get("done"):
                             break
         except JobCancelled:

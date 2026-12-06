@@ -956,3 +956,144 @@ def test_moments_stage_saves_ai_report_on_project(engine, settings):
     assert p.ai_report["status"] == "partial"
     assert p.ai_report["windows_total"] == 3 and p.ai_report["windows_ok"] == 2
     assert p.ai_report["failed_windows"] == [1] and p.ai_report["reason"] == "timeout"
+
+
+def test_stage_moments_writes_job_steps(engine, settings, monkeypatch):
+    import httpx
+    from sqlmodel import select
+    from app.db.tables import JobStep
+    from app.providers.llm import OllamaClient as RealOllamaClient
+
+    pid, jid = _setup(engine, moment_source="ollama", last_completed_stage="signals", whisper_model="small")
+    d = settings.data_dir / "projects" / pid
+    (d / "transcripts" / "small").mkdir(parents=True)
+    rec = Recorder(settings)
+    t = make_transcript(20, each=6.0)
+    (d / "transcripts" / "small" / "transcript.json").write_text(t.model_dump_json(), encoding="utf-8")
+    (d / "meta.json").write_text(
+        VideoMeta(source_type="youtube", project_id=pid, title="Judul", duration=t.duration).model_dump_json(),
+        encoding="utf-8",
+    )
+    (d / "signals.json").write_text(Signals().model_dump_json(), encoding="utf-8")
+
+    window_reply = json.dumps({
+        "candidates": [{
+            "start_sentence": 0, "end_sentence": 6, "score": 78,
+            "category": "hot_take", "reason": "alasan", "hook": "hook singkat",
+        }]
+    })
+    materials_reply = json.dumps({
+        "hooks": ["hook singkat"],
+        **{p_name: {"title": "Judul", "caption": "Cap", "hashtags": ["#a"]} for p_name in ("tiktok", "reels", "shorts")},
+    })
+    replies = [window_reply, materials_reply]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        reply_text = replies.pop(0)
+        mid = len(reply_text) // 2
+        body = "\n".join([
+            json.dumps({"response": reply_text[:mid], "done": False}),
+            json.dumps({"response": reply_text[mid:], "done": True}),
+        ])
+        return httpx.Response(200, content=body.encode("utf-8"))
+
+    monkeypatch.setattr(
+        process,
+        "OllamaClient",
+        lambda url, model, *, should_abort=None: RealOllamaClient(
+            url, model, transport=httpx.MockTransport(handler), should_abort=should_abort,
+        ),
+    )
+
+    deps = rec.deps()
+    deps.analyze = process.default_analyze
+    assert run_process_job(engine, jid, deps) == "done"
+
+    with Session(engine) as s:
+        steps = list(s.exec(select(JobStep).where(JobStep.job_id == jid).order_by(JobStep.seq)).all())
+
+    assert len(steps) == 3
+    assert all(st.stage == "moments" and st.project_id == pid for st in steps)
+    assert [st.key for st in steps] == ["moments.window", "moments.select", "moments.materials"]
+    assert steps[0].status == "done"
+    assert steps[0].detail["tokens"] == 2
+    assert len(steps[0].detail["candidates"]) == 1
+    assert steps[1].label == "Menyeleksi dan menggabungkan kandidat"
+    assert steps[1].detail["chosen"] == 1
+    assert steps[2].label == "Bahan klip 1 dari 1"
+    assert steps[2].status == "done"
+
+
+def test_stage_moments_cancel_mid_stream_marks_open_step_cancelled(engine, settings, monkeypatch):
+    import httpx
+    import time
+    from sqlmodel import select
+    from app.db.tables import JobStep
+    from app.providers.llm import OllamaClient as RealOllamaClient
+
+    pid, jid = _setup(engine, moment_source="ollama", last_completed_stage="signals", whisper_model="small")
+    d = settings.data_dir / "projects" / pid
+    (d / "transcripts" / "small").mkdir(parents=True)
+    t = make_transcript(20, each=6.0)
+    (d / "transcripts" / "small" / "transcript.json").write_text(t.model_dump_json(), encoding="utf-8")
+    (d / "meta.json").write_text(
+        VideoMeta(source_type="youtube", project_id=pid, title="Judul", duration=t.duration).model_dump_json(),
+        encoding="utf-8",
+    )
+    (d / "signals.json").write_text(Signals().model_dump_json(), encoding="utf-8")
+
+    class CancelStream(httpx.SyncByteStream):
+        def __iter__(self):
+            yield json.dumps({"response": '{"candidates":', "done": False}).encode("utf-8") + b"\n"
+            with Session(engine) as s:
+                queue.request_cancel(s, jid)
+            time.sleep(0.55)
+            yield json.dumps({"response": " []}", "done": True}).encode("utf-8") + b"\n"
+
+    monkeypatch.setattr(
+        process,
+        "OllamaClient",
+        lambda url, model, *, should_abort=None: RealOllamaClient(
+            url, model, transport=httpx.MockTransport(lambda _r: httpx.Response(200, stream=CancelStream())),
+            should_abort=should_abort,
+        ),
+    )
+
+    assert run_process_job(engine, jid, ProcessDeps(settings=settings)) == "done"
+
+    with Session(engine) as s:
+        steps = list(s.exec(select(JobStep).where(JobStep.job_id == jid).order_by(JobStep.seq)).all())
+    assert len(steps) == 1
+    assert steps[0].key == "moments.window"
+    assert steps[0].status == "cancelled"
+    assert steps[0].activity is None
+    assert steps[0].finished_at is not None
+
+
+def test_stage_moments_passes_steps_to_custom_analyze_when_accepted(engine, settings):
+    from sqlmodel import select
+    from app.db.tables import JobStep
+
+    pid, jid = _setup(engine, moment_source="ollama", last_completed_stage="signals", whisper_model="small")
+    d = settings.data_dir / "projects" / pid
+    (d / "transcripts" / "small").mkdir(parents=True)
+    rec = Recorder(settings)
+    (d / "transcripts" / "small" / "transcript.json").write_text(rec.transcript.model_dump_json(), encoding="utf-8")
+    (d / "meta.json").write_text(
+        VideoMeta(source_type="youtube", project_id=pid, title="Judul", duration=120.0).model_dump_json(),
+        encoding="utf-8",
+    )
+    (d / "signals.json").write_text(Signals().model_dump_json(), encoding="utf-8")
+
+    def custom_analyze(t, meta, max_clips, min_sec, max_sec, ck, cfg, *, steps=None):
+        assert steps is not None
+        steps.begin("moments.select", "Menyeleksi dan menggabungkan kandidat").end("done", chosen=1)
+        return rec.picks
+
+    deps = rec.deps()
+    deps.analyze = custom_analyze
+    assert run_process_job(engine, jid, deps) == "done"
+
+    with Session(engine) as s:
+        steps = list(s.exec(select(JobStep).where(JobStep.job_id == jid)).all())
+    assert len(steps) == 1 and steps[0].key == "moments.select" and steps[0].status == "done"

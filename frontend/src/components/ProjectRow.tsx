@@ -31,8 +31,10 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { RestoreButton } from "./RestoreButton";
 import { useCancelRestore } from "../api/storage";
 import { EditorialProgressBar } from "./EditorialProgressBar";
+import { StageStepsPanel } from "./StageStepsPanel";
 import { StatusNotice } from "./StatusNotice";
 import { describeAiReport, momentsProgressText } from "../lib/aiReport";
+import { formatEta, formatStepDuration, stallThresholdSec } from "../lib/steps";
 
 export interface ProjectRowProps {
   project: ProjectSummary;
@@ -200,6 +202,8 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
   const [reanalyzeError, setReanalyzeError] = useState<string | null>(null);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
+  const [openStage, setOpenStage] = useState<string | null>(null);
+  const stepsPanelId = `${boundsId}-steps`;
 
   const retryMutation = useRetryProject();
   const cancelMutation = useCancelProject();
@@ -298,17 +302,37 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
     isActivelyProcessing && activeStage
       ? buildProgressDetailText(activeStage, detail, progressPct)
       : null;
+  const rawCurrentStep = project.current_step ?? null;
+  const currentStep =
+    rawCurrentStep && rawCurrentStep.stage === activeStage ? rawCurrentStep : null;
+  const lastProgressIso =
+    currentStep?.last_update_at ?? project.active_job?.last_progress_at;
   const stallText =
     isActivelyProcessing &&
     project.active_job &&
     activeStage !== null &&
     PROGRESS_REPORTING_STAGES.has(activeStage)
       ? formatStallNotice(
-          project.active_job.last_progress_at,
+          lastProgressIso,
           project.active_job.stage_started_at ?? project.active_job.started_at,
           nowMs,
+          stallThresholdSec(currentStep?.activity ?? null),
         )
       : null;
+
+  let summaryLineText: string | null = null;
+  if (isActivelyProcessing && activeStage !== null) {
+    const activeStageLabel = STAGE_LABELS[activeStage] ?? activeStage;
+    const headPart =
+      progressPct !== null ? `${activeStageLabel} ${progressPct}%` : activeStageLabel;
+    const etaPart = `sisa tahap ini ${formatEta(currentStep?.eta_sec ?? null)}`;
+    const updateElapsed = formatElapsedSince(lastProgressIso, nowMs);
+    const summaryParts = [headPart, etaPart];
+    if (updateElapsed !== null) {
+      summaryParts.push(`update ${formatStepDuration(updateElapsed)} lalu`);
+    }
+    summaryLineText = summaryParts.join(" · ");
+  }
 
   const hasTimingsObj =
     project.stage_timings !== null && project.stage_timings !== undefined;
@@ -705,6 +729,17 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
             const isActive = stage === activeStage;
             const isDone = index <= lastCompletedIndex;
             const isHeaviest = stage === heaviestStage;
+            const isInterruptedStage =
+              (project.status === "failed" || project.status === "cancelled") &&
+              index === lastCompletedIndex + 1;
+            const stageSaved = project.stage_timings?.[stage];
+            const isUnstarted =
+              !isActive &&
+              !isDone &&
+              !isInterruptedStage &&
+              !(hasTimingsObj && typeof stageSaved === "number");
+            const isOpen = openStage === stage;
+
             const label =
               stage === "moments" &&
               project.moment_source === "claude_manual" &&
@@ -720,8 +755,10 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
             } else if (isDone) {
               className = "stage-item is-done";
             }
+            if (isOpen) {
+              className += " is-open";
+            }
 
-            const stageSaved = project.stage_timings?.[stage];
             let stageDurText = "";
             if (isActive) {
               if (progressPct !== null) {
@@ -736,11 +773,19 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
             }
 
             return (
-              <div key={stage} className={className}>
+              <button
+                key={stage}
+                type="button"
+                className={className}
+                disabled={isUnstarted}
+                aria-expanded={isOpen}
+                aria-controls={stepsPanelId}
+                onClick={() => setOpenStage((prev) => (prev === stage ? null : stage))}
+              >
                 <span className="stage-name">{label}</span>
                 {isHeaviest ? <span className="sr-only"> (tahap terlama)</span> : null}
                 <span className="stage-dur tabular">{stageDurText}</span>
-              </div>
+              </button>
             );
           })}
 
@@ -748,6 +793,20 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
             <span className="stage-name">Total</span>
             <span className="stage-dur tabular">{totalDurText}</span>
           </div>
+        </div>
+
+        {summaryLineText ? (
+          <p className="stage-summary-line">{summaryLineText}</p>
+        ) : null}
+
+        <div id={stepsPanelId} className="stage-steps-wrap" hidden={openStage === null}>
+          {openStage !== null ? (
+            <StageStepsPanel
+              projectId={project.id}
+              stage={openStage}
+              live={isActivelyProcessing && openStage === activeStage}
+            />
+          ) : null}
         </div>
 
         {aiNotice ? (

@@ -115,6 +115,23 @@ export interface paths {
         patch: operations["update_project_api_projects__project_id__patch"];
         trace?: never;
     };
+    "/api/projects/{project_id}/steps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Project Steps */
+        get: operations["project_steps_api_projects__project_id__steps_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/clip-bounds": {
         parameters: {
             query?: never;
@@ -1648,6 +1665,30 @@ export interface components {
             /** Style Template Id */
             style_template_id?: string | null;
         };
+        /** CurrentStepOut */
+        CurrentStepOut: {
+            /** Stage */
+            stage: string;
+            /** Label */
+            label: string;
+            /** Activity */
+            activity?: string | null;
+            /** Part */
+            part?: number | null;
+            /** Total Parts */
+            total_parts?: number | null;
+            /** Eta Sec */
+            eta_sec?: number | null;
+            /**
+             * Last Update At
+             * Format: date-time
+             */
+            last_update_at: string;
+            /** Tokens */
+            tokens?: number | null;
+            /** Tok Per Sec */
+            tok_per_sec?: number | null;
+        };
         /** EmojiItemOut */
         EmojiItemOut: {
             /** Emoji */
@@ -1785,6 +1826,42 @@ export interface components {
             cancel_requested_at?: string | null;
             /** Finished At */
             finished_at: string | null;
+        };
+        /** JobStepOut */
+        JobStepOut: {
+            /** Id */
+            id: string;
+            /** Job Id */
+            job_id: string;
+            /** Project Id */
+            project_id: string;
+            /** Stage */
+            stage: string;
+            /** Seq */
+            seq: number;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Part */
+            part?: number | null;
+            /** Total Parts */
+            total_parts?: number | null;
+            /** Status */
+            status: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Activity */
+            activity?: string | null;
+            /** Detail */
+            detail?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** LanguageItemOut */
         LanguageItemOut: {
@@ -2203,6 +2280,13 @@ export interface components {
             /** End */
             end: number;
         };
+        /** ProjectStepsOut */
+        ProjectStepsOut: {
+            /** Stages */
+            stages: {
+                [key: string]: components["schemas"]["StageStepsOut"];
+            };
+        };
         /** ProjectSummaryOut */
         ProjectSummaryOut: {
             /** Id */
@@ -2306,6 +2390,7 @@ export interface components {
             active_job: components["schemas"]["JobOut"] | null;
             last_error: components["schemas"]["ProjectErrorOut"] | null;
             clip_counts: components["schemas"]["ClipCountsOut"];
+            current_step?: components["schemas"]["CurrentStepOut"] | null;
         };
         /** ReanalyzeMomentsIn */
         ReanalyzeMomentsIn: {
@@ -2410,6 +2495,15 @@ export interface components {
             frame_mode: string;
         } & {
             [key: string]: unknown;
+        };
+        /** StageStepsOut */
+        StageStepsOut: {
+            /** Job Id */
+            job_id: string;
+            /** Steps */
+            steps: components["schemas"]["JobStepOut"][];
+            /** Eta Sec */
+            eta_sec?: number | null;
         };
         /** StorageClipScoreOut */
         StorageClipScoreOut: {
@@ -3224,6 +3318,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    project_steps_api_projects__project_id__steps_get: {
+        parameters: {
+            query?: {
+                stage?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectStepsOut"];
                 };
             };
             /** @description Bad Request */

@@ -1849,4 +1849,317 @@ describe("ProjectsPage (/)", () => {
       ).toBe(true),
     );
   });
+
+  it("turns stage trail into buttons with single open panel, aria-expanded/aria-controls, and disabled unstarted stages (V4a)", async () => {
+    const user = userEvent.setup();
+    const momentsRunningProj = makeProject({
+      id: "proj-v4a-trail",
+      title: "Video Panel Langkah",
+      status: "processing",
+      last_completed_stage: "signals",
+      stage_timings: {
+        ingest: 20,
+        audio: 5,
+        transcribe: 60,
+        translate: 30,
+        signals: 10,
+      },
+      active_job: {
+        ...makeProject().active_job!,
+        id: "job-v4a",
+        project_id: "proj-v4a-trail",
+        status: "running",
+        stage: "moments",
+        progress: 0.45,
+        stage_started_at: "2026-11-30T06:00:00Z",
+        last_progress_at: "2026-11-30T06:01:00Z",
+      },
+      current_step: {
+        stage: "moments",
+        label: "Bagian 9/15 · menit 21:00–24:10",
+        activity: "writing",
+        part: 9,
+        total_parts: 15,
+        eta_sec: 3480,
+        last_update_at: "2026-11-30T06:01:00Z",
+        tokens: 312,
+        tok_per_sec: 2.1,
+      },
+    });
+
+    const fetchedStages: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([momentsRunningProj]);
+      if (url.includes("/api/projects/proj-v4a-trail/steps?stage=moments")) {
+        fetchedStages.push("moments");
+        return jsonResponse({
+          stages: {
+            moments: {
+              job_id: "job-v4a",
+              eta_sec: 3480,
+              steps: [
+                {
+                  id: "s-run",
+                  job_id: "job-v4a",
+                  project_id: "proj-v4a-trail",
+                  stage: "moments",
+                  seq: 1,
+                  key: "moments.window",
+                  label: "Bagian 9/15 · menit 21:00–24:10",
+                  part: 9,
+                  total_parts: 15,
+                  status: "running",
+                  started_at: "2026-11-30T06:00:00Z",
+                  finished_at: null,
+                  activity: "writing",
+                  detail: { tokens: 312, tok_per_sec: 2.1 },
+                },
+              ],
+            },
+          },
+        });
+      }
+      if (url.includes("/api/projects/proj-v4a-trail/steps?stage=ingest")) {
+        fetchedStages.push("ingest");
+        return jsonResponse({ stages: {} });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+    const card = (await screen.findByText("Video Panel Langkah")).closest("article") as HTMLElement;
+    const trail = within(card).getByLabelText("Tahapan proses");
+    const momentsBtn = within(trail).getByRole("button", { name: /Momen/i });
+    const ingestBtn = within(trail).getByRole("button", { name: /Ingest/i });
+    const prepareBtn = within(trail).getByRole("button", { name: /Siapkan/i });
+
+    // Default closed, unstarted stage disabled
+    expect(momentsBtn).toHaveAttribute("aria-expanded", "false");
+    expect(ingestBtn).toHaveAttribute("aria-expanded", "false");
+    expect(prepareBtn).toBeDisabled();
+    const panelId = momentsBtn.getAttribute("aria-controls");
+    expect(panelId).toBeTruthy();
+    const panelEl = document.getElementById(panelId!);
+    expect(panelEl).not.toBeNull();
+    expect(panelEl).toHaveAttribute("hidden");
+    expect(fetchedStages).toEqual([]);
+
+    // Clicking unstarted stage does nothing
+    await user.click(prepareBtn);
+    expect(fetchedStages).toEqual([]);
+
+    // Clicking Momen opens Momen panel
+    await user.click(momentsBtn);
+    expect(momentsBtn).toHaveAttribute("aria-expanded", "true");
+    expect(panelEl).not.toHaveAttribute("hidden");
+    expect(await within(panelEl!).findByText("Bagian 9/15 · menit 21:00–24:10")).toBeInTheDocument();
+
+    // Clicking Ingest switches panel (single open panel per card)
+    await user.click(ingestBtn);
+    expect(momentsBtn).toHaveAttribute("aria-expanded", "false");
+    expect(ingestBtn).toHaveAttribute("aria-expanded", "true");
+    expect(
+      await within(panelEl!).findByText("Belum ada catatan langkah untuk tahap ini."),
+    ).toBeInTheDocument();
+
+    // Clicking Ingest again closes the panel
+    await user.click(ingestBtn);
+    expect(ingestBtn).toHaveAttribute("aria-expanded", "false");
+    expect(panelEl).toHaveAttribute("hidden");
+  });
+
+  it("renders compact summary line while processing and respects reading 300s vs 60s stall thresholds (V4a)", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-12-05T10:05:20Z"));
+
+    const summaryProj = makeProject({
+      id: "proj-v4a-summary",
+      title: "Project Ringkas Aktif",
+      status: "processing",
+      last_completed_stage: "signals",
+      active_job: {
+        ...makeProject().active_job!,
+        id: "job-sum",
+        project_id: "proj-v4a-summary",
+        status: "running",
+        stage: "moments",
+        progress: 0.45,
+        stage_started_at: "2026-12-05T10:00:00Z",
+        last_progress_at: "2026-12-05T10:05:17Z",
+      },
+      current_step: {
+        stage: "moments",
+        label: "Bagian 9/15 · menit 21:00–24:10",
+        activity: "writing",
+        part: 9,
+        total_parts: 15,
+        eta_sec: 3480,
+        last_update_at: "2026-12-05T10:05:17Z",
+        tokens: 312,
+        tok_per_sec: 2.1,
+      },
+    });
+
+    const readingOkProj = makeProject({
+      id: "proj-read-120",
+      title: "Project Membaca 120s",
+      status: "processing",
+      last_completed_stage: "signals",
+      active_job: {
+        ...makeProject().active_job!,
+        id: "job-r120",
+        project_id: "proj-read-120",
+        status: "running",
+        stage: "moments",
+        progress: 0.2,
+        stage_started_at: "2026-12-05T10:03:20Z",
+        last_progress_at: "2026-12-05T10:03:20Z",
+      },
+      current_step: {
+        stage: "moments",
+        label: "Bagian 2/15 · menit 03:00–06:00",
+        activity: "reading",
+        part: 2,
+        total_parts: 15,
+        eta_sec: null,
+        last_update_at: "2026-12-05T10:03:20Z",
+        tokens: null,
+        tok_per_sec: null,
+      },
+    });
+
+    const readingStalledProj = makeProject({
+      id: "proj-read-320",
+      title: "Project Membaca 320s",
+      status: "processing",
+      last_completed_stage: "signals",
+      active_job: {
+        ...makeProject().active_job!,
+        id: "job-r320",
+        project_id: "proj-read-320",
+        status: "running",
+        stage: "moments",
+        progress: 0.2,
+        stage_started_at: "2026-12-05T10:00:00Z",
+        last_progress_at: "2026-12-05T10:00:00Z",
+      },
+      current_step: {
+        stage: "moments",
+        label: "Bagian 2/15 · menit 03:00–06:00",
+        activity: "reading",
+        part: 2,
+        total_parts: 15,
+        eta_sec: null,
+        last_update_at: "2026-12-05T10:00:00Z",
+        tokens: null,
+        tok_per_sec: null,
+      },
+    });
+
+    const readyProj = makeProject({
+      id: "proj-v4a-ready",
+      title: "Project Sudah Selesai",
+      status: "ready",
+      last_completed_stage: "prepare",
+      active_job: null,
+      current_step: null,
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) {
+        return jsonResponse([summaryProj, readingOkProj, readingStalledProj, readyProj]);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+
+    const sumCard = (await screen.findByText("Project Ringkas Aktif")).closest("article") as HTMLElement;
+    expect(
+      within(sumCard).getByText("Momen 45% · sisa tahap ini ±58 mnt · update 3 dtk lalu"),
+    ).toBeInTheDocument();
+
+    const readOkCard = screen.getByText("Project Membaca 120s").closest("article") as HTMLElement;
+    expect(within(readOkCard).queryByText(/Tidak ada kemajuan sejak/i)).not.toBeInTheDocument();
+
+    const readStallCard = screen.getByText("Project Membaca 320s").closest("article") as HTMLElement;
+    expect(
+      within(readStallCard).getByText("Tidak ada kemajuan sejak 5m20s lalu"),
+    ).toBeInTheDocument();
+
+    const readyCard = screen.getByText("Project Sudah Selesai").closest("article") as HTMLElement;
+    expect(within(readyCard).queryByText(/sisa tahap ini/i)).not.toBeInTheDocument();
+  });
+
+  it("shows unmeasured compact summary fallback and allows inspecting interrupted stage on failed projects (V4a)", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-12-05T10:05:20Z"));
+
+    const audioRunningProj = makeProject({
+      id: "proj-audio-sum",
+      title: "Project Audio Ringkas",
+      status: "processing",
+      last_completed_stage: "ingest",
+      active_job: {
+        ...makeProject().active_job!,
+        id: "job-aud-sum",
+        project_id: "proj-audio-sum",
+        status: "running",
+        stage: "audio",
+        progress: 0,
+        stage_started_at: "2026-12-05T10:05:10Z",
+        last_progress_at: "2026-12-05T10:05:17Z",
+        progress_detail: null,
+      },
+      current_step: null,
+    });
+
+    const failedMomentsProj = makeProject({
+      id: "proj-fail-inspect",
+      title: "Project Gagal Di Momen",
+      status: "failed",
+      last_completed_stage: "signals",
+      active_job: null,
+      last_error: { code: "OLLAMA_DOWN", message: "Ollama mati." },
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([audioRunningProj, failedMomentsProj]);
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+
+    const audCard = (await screen.findByText("Project Audio Ringkas")).closest("article") as HTMLElement;
+    expect(
+      within(audCard).getByText("Audio · sisa tahap ini menghitung… · update 3 dtk lalu"),
+    ).toBeInTheDocument();
+
+    const failCard = screen.getByText("Project Gagal Di Momen").closest("article") as HTMLElement;
+    const failTrail = within(failCard).getByLabelText("Tahapan proses");
+    expect(within(failTrail).getByRole("button", { name: /Sinyal/i })).toBeEnabled();
+    expect(within(failTrail).getByRole("button", { name: /Momen/i })).toBeEnabled();
+    expect(within(failTrail).getByRole("button", { name: /Siapkan/i })).toBeDisabled();
+  });
+
+  it("preserves 2px bottom border on .stage-item after border: 0 reset so hover and is-open underlines render", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/styles/global.css"), "utf-8");
+    const stageItemMatch = /(?:^|\n)\.stage-item\s*\{([^}]*)\}/.exec(css);
+    expect(stageItemMatch).not.toBeNull();
+    const body = stageItemMatch![1];
+    const borderResetIdx = body.indexOf("border: 0;");
+    const borderBottomIdx = body.indexOf("border-bottom: 2px solid transparent;");
+    expect(borderBottomIdx).toBeGreaterThan(-1);
+    if (borderResetIdx !== -1) {
+      expect(borderBottomIdx).toBeGreaterThan(borderResetIdx);
+    }
+    expect(body).toContain("padding: 2px 4px 3px;");
+    expect(css).toMatch(/\.stage-item\.is-heaviest\s*\{[^}]*padding-bottom:\s*2px;[^}]*border-bottom:\s*3px solid var\(--accent\);/s);
+  });
 });

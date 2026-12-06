@@ -13,7 +13,7 @@ from app.core.config import Settings
 from app.core.errors import AppError
 
 DB_FILENAME = "kliplah.db"
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 # Statements that bring a database from version ``v - 1`` to ``v``. Fresh databases are created
 # directly at SCHEMA_VERSION by ``create_all`` and never run these.
@@ -36,6 +36,31 @@ MIGRATIONS: dict[int, list[str]] = {
     ],
     10: [
         "ALTER TABLE project ADD COLUMN download_max_height INTEGER",  # V3 R-15
+    ],
+    11: [
+        """
+        CREATE TABLE IF NOT EXISTS job_step (
+            id VARCHAR NOT NULL,
+            job_id VARCHAR NOT NULL,
+            project_id VARCHAR NOT NULL,
+            stage VARCHAR NOT NULL,
+            seq INTEGER NOT NULL,
+            key VARCHAR NOT NULL,
+            label VARCHAR NOT NULL,
+            part INTEGER,
+            total_parts INTEGER,
+            status VARCHAR NOT NULL,
+            started_at DATETIME NOT NULL,
+            finished_at DATETIME,
+            activity VARCHAR,
+            detail JSON,
+            PRIMARY KEY (id),
+            FOREIGN KEY(job_id) REFERENCES job (id),
+            FOREIGN KEY(project_id) REFERENCES project (id)
+        )
+        """.strip(),
+        "CREATE INDEX IF NOT EXISTS ix_job_step_job_id ON job_step (job_id)",
+        "CREATE INDEX IF NOT EXISTS ix_job_step_project_id ON job_step (project_id)",
     ],
 }
 

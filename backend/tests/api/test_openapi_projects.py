@@ -74,13 +74,25 @@ def test_openapi_schema_includes_w1_response_models(client):
         "ClipBoundsPatchIn",
         "ReanalyzeMomentsOut",
         "ProjectCancelOut",
+        "CurrentStepOut",
+        "JobStepOut",
+        "StageStepsOut",
+        "ProjectStepsOut",
     }
     assert expected_models <= set(schemas)
 
     summary_props = schemas["ProjectSummaryOut"]["properties"]
-    assert {"active_job", "last_error", "clip_counts", "id", "status", "style", "ranges", "signals_available"} <= set(
-        summary_props
-    )
+    assert {
+        "active_job",
+        "last_error",
+        "clip_counts",
+        "current_step",
+        "id",
+        "status",
+        "style",
+        "ranges",
+        "signals_available",
+    } <= set(summary_props)
     assert set(schemas["ClipCountsOut"]["properties"]) == {
         "proposed",
         "ready",

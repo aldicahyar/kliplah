@@ -22,6 +22,7 @@ from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.core.fs import atomic_write_json, project_dir, read_json
 from app.core.models import Candidate, Materials, Sentence, Transcript, VideoMeta, Word
+from app.core.steps import NULL_STEPS, StepRecorder
 from app.db.engine import get_engine, session_scope
 from app.db.tables import Job, Project, utcnow
 from app.domain.languages import safe_normalize_language
@@ -49,6 +50,7 @@ from app.pipeline.youtube_subs import (
 from app.providers.llm import LLMClient, LLMUnavailable, OllamaClient
 from app.providers.transcriber import FasterWhisperTranscriber
 from app.services.settings_store import get_app_settings
+from app.services.steps import DbStepRecorder
 from app.worker import queue
 from app.worker.cancel import JobCancelled
 
@@ -234,9 +236,10 @@ def default_analyze(
     content_type: str = "general", focus_prompt: str | None = None,
     source_map: SourceMap | None = None, translated: bool = False,
     on_progress: Callable[[float, dict[str, Any] | None], None] | None = None,
+    steps: StepRecorder = NULL_STEPS,
 ) -> list[Pick]:
     llm = OllamaClient(settings.ollama_url, settings.ollama_model)
-    extra = _accepted_kwargs(analyze, on_progress=on_progress)
+    extra = _accepted_kwargs(analyze, on_progress=on_progress, steps=steps)
     return analyze(
         t, meta, llm, max_clips, min_sec, max_sec, checkpoint_dir, signals=signals,
         content_type=content_type, focus_prompt=focus_prompt, source_map=source_map,
@@ -318,8 +321,9 @@ class _Run:
             if not force and self._last_cancel_check is not None and (now_ts - self._last_cancel_check) < 0.5:
                 return
             self._last_cancel_check = now_ts
-            if queue.is_cancel_requested(self.session, self.job_id):
-                raise JobCancelled("Dibatalkan pengguna")
+            with Session(self.engine) as cancel_session:
+                if queue.is_cancel_requested(cancel_session, self.job_id):
+                    raise JobCancelled("Dibatalkan pengguna")
 
     def _should_abort(self) -> bool:
         try:
@@ -622,6 +626,7 @@ class _Run:
             else self.transcript
         )
         progress_cb = self._progress_reporter("moments", throttle_sec=0.0, min_delta=0.0)
+        recorder = DbStepRecorder(self.session, self.job_id, p.id, "moments")
         report = AnalysisReport()
         if self.deps.analyze is default_analyze:
             moments_llm = _build_task_llm(
@@ -634,7 +639,7 @@ class _Run:
                 if p.moment_source == "api"
                 else moments_llm
             )
-            extra = _accepted_kwargs(analyze, on_progress=progress_cb, report=report)
+            extra = _accepted_kwargs(analyze, on_progress=progress_cb, report=report, steps=recorder)
             picks = analyze(
                 t, self.meta, moments_llm, p.max_clips, min_sec, max_sec, ck,
                 signals=sigs, content_type=p.content_type, focus_prompt=p.focus_prompt,
@@ -651,6 +656,7 @@ class _Run:
                 translated=self.needs_translation,
                 on_progress=progress_cb,
                 report=report,
+                steps=recorder,
             )
             picks = self.deps.analyze(t, self.meta, p.max_clips, min_sec, max_sec, ck, self.settings, **extra)
         save_picks(self.dir / "picks.json", picks)

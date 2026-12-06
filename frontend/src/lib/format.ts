@@ -267,15 +267,16 @@ export function formatElapsedSince(
   return Math.max(0, Math.floor((nowMs - ms) / 1000));
 }
 
-/** Format an Indonesian stall warning when elapsed time since progress exceeds 60 seconds. */
+/** Format an Indonesian stall warning when elapsed time since progress exceeds `thresholdSec` (default 60s). */
 export function formatStallNotice(
   lastProgressAt: string | null | undefined,
   fallbackAt: string | null | undefined,
   nowMs: number,
+  thresholdSec = 60,
 ): string | null {
   const ts = lastProgressAt || fallbackAt;
   const elapsed = formatElapsedSince(ts, nowMs);
-  if (elapsed !== null && elapsed > 60) {
+  if (elapsed !== null && elapsed > thresholdSec) {
     return `Tidak ada kemajuan sejak ${formatStageDuration(elapsed)} lalu`;
   }
   return null;

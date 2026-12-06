@@ -10,6 +10,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Body, Depends, File, Form, Query, Request, Response, UploadFile
 from pydantic import BaseModel, field_validator
 from sqlalchemy import Engine
+from sqlmodel import select
 
 from app.api.deps import dump, file_or_404, get_engine_dep, get_settings_dep
 from app.api.schemas import (
@@ -31,6 +32,7 @@ from app.api.schemas import (
     ProjectCreatedOut,
     ProjectDetailOut,
     ProjectOut,
+    ProjectStepsOut,
     ProjectSummaryOut,
     ReanalyzeMomentsOut,
     ApplyFrameModeOut,
@@ -42,7 +44,9 @@ from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.fs import read_json
 from app.db.engine import session_scope
-from app.services import clips, memory, moments, projects, storage, translation
+from app.db.tables import Clip, Job, Project, utcnow
+from app.services import clips, memory, moments, projects, steps, storage, translation
+from app.services._common import fetch
 from app.services.settings_store import get_app_settings
 from app.worker.process import transcript_dir
 
@@ -323,6 +327,49 @@ def get_project(project_id: str, engine: Engine = Depends(get_engine_dep),
         for r in (meta_raw or {}).get("ranges", [])
     ]
     return {"project": dump(project), "active_job": dump(job), "ranges": ranges}
+
+
+@router.get("/{project_id}/steps", response_model=ProjectStepsOut)
+def project_steps(
+    project_id: str,
+    stage: str | None = Query(None),
+    engine: Engine = Depends(get_engine_dep),
+) -> dict:
+    now = utcnow()
+    with session_scope(engine) as s:
+        fetch(s, Project, project_id, "Project")
+        by_stage = steps.latest_steps_by_stage(s, project_id, stage=stage)
+        project_clips = (
+            list(s.exec(select(Clip).where(Clip.project_id == project_id)).all())
+            if "moments" in by_stage
+            else []
+        )
+        running_job = s.exec(
+            select(Job).where(
+                Job.project_id == project_id,
+                Job.type == "process",
+                Job.status == "running",
+            )
+        ).first()
+        stages_out: dict[str, dict[str, Any]] = {}
+        for st, rows in by_stage.items():
+            job_id = rows[0].job_id
+            serialized = (
+                steps.mark_chosen(rows, project_clips)
+                if st == "moments"
+                else steps.serialize_steps(rows)
+            )
+            stage_eta = (
+                steps.eta_sec(s, project_id, running_job, now)
+                if running_job is not None and running_job.id == job_id and running_job.stage == st
+                else None
+            )
+            stages_out[st] = {
+                "job_id": job_id,
+                "steps": serialized,
+                "eta_sec": stage_eta,
+            }
+        return {"stages": stages_out}
 
 
 @router.patch("/{project_id}", response_model=ProjectOut)

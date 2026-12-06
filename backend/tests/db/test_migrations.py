@@ -195,7 +195,7 @@ def _make_v4_db(data_dir) -> None:
 
 
 def test_schema_version_constants():
-    assert SCHEMA_VERSION == 10
+    assert SCHEMA_VERSION == 11
     assert MIGRATIONS[2] == ["ALTER TABLE clip ADD COLUMN signal_bonus INTEGER NOT NULL DEFAULT 0"]
     assert MIGRATIONS[3] == ["ALTER TABLE clip ADD COLUMN platform_uploads TEXT NOT NULL DEFAULT '{}'"]
     assert MIGRATIONS[4] == ["ALTER TABLE clip ADD COLUMN generated_by_model TEXT"]
@@ -215,12 +215,16 @@ def test_schema_version_constants():
     assert MIGRATIONS[10] == [
         "ALTER TABLE project ADD COLUMN download_max_height INTEGER",
     ]
+    assert len(MIGRATIONS[11]) == 3
+    assert "CREATE TABLE IF NOT EXISTS job_step" in MIGRATIONS[11][0]
+    assert MIGRATIONS[11][1].startswith("CREATE INDEX IF NOT EXISTS")
+    assert MIGRATIONS[11][2].startswith("CREATE INDEX IF NOT EXISTS")
 
 
 def test_new_db_created_at_v5(tmp_path):
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [10]
+    assert _versions(engine) == [11]
     cols = _clip_columns(engine)
     assert "signal_bonus" in cols
     assert "platform_uploads" in cols
@@ -235,7 +239,7 @@ def test_v1_db_migrates_to_v5_keeping_rows(tmp_path):
     _make_v1_db(tmp_path)
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [10]
+    assert _versions(engine) == [11]
     with engine.connect() as conn:
         row = conn.execute(
             text("SELECT id, score, heatmap_bonus, signal_bonus, platform_uploads, generated_by_model FROM clip")
@@ -252,7 +256,7 @@ def test_v2_db_migrates_to_v5_keeping_rows(tmp_path):
     _make_v2_db(tmp_path)
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [10]
+    assert _versions(engine) == [11]
     with session_scope(engine) as s:
         clip = s.get(Clip, "c1")
         assert (clip.score, clip.heatmap_bonus, clip.signal_bonus, clip.platform_uploads, clip.generated_by_model) == (
@@ -264,7 +268,7 @@ def test_v3_db_migrates_to_v5_keeping_rows(tmp_path):
     _make_v3_db(tmp_path)
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [10]
+    assert _versions(engine) == [11]
     with session_scope(engine) as s:
         clip = s.get(Clip, "c1")
         assert (clip.score, clip.heatmap_bonus, clip.signal_bonus, clip.platform_uploads, clip.generated_by_model) == (
@@ -276,7 +280,7 @@ def test_v4_db_migrates_to_v5_keeping_rows(tmp_path):
     _make_v4_db(tmp_path)
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [10]
+    assert _versions(engine) == [11]
     assert "stage_timings" in _table_columns(engine, "project")
     assert {"stage_started_at", "last_progress_at", "progress_detail"} <= _table_columns(engine, "job")
     with session_scope(engine) as s:
@@ -295,7 +299,7 @@ def test_v4_db_migrates_to_v5_keeping_rows(tmp_path):
             80, 5, 0, {}, None
         )
     init_db(engine)
-    assert _versions(engine) == [10]
+    assert _versions(engine) == [11]
 
 
 def test_migration_is_idempotent(tmp_path):
@@ -303,7 +307,7 @@ def test_migration_is_idempotent(tmp_path):
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
     init_db(engine)
-    assert _versions(engine) == [10]
+    assert _versions(engine) == [11]
     cols = _clip_columns(engine)
     assert "signal_bonus" in cols
     assert "platform_uploads" in cols
@@ -362,7 +366,7 @@ def test_concurrent_init_db_on_v1_both_succeed(tmp_path):
         t.join(timeout=30)
     try:
         assert errors == []
-        assert _versions(engines[0]) == [10]
+        assert _versions(engines[0]) == [11]
         cols = []
         with engines[0].connect() as conn:
             cols = [r[1] for r in conn.execute(text("PRAGMA table_info(clip)"))]
@@ -387,10 +391,10 @@ def test_migration_v5_to_v6_adds_cancel_requested_at(tmp_path):
 
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [10]
+    assert _versions(engine) == [11]
     assert "cancel_requested_at" in _table_columns(engine, "job")
     init_db(engine)
-    assert _versions(engine) == [10]
+    assert _versions(engine) == [11]
 
 
 def test_migration_v6_to_v7_adds_archive_note_keeping_source_deleted_at(tmp_path):
@@ -410,8 +414,111 @@ def test_migration_v6_to_v7_adds_archive_note_keeping_source_deleted_at(tmp_path
 
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [10]
+    assert _versions(engine) == [11]
     cols = _table_columns(engine, "project")
     assert "archive_note" in cols and "source_deleted_at" in cols
     init_db(engine)
-    assert _versions(engine) == [10]
+    assert _versions(engine) == [11]
+
+
+def test_migration_v10_to_v11_adds_job_step_table_and_indexes(tmp_path):
+    """V4a: an existing v10 database gains the additive `job_step` table and its two indexes."""
+    from app.db.tables import JobStep
+
+    _make_v4_db(tmp_path)
+    con = sqlite3.connect(tmp_path / DB_FILENAME)
+    try:
+        for v in (5, 6, 7, 8, 9, 10):
+            for stmt in MIGRATIONS[v]:
+                con.execute(stmt)
+        con.execute("UPDATE schema_version SET version = 10")
+        con.commit()
+        tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert "job_step" not in tables
+    finally:
+        con.close()
+
+    engine = get_engine(Settings(data_dir=tmp_path))
+    init_db(engine)
+    assert _versions(engine) == [11]
+    assert JobStep.__tablename__ == "job_step"
+    assert _table_columns(engine, "job_step") == {
+        "id",
+        "job_id",
+        "project_id",
+        "stage",
+        "seq",
+        "key",
+        "label",
+        "part",
+        "total_parts",
+        "status",
+        "started_at",
+        "finished_at",
+        "activity",
+        "detail",
+    }
+    with engine.connect() as conn:
+        indexes = {
+            r[0]
+            for r in conn.execute(
+                text("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='job_step'")
+            )
+        }
+    assert {"ix_job_step_job_id", "ix_job_step_project_id"} <= indexes
+
+    with session_scope(engine) as s:
+        assert s.get(Project, "p1") is not None
+        assert s.get(Job, "j1") is not None
+        step = JobStep(
+            job_id="j1",
+            project_id="p1",
+            stage="moments",
+            seq=1,
+            key="moments.window",
+            label="Bagian 1 dari 1",
+            part=1,
+            total_parts=1,
+            status="done",
+            detail={"tokens": 42},
+        )
+        s.add(step)
+        step_id = step.id
+
+    with session_scope(engine) as s:
+        got = s.get(JobStep, step_id)
+        assert got is not None
+        assert got.detail == {"tokens": 42}
+        assert got.started_at.utcoffset() is not None
+
+    init_db(engine)
+    assert _versions(engine) == [11]
+
+
+def test_migrate_v10_sql_statements_create_job_step_directly(tmp_path):
+    """Exercise MIGRATIONS[11] directly without SQLModel create_all having run first."""
+    _make_v4_db(tmp_path)
+    con = sqlite3.connect(tmp_path / DB_FILENAME)
+    try:
+        for v in (5, 6, 7, 8, 9, 10):
+            for stmt in MIGRATIONS[v]:
+                con.execute(stmt)
+        con.execute("UPDATE schema_version SET version = 10")
+        con.commit()
+        con.execute("PRAGMA foreign_keys=ON")
+        with engine_mod._immediate(con):
+            engine_mod._migrate(con, 10)
+        tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert "job_step" in tables
+        cols = {r[1] for r in con.execute("PRAGMA table_info(job_step)")}
+        assert {
+            "id", "job_id", "project_id", "stage", "seq", "key", "label",
+            "part", "total_parts", "status", "started_at", "finished_at", "activity", "detail",
+        } == cols
+        indexes = {
+            r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='job_step'")
+        }
+        assert {"ix_job_step_job_id", "ix_job_step_project_id"} <= indexes
+        assert con.execute("SELECT version FROM schema_version").fetchone()[0] == 11
+    finally:
+        con.close()
