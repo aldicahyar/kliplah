@@ -16,3 +16,16 @@ def synthetic_video(tmp_path_factory) -> Path:
         "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(out),
     ], check=True)
     return out
+
+
+@pytest.fixture(autouse=True)
+def _ollama_ps_unreachable(monkeypatch):
+    """Tests must not see the developer's running Ollama: /api/ps reports nothing loaded unless a test says so."""
+    import httpx
+
+    from app.services import memory
+
+    def down(request):
+        raise httpx.ConnectError("ollama not reachable in tests")
+
+    monkeypatch.setattr(memory, "_PS_TRANSPORT", httpx.MockTransport(down))

@@ -266,6 +266,10 @@ def probe(engine: Engine, url: str, *, ranges: list | None = None, source_langua
 
 
 _SUB_TAG = re.compile(r"<[^>]+>")
+_DOMAIN = re.compile(r"\b[\w-]+\.(com|id|co|net|org|me|ly|io|gg|tv)\b")
+_PROMO_WORDS = ("endorse", "kerjasama", "kerja sama", "saweran", "sawer", "donasi", "sponsor", "rekomendasi barang",
+                "follow", "subscribe", "instagram", "tiktok", "twitter", "facebook", "discord", "whatsapp",
+                "affiliate", "afiliasi", "promo", "diskon", "business inquiries", "contact")
 _TIMESTAMP_LINE = re.compile(r"^\(?\d{1,2}:\d{2}(?::\d{2})?\)?(\s|$)")
 
 
@@ -275,9 +279,11 @@ def _description_lines(description: str | None) -> list[str]:
     for line in (description or "").splitlines():
         t = line.strip(" -*\t•")
         low = t.lower()
-        if len(t) < 4 or len(t) > 80 or "http" in low or "www." in low:
+        if len(t) < 4 or len(t) > 80 or "http" in low or "www." in low or "@" in t or _DOMAIN.search(low):
             continue
-        if t.startswith(("#", "@")) or _TIMESTAMP_LINE.match(t):
+        if t.startswith("#") or t.rstrip().endswith(":") or _TIMESTAMP_LINE.match(t):
+            continue
+        if any(word in low for word in _PROMO_WORDS):  # sponsor, donation and social links, not topics
             continue
         out.append(t)
     return out
@@ -328,12 +334,12 @@ def _fetch_sub_snippet(url: str, subtitles: dict[str, list[str]] | None, setting
                     continue
                 if not lines or lines[-1] != t:  # auto captions repeat each line while it scrolls
                     lines.append(t)
-            return " ".join(lines)[:2500] or None
+            return " ".join(lines)[:1500] or None  # a shorter prompt: prompt reading dominates on CPU
     except Exception:
         return None
 
 
-SUGGEST_FOCUS_TIMEOUT_SEC = 20.0
+SUGGEST_FOCUS_TIMEOUT_SEC = 60.0  # measured ~21 s for qwen3:4b on CPU without subtitles; never blocks Mulai
 _SUGGEST_FOCUS_SCHEMA = {
     "type": "object",
     "properties": {"suggestions": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 5}},
@@ -352,7 +358,7 @@ def suggest_focus(
     content_type: str = "general",
     settings: Settings | None = None,
 ) -> dict:
-    """Suggest 3-5 clickable 'Cari apa?' focus prompts via Ollama (20s timeout), falling back to chapters."""
+    """Suggest 3-5 clickable 'Cari apa?' focus prompts via Ollama within SUGGEST_FOCUS_TIMEOUT_SEC; else chapters."""
     settings = settings or get_settings()
     with session_scope(engine) as s:
         cookies_browser = str(get_app_settings(s, settings=settings).get("cookies_browser", ""))
@@ -374,8 +380,9 @@ def suggest_focus(
         '{"suggestions": ["..."]}.\n\n' + "\n".join(parts)
     )
     try:
-        # 20 s in total: no OOM back-off (20/40/80 s), the small context up front so an OOM does not retry, and an
-        # abort function so the client's watchdog enforces the deadline even while tokens trickle in.
+        # One total deadline (SUGGEST_FOCUS_TIMEOUT_SEC): no OOM back-off (20/40/80 s), the small context up front
+        # so an OOM does not retry, and an abort function so the client's watchdog enforces the deadline even
+        # while tokens trickle in.
         client = OllamaClient(settings.ollama_url, settings.ollama_model, timeout=SUGGEST_FOCUS_TIMEOUT_SEC,
                               should_abort=lambda: False, oom_retry_delays=())
         client.num_ctx = OOM_FALLBACK_NUM_CTX

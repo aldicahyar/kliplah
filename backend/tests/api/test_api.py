@@ -1541,3 +1541,67 @@ def test_apply_frame_mode_endpoint(client, engine):
 
     bad = client.post(f"/api/projects/{p.id}/apply-frame-mode", json={"frame_mode": "bogus"})
     assert bad.status_code == 422
+
+
+def test_suggest_focus_heuristic_skips_promotional_description_lines(client, monkeypatch):
+    """Real description (GTA video): only promo lines were short enough, so the title must be used instead."""
+    class BrokenOllama:
+        def __init__(self, *a, **kw):
+            pass
+
+        def complete_json(self, prompt, schema, **kw):
+            raise RuntimeError("Ollama down")
+
+    from app.services import projects
+
+    monkeypatch.setattr(projects, "OllamaClient", BrokenOllama)
+    r = client.post("/api/projects/suggest-focus", json={
+        "title": "Kenapa Game Mirip GTA Gagal Semua??",
+        "description": "GTA salah satu game minat paling tinggi dari sekian game terkenal yang pasti kamu mainin gak "
+                       "sih? penasaran sama cheat GTA VI ada apa aja ya\n\nRekomendasi Barang mas Junta :\n"
+                       "https://collshp.com/mainspace\n\nlink Saweran : https://saweria.co/mainspace\n\n"
+                       "Endorse dan Kerjasama : business@mindplace.id\nFollow instagram kami\nCara menang lawan bos",
+    })
+    body = r.json()
+    assert body["ai"] is False
+    assert body["suggestions"] == ["Cara menang lawan bos"]
+
+
+def test_suggest_focus_allows_sixty_seconds():
+    from app.services import projects
+
+    assert projects.SUGGEST_FOCUS_TIMEOUT_SEC == 60.0
+
+
+def test_ram_warning_counts_model_already_loaded_in_ollama(settings, monkeypatch):
+    from app.services import memory
+
+    monkeypatch.setattr(memory, "free_ram_gb", lambda: 1.6)
+    # qwen3:4b already resident (3.0 GB): 1.6 + 3.0 >= 4.0, so no warning.
+    monkeypatch.setattr(memory, "ollama_resident_gb", lambda s: 3.0)
+    assert memory.ram_warning(settings) is None
+    # Not loaded: the warning stays.
+    monkeypatch.setattr(memory, "ollama_resident_gb", lambda s: 0.0)
+    assert "1.6 GB" in memory.ram_warning(settings)
+
+
+def test_ollama_resident_gb_reads_api_ps(settings, monkeypatch):
+    import httpx
+
+    from app.services import memory
+
+    def handler(req):
+        assert req.url.path == "/api/ps"
+        return httpx.Response(200, json={"models": [
+            {"name": settings.ollama_model, "size": 3 * 1024 ** 3},
+            {"name": "other:1b", "size": 1024 ** 3},
+        ]})
+
+    monkeypatch.setattr(memory, "_PS_TRANSPORT", httpx.MockTransport(handler))
+    assert memory.ollama_resident_gb(settings) == 3.0
+
+    def down(req):
+        raise httpx.ConnectError("down")
+
+    monkeypatch.setattr(memory, "_PS_TRANSPORT", httpx.MockTransport(down))
+    assert memory.ollama_resident_gb(settings) == 0.0

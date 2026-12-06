@@ -1,6 +1,7 @@
 """System RAM estimation for Ollama + Whisper models."""
 import re
 
+import httpx
 import psutil
 
 from app.core.config import Settings
@@ -57,10 +58,33 @@ def free_ram_gb() -> float:
     return round(psutil.virtual_memory().available / 1024**3, 1)
 
 
+# Tests swap this for an httpx.MockTransport; None means a real network call.
+_PS_TRANSPORT: httpx.BaseTransport | None = None
+_PS_TIMEOUT_SEC = 2.0
+
+
+def ollama_resident_gb(settings: Settings) -> float:
+    """RAM (GB) the configured model already holds inside Ollama (`/api/ps`); 0.0 when not loaded or unreachable.
+
+    A model that is already loaded does not need free RAM again, so it counts toward what is available.
+    """
+    model = (settings.ollama_model or "").strip()
+    names = {model, f"{model}:latest"}
+    try:
+        with httpx.Client(transport=_PS_TRANSPORT, timeout=_PS_TIMEOUT_SEC) as client:
+            r = client.get(f"{settings.ollama_url.rstrip('/')}/api/ps")
+            r.raise_for_status()
+            models = r.json().get("models") or []
+        total = sum(int(m.get("size") or 0) for m in models if (m.get("name") or m.get("model")) in names)
+    except Exception:
+        return 0.0
+    return round(total / 1024**3, 1)
+
+
 def ram_warning(settings: Settings, *, available_gb: float | None = None) -> str | None:
     avail = free_ram_gb() if available_gb is None else float(available_gb)
     req = required_ram_gb(settings)
-    if avail < req:
+    if avail + ollama_resident_gb(settings) < req:
         return (
             f"RAM bebas ({avail:.1f} GB) kurang dari perkiraan kebutuhan "
             f"{settings.ollama_model} ({req:.1f} GB); tutup aplikasi lain agar analisis AI tidak gagal."
