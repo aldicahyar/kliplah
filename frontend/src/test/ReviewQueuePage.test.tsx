@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "../App";
 import type { ClipCrossItem, ClipCrossListResponse } from "../api/clips";
 import type { ProjectSummary } from "../api/projects";
@@ -197,8 +197,8 @@ describe("ReviewQueuePage (/tinjau)", () => {
     // Non-negotiable: NO <video> element on /tinjau
     expect(container.querySelector("video")).toBeNull();
 
-    // Only one .btn-signal on screen
-    expect(container.querySelectorAll(".btn-signal")).toHaveLength(1);
+    // Header 'Setuju terpilih' (.btn-signal) was removed in V6 in favor of BulkActionBar
+    expect(container.querySelectorAll(".btn-signal")).toHaveLength(0);
   });
 
   it("switches hook option via PATCH /api/clips/{id} with hook_text", async () => {
@@ -246,7 +246,7 @@ describe("ReviewQueuePage (/tinjau)", () => {
     });
   });
 
-  it("supports multi-select checkboxes and bulk 'Setuju terpilih' via POST /api/clips/bulk", async () => {
+  it("supports multi-select checkboxes and bulk 'Setuju' via POST /api/clips/bulk", async () => {
     const user = userEvent.setup();
     const clip1 = makeClip({ id: "clip-1", hook_text: "Klip Satu" });
     const clip2 = makeClip({ id: "clip-2", hook_text: "Klip Dua" });
@@ -267,14 +267,14 @@ describe("ReviewQueuePage (/tinjau)", () => {
 
     renderReviewQueue();
 
-    const bulkBtn = await screen.findByRole("button", { name: /Setuju terpilih/i });
-    expect(bulkBtn).toBeDisabled();
-
     const checkboxes = await screen.findAllByRole("checkbox", { name: /Pilih klip/i });
     expect(checkboxes).toHaveLength(2);
+    expect(screen.queryByRole("region", { name: "Aksi klip terpilih" })).not.toBeInTheDocument();
+
     await user.click(checkboxes[0]);
     await user.click(checkboxes[1]);
 
+    const bulkBtn = await screen.findByRole("button", { name: "Setuju" });
     expect(bulkBtn).toBeEnabled();
     await user.click(bulkBtn);
 
@@ -1119,5 +1119,479 @@ describe("ReviewQueuePage (/tinjau)", () => {
       expect(screen.getByRole("heading", { level: 3, name: "Hook Lama 1" })).toBeInTheDocument(),
     );
     expect(await screen.findByRole("heading", { level: 3, name: "Diperbarui Bersamaan" })).toBeInTheDocument();
+  });
+});
+
+describe("ReviewQueuePage V6 fast review queue", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("A hides the entry, focuses the next and shows the undo bar", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const clip1 = makeClip({ id: "clip-1", hook_text: "Klip Fokus 1" });
+    const clip2 = makeClip({ id: "clip-2", hook_text: "Klip Fokus 2" });
+    let serverItems = [clip1, clip2];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      if (url === "/api/system/health") return jsonResponse(HEALTHY_SYSTEM);
+      if (url === "/api/projects") return jsonResponse([makeProject()]);
+      if (url.startsWith("/api/clips?") && method === "GET") {
+        return jsonResponse(makeClipList(serverItems));
+      }
+      if (url === "/api/clips/clip-1/ready" && method === "POST") {
+        serverItems = [clip2];
+        return jsonResponse({ ...clip1, status: "ready" });
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`);
+    });
+
+    const { container } = renderReviewQueue();
+    await screen.findByRole("heading", { level: 3, name: "Klip Fokus 1" });
+
+    await user.keyboard("a");
+
+    const el1 = container.querySelector("#clip-clip-1");
+    expect(el1).toHaveClass("clip-entry--leaving");
+    expect(container.querySelector("#clip-clip-2")).toHaveAttribute("aria-current", "true");
+
+    await act(async () => {
+      vi.advanceTimersByTime(180);
+    });
+
+    expect(container.querySelector("#clip-clip-1")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Disetujui ke siap render: Klip Fokus 1",
+    );
+  });
+
+  it("Z within 6 s restores; after 6 s it does nothing", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const clip1 = makeClip({ id: "clip-1", hook_text: "Klip Fokus 1" });
+    const clip2 = makeClip({ id: "clip-2", hook_text: "Klip Fokus 2" });
+    let serverItems = [clip1, clip2];
+
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      if (url === "/api/system/health") return jsonResponse(HEALTHY_SYSTEM);
+      if (url === "/api/projects") return jsonResponse([makeProject()]);
+      if (url.startsWith("/api/clips?") && method === "GET") {
+        return jsonResponse(makeClipList(serverItems));
+      }
+      if (url === "/api/clips/clip-1/ready" && method === "POST") {
+        serverItems = [clip2];
+        return jsonResponse({ ...clip1, status: "ready" });
+      }
+      if (url === "/api/clips/clip-1/restore" && method === "POST") {
+        serverItems = [clip1, clip2];
+        return jsonResponse({ ...clip1, status: "proposed" });
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`);
+    });
+
+    const first = renderReviewQueue();
+    await screen.findByRole("heading", { level: 3, name: "Klip Fokus 1" });
+    await user.keyboard("a");
+    await act(async () => {
+      vi.advanceTimersByTime(180);
+    });
+    await user.keyboard("z");
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(
+          ([u, i]) => String(u) === "/api/clips/clip-1/restore" && i?.method === "POST",
+        ),
+      ).toBe(true);
+    });
+    first.unmount();
+
+    // Second render: expire 6000 ms
+    fetchMock.mockClear();
+    serverItems = [clip1, clip2];
+    renderReviewQueue();
+    await screen.findByRole("heading", { level: 3, name: "Klip Fokus 1" });
+    await user.keyboard("a");
+    await act(async () => {
+      vi.advanceTimersByTime(6000);
+    });
+    expect(screen.queryByRole("button", { name: "Batalkan (Z)" })).not.toBeInTheDocument();
+    await user.keyboard("z");
+    expect(
+      fetchMock.mock.calls.some(([u]) => String(u).includes("/restore")),
+    ).toBe(false);
+  });
+
+  it("deciding the last entry focuses the previous one; empty list still offers undo", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const clip1 = makeClip({ id: "clip-1", hook_text: "Klip Satu" });
+    const clip2 = makeClip({ id: "clip-2", hook_text: "Klip Dua" });
+    let serverItems = [clip1, clip2];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      if (url === "/api/system/health") return jsonResponse(HEALTHY_SYSTEM);
+      if (url === "/api/projects") return jsonResponse([makeProject()]);
+      if (url.startsWith("/api/clips?") && method === "GET") {
+        return jsonResponse(makeClipList(serverItems));
+      }
+      if (url === "/api/clips/clip-2/ready" && method === "POST") {
+        serverItems = serverItems.filter((c) => c.id !== "clip-2");
+        return jsonResponse({ ...clip2, status: "ready" });
+      }
+      if (url === "/api/clips/clip-1/reject" && method === "POST") {
+        serverItems = serverItems.filter((c) => c.id !== "clip-1");
+        return jsonResponse({ ...clip1, status: "rejected" });
+      }
+      if (url === "/api/clips/clip-1/restore" && method === "POST") {
+        serverItems = [clip1];
+        return jsonResponse({ ...clip1, status: "proposed" });
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`);
+    });
+
+    const { container } = renderReviewQueue();
+    await screen.findByRole("heading", { level: 3, name: "Klip Satu" });
+
+    // Move to last entry (clip-2) and approve it -> focus moves to previous (clip-1)
+    await user.keyboard("j");
+    expect(container.querySelector("#clip-clip-2")).toHaveAttribute("aria-current", "true");
+    await user.keyboard("a");
+    expect(container.querySelector("#clip-clip-1")).toHaveAttribute("aria-current", "true");
+    await act(async () => {
+      vi.advanceTimersByTime(180);
+    });
+
+    // Reject the remaining clip-1 -> empty state shows, undo bar remains
+    await user.keyboard("x");
+    await act(async () => {
+      vi.advanceTimersByTime(180);
+    });
+    expect(await screen.findByText("ANTREAN KOSONG")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Batalkan (Z)" })).toBeInTheDocument();
+
+    await user.keyboard("z");
+    expect(
+      await screen.findByRole("heading", { level: 3, name: "Klip Satu" }),
+    ).toBeInTheDocument();
+  });
+
+  it("failed decision brings the entry back with an error", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const clip1 = makeClip({ id: "clip-1", hook_text: "Klip Gagal" });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      if (url === "/api/system/health") return jsonResponse(HEALTHY_SYSTEM);
+      if (url === "/api/projects") return jsonResponse([makeProject()]);
+      if (url.startsWith("/api/clips?") && method === "GET") {
+        return jsonResponse(makeClipList([clip1]));
+      }
+      if (url === "/api/clips/clip-1/ready" && method === "POST") {
+        return jsonResponse({ detail: "Status tidak valid" }, 409);
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`);
+    });
+
+    renderReviewQueue();
+    await screen.findByRole("heading", { level: 3, name: "Klip Gagal" });
+    await user.keyboard("a");
+
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 3, name: "Klip Gagal" }),
+    ).toBeInTheDocument();
+  });
+
+  it("bulk bar approves, rejects and clears; partial failure keeps failed clip", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const clip1 = makeClip({ id: "clip-1", hook_text: "Klip Satu" });
+    const clip2 = makeClip({ id: "clip-2", hook_text: "Klip Dua" });
+    let serverItems = [clip1, clip2];
+
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      if (url === "/api/system/health") return jsonResponse(HEALTHY_SYSTEM);
+      if (url === "/api/projects") return jsonResponse([makeProject()]);
+      if (url.startsWith("/api/clips?") && method === "GET") {
+        return jsonResponse(makeClipList(serverItems));
+      }
+      if (url === "/api/clips/bulk" && method === "POST") {
+        const body = JSON.parse(String(init?.body)) as { ids: string[]; action: string };
+        if (body.action === "reject") {
+          serverItems = [clip2];
+          return jsonResponse({ ok: ["clip-1"], errors: { "clip-2": "INVALID_STATE" } });
+        }
+        if (body.action === "restore") {
+          serverItems = [clip1, clip2];
+          return jsonResponse({ ok: ["clip-1"], errors: {} });
+        }
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`);
+    });
+
+    renderReviewQueue();
+    const checkboxes = await screen.findAllByRole("checkbox", { name: /Pilih klip/i });
+    await user.click(checkboxes[0]);
+    await user.click(checkboxes[1]);
+
+    const region = screen.getByRole("region", { name: "Aksi klip terpilih" });
+    expect(region).toHaveTextContent("2 dipilih");
+
+    await user.click(within(region).getByRole("button", { name: "Tolak" }));
+    await act(async () => {
+      vi.advanceTimersByTime(180);
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("1 klip gagal diproses.");
+    expect(screen.getByRole("heading", { level: 3, name: "Klip Dua" })).toBeInTheDocument();
+
+    // Z restores only clip-1 via bulk restore
+    await user.keyboard("z");
+    await waitFor(() => {
+      const restoreCall = fetchMock.mock.calls.find(
+        ([u, i]) =>
+          String(u) === "/api/clips/bulk" &&
+          i?.method === "POST" &&
+          JSON.parse(String(i?.body)).action === "restore",
+      );
+      expect(restoreCall).toBeDefined();
+      expect(JSON.parse(String(restoreCall?.[1]?.body))).toEqual({
+        ids: ["clip-1"],
+        action: "restore",
+      });
+    });
+
+    // Esc clears selection
+    expect(screen.getByRole("region", { name: "Aksi klip terpilih" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("region", { name: "Aksi klip terpilih" })).not.toBeInTheDocument();
+  });
+
+  it("? opens the shortcut panel and blocks other shortcuts", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const clip1 = makeClip({ id: "clip-1", hook_text: "Klip Satu" });
+
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      if (url === "/api/system/health") return jsonResponse(HEALTHY_SYSTEM);
+      if (url === "/api/projects") return jsonResponse([makeProject()]);
+      if (url.startsWith("/api/clips?") && method === "GET") {
+        return jsonResponse(makeClipList([clip1]));
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`);
+    });
+
+    renderReviewQueue();
+    await screen.findByRole("heading", { level: 3, name: "Klip Satu" });
+
+    await user.keyboard("?");
+    expect(screen.getByRole("dialog", { name: "Pintasan keyboard" })).toBeInTheDocument();
+
+    const callsBefore = fetchMock.mock.calls.length;
+    await user.keyboard("a");
+    expect(fetchMock.mock.calls.length).toBe(callsBefore);
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Pintasan keyboard" })).not.toBeInTheDocument();
+  });
+
+  it("arrow keys seek only when the focused clip's preview is open", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const clip1 = makeClip({
+      id: "clip-1",
+      hook_text: "Klip Satu",
+      pieces: [{ start_sec: 10, end_sec: 40 }],
+      duration_sec: 30,
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      if (url === "/api/system/health") return jsonResponse(HEALTHY_SYSTEM);
+      if (url === "/api/projects") return jsonResponse([makeProject()]);
+      if (url.startsWith("/api/clips?") && method === "GET") {
+        return jsonResponse(makeClipList([clip1]));
+      }
+      if (url.includes("/transcript")) {
+        return jsonResponse({ language: "id", duration: 100, sentences: [] });
+      }
+      if (url.includes("/burned-subtitles")) {
+        return jsonResponse({ detected: false });
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`);
+    });
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+
+    const { container } = renderReviewQueue();
+    await screen.findByRole("heading", { level: 3, name: "Klip Satu" });
+
+    // Without preview open, ArrowRight does not preventDefault
+    const evClosed = new KeyboardEvent("keydown", { key: "ArrowRight", cancelable: true });
+    window.dispatchEvent(evClosed);
+    expect(evClosed.defaultPrevented).toBe(false);
+
+    // Open preview with Space
+    await user.keyboard(" ");
+    const video = container.querySelector("video") as HTMLVideoElement;
+    expect(video).toBeInTheDocument();
+    fireEvent.loadedMetadata(video);
+    expect(video.currentTime).toBe(10);
+
+    await user.keyboard("{ArrowRight}");
+    expect(video.currentTime).toBe(15);
+
+    // Focus on min-score slider: ArrowRight must not seek
+    const slider = screen.getByLabelText(/Skor minimum/i);
+    slider.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(video.currentTime).toBe(15);
+  });
+
+  it("moving focus closes the old preview", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const clip1 = makeClip({ id: "clip-1", hook_text: "Klip Satu" });
+    const clip2 = makeClip({ id: "clip-2", hook_text: "Klip Dua" });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      if (url === "/api/system/health") return jsonResponse(HEALTHY_SYSTEM);
+      if (url === "/api/projects") return jsonResponse([makeProject()]);
+      if (url.startsWith("/api/clips?") && method === "GET") {
+        return jsonResponse(makeClipList([clip1, clip2]));
+      }
+      if (url.includes("/transcript")) {
+        return jsonResponse({ language: "id", duration: 100, sentences: [] });
+      }
+      if (url.includes("/burned-subtitles")) {
+        return jsonResponse({ detected: false });
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`);
+    });
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+
+    const { container } = renderReviewQueue();
+    await screen.findByRole("heading", { level: 3, name: "Klip Satu" });
+
+    await user.keyboard(" ");
+    expect(container.querySelector("video")).toBeInTheDocument();
+
+    await user.keyboard("j");
+    expect(container.querySelector("video")).not.toBeInTheDocument();
+  });
+
+  it("reduced motion removes the entry without waiting", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === "(prefers-reduced-motion: reduce)",
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    try {
+      const clip1 = makeClip({ id: "clip-1", hook_text: "Klip Satu" });
+      const clip2 = makeClip({ id: "clip-2", hook_text: "Klip Dua" });
+
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        const url = typeof input === "string" ? input : input.toString();
+        const method = init?.method ?? "GET";
+        if (url === "/api/system/health") return jsonResponse(HEALTHY_SYSTEM);
+        if (url === "/api/projects") return jsonResponse([makeProject()]);
+        if (url.startsWith("/api/clips?") && method === "GET") {
+          return jsonResponse(makeClipList([clip1, clip2]));
+        }
+        if (url === "/api/clips/clip-1/ready" && method === "POST") {
+          return jsonResponse({ ...clip1, status: "ready" });
+        }
+        throw new Error(`Unexpected fetch: ${method} ${url}`);
+      });
+
+      const { container } = renderReviewQueue();
+      await screen.findByRole("heading", { level: 3, name: "Klip Satu" });
+
+      await user.keyboard("a");
+      expect(container.querySelector("#clip-clip-1")).not.toBeInTheDocument();
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
+
+  it("V6b: Space on a player control button activates that button instead of toggling playback", async () => {
+    const user = userEvent.setup();
+    const playMock = vi.fn().mockResolvedValue(undefined);
+    const pauseMock = vi.fn();
+    Object.defineProperty(HTMLMediaElement.prototype, "play", { configurable: true, value: playMock });
+    Object.defineProperty(HTMLMediaElement.prototype, "pause", { configurable: true, value: pauseMock });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/projects")) return jsonResponse([makeProject()]);
+      if (url.endsWith("/api/projects/proj-1/transcript")) {
+        return jsonResponse({ project_id: "proj-1", sentences: [] });
+      }
+      if (url.includes("/api/clips")) {
+        return jsonResponse(makeClipList([makeClip({ id: "clip-rate", hook_text: "Klip Kecepatan" })]));
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderReviewQueue();
+    await screen.findByRole("heading", { level: 3, name: "Klip Kecepatan" });
+    await user.click(screen.getByRole("button", { name: /Putar cuplikan sumber Klip Kecepatan/i }));
+    const rateBtn = await screen.findByRole("button", { name: "1,5x" });
+    const toggleCalls = playMock.mock.calls.length + pauseMock.mock.calls.length;
+
+    rateBtn.focus();
+    await user.keyboard(" ");
+
+    expect(rateBtn).toHaveAttribute("aria-pressed", "true");
+    expect(playMock.mock.calls.length + pauseMock.mock.calls.length).toBe(toggleCalls);
+  });
+
+  it("V6b: changing page clears the selection so the bulk bar never counts clips it will not process", async () => {
+    const user = userEvent.setup();
+    const pageOne = Array.from({ length: 20 }, (_, i) =>
+      makeClip({ id: `clip-p1-${i}`, hook_text: `Klip Halaman Satu ${i}`, score: 90 - i }),
+    );
+    const pageTwo = [makeClip({ id: "clip-p2-0", hook_text: "Klip Halaman Dua", score: 10 })];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/projects")) return jsonResponse([makeProject()]);
+      if (url.includes("/api/clips")) {
+        const onPageTwo = url.includes("page=2");
+        return jsonResponse(
+          makeClipList(onPageTwo ? pageTwo : pageOne, { total: 21, page: onPageTwo ? 2 : 1 }),
+        );
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderReviewQueue();
+    await screen.findByRole("heading", { level: 3, name: "Klip Halaman Satu 0" });
+    await user.click(screen.getByRole("checkbox", { name: /Pilih klip Klip Halaman Satu 1$/ }));
+    expect(screen.getByRole("region", { name: "Aksi klip terpilih" })).toHaveTextContent("1 dipilih");
+
+    await user.click(screen.getByRole("button", { name: "Berikutnya" }));
+
+    await screen.findByRole("heading", { level: 3, name: "Klip Halaman Dua" });
+    expect(screen.queryByRole("region", { name: "Aksi klip terpilih" })).not.toBeInTheDocument();
   });
 });

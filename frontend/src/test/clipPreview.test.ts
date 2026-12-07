@@ -122,6 +122,7 @@ describe("clipPreview helpers", () => {
       outlineColor: "#000000",
       outlineWidthPx: 2,
       topPct: 20,
+      durationSec: 3,
     });
   });
 });
@@ -131,7 +132,9 @@ import {
   activeLayoutAt,
   activeSubtitleAt,
   cropObjectPositionPct,
+  hookVisibleAt,
   layoutLabel,
+  locateOutputTime,
   outputTimeAt,
   resolveSubtitleOverlayStyle,
   wholeClipLayout,
@@ -208,5 +211,32 @@ describe("layout-aware preview helpers", () => {
       { start: 0, end: 5.3, layout: "face_crop", params: { x: 0.6893, zoom: 1 }, piece_index: 0, user_override: true },
     ]);
     expect(wholeClipLayout("face", [], 4)[0].params).toEqual({ x: 0.5, zoom: 1 });
+  });
+
+  it("reads hook duration from clip override, then project, else 3", () => {
+    expect(resolveHookOverlayStyle({ hook: { duration: 5 } }, { hook: { duration: "full" } }).durationSec).toBe("full");
+    expect(resolveHookOverlayStyle({ hook: { duration: 5 } }, null).durationSec).toBe(5);
+    expect(resolveHookOverlayStyle({ hook: { duration: -1 } }, null).durationSec).toBe(3);
+    expect(resolveHookOverlayStyle(null, null).durationSec).toBe(3);
+  });
+
+  it("shows the hook only before its duration", () => {
+    const s = resolveHookOverlayStyle(null, null);
+    expect(hookVisibleAt(s, 2.9)).toBe(true);
+    expect(hookVisibleAt(s, 3)).toBe(false);
+    expect(hookVisibleAt({ ...s, durationSec: "full" }, 50)).toBe(true);
+    expect(hookVisibleAt({ ...s, enabled: false }, 0)).toBe(false);
+  });
+
+  it("maps output time back to a piece and local time", () => {
+    const pb = [
+      { index: 0, src: "a", localStart: 10, localEnd: 20, sourceStart: 10, sourceEnd: 20 },
+      { index: 1, src: "b", localStart: 100, localEnd: 105, sourceStart: 100, sourceEnd: 105 },
+    ];
+    expect(locateOutputTime(pb, 4)).toEqual({ index: 0, localTime: 14 });
+    expect(locateOutputTime(pb, 12)).toEqual({ index: 1, localTime: 102 });
+    expect(locateOutputTime(pb, -3)).toEqual({ index: 0, localTime: 10 });
+    expect(locateOutputTime(pb, 99)).toEqual({ index: 1, localTime: 105 });
+    expect(locateOutputTime([], 4)).toEqual({ index: 0, localTime: 0 });
   });
 });

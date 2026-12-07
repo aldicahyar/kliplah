@@ -8,7 +8,9 @@ import {
   buildHookTextShadow,
   cropObjectPositionPct,
   extractClipSentences,
+  hookVisibleAt,
   layoutLabel,
+  locateOutputTime,
   normalizeClipPieces,
   outputTimeAt,
   resolvePiecePlaybackSegments,
@@ -16,6 +18,18 @@ import {
   type HookOverlayStyle,
   type SubtitleOverlayStyle,
 } from "../lib/clipPreview";
+import {
+  PLAYBACK_RATES,
+  readPlayerPrefs,
+  writePlayerPrefs,
+  type PlayerPrefs,
+} from "../lib/playerPrefs";
+
+export interface PlayerCommand {
+  seq: number;
+  kind: "toggle" | "seekBy" | "toggleLoop";
+  deltaSec?: number;
+}
 
 export interface ClipSourcePlayerProps {
   clipId: string;
@@ -32,7 +46,7 @@ export interface ClipSourcePlayerProps {
   subtitles?: unknown;
   subtitleStyle?: SubtitleOverlayStyle;
   durationSec?: number;
-  playToggleSeq: number;
+  playerCommand?: PlayerCommand | null;
   onClose: () => void;
 }
 
@@ -59,7 +73,7 @@ export function ClipSourcePlayer({
   subtitles,
   subtitleStyle,
   durationSec,
-  playToggleSeq,
+  playerCommand = null,
   onClose,
 }: ClipSourcePlayerProps) {
   const normalizedPieces = useMemo(
@@ -74,6 +88,8 @@ export function ClipSourcePlayer({
   const [segmentIndex, setSegmentIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
   const [isEnded, setIsEnded] = useState(false);
+  const [looping, setLooping] = useState(false);
+  const [prefs, setPrefs] = useState<PlayerPrefs>(() => readPlayerPrefs());
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [outTime, setOutTime] = useState(0);
   const [videoAspect, setVideoAspect] = useState(16 / 9);
@@ -87,7 +103,8 @@ export function ClipSourcePlayer({
   const burnedQuery = useBurnedSubtitles(projectId, true);
   const playButtonRef = useRef<HTMLButtonElement | null>(null);
   const shouldAutoPlayRef = useRef(true);
-  const prevToggleSeqRef = useRef(playToggleSeq);
+  const pendingSeekTimeRef = useRef<number | null>(null);
+  const prevCommandSeqRef = useRef<number | null>(playerCommand?.seq ?? null);
 
   useEffect(() => {
     playButtonRef.current?.focus({ preventScroll: true });
@@ -194,21 +211,46 @@ export function ClipSourcePlayer({
   useEffect(() => {
     setSegmentIndex(0);
     setIsEnded(false);
+    setLooping(false);
+    setOutTime(0);
     setMediaError(null);
+    pendingSeekTimeRef.current = null;
     shouldAutoPlayRef.current = true;
     setIsPlaying(true);
   }, [clipId]);
 
-  const seekAndPlay = (targetIndex: number, autoPlay: boolean) => {
+  const applyPrefsToVideo = (video: HTMLVideoElement | null, nextPrefs: PlayerPrefs) => {
+    if (!video) return;
+    try {
+      video.volume = nextPrefs.volume;
+      video.muted = nextPrefs.muted;
+      video.playbackRate = nextPrefs.rate;
+    } catch {
+      // Ignore media property errors in jsdom
+    }
+  };
+
+  useEffect(() => {
+    applyPrefsToVideo(videoRef.current, prefs);
+  }, [prefs]);
+
+  const updatePrefs = (nextPrefs: PlayerPrefs) => {
+    setPrefs(nextPrefs);
+    writePlayerPrefs(nextPrefs);
+  };
+
+  const seekAndPlay = (targetIndex: number, autoPlay: boolean, targetLocalTime?: number) => {
     const seg = segments[targetIndex];
     const video = videoRef.current;
     if (!seg || !video) return;
+    const localTime = targetLocalTime ?? seg.localStart;
     shouldAutoPlayRef.current = autoPlay;
     setIsEnded(false);
     setMediaError(null);
     if (video.getAttribute("src") === seg.src) {
+      pendingSeekTimeRef.current = null;
       try {
-        video.currentTime = seg.localStart;
+        video.currentTime = localTime;
       } catch {
         // Ignore seek errors on unbuffered fake elements in tests
       }
@@ -216,10 +258,12 @@ export function ClipSourcePlayer({
         setIsPlaying(true);
         void video.play?.()?.catch(() => {});
       }
+    } else {
+      pendingSeekTimeRef.current = localTime;
     }
   };
 
-  // End of the current piece: go to the next piece (pausing the old proxy first when the source changes) or stop.
+  // End of the current piece: go to the next piece, loop back to start, or stop.
   const checkBoundary = () => {
     const video = videoRef.current;
     if (!video || !activeSegment || video.currentTime < activeSegment.localEnd - 0.05) return;
@@ -230,6 +274,14 @@ export function ClipSourcePlayer({
       }
       setSegmentIndex(nextIdx);
       seekAndPlay(nextIdx, true);
+    } else if (looping && segments.length > 0) {
+      const first = segments[0];
+      if (first.src !== activeSegment.src) {
+        video.pause();
+      }
+      setOutTime(0);
+      setSegmentIndex(0);
+      seekAndPlay(0, true, first.localStart);
     } else if (!video.paused || isPlaying) {
       video.pause();
       shouldAutoPlayRef.current = false;
@@ -239,6 +291,53 @@ export function ClipSourcePlayer({
   };
   const boundaryRef = useRef(checkBoundary);
   boundaryRef.current = checkBoundary;
+
+  const handleSeekBy = (deltaSec: number) => {
+    if (segments.length === 0) return;
+    const video = videoRef.current;
+    const currentOut = video ? outputTimeAt(segments, segmentIndex, video.currentTime) : outTime;
+    const targetOut = currentOut + deltaSec;
+    if (targetOut >= totalDuration && totalDuration > 0) {
+      if (looping) {
+        const first = segments[0];
+        if (video && first.src !== activeSegment?.src) {
+          video.pause();
+        }
+        setOutTime(0);
+        setIsEnded(false);
+        setSegmentIndex(0);
+        seekAndPlay(0, isPlaying, first.localStart);
+      } else {
+        const lastIdx = segments.length - 1;
+        const last = segments[lastIdx];
+        if (video && last.src !== activeSegment?.src) {
+          video.pause();
+        }
+        setOutTime(totalDuration);
+        setSegmentIndex(lastIdx);
+        seekAndPlay(lastIdx, false, last.localEnd);
+        video?.pause();
+        shouldAutoPlayRef.current = false;
+        setIsPlaying(false);
+        setIsEnded(true);
+      }
+      return;
+    }
+
+    const clampedOut = Math.max(0, targetOut);
+    const { index, localTime } = locateOutputTime(segments, clampedOut);
+    const targetSeg = segments[index];
+    if (!targetSeg) return;
+    setIsEnded(false);
+    setOutTime(clampedOut);
+    if (index !== segmentIndex) {
+      if (video && targetSeg.src !== activeSegment?.src) {
+        video.pause();
+      }
+      setSegmentIndex(index);
+    }
+    seekAndPlay(index, isPlaying, localTime);
+  };
 
   const handleReplay = () => {
     setIsEnded(false);
@@ -276,9 +375,15 @@ export function ClipSourcePlayer({
   };
 
   useEffect(() => {
-    if (playToggleSeq !== prevToggleSeqRef.current) {
-      prevToggleSeqRef.current = playToggleSeq;
+    if (!playerCommand) return;
+    if (playerCommand.seq === prevCommandSeqRef.current) return;
+    prevCommandSeqRef.current = playerCommand.seq;
+    if (playerCommand.kind === "toggle") {
       handleTogglePlayPause();
+    } else if (playerCommand.kind === "seekBy") {
+      handleSeekBy(playerCommand.deltaSec ?? 0);
+    } else if (playerCommand.kind === "toggleLoop") {
+      setLooping((v) => !v);
     }
   });
 
@@ -346,11 +451,15 @@ export function ClipSourcePlayer({
               if (video.videoWidth > 0 && video.videoHeight > 0) {
                 setVideoAspect(video.videoWidth / video.videoHeight);
               }
+              applyPrefsToVideo(video, prefs);
+              const targetTime = pendingSeekTimeRef.current ?? activeSegment.localStart;
+              pendingSeekTimeRef.current = null;
               try {
-                video.currentTime = activeSegment.localStart;
+                video.currentTime = targetTime;
               } catch {
                 // Ignore seek before metadata ready
               }
+              setOutTime(outputTimeAt(segments, segmentIndex, targetTime));
               if (shouldAutoPlayRef.current) {
                 setIsPlaying(true);
                 void video.play?.()?.catch(() => {});
@@ -368,7 +477,7 @@ export function ClipSourcePlayer({
             }}
           />
 
-          {hookStyle.enabled && hookText.trim() ? (
+          {hookVisibleAt(hookStyle, outTime) && hookText.trim() ? (
             <div
               className="clip-hook-overlay"
               aria-hidden="true"
@@ -460,19 +569,71 @@ export function ClipSourcePlayer({
 
         <div className="clip-source-controls">
           {!isEnded ? (
-            <button ref={playButtonRef} type="button" className="btn-outline" onClick={handleTogglePlayPause}>
+            <button ref={playButtonRef} type="button" className="btn-outline clip-source-play" onClick={handleTogglePlayPause}>
               {isPlaying ? "Jeda (Spasi)" : "Putar (Spasi)"}
             </button>
           ) : (
-            <button type="button" className="btn-outline" onClick={handleReplay}>
+            <button type="button" className="btn-outline clip-source-play" onClick={handleReplay}>
               Putar ulang
             </button>
           )}
           <span className="tabular key-footnote">
+            {`${formatSecShort(outTime)} / ${formatSecShort(totalDuration)}`}
+          </span>
+          <span className="tabular key-footnote">
             {`${formatSecShort(activeSegment.sourceStart)}–${formatSecShort(activeSegment.sourceEnd)}`}
           </span>
+          <button
+            type="button"
+            className={`btn-outline${looping ? " is-active" : ""}`}
+            aria-pressed={looping}
+            onClick={() => setLooping((v) => !v)}
+          >
+            Ulang
+          </button>
+          <span className="clip-rate-group" role="group" aria-label="Kecepatan">
+            {PLAYBACK_RATES.map((rate) => {
+              const active = prefs.rate === rate;
+              const label = rate === 1.5 ? "1,5x" : `${rate}x`;
+              return (
+                <button
+                  key={rate}
+                  type="button"
+                  className={`btn-outline${active ? " is-active" : ""}`}
+                  aria-pressed={active}
+                  onClick={() => updatePrefs({ ...prefs, rate })}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </span>
+          <button
+            type="button"
+            className="btn-outline"
+            aria-pressed={prefs.muted}
+            onClick={() => updatePrefs({ ...prefs, muted: !prefs.muted })}
+          >
+            {prefs.muted ? "Suara" : "Bisu"}
+          </button>
+          <input
+            type="range"
+            className="clip-volume-slider"
+            aria-label="Volume"
+            min={0}
+            max={100}
+            value={Math.round((prefs.muted ? 0 : prefs.volume) * 100)}
+            onChange={(e) => {
+              const nextVol = Math.min(1, Math.max(0, Number(e.target.value) / 100));
+              updatePrefs({ ...prefs, volume: nextVol, muted: nextVol === 0 });
+            }}
+          />
           {hookStyle.enabled && hookText.trim() ? (
-            <span className="key-footnote">Perkiraan tampilan hook</span>
+            <span className="key-footnote">
+              {hookStyle.durationSec === "full"
+                ? "Hook tampil sepanjang klip"
+                : `Hook tampil ${hookStyle.durationSec} detik pertama`}
+            </span>
           ) : null}
         </div>
 

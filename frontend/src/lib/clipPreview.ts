@@ -33,6 +33,7 @@ export interface HookOverlayStyle {
   outlineColor: string;
   outlineWidthPx: number;
   topPct: number;
+  durationSec: number | "full";
 }
 
 const SPAN_TOLERANCE = 0.05;
@@ -190,6 +191,13 @@ export function resolveHookOverlayStyle(
 
   const topPct = Math.max(6, Math.min(35, Math.round((rawOffsetY / 1920) * 100)));
   const outlineWidthPx = Math.max(1, Math.min(3, Math.round(rawOutline / 3.5)));
+  const isValidDuration = (v: unknown): v is number | "full" =>
+    v === "full" || (typeof v === "number" && Number.isFinite(v) && v > 0);
+  const durationSec: number | "full" = isValidDuration(clipHook.duration)
+    ? clipHook.duration
+    : isValidDuration(projHook.duration)
+      ? projHook.duration
+      : 3;
 
   return {
     enabled,
@@ -197,6 +205,7 @@ export function resolveHookOverlayStyle(
     outlineColor,
     outlineWidthPx,
     topPct,
+    durationSec,
   };
 }
 
@@ -269,6 +278,10 @@ export function cropObjectPositionPct(x: number, videoAspect: number): number {
   return Math.min(100, Math.max(0, p * 100));
 }
 
+export function hookVisibleAt(style: HookOverlayStyle, t: number): boolean {
+  return style.enabled && (style.durationSec === "full" || t < style.durationSec);
+}
+
 /** Clip output time for the player at `currentTime` inside playback segment `index`. */
 export function outputTimeAt(playback: PlaybackSegment[], index: number, currentTime: number): number {
   let offset = 0;
@@ -279,6 +292,27 @@ export function outputTimeAt(playback: PlaybackSegment[], index: number, current
   if (!seg) return offset;
   const within = Math.min(Math.max(currentTime - seg.localStart, 0), seg.localEnd - seg.localStart);
   return offset + within;
+}
+
+/** Inverse of `outputTimeAt`: map clip output time `t` to playback segment `index` and `localTime`. */
+export function locateOutputTime(
+  playback: PlaybackSegment[],
+  t: number,
+): { index: number; localTime: number } {
+  if (playback.length === 0) return { index: 0, localTime: 0 };
+  const total = playback.reduce((sum, seg) => sum + Math.max(0, seg.localEnd - seg.localStart), 0);
+  const clamped = Number.isFinite(t) ? Math.min(Math.max(t, 0), total) : 0;
+  let offset = 0;
+  for (let i = 0; i < playback.length; i += 1) {
+    const seg = playback[i];
+    const dur = Math.max(0, seg.localEnd - seg.localStart);
+    if (clamped < offset + dur || i === playback.length - 1) {
+      return { index: i, localTime: seg.localStart + (clamped - offset) };
+    }
+    offset += dur;
+  }
+  const last = playback[playback.length - 1];
+  return { index: playback.length - 1, localTime: last.localEnd };
 }
 
 /** Text of the subtitle line on screen at output time `t`, or null. */

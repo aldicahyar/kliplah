@@ -556,8 +556,11 @@ def _reject(session: Session, clip: Clip) -> None:
 
 
 def _restore(session: Session, clip: Clip) -> None:
-    if clip.status != "rejected":
-        raise err("INVALID_STATE", f"Hanya klip yang ditolak yang bisa dikembalikan (status: '{clip.status}').")
+    if clip.status not in ("rejected", "ready"):
+        raise err(
+            "INVALID_STATE",
+            f"Hanya klip yang ditolak atau siap render yang bisa dikembalikan ke antrean (status: '{clip.status}').",
+        )
     _set_status(session, clip, "proposed")
 
 

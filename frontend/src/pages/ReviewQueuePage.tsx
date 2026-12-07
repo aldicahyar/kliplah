@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   useBulkClips,
@@ -8,23 +8,25 @@ import {
   useRejectClip,
   useRestoreClip,
   useUpdateClipHook,
+  type ClipCrossItem,
 } from "../api/clips";
 import { useProjects } from "../api/projects";
 import { usePlatformLimits } from "../api/system";
 import { AppShell } from "../components/AppShell";
+import { BulkActionBar } from "../components/BulkActionBar";
 import { ClipEntry } from "../components/ClipEntry";
+import type { PlayerCommand } from "../components/ClipSourcePlayer";
 import { EditorialDropdown } from "../components/EditorialDropdown";
+import { ShortcutHelp } from "../components/ShortcutHelp";
 import { StatusNotice } from "../components/StatusNotice";
+import { UndoBar } from "../components/UndoBar";
 import { describeAiReport } from "../lib/aiReport";
-import { useHighlightScroll, useLocateHighlightPage } from "../lib/useHighlightScroll";
+import { reviewFootnote } from "../lib/reviewShortcuts";
 import { resolveProjectSearchTitle } from "../lib/search";
+import { useHighlightScroll, useLocateHighlightPage } from "../lib/useHighlightScroll";
+import { UNDO_MS, useReviewUndo, type ReviewDecision } from "../lib/useReviewUndo";
 
 const PAGE_SIZE = 20;
-
-interface LastAction {
-  clipId: string;
-  type: "ready" | "reject";
-}
 
 /** Keys a focused, closed dropdown trigger needs for itself (open it, move into the menu). */
 const DROPDOWN_TRIGGER_KEYS = new Set([" ", "Enter", "ArrowDown", "ArrowUp"]);
@@ -55,14 +57,21 @@ export function ReviewQueuePage() {
   const highlightId = searchParams.get("highlight");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [focusedClipId, setFocusedClipId] = useState<string | null>(null);
-  const [lastAction, setLastAction] = useState<LastAction | null>(null);
   const [confirmRejectBelow, setConfirmRejectBelow] = useState<boolean>(false);
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
+  const [partialBulkError, setPartialBulkError] = useState<string | null>(null);
   const [hookErrorState, setHookErrorState] = useState<{ clipId: string; message: string } | null>(
     null,
   );
   const [previewClipId, setPreviewClipId] = useState<string | null>(null);
-  const [playToggleSeq, setPlayToggleSeq] = useState<number>(0);
+  const [playerCommand, setPlayerCommand] = useState<PlayerCommand | null>(null);
+  const [shortcutHelpOpen, setShortcutHelpOpen] = useState<boolean>(false);
+  const shouldScrollOnFocusRef = useRef(false);
+
+  const reducedMotion =
+    typeof window !== "undefined"
+      ? (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false)
+      : false;
 
   const projectsQuery = useProjects({ refetchInterval: false });
   const platformLimitsQuery = usePlatformLimits();
@@ -85,6 +94,45 @@ export function ReviewQueuePage() {
   const items = clipsQuery.data?.items ?? [];
   const total = clipsQuery.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  const sendDecision = useCallback(
+    async (kind: ReviewDecision, ids: string[]): Promise<string[]> => {
+      if (ids.length === 1) {
+        if (kind === "ready") {
+          await readyMutation.mutateAsync(ids[0]);
+        } else {
+          await rejectMutation.mutateAsync(ids[0]);
+        }
+        return [ids[0]];
+      }
+      const res = await bulkMutation.mutateAsync({ ids, action: kind });
+      return res.ok;
+    },
+    [readyMutation, rejectMutation, bulkMutation],
+  );
+
+  const restoreDecision = useCallback(
+    async (ids: string[], isBulk?: boolean): Promise<void> => {
+      if (!isBulk && ids.length === 1) {
+        await restoreMutation.mutateAsync(ids[0]);
+        return;
+      }
+      await bulkMutation.mutateAsync({ ids, action: "restore" });
+    },
+    [restoreMutation, bulkMutation],
+  );
+
+  const { visibleItems, leavingIds, decide, last, undo, undoPending } = useReviewUndo({
+    items,
+    send: sendDecision,
+    restore: restoreDecision,
+    reducedMotion,
+  });
+
+  const activeItems = useMemo(
+    () => visibleItems.filter((c) => !leavingIds.has(c.id)),
+    [visibleItems, leavingIds],
+  );
 
   const projectMap = useMemo(() => {
     const map = new Map<string, { ranges: number[][] | null; style: Record<string, unknown> }>();
@@ -136,17 +184,36 @@ export function ReviewQueuePage() {
     }
   }, [highlightId]);
 
-  // Keep focusedClipId aligned with current page items
+  // Keep focusedClipId aligned with non-leaving items
   const resolvedFocusedId = useMemo(() => {
-    if (items.length === 0) return null;
-    if (focusedClipId && items.some((c) => c.id === focusedClipId)) {
+    if (activeItems.length === 0) return null;
+    if (focusedClipId && activeItems.some((c) => c.id === focusedClipId)) {
       return focusedClipId;
     }
-    if (highlightId && items.some((c) => c.id === highlightId)) {
+    if (highlightId && activeItems.some((c) => c.id === highlightId)) {
       return highlightId;
     }
-    return items[0].id;
-  }, [focusedClipId, highlightId, items]);
+    return activeItems[0].id;
+  }, [focusedClipId, highlightId, activeItems]);
+
+  // Scroll focused entry into view when focus moves via keyboard, decision, or undo
+  useEffect(() => {
+    if (!shouldScrollOnFocusRef.current || !resolvedFocusedId) return;
+    shouldScrollOnFocusRef.current = false;
+    const el = document.getElementById(`clip-${resolvedFocusedId}`);
+    el?.scrollIntoView?.({
+      block: "nearest",
+      behavior: reducedMotion ? "auto" : "smooth",
+    });
+  }, [resolvedFocusedId, reducedMotion]);
+
+  // Close old preview whenever focus moves to a different clip
+  useEffect(() => {
+    if (previewClipId && resolvedFocusedId !== previewClipId) {
+      setPreviewClipId(null);
+      setPlayerCommand(null);
+    }
+  }, [resolvedFocusedId, previewClipId]);
 
   const handleToggleSelect = useCallback((clipId: string) => {
     setSelectedIds((prev) =>
@@ -154,60 +221,75 @@ export function ReviewQueuePage() {
     );
   }, []);
 
-  const handleReady = useCallback(
-    (clipId: string) => {
+  const handleDecide = useCallback(
+    async (kind: ReviewDecision, targetClips: ClipCrossItem[]) => {
+      if (targetClips.length === 0) return;
       setFeedbackNotice(null);
-      readyMutation.mutate(clipId, {
-        onSuccess: () => {
-          setLastAction({ clipId, type: "ready" });
-          setSelectedIds((prev) => prev.filter((id) => id !== clipId));
-        },
-      });
+      setPartialBulkError(null);
+
+      const targetIds = new Set(targetClips.map((c) => c.id));
+      if (targetClips.length === 1) {
+        const idx = activeItems.findIndex((c) => c.id === targetClips[0].id);
+        const nextFocus =
+          activeItems[idx + 1]?.id ?? activeItems[idx - 1]?.id ?? null;
+        if (nextFocus) {
+          shouldScrollOnFocusRef.current = true;
+          setFocusedClipId(nextFocus);
+        }
+      } else if (resolvedFocusedId && targetIds.has(resolvedFocusedId)) {
+        const nextFocus = activeItems.find((c) => !targetIds.has(c.id))?.id ?? null;
+        if (nextFocus) {
+          shouldScrollOnFocusRef.current = true;
+          setFocusedClipId(nextFocus);
+        }
+      }
+
+      if (previewClipId && targetIds.has(previewClipId)) {
+        setPreviewClipId(null);
+        setPlayerCommand(null);
+      }
+
+      const res = await decide(kind, targetClips);
+      if (res.ok.length > 0) {
+        const okSet = new Set(res.ok);
+        setSelectedIds((prev) => prev.filter((id) => !okSet.has(id)));
+      }
+      if (res.failed.length > 0) {
+        shouldScrollOnFocusRef.current = true;
+        setFocusedClipId(res.failed[0]);
+        if (targetClips.length > 1) {
+          setPartialBulkError(`${res.failed.length} klip gagal diproses.`);
+        }
+      }
     },
-    [readyMutation],
+    [activeItems, resolvedFocusedId, previewClipId, decide],
   );
 
-  const handleReject = useCallback(
-    (clipId: string) => {
-      setFeedbackNotice(null);
-      rejectMutation.mutate(clipId, {
-        onSuccess: () => {
-          setLastAction({ clipId, type: "reject" });
-          setSelectedIds((prev) => prev.filter((id) => id !== clipId));
-        },
-      });
-    },
-    [rejectMutation],
-  );
-
-  const handleUndo = useCallback(() => {
-    if (!lastAction) return;
+  const handleUndo = useCallback(async () => {
     setFeedbackNotice(null);
-    const targetId = lastAction.clipId;
-    restoreMutation.mutate(targetId, {
-      onSuccess: () => {
-        setLastAction(null);
-        setFocusedClipId(targetId);
-      },
-    });
-  }, [lastAction, restoreMutation]);
+    setPartialBulkError(null);
+    try {
+      const restored = await undo();
+      if (restored && restored.length > 0) {
+        shouldScrollOnFocusRef.current = true;
+        setFocusedClipId(restored[0]);
+      }
+    } catch {
+      // Error surfaced via restoreMutation.error / bulkMutation.error in StatusNotice
+    }
+  }, [undo]);
 
-  const handleBulkReady = () => {
+  const handleBulkDecision = (kind: ReviewDecision) => {
     if (selectedIds.length === 0) return;
-    setFeedbackNotice(null);
-    bulkMutation.mutate(
-      { ids: selectedIds, action: "ready" },
-      {
-        onSuccess: (res) => {
-          setSelectedIds([]);
-          setFeedbackNotice(`${res.ok.length} klip disetujui ke daftar siap render.`);
-        },
-      },
-    );
+    const selectedSet = new Set(selectedIds);
+    const targetClips = activeItems.filter((c) => selectedSet.has(c.id));
+    if (targetClips.length === 0) return;
+    void handleDecide(kind, targetClips);
   };
 
   const handleConfirmRejectBelow = () => {
     setFeedbackNotice(null);
+    setPartialBulkError(null);
     rejectBelowMutation.mutate(
       { minScore, projectId: projectId || null },
       {
@@ -227,40 +309,91 @@ export function ReviewQueuePage() {
       if (isEditableElement(event.target, event.key)) return;
       if (document.querySelector('[role="listbox"], .search-morph.is-open')) return;
 
+      if (event.key === "?") {
+        event.preventDefault();
+        setShortcutHelpOpen((v) => !v);
+        return;
+      }
+
+      if (shortcutHelpOpen) {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          setShortcutHelpOpen(false);
+        }
+        return;
+      }
+
+      if (event.key === "Escape") {
+        if (selectedIds.length > 0) {
+          event.preventDefault();
+          setSelectedIds([]);
+        }
+        return;
+      }
+
       const key = event.key.toLowerCase();
       if (key === "j" || event.key === "ArrowDown") {
-        if (items.length === 0) return;
+        if (activeItems.length === 0) return;
         event.preventDefault();
-        const idx = items.findIndex((c) => c.id === resolvedFocusedId);
-        const nextIdx = idx < 0 ? 0 : Math.min(items.length - 1, idx + 1);
-        setFocusedClipId(items[nextIdx].id);
+        const idx = activeItems.findIndex((c) => c.id === resolvedFocusedId);
+        const nextIdx = idx < 0 ? 0 : Math.min(activeItems.length - 1, idx + 1);
+        shouldScrollOnFocusRef.current = true;
+        setFocusedClipId(activeItems[nextIdx].id);
         return;
       }
 
       if (key === "k" || event.key === "ArrowUp") {
-        if (items.length === 0) return;
+        if (activeItems.length === 0) return;
         event.preventDefault();
-        const idx = items.findIndex((c) => c.id === resolvedFocusedId);
+        const idx = activeItems.findIndex((c) => c.id === resolvedFocusedId);
         const prevIdx = idx <= 0 ? 0 : idx - 1;
-        setFocusedClipId(items[prevIdx].id);
+        shouldScrollOnFocusRef.current = true;
+        setFocusedClipId(activeItems[prevIdx].id);
         return;
       }
 
       if (key === "a" && resolvedFocusedId) {
+        const clip = activeItems.find((c) => c.id === resolvedFocusedId);
+        if (!clip) return;
         event.preventDefault();
-        handleReady(resolvedFocusedId);
+        void handleDecide("ready", [clip]);
         return;
       }
 
       if (key === "x" && resolvedFocusedId) {
+        const clip = activeItems.find((c) => c.id === resolvedFocusedId);
+        if (!clip) return;
         event.preventDefault();
-        handleReject(resolvedFocusedId);
+        void handleDecide("reject", [clip]);
         return;
       }
 
-      if (key === "z" && lastAction) {
+      if (key === "z" && last) {
         event.preventDefault();
-        handleUndo();
+        void handleUndo();
+        return;
+      }
+
+      if (
+        (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
+        resolvedFocusedId &&
+        previewClipId === resolvedFocusedId
+      ) {
+        event.preventDefault();
+        setPlayerCommand((prev) => ({
+          seq: (prev?.seq ?? 0) + 1,
+          kind: "seekBy",
+          deltaSec: event.key === "ArrowRight" ? 5 : -5,
+        }));
+        return;
+      }
+
+      if (key === "l" && resolvedFocusedId && previewClipId === resolvedFocusedId) {
+        event.preventDefault();
+        setPlayerCommand((prev) => ({
+          seq: (prev?.seq ?? 0) + 1,
+          kind: "toggleLoop",
+        }));
         return;
       }
 
@@ -268,25 +401,35 @@ export function ReviewQueuePage() {
         const el = event.target instanceof HTMLElement ? event.target : null;
         const onActivePreviewButton =
           previewClipId === resolvedFocusedId &&
-          el?.closest(".clip-thumb-trigger, .clip-source-controls button") !== null;
+          el?.closest(".clip-thumb-trigger, .clip-source-play") !== null;
         if (el?.closest("button, a, [role='button'], summary") && !onActivePreviewButton) {
           return;
         }
         event.preventDefault();
         if (previewClipId === resolvedFocusedId) {
-          setPlayToggleSeq((n) => n + 1);
+          setPlayerCommand((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind: "toggle" }));
         } else {
           setPreviewClipId(resolvedFocusedId);
-          setPlayToggleSeq(0);
+          setPlayerCommand(null);
         }
       }
     };
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [items, resolvedFocusedId, lastAction, previewClipId, handleReady, handleReject, handleUndo]);
+  }, [
+    activeItems,
+    resolvedFocusedId,
+    last,
+    previewClipId,
+    shortcutHelpOpen,
+    selectedIds.length,
+    handleDecide,
+    handleUndo,
+  ]);
 
   const activeError =
+    partialBulkError ||
     clipsQuery.error?.message ||
     readyMutation.error?.message ||
     rejectMutation.error?.message ||
@@ -393,18 +536,9 @@ export function ReviewQueuePage() {
               : `${total} klip menunggu keputusan.`}
           </p>
         </div>
-
-        <div className="review-toolbar">
-          <button
-            type="button"
-            className="btn-signal"
-            disabled={selectedIds.length === 0 || bulkMutation.isPending}
-            onClick={handleBulkReady}
-          >
-            Setuju terpilih
-          </button>
-        </div>
       </header>
+
+      <ShortcutHelp open={shortcutHelpOpen} onClose={() => setShortcutHelpOpen(false)} />
 
       {activeError ? (
         <StatusNotice role="alert" title="GAGAL MEMPROSES ANTREAN" message={activeError} />
@@ -425,7 +559,7 @@ export function ReviewQueuePage() {
 
       {clipsQuery.isLoading ? (
         <p className="standfirst">Memuat antrean tinjau...</p>
-      ) : items.length === 0 ? (
+      ) : visibleItems.length === 0 ? (
         <StatusNotice
           role="status"
           title="ANTREAN KOSONG"
@@ -433,8 +567,9 @@ export function ReviewQueuePage() {
         />
       ) : (
         <div className="clip-list">
-          {items.map((clip, index) => {
+          {visibleItems.map((clip, index) => {
             const projMeta = clip.project_id ? projectMap.get(clip.project_id) : undefined;
+            const isLeaving = leavingIds.has(clip.id);
             return (
               <ClipEntry
                 key={clip.id}
@@ -444,27 +579,33 @@ export function ReviewQueuePage() {
                 onToggleSelect={handleToggleSelect}
                 focused={clip.id === resolvedFocusedId}
                 highlighted={highlightId === clip.id}
-                onFocus={setFocusedClipId}
+                leaving={isLeaving}
+                onFocus={(id) => {
+                  shouldScrollOnFocusRef.current = false;
+                  setFocusedClipId(id);
+                }}
                 hookDisabled={hookMutation.isPending}
                 hookError={hookErrorState?.clipId === clip.id ? hookErrorState.message : null}
                 previewEnabled
                 projectRanges={projMeta?.ranges ?? null}
                 projectStyle={projMeta?.style ?? null}
                 isPreviewOpen={previewClipId === clip.id}
-                playToggleSeq={previewClipId === clip.id ? playToggleSeq : 0}
-                onTogglePreview={(clipId) => {
-                  setPreviewClipId((prev) => (prev === clipId ? null : clipId));
-                  setPlayToggleSeq(0);
+                playerCommand={previewClipId === clip.id ? playerCommand : null}
+                onTogglePreview={(id) => {
+                  shouldScrollOnFocusRef.current = false;
+                  setFocusedClipId(id);
+                  setPreviewClipId((prev) => (prev === id ? null : id));
+                  setPlayerCommand(null);
                 }}
                 platformLimits={platformLimitsQuery.data}
-                onHookChange={(clipId, hookText) => {
+                onHookChange={(id, hookText) => {
                   setHookErrorState(null);
                   hookMutation.mutate(
-                    { clipId, hookText },
+                    { clipId: id, hookText },
                     {
                       onError: (err) => {
                         setHookErrorState({
-                          clipId,
+                          clipId: id,
                           message: err instanceof Error ? err.message : "Gagal menyimpan pilihan hook.",
                         });
                       },
@@ -476,10 +617,10 @@ export function ReviewQueuePage() {
                     <button
                       type="button"
                       className="link-act"
-                      disabled={readyMutation.isPending}
+                      disabled={isLeaving}
                       onClick={(e) => {
                         e.stopPropagation();
-                        handleReady(clip.id);
+                        void handleDecide("ready", [clip]);
                       }}
                     >
                       Setuju ke siap render
@@ -487,10 +628,10 @@ export function ReviewQueuePage() {
                     <button
                       type="button"
                       className="link-act is-sub"
-                      disabled={rejectMutation.isPending}
+                      disabled={isLeaving}
                       onClick={(e) => {
                         e.stopPropagation();
-                        handleReject(clip.id);
+                        void handleDecide("reject", [clip]);
                       }}
                     >
                       Tolak
@@ -503,8 +644,31 @@ export function ReviewQueuePage() {
         </div>
       )}
 
+      {last || selectedIds.length > 0 ? (
+        <div className="review-dock">
+          {last ? (
+            <UndoBar
+              message={last.message}
+              startedAt={last.startedAt}
+              durationMs={UNDO_MS}
+              pending={undoPending}
+              onUndo={() => void handleUndo()}
+            />
+          ) : null}
+          {selectedIds.length > 0 ? (
+            <BulkActionBar
+              count={selectedIds.length}
+              pending={bulkMutation.isPending}
+              onReady={() => handleBulkDecision("ready")}
+              onReject={() => handleBulkDecision("reject")}
+              onClear={() => setSelectedIds([])}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
       <footer className="review-footer">
-        <p className="key-footnote">J/K pindah · Spasi putar/jeda · A setuju · X tolak · Z batalkan</p>
+        <p className="key-footnote">{reviewFootnote()}</p>
 
         {total > PAGE_SIZE ? (
           <div className="pagination-bar">
@@ -512,7 +676,10 @@ export function ReviewQueuePage() {
               type="button"
               className="link-act"
               disabled={page <= 1 || clipsQuery.isFetching}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              onClick={() => {
+                setSelectedIds([]);
+                setPage((p) => Math.max(1, p - 1));
+              }}
             >
               Sebelumnya
             </button>
@@ -523,7 +690,10 @@ export function ReviewQueuePage() {
               type="button"
               className="link-act"
               disabled={page >= totalPages || clipsQuery.isFetching}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              onClick={() => {
+                setSelectedIds([]);
+                setPage((p) => Math.min(totalPages, p + 1));
+              }}
             >
               Berikutnya
             </button>

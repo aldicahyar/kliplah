@@ -7,7 +7,7 @@ import {
   resolveHookOverlayStyle,
   resolveSubtitleOverlayStyle,
 } from "../lib/clipPreview";
-import { ClipSourcePlayer } from "./ClipSourcePlayer";
+import { ClipSourcePlayer, type PlayerCommand } from "./ClipSourcePlayer";
 
 export interface ClipEntryProps {
   variant: "lead" | "compact";
@@ -17,6 +17,7 @@ export interface ClipEntryProps {
   focused?: boolean;
   highlighted?: boolean;
   rejected?: boolean;
+  leaving?: boolean;
   onFocus?: (clipId: string) => void;
   onHookChange?: (clipId: string, hookText: string) => void;
   hookDisabled?: boolean;
@@ -26,7 +27,7 @@ export interface ClipEntryProps {
   projectStyle?: Record<string, unknown> | null;
   isPreviewOpen?: boolean;
   onTogglePreview?: (clipId: string) => void;
-  playToggleSeq?: number;
+  playerCommand?: PlayerCommand | null;
   platformLimits?: PlatformLimits;
   actions?: ReactNode;
   metaExtra?: ReactNode;
@@ -109,6 +110,7 @@ export function ClipEntry({
   focused = false,
   highlighted = false,
   rejected = false,
+  leaving = false,
   onFocus,
   onHookChange,
   hookDisabled = false,
@@ -118,7 +120,7 @@ export function ClipEntry({
   projectStyle = null,
   isPreviewOpen = false,
   onTogglePreview,
-  playToggleSeq = 0,
+  playerCommand = null,
   platformLimits,
   actions,
   metaExtra,
@@ -143,7 +145,7 @@ export function ClipEntry({
   return (
     <article
       id={`clip-${clip.id}`}
-      className={`clip-entry clip-entry--${variant}${rejected ? " clip-entry--rejected" : ""}${focused ? " is-focused" : ""}${highlighted ? " is-search-highlighted" : ""}`}
+      className={`clip-entry clip-entry--${variant}${rejected ? " clip-entry--rejected" : ""}${leaving ? " clip-entry--leaving" : ""}${focused ? " is-focused" : ""}${highlighted ? " is-search-highlighted" : ""}`}
       data-focused={focused ? "true" : undefined}
       data-highlighted={highlighted ? "true" : undefined}
       aria-current={focused ? "true" : undefined}
@@ -323,7 +325,7 @@ export function ClipEntry({
               (clip.style_override as Record<string, unknown> | undefined) ?? null,
             )}
             durationSec={clip.duration_sec}
-            playToggleSeq={playToggleSeq}
+            playerCommand={playerCommand}
             onClose={() => onTogglePreview?.(clip.id)}
           />
         ) : null}

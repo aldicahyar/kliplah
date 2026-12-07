@@ -124,6 +124,21 @@ def test_approve_reject_restore_transitions(engine, make_clip):
     assert e.value.code == "INVALID_STATE"
 
 
+def test_restore_returns_ready_clip_to_proposed(engine, make_clip):
+    clip = make_clip()
+    assert clips.ready(engine, clip.id).status == "ready"
+    assert clips.restore(engine, clip.id).status == "proposed"
+    approved = make_clip(rank=2)
+    clips.approve(engine, approved.id)
+    with pytest.raises(AppError) as e:
+        clips.restore(engine, approved.id)
+    assert e.value.code == "INVALID_STATE"
+    ready_ids = [make_clip(rank=i).id for i in (3, 4)]
+    for i in ready_ids:
+        clips.ready(engine, i)
+    assert clips.bulk(engine, ready_ids, "restore") == {"ok": ready_ids, "errors": {}}
+
+
 def test_bulk_approve_enqueues_render_per_clip(engine, make_clip):
     ids = [make_clip(rank=i).id for i in range(1, 4)]
     rejected = make_clip(rank=4, status="rejected")

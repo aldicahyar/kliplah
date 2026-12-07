@@ -1204,11 +1204,28 @@ input[type="radio"]:checked::before {
 
 .clip-entry {
   display: grid;
+  grid-template-rows: minmax(0, 1fr);
   gap: 20px;
   padding: 20px 14px;
   border-bottom: 1px solid var(--rule);
   border-left: 3px solid transparent;
-  transition: border-color 120ms ease;
+  scroll-margin-bottom: var(--review-dock-h, 96px);
+  transition: border-color 120ms ease, opacity 180ms ease-out, grid-template-rows 180ms ease-out, padding 180ms ease-out;
+}
+
+.clip-entry--leaving {
+  opacity: 0;
+  grid-template-rows: 0fr;
+  padding-top: 0;
+  padding-bottom: 0;
+  border-bottom-width: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.clip-entry--leaving > * {
+  min-height: 0;
+  overflow: hidden;
 }
 
 .clip-entry--lead {
@@ -1473,6 +1490,24 @@ input[type="radio"]:checked::before {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px 16px;
+}
+
+.clip-rate-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.clip-source-controls .btn-outline.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.clip-volume-slider {
+  width: 80px;
+  accent-color: var(--ink);
+  cursor: pointer;
 }
 
 .clip-transcript-box {
@@ -3322,5 +3357,171 @@ textarea:focus-visible {
   .stage-cand-link {
     grid-column: 2;
     justify-self: start;
+  }
+}
+
+/* --- V6: ShortcutHelp editorial panel --- */
+.shortcut-help {
+  border: 1px solid var(--rule-strong);
+  background: var(--surface-main);
+  padding: 16px 20px;
+  margin-bottom: 16px;
+}
+
+.shortcut-help:focus {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.shortcut-help-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--rule);
+  margin-bottom: 12px;
+}
+
+.shortcut-help-title {
+  margin: 0;
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.shortcut-help-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px 24px;
+}
+
+.shortcut-help-group-title {
+  margin: 0 0 8px;
+  color: var(--ink-muted);
+}
+
+.shortcut-help-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.shortcut-help-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 12px;
+  align-items: baseline;
+}
+
+.shortcut-help-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.shortcut-help-label {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.ed-kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid var(--rule-strong);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink);
+  background: transparent;
+}
+
+/* --- V6: Sticky review dock (UndoBar + BulkActionBar) --- */
+:root {
+  --review-dock-h: 96px;
+}
+
+.review-dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  background: var(--surface-main);
+  border-top: 1px solid var(--rule-strong);
+  padding: 0 14px;
+}
+
+.undo-bar {
+  border-bottom: 1px solid var(--rule);
+  padding: 10px 0 0;
+}
+
+.undo-bar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 8px;
+}
+
+.undo-bar-msg {
+  font-family: var(--font-ui);
+  font-size: 13px;
+  color: var(--ink);
+  min-width: 0;
+}
+
+.undo-countdown {
+  height: 2px;
+  width: 100%;
+  background: var(--ink);
+  transform-origin: left;
+  animation-name: undo-shrink;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+@keyframes undo-shrink {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.bulk-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 0;
+}
+
+.bulk-action-count {
+  font-family: var(--font-ui);
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.bulk-action-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .undo-countdown {
+    animation: none;
+  }
+
+  .clip-entry,
+  .clip-entry--leaving {
+    transition: none;
   }
 }
