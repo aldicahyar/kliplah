@@ -54,11 +54,17 @@ CLIP_COUNT_STATUSES = (
 DOWNLOAD_SEC_PER_HOUR = 120.0
 ENCODE_FACTOR = 0.35
 WHISPER_FACTOR = 0.85
+WHISPER_FACTORS = {"small": 0.85, "medium": 1.0, "large-v3-turbo": 1.3}
 CHAT_SEC_PER_HOUR = 50.0
 LLM_SEC_PER_WINDOW = 480.0
 LLM_WINDOW_SEC = 300.0
 LLM_SEC_PER_CLIP = 25.0
 TRANSLATE_SEC_PER_MIN = 190.0  # kalibrasi uji nyata 2026-11-28 (i7-1355U tanpa GPU, qwen3:4b)
+
+
+def whisper_factor(model: str) -> float:
+    """Transcription time per second of video for `model`; unknown models get the turbo factor."""
+    return WHISPER_FACTORS.get((model or "").strip().lower(), 1.3)
 
 
 def _breakdown_minutes(secs: dict[str, float]) -> tuple[int, dict[str, int]]:
@@ -151,8 +157,12 @@ def _probe_warnings(effective_dur: float, plan, cand_lang: str | None, needs_tr:
 
 def probe(engine: Engine, url: str, *, ranges: list | None = None, source_language: str | None = None,
           target_language: str = "id", content_type: str | None = None, moment_source: str | None = None,
-          max_clips: int | None = None, settings: Settings | None = None) -> dict:
-    """Inspect a YouTube link without downloading: metadata, subtitle/chat flags, resource estimates, warnings."""
+          max_clips: int | None = None, whisper_model: str | None = None,
+          settings: Settings | None = None) -> dict:
+    """Inspect a YouTube link without downloading: metadata, subtitle/chat flags, resource estimates, warnings.
+
+    `whisper_model` overrides the app setting for the transcription estimate (the CLI passes its own model).
+    """
     settings = settings or get_settings()
     norm_source = _normalize_source(source_language)
     norm_target = _normalize_target(target_language)
@@ -184,7 +194,8 @@ def probe(engine: Engine, url: str, *, ranges: list | None = None, source_langua
     disk_gb = round(disk_bytes / 1024**3, 1)
     download_sec = (effective_dur / 3600.0) * DOWNLOAD_SEC_PER_HOUR
     encode_sec = effective_dur * ENCODE_FACTOR if norm else 0.0
-    whisper_sec = effective_dur * WHISPER_FACTOR if plan.source == "whisper" else 0.0
+    est_model = whisper_model if whisper_model is not None else app["whisper_model"]
+    whisper_sec = effective_dur * whisper_factor(est_model) if plan.source == "whisper" else 0.0
     chat_dur = norm[-1][1] if norm else meta.duration
     chat_sec = (
         (chat_dur / 3600.0) * CHAT_SEC_PER_HOUR
@@ -422,7 +433,7 @@ def create_project(engine: Engine, *, url: str | None = None, upload_path: Path 
                    frame_mode: str | None = None,
                    download_max_height: int | None = None,
                    title: str | None = None, channel: str | None = None, duration_sec: float | None = None,
-                   settings: Settings | None = None) -> Project:
+                   whisper_model: str | None = None, settings: Settings | None = None) -> Project:
     """Create a `queued` project and enqueue its `process` job. An upload is moved into `uploads/<id>/`."""
     settings = settings or get_settings()
     if (url is None) == (upload_path is None):
@@ -504,7 +515,9 @@ def create_project(engine: Engine, *, url: str | None = None, upload_path: Path 
             download_max_height=download_max_height,
             max_clips=max_clips if max_clips is not None else app["max_clips"],
             min_clip_sec=min_sec, max_clip_sec=max_sec, style=copy.deepcopy(template.style),
-            style_template_id=template.id, whisper_model=settings.whisper_model, status="queued")
+            style_template_id=template.id,
+            whisper_model=whisper_model if whisper_model is not None else app["whisper_model"],
+            status="queued")
         s.add(project)
         if upload_path is not None:
             dest_dir.mkdir(parents=True, exist_ok=True)

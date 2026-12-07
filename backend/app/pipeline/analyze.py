@@ -18,6 +18,7 @@ from app.core.models import Candidate, HeatPoint, Materials, PlatformCaption, Tr
 from app.core.steps import NULL_STEPS, StepHandle, StepRecorder
 from app.domain.profiles import profile_for
 from app.domain.ranges import SourceMap
+from app.pipeline.completeness import complete_bounds, span_candidate as _span
 from app.pipeline.llm_json import (
     FIND_MOMENTS_SCHEMA,
     MATERIALS_SCHEMA,
@@ -159,6 +160,9 @@ def _ask_json(llm: LLMClient, prompt: str, schema: dict, attempts: int) -> dict 
     return None
 
 
+FIND_MOMENTS_PROMPT_VERSION = 2
+
+
 def window_checkpoint_path(
     checkpoint_dir: Path | None,
     llm: LLMClient,
@@ -170,7 +174,7 @@ def window_checkpoint_path(
     """Checkpoint path for one analyzed window, shared by cache checks and writers."""
     if checkpoint_dir is None:
         return None
-    return checkpoint_dir / f"analyze_{_model_name(llm)}_{min_sec}-{max_sec}_{index}{tag}.json"
+    return checkpoint_dir / f"analyze_{_model_name(llm)}_{min_sec}-{max_sec}_{index}{tag}_p{FIND_MOMENTS_PROMPT_VERSION}.json"
 
 
 def _candidate_summaries(cands: list[Candidate]) -> list[dict[str, Any]]:
@@ -367,11 +371,6 @@ def find_candidates(
         if total_windows > 0 and on_progress is not None:
             on_progress(round((idx + 1) / total_windows, 4), _detail(idx))
     return out
-
-
-def _span(t: Transcript, c: Candidate, s: int, e: int) -> Candidate:
-    return c.model_copy(update={"start_sentence": s, "end_sentence": e,
-                                "start": t.sentences[s].start, "end": t.sentences[e].end})
 
 
 def fit_to_ranges(c: Candidate, t: Transcript, source_map: SourceMap, min_sec: int = 0) -> Candidate | None:
@@ -694,12 +693,14 @@ def import_external(t: Transcript, meta: VideoMeta, raw: dict | list, max_clips:
         cand = Candidate(start=t.sentences[c["start_sentence"]].start, end=t.sentences[c["end_sentence"]].end,
                          llm_score=c.pop("score"), **c)
         found.append((cand, r))
+    boundaries = topic_boundaries(t.sentences)
     fitted: list[tuple[Candidate, dict]] = []
     for c, r in found:
         f = fit_duration(c, t, min_sec, max_sec, source_map=source_map)
         if f is not None and source_map is not None:
             f = fit_to_ranges(f, t, source_map, min_sec=min_sec)
         if f is not None:
+            f = complete_bounds(f, t, max_sec, boundaries, source_map=source_map)
             fitted.append((f, r))
     if not fitted:
         raise ValueError("Balasan tidak berisi klip yang valid (cek nomor kalimat dan durasinya).")
@@ -737,7 +738,8 @@ def analyze(
     steps: StepRecorder = NULL_STEPS,
 ) -> list[tuple[Candidate, Materials]]:
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
-    windows = make_windows(t.sentences, topic_boundaries(t.sentences))
+    boundaries = topic_boundaries(t.sentences)
+    windows = make_windows(t.sentences, boundaries)
     mat_llm = materials_llm if materials_llm is not None else llm
 
     def _windows_progress(frac: float, detail: dict[str, Any] | None) -> None:
@@ -764,6 +766,7 @@ def analyze(
             continue
         if f.end - f.start < c.end - c.start:
             rep.trimmed += 1
+        f = complete_bounds(f, t, max_sec, boundaries, source_map=source_map)
         fitted.append(f)
     fitted = normalize_scores(fitted)
     chosen = dedupe(select_top(fitted, meta.heatmap, len(fitted), signals=signals, content_type=content_type),

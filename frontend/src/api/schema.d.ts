@@ -1766,6 +1766,8 @@ export interface components {
             ollama: boolean;
             /** Ollama Model */
             ollama_model: boolean;
+            /** Whisper Model */
+            whisper_model?: string;
             /** Whisper Model Cached */
             whisper_model_cached: boolean;
             /** Disk Free Gb */
@@ -2239,6 +2241,11 @@ export interface components {
              * @default auto
              */
             frame_mode: string;
+            /**
+             * Whisper Model
+             * @default large-v3-turbo
+             */
+            whisper_model?: string;
             /** Download Max Height */
             download_max_height?: number | null;
             /** Keep Source */
@@ -2356,6 +2363,11 @@ export interface components {
              * @default auto
              */
             frame_mode: string;
+            /**
+             * Whisper Model
+             * @default large-v3-turbo
+             */
+            whisper_model?: string;
             /** Download Max Height */
             download_max_height?: number | null;
             /** Keep Source */
@@ -2493,6 +2505,11 @@ export interface components {
              * @default auto
              */
             frame_mode: string;
+            /**
+             * Whisper Model
+             * @default large-v3-turbo
+             */
+            whisper_model?: string;
         } & {
             [key: string]: unknown;
         };

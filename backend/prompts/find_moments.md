@@ -15,6 +15,10 @@ What makes a moment worth clipping, from strongest to weakest:
 Rules:
 - Return up to {{max_candidates}} candidates. Returning fewer, or none, is fine if nothing is good.
 - Each clip must be understandable without watching the rest of the video: it needs a clear start, a core, and an ending.
+- Pick one complete topic: opening context, core point, and conclusion or payoff.
+- Never start on a sentence that depends on the previous sentence, such as those starting with "Bahkan", "Apalagi", "Nah", "Terus", or a lowercase letter.
+- Never stop before the conclusion or answer.
+- Prefer a longer clip within {{min_sec}}-{{max_sec}} seconds rather than cutting a topic short.
 - Target length is {{min_sec}} to {{max_sec}} seconds. Times are shown as (mm:ss) at the start of each sentence.
 - Use the sentence numbers in square brackets: start_sentence is the first sentence of the clip, end_sentence the last one.
 - Be critical (most moments score below 50 / sebagian besar momen harus di bawah 50). Score strictly using this scale:

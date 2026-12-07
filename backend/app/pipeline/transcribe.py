@@ -18,6 +18,27 @@ def chunk_bounds(duration: float, chunk_sec: float = 600.0) -> list[tuple[float,
     return out
 
 
+def prompt_tail_from_words(words: list[Word], max_chars: int = 200) -> str:
+    """Return trailing words joined with spaces, cut from the front on a word boundary to <= max_chars."""
+    if not words or max_chars <= 0:
+        return ""
+    chosen: list[str] = []
+    total = 0
+    for w in reversed(words):
+        tok = (w.w or "").strip()
+        if not tok:
+            continue
+        added = len(tok) + (1 if chosen else 0)
+        if total + added > max_chars:
+            if not chosen:
+                return tok[-max_chars:]
+            break
+        chosen.append(tok)
+        total += added
+    chosen.reverse()
+    return " ".join(chosen)
+
+
 def transcribe(wav: Path, duration: float, out_dir: Path, transcriber: Transcriber, model_name: str,
                corrections: list[tuple[str, str]],
                on_progress: Callable[[float], None] | None = None, language: str | None = None) -> Transcript:
@@ -54,18 +75,22 @@ def transcribe(wav: Path, duration: float, out_dir: Path, transcriber: Transcrib
             ensure_loaded()
 
     words: list[Word] = []
+    prev_words: list[Word] = []
     for idx, ((a, b), part) in enumerate(zip(bounds, cached_parts)):
         if on_progress and duration > 0:
             on_progress(round(a / duration, 4))
         path = ck / f"transcribe_{model_name}_{idx}.json"
         if part is None:
-            part = [w.model_dump() for w in transcriber.transcribe_chunk(wav, a, b)]
+            tail = prompt_tail_from_words(prev_words) or None
+            part = [w.model_dump() for w in transcriber.transcribe_chunk(wav, a, b, prompt_tail=tail)]
             atomic_write_json(path, part)
             detected = getattr(transcriber, "language", None)
             if language is None and detected and resumed_lang is None:
                 resumed_lang = detected
                 atomic_write_json(lang_path, {"language": detected})
-        words.extend(Word.model_validate(w) for w in part)
+        chunk_words = [Word.model_validate(w) for w in part]
+        words.extend(chunk_words)
+        prev_words = chunk_words
         if on_progress and duration > 0:
             on_progress(round(b / duration, 4))
 

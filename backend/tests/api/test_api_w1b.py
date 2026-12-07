@@ -381,21 +381,21 @@ def test_worker_allow_render_false_skips_render_but_claims_process(engine):
         # Render job stays queued
         assert s.get(Job, j_rend.id).status == "queued"
 
-        # Settings store helper keeps get_app_settings at 8 keys
+        # Settings store helper keeps get_app_settings at 9 keys
         assert settings_store.is_render_paused(s) is False
         assert settings_store.set_render_paused(s, True) is True
         assert settings_store.is_render_paused(s) is True
-        assert len(settings_store.get_app_settings(s)) == 8
+        assert len(settings_store.get_app_settings(s)) == 9
 
 
 def test_s1_s4_invariants_health_and_settings_keys(client):
     health = client.get("/api/system/health")
     assert health.status_code == 200
-    assert len(health.json()) == 11
+    assert len(health.json()) == 12
 
     settings_resp = client.get("/api/system/settings")
     assert settings_resp.status_code == 200
-    assert len(settings_resp.json()) == 8
+    assert len(settings_resp.json()) == 9
 
 
 def test_patch_clip_hook_text_persists_across_cross_list_fetch(client, engine):

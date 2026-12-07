@@ -1,0 +1,58 @@
+{
+  "id": {
+    "start_markers": [
+      "bahkan",
+      "apalagi",
+      "nah",
+      "terus",
+      "makanya",
+      "padahal",
+      "sehingga",
+      "selain itu",
+      "kemudian",
+      "lalu",
+      "dan",
+      "atau",
+      "tapi",
+      "tetapi",
+      "namun",
+      "soalnya",
+      "karena itu",
+      "jadi"
+    ],
+    "end_markers": [
+      "tapi",
+      "tetapi",
+      "namun",
+      "nah dari situ",
+      "jadi",
+      "makanya",
+      "akhirnya",
+      "intinya",
+      "sayangnya",
+      "karena itu",
+      "sehingga",
+      "dan"
+    ]
+  },
+  "en": {
+    "start_markers": [
+      "and",
+      "but",
+      "so",
+      "also",
+      "because",
+      "which",
+      "then"
+    ],
+    "end_markers": [
+      "but",
+      "so",
+      "however",
+      "therefore",
+      "finally",
+      "anyway",
+      "and"
+    ]
+  }
+}

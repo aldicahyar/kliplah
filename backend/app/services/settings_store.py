@@ -10,6 +10,7 @@ from app.domain.profiles import profile_for
 
 MOMENT_SOURCES = ("claude_manual", "ollama", "api")
 FRAME_MODES = ("auto", "full", "face")
+WHISPER_MODELS = ("small", "medium", "large-v3-turbo")
 COOKIE_BROWSERS = ("", "chrome", "edge", "firefox", "brave", "opera", "vivaldi")
 
 
@@ -17,7 +18,8 @@ def _defaults(settings: Settings | None = None) -> dict[str, Any]:
     cfg = settings or get_settings()
     return {"moment_source": cfg.default_moment_source, "max_clips": 8, "content_type": "general",
             "cookies_browser": "", "encode_threads": default_encode_threads(),
-            "range_max_height": DEFAULT_RANGE_MAX_HEIGHT, "max_upload_gb": 8, "frame_mode": "auto"}
+            "range_max_height": DEFAULT_RANGE_MAX_HEIGHT, "max_upload_gb": 8, "frame_mode": "auto",
+            "whisper_model": "large-v3-turbo"}
 
 
 def _validate(key: str, value: Any) -> None:
@@ -43,6 +45,8 @@ def _validate(key: str, value: Any) -> None:
             raise AppError("VALIDATION", "Batas ukuran unggahan harus bilangan bulat antara 1 sampai 100 GB.")
     if key == "frame_mode" and value not in FRAME_MODES:
         raise AppError("VALIDATION", f"Bingkai harus salah satu dari: {', '.join(FRAME_MODES)}.")
+    if key == "whisper_model" and (not isinstance(value, str) or value not in WHISPER_MODELS):
+        raise AppError("VALIDATION", f"Model Whisper harus salah satu dari: {', '.join(WHISPER_MODELS)}.")
 
 
 def get_app_settings(session: Session, *, settings: Settings | None = None) -> dict[str, Any]:

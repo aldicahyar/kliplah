@@ -194,6 +194,7 @@ def _stage_upload(source: str, settings: Settings) -> Path:
 
 
 def _create(engine: Engine, settings: Settings, source: str, **options) -> Project:
+    options.setdefault("whisper_model", settings.whisper_model)
     if _is_url(source):
         project = projects.create_project(engine, url=source, settings=settings, **options)
     else:
@@ -400,6 +401,7 @@ def cmd_probe(args, settings: Settings) -> Path:
         content_type=args.type,
         moment_source=MOMENT_SOURCES[args.moments] if args.moments else None,
         max_clips=args.max_clips,
+        whisper_model=settings.whisper_model,
         settings=settings,
     )
     subs = info["subtitles"]

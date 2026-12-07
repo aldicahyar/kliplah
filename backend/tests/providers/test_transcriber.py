@@ -52,9 +52,11 @@ class _FakeModel:
     def __init__(self, responses):
         self._responses = list(responses)
         self.languages: list[str | None] = []
+        self.calls: list[dict] = []
 
     def transcribe(self, audio, *, language=None, **kwargs):
         self.languages.append(language)
+        self.calls.append({"language": language, **kwargs})
         segments, info = self._responses.pop(0)
         return (s for s in segments), info
 
@@ -311,3 +313,110 @@ def test_default_transcribe_releases_whisper_even_when_transcription_fails(monke
     with pytest.raises(RuntimeError):
         process.default_transcribe(tmp_path / "a.wav", 10.0, tmp_path, "small", [])
     assert released == [True]
+
+
+def test_turbo_uses_context_and_prompt():
+    from app.providers.transcriber import decode_options
+
+    assert decode_options("large-v3-turbo", "Judul. ekor") == {
+        "beam_size": 2,
+        "condition_on_previous_text": True,
+        "initial_prompt": "Judul. ekor",
+    }
+    assert decode_options("large-v3-turbo", None) == {
+        "beam_size": 2,
+        "condition_on_previous_text": True,
+    }
+
+
+def test_medium_same_as_turbo():
+    from app.providers.transcriber import decode_options
+
+    assert decode_options("medium", "x")["condition_on_previous_text"] is True
+    assert decode_options("medium", "x")["initial_prompt"] == "x"
+
+
+def test_small_unchanged():
+    from app.providers.transcriber import decode_options
+
+    assert decode_options("small", "Judul") == {"beam_size": 2, "condition_on_previous_text": False}
+
+
+def test_build_prompt_variants():
+    from app.providers.transcriber import build_prompt
+
+    assert build_prompt("A" * 300, None) == "A" * 200
+    assert build_prompt("Judul", "ekor teks") == "Judul. ekor teks"
+    assert build_prompt(None, "ekor") == "ekor"
+    assert build_prompt("", None) is None and build_prompt(None, None) is None
+
+
+def test_repetition_loop_detected():
+    from app.providers.transcriber import has_repetition_loop
+
+    assert has_repetition_loop(["Halo.", "halo", "HALO!"]) is True
+    assert has_repetition_loop(["Halo.", "Apa kabar.", "Halo."]) is False
+    assert has_repetition_loop(["", "", ""]) is False
+
+
+def test_transcribe_chunk_passes_vad_words_and_options(tmp_path):
+    p = tmp_path / "a.wav"
+    _write_wav(p, 2.0)
+    seg = SimpleNamespace(text="Halo dunia.", words=[SimpleNamespace(word=" Halo", start=0.1, end=0.5, probability=0.9)])
+    model = _FakeModel([([seg], SimpleNamespace(language="id", language_probability=0.95))])
+    t = FasterWhisperTranscriber("large-v3-turbo", language="id", title="Judul Video")
+    t._model = model
+    t.transcribe_chunk(p, 0.0, 1.0, prompt_tail="ekor sebelumnya")
+    assert len(model.calls) == 1
+    call = model.calls[0]
+    assert call["vad_filter"] is True
+    assert call["word_timestamps"] is True
+    assert call["beam_size"] == 2
+    assert call["condition_on_previous_text"] is True
+    assert call["initial_prompt"] == "Judul Video. ekor sebelumnya"
+
+
+def test_loop_retries_once_without_context(tmp_path, caplog):
+    p = tmp_path / "a.wav"
+    _write_wav(p, 2.0)
+    loop_segs = [
+        SimpleNamespace(text="ulang terus", words=[SimpleNamespace(word=" ulang", start=0.1, end=0.2, probability=0.9)]),
+        SimpleNamespace(text="Ulang terus!", words=[SimpleNamespace(word=" ulang", start=0.3, end=0.4, probability=0.9)]),
+        SimpleNamespace(text="ULANG TERUS.", words=[SimpleNamespace(word=" ulang", start=0.5, end=0.6, probability=0.9)]),
+    ]
+    clean_segs = [
+        SimpleNamespace(text="Kalimat normal.", words=[SimpleNamespace(word=" normal", start=0.1, end=0.5, probability=0.95)]),
+    ]
+    model = _FakeModel([
+        (loop_segs, SimpleNamespace(language="id", language_probability=0.95)),
+        (clean_segs, SimpleNamespace(language="id", language_probability=0.95)),
+    ])
+    t = FasterWhisperTranscriber("large-v3-turbo", language="id", title="Judul")
+    t._model = model
+    with caplog.at_level(logging.WARNING, logger="app.providers.transcriber"):
+        words = t.transcribe_chunk(p, 0.0, 1.0, prompt_tail="ekor")
+    assert len(model.calls) == 2
+    assert model.calls[0]["condition_on_previous_text"] is True
+    assert model.calls[0]["initial_prompt"] == "Judul. ekor"
+    assert model.calls[1]["condition_on_previous_text"] is False
+    assert "initial_prompt" not in model.calls[1]
+    assert [w.w for w in words] == ["normal"]
+    assert any(r.levelno == logging.WARNING for r in caplog.records)
+
+
+def test_loop_on_small_does_not_retry_identical_decode(tmp_path, caplog):
+    p = tmp_path / "a.wav"
+    _write_wav(p, 2.0)
+    loop_segs = [
+        SimpleNamespace(text="ulang terus", words=[SimpleNamespace(word=" ulang", start=0.1, end=0.2, probability=0.9)]),
+        SimpleNamespace(text="Ulang terus!", words=[SimpleNamespace(word=" ulang", start=0.3, end=0.4, probability=0.9)]),
+        SimpleNamespace(text="ULANG TERUS.", words=[SimpleNamespace(word=" ulang", start=0.5, end=0.6, probability=0.9)]),
+    ]
+    model = _FakeModel([(loop_segs, SimpleNamespace(language="id", language_probability=0.95))])
+    t = FasterWhisperTranscriber("small", language="id", title="Judul")
+    t._model = model
+    with caplog.at_level(logging.WARNING, logger="app.providers.transcriber"):
+        words = t.transcribe_chunk(p, 0.0, 1.0, prompt_tail="ekor")
+    assert len(model.calls) == 1
+    assert len(words) == 3
+    assert any(r.levelno == logging.WARNING for r in caplog.records)

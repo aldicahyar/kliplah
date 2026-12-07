@@ -1619,4 +1619,29 @@ def test_stage_transcribe_load_ends_before_first_chunk(engine, settings, monkeyp
     ]
 
 
+def test_process_passes_title_to_transcriber(engine, settings, monkeypatch):
+    from app.core.models import Word
+
+    seen_titles: list[str | None] = []
+    pid, jid = _setup(engine, moment_source="claude_manual", title="Judul Proyek", whisper_model="large-v3-turbo")
+
+    class FakeFW:
+        def __init__(self, model_name, language=None, target_language="id", allow_uncatalogued_language=False, title=None):
+            seen_titles.append(title)
+            self.language = language or "id"
+            self.target_language = target_language
+
+        def transcribe_chunk(self, wav, start, end, prompt_tail=None):
+            return [Word(w="Halo.", start=start + 0.1, end=start + 0.5)]
+
+        def release(self):
+            pass
+
+    monkeypatch.setattr(process, "FasterWhisperTranscriber", FakeFW)
+    deps = Recorder(settings).deps()
+    deps.transcribe = process.default_transcribe
+    assert run_process_job(engine, jid, deps) == "paused"
+    assert seen_titles == ["Judul Proyek"]
+
+
 

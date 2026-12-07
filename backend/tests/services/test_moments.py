@@ -58,6 +58,24 @@ def _clip(s: int, e: int, score: int = 70, hook: str = "hook") -> dict:
                              for p in ("tiktok", "reels", "shorts")}}
 
 
+def test_claude_manual_prompt_has_whole_topic_rules():
+    from app.pipeline.llm_json import render_prompt
+
+    text = render_prompt(
+        "claude_manual",
+        max_candidates=5,
+        min_sec=20,
+        max_sec=60,
+        part_note="",
+        criteria="",
+        focus="",
+        language_note="",
+        lines_field="",
+        transcript="[0] (00:00) Halo.",
+    )
+    assert "complete" in text.lower() and "Bahkan" in text and "Apalagi" in text
+
+
 def _reply(*clips: dict) -> str:
     return "Berikut hasilnya:\n```json\n" + json.dumps({"clips": list(clips)}) + "\n```"
 
@@ -374,6 +392,14 @@ def test_manual_prompt_unchanged_for_indonesian(engine, settings):
             "based on what is actually said. Never promise something the clip does not contain.",
         )
         .replace(
+            "- Each clip must be understandable without watching the rest of the video: a clear start, a core, and an ending.",
+            "- Each clip must be understandable without watching the rest of the video: a clear start, a core, and an ending.\n"
+            "- Pick one complete topic: opening context, core point, and conclusion or payoff.\n"
+            '- Never start on a sentence that depends on the previous sentence, such as those starting with "Bahkan", "Apalagi", "Nah", "Terus", or a lowercase letter.\n'
+            "- Never stop before the conclusion or answer.\n"
+            "- Prefer a longer clip within 30-90 seconds rather than cutting a topic short.",
+        )
+        .replace(
             '      "hook": "teks hook maksimal 8 kata",',
             '      "hooks": ["alternatif hook 1 (maks 8 kata)", "alternatif hook 2", "alternatif hook 3"],',
         )
@@ -468,8 +494,14 @@ def test_manual_prompt_requests_three_hooks_and_stays_identical_otherwise(engine
     assert len(parts) == 1
     actual_text = parts[0]["text"]
 
+    v5_rules = {
+        "- Pick one complete topic: opening context, core point, and conclusion or payoff.",
+        '- Never start on a sentence that depends on the previous sentence, such as those starting with "Bahkan", "Apalagi", "Nah", "Terus", or a lowercase letter.',
+        "- Never stop before the conclusion or answer.",
+        "- Prefer a longer clip within 30-90 seconds rather than cutting a topic short.",
+    }
     old_lines = S2_BASELINE_PROMPT_5.splitlines()
-    new_lines = actual_text.splitlines()
+    new_lines = [line for line in actual_text.splitlines() if line not in v5_rules]
     assert len(new_lines) == len(old_lines)
 
     changed_indices = [i for i, (a, b) in enumerate(zip(old_lines, new_lines)) if a != b]

@@ -233,9 +233,28 @@ def test_system_profiles_settings_and_health(client, monkeypatch):
 
     monkeypatch.setattr(routes_system.check_setup, "_ollama_tags", lambda url: None)
     h = client.get("/api/system/health").json()
-    assert set(h) == {"ffmpeg", "ffmpeg_has_libass", "ollama", "ollama_model", "whisper_model_cached",
+    assert set(h) == {"ffmpeg", "ffmpeg_has_libass", "ollama", "ollama_model", "whisper_model", "whisper_model_cached",
                       "disk_free_gb", "ram_free_gb", "ram_required_gb", "ram_warning", "data_dir", "db"}
     assert h["db"] is True and h["ollama"] is False and h["ollama_model"] is False
+
+
+def test_health_reports_cached_for_app_setting_model(client, monkeypatch):
+    from app.api import routes_system
+
+    seen = []
+    monkeypatch.setattr(routes_system.check_setup, "_ollama_tags", lambda url: None)
+    monkeypatch.setattr(routes_system, "_whisper_model_cached", lambda m: seen.append(m) or (m == "medium"))
+
+    h1 = client.get("/api/system/health").json()
+    assert h1["whisper_model"] == "large-v3-turbo"
+    assert h1["whisper_model_cached"] is False
+
+    r = client.put("/api/system/settings", json={"whisper_model": "medium"})
+    assert r.status_code == 200
+    h2 = client.get("/api/system/health").json()
+    assert h2["whisper_model"] == "medium"
+    assert h2["whisper_model_cached"] is True
+    assert seen == ["large-v3-turbo", "medium"]
 
 
 def test_app_settings_content_type_and_injected_default_apply_to_projects(tmp_path):

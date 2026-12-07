@@ -18,6 +18,7 @@ export type SystemSettingsUpdate = Partial<
     | "cookies_browser"
     | "encode_threads"
     | "range_max_height"
+    | "whisper_model"
   >
 > &
   Record<string, unknown>;
@@ -165,6 +166,7 @@ export function useUpdateSystemSettings() {
     onSuccess: (data) => {
       queryClient.setQueryData(SYSTEM_KEYS.settings, data);
       void queryClient.invalidateQueries({ queryKey: SYSTEM_KEYS.settings });
+      void queryClient.invalidateQueries({ queryKey: SYSTEM_KEYS.health });
     },
   });
 }

@@ -1,6 +1,8 @@
 import { useEffect, useId, useMemo, useState, type DragEvent, type FormEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { ApiError } from "../api/client";
 import {
+  SYSTEM_KEYS,
   useAiProviders,
   usePauseRenderQueue,
   usePlatformLimits,
@@ -15,7 +17,7 @@ import {
   type PlatformLimits,
   type SystemSettings,
 } from "../api/system";
-import { AppShell } from "../components/AppShell";
+import { AppShell, fetchSystemHealth } from "../components/AppShell";
 import { EditorialCheckbox } from "../components/EditorialCheckbox";
 import { EditorialDropdown } from "../components/EditorialDropdown";
 import { FRAME_MODE_OPTIONS } from "../lib/format";
@@ -36,6 +38,7 @@ interface SettingsDraft {
   range_max_height: string;
   max_upload_gb: string;
   frame_mode: string;
+  whisper_model: string;
 }
 
 interface RoutingDraft {
@@ -57,6 +60,12 @@ const MOMENT_SOURCE_OPTIONS = [
   { value: "claude_manual", label: "Claude Manual (salin & tempel lokal)" },
   { value: "ollama", label: "Ollama Lokal" },
   { value: "api", label: "Rantai Penyedia AI (.env)" },
+] as const;
+
+const WHISPER_MODEL_OPTIONS = [
+  { value: "small", label: "Cepat (small), kurang akurat" },
+  { value: "medium", label: "Sedang (medium)" },
+  { value: "large-v3-turbo", label: "Akurat (large-v3-turbo), sekitar 1,1x durasi video" },
 ] as const;
 
 const TASK_LABELS: Record<TaskKey, string> = {
@@ -88,6 +97,7 @@ function toSettingsDraft(data: SystemSettings): SettingsDraft {
         : 8,
     ),
     frame_mode: (data as { frame_mode?: string }).frame_mode ?? "auto",
+    whisper_model: data.whisper_model ?? "large-v3-turbo",
   };
 }
 
@@ -182,6 +192,11 @@ export function SettingsPage() {
   const formId = useId();
   const { pushToast } = useToast();
   const settingsQuery = useSystemSettings();
+  const healthQuery = useQuery({
+    queryKey: SYSTEM_KEYS.health,
+    queryFn: ({ signal }) => fetchSystemHealth(signal),
+    staleTime: 30_000,
+  });
   const aiProvidersQuery = useAiProviders();
   const platformLimitsQuery = usePlatformLimits();
   const profilesQuery = useProfiles();
@@ -405,6 +420,7 @@ export function SettingsPage() {
           range_max_height: parsedRangeMaxHeight,
           max_upload_gb: parsedMaxUploadGb,
           frame_mode: settingsDraft.frame_mode,
+          whisper_model: settingsDraft.whisper_model,
         });
         setSettingsDraft(toSettingsDraft(savedSettings));
         setSettingsDirty(false);
@@ -646,6 +662,36 @@ export function SettingsPage() {
                     );
                   }}
                 />
+              </div>
+
+              <div className="form-field">
+                <label className="caps" htmlFor={`${formId}-whisper-model`}>
+                  Model transkrip (Whisper)
+                </label>
+                <EditorialDropdown
+                  id={`${formId}-whisper-model`}
+                  name="whisper_model"
+                  ariaLabel="Model transkrip (Whisper)"
+                  value={settingsDraft.whisper_model}
+                  options={WHISPER_MODEL_OPTIONS.map((opt) => ({
+                    value: opt.value,
+                    label: opt.label,
+                  }))}
+                  onChange={(value) => {
+                    setSettingsDirty(true);
+                    setSettingsDraft((prev) =>
+                      prev ? { ...prev, whisper_model: value } : prev,
+                    );
+                  }}
+                />
+                {healthQuery.data && settingsQuery.data?.whisper_model === settingsDraft.whisper_model ? (
+                  <p className="field-hint">
+                    {healthQuery.data.whisper_model_cached
+                      ? "Sudah diunduh"
+                      : "Belum diunduh, sekitar 1,6 GB saat pertama dipakai"}
+                  </p>
+                ) : null}
+                <p className="field-hint">Berlaku untuk project baru.</p>
               </div>
             </div>
           </section>

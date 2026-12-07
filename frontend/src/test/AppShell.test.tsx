@@ -962,4 +962,14 @@ describe("AppShell & editorial foundation", () => {
     );
     expect(screen.queryByRole("link", { name: "Kelola penyimpanan" })).not.toBeInTheDocument();
   });
+
+  it("AppShell menampilkan model dari health", () => {
+    renderShell(
+      <AppShell health={{ ...HEALTHY, whisper_model: "large-v3-turbo" }}>
+        <div>Konten uji</div>
+      </AppShell>,
+    );
+    const aside = document.querySelector("aside") as HTMLElement;
+    expect(within(aside).getByText(/large-v3-turbo/)).toBeInTheDocument();
+  });
 });

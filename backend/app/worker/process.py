@@ -158,12 +158,14 @@ def default_download_subs(video_id: str, lang: str, kind: Literal["manual", "aut
 def default_transcribe(wav: Path, duration: float, tdir: Path, whisper_model: str,
                        corrections: list[tuple[str, str]],
                        on_progress: Callable[[float], None] | None = None,
-                       language: str | None = None, target_language: str = "id") -> Transcript:
+                       language: str | None = None, target_language: str = "id",
+                       title: str | None = None) -> Transcript:
     transcriber = FasterWhisperTranscriber(
         whisper_model,
         language=language,
         target_language=target_language,
         allow_uncatalogued_language=True,
+        title=title,
     )
     try:
         return transcribe(wav, duration, tdir, transcriber, whisper_model, corrections,
@@ -680,6 +682,7 @@ class _Run:
             self.deps.transcribe,
             language=language,
             target_language=self.project.target_language,
+            title=self.project.title or self.meta.title,
         )
         return self.deps.transcribe(wav, duration, tdir, model, corrections, on_progress=on_progress, **extra)
 

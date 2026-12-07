@@ -29,12 +29,12 @@ URL = "https://youtu.be/vid12345678"
 class FakeTranscriber:
     calls = 0
 
-    def __init__(self, model_name, language=None, target_language="id"):
+    def __init__(self, model_name, language=None, target_language="id", **kwargs):
         self.model_name = model_name
         self.language = language
         self.target_language = target_language
 
-    def transcribe_chunk(self, wav, start, end):
+    def transcribe_chunk(self, wav, start, end, prompt_tail=None, **kwargs):
         FakeTranscriber.calls += 1
         words = []
         for i in range(40):  # 40 sentences of 5 words, 6 s each

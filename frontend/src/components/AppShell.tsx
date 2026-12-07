@@ -27,6 +27,7 @@ export interface SystemHealth {
   ffmpeg_has_libass: boolean;
   ollama: boolean;
   ollama_model: boolean;
+  whisper_model?: string;
   whisper_model_cached: boolean;
   disk_free_gb: number;
   ram_free_gb?: number | null;
@@ -448,6 +449,14 @@ function AppShellFrame({
             <div>
               <span className="caps">{systemStatusLabel}</span>
             </div>
+
+            {resolvedHealth?.whisper_model ? (
+              <div>
+                <span className="caps" style={{ color: "var(--side-muted)" }}>
+                  Model transkrip: {resolvedHealth.whisper_model}
+                </span>
+              </div>
+            ) : null}
 
             <div className="flex flex-col gap-1">
               <span className="caps" style={{ color: "var(--side-muted)" }}>

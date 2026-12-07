@@ -11,6 +11,7 @@ const HEALTHY_SYSTEM = {
   ffmpeg_has_libass: true,
   ollama: true,
   ollama_model: true,
+  whisper_model: "large-v3-turbo",
   whisper_model_cached: true,
   disk_free_gb: 24.5,
   data_dir: "C:/kliplah-data",
@@ -24,6 +25,7 @@ const DEFAULT_SETTINGS = {
   cookies_browser: "chrome",
   encode_threads: 4,
   range_max_height: 720,
+  whisper_model: "large-v3-turbo",
 };
 
 const DEFAULT_AI_PROVIDERS = {
@@ -137,6 +139,7 @@ function renderSettingsPage() {
 }
 
 function setupDefaultFetchMock(overrides?: {
+  health?: Record<string, unknown>;
   onPutSettings?: (body: unknown) => Response | Promise<Response>;
   onPutAiProviders?: (body: unknown) => Response | Promise<Response>;
   onPutPlatformLimits?: (body: unknown) => Response | Promise<Response>;
@@ -146,7 +149,7 @@ function setupDefaultFetchMock(overrides?: {
     const method = (init?.method ?? "GET").toUpperCase();
 
     if (url.endsWith("/api/system/health")) {
-      return jsonResponse(HEALTHY_SYSTEM);
+      return jsonResponse(overrides?.health ?? HEALTHY_SYSTEM);
     }
     if (url.endsWith("/api/system/render-queue")) {
       return jsonResponse(DEFAULT_RENDER_QUEUE);
@@ -486,5 +489,53 @@ describe("SettingsPage (/pengaturan)", () => {
         }),
       );
     });
+  });
+
+  it("menampilkan pilihan model transkrip dengan tiga opsi", async () => {
+    const user = userEvent.setup();
+    setupDefaultFetchMock();
+    renderSettingsPage();
+
+    const trigger = await screen.findByRole("button", { name: "Model transkrip (Whisper)" });
+    await user.click(trigger);
+    const listbox = screen.getByRole("listbox", { name: "Model transkrip (Whisper)" });
+    expect(within(listbox).getByRole("option", { name: "Cepat (small), kurang akurat" })).toBeInTheDocument();
+    expect(within(listbox).getByRole("option", { name: "Sedang (medium)" })).toBeInTheDocument();
+    expect(
+      within(listbox).getByRole("option", { name: /Akurat \(large-v3-turbo\), sekitar 1,1x durasi video/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Berlaku untuk project baru.")).toBeInTheDocument();
+    expect(screen.getByText("Sudah diunduh")).toBeInTheDocument();
+  });
+
+  it("menyimpan whisper_model yang dipilih", async () => {
+    const user = userEvent.setup();
+    let capturedBody: Record<string, unknown> | null = null;
+    setupDefaultFetchMock({
+      onPutSettings: (body) => {
+        capturedBody = body as Record<string, unknown>;
+        return jsonResponse({ ...DEFAULT_SETTINGS, ...(body as Record<string, unknown>) });
+      },
+    });
+    renderSettingsPage();
+
+    const trigger = await screen.findByRole("button", { name: "Model transkrip (Whisper)" });
+    await user.click(trigger);
+    const listbox = screen.getByRole("listbox", { name: "Model transkrip (Whisper)" });
+    await user.click(within(listbox).getByRole("option", { name: "Cepat (small), kurang akurat" }));
+
+    await user.click(screen.getByRole("button", { name: "Simpan pengaturan" }));
+
+    await waitFor(() => {
+      expect(capturedBody).toEqual(expect.objectContaining({ whisper_model: "small" }));
+    });
+  });
+
+  it("menampilkan status belum diunduh", async () => {
+    setupDefaultFetchMock({
+      health: { ...HEALTHY_SYSTEM, whisper_model: "large-v3-turbo", whisper_model_cached: false },
+    });
+    renderSettingsPage();
+    expect(await screen.findByText("Belum diunduh, sekitar 1,6 GB saat pertama dipakai")).toBeInTheDocument();
   });
 });

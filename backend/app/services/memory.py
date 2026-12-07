@@ -13,6 +13,7 @@ _WHISPER_RAM_GB = {
     "base": 0.5,
     "small": 1.0,
     "medium": 2.5,
+    "large-v3-turbo": 2.0,
     "large": 4.5,
     "large-v2": 4.5,
     "large-v3": 4.5,
@@ -49,9 +50,10 @@ def estimate_whisper_ram_gb(whisper_model: str) -> float:
     return 1.0
 
 
-def required_ram_gb(settings: Settings) -> float:
+def required_ram_gb(settings: Settings, whisper_model: str | None = None) -> float:
     """Peak RAM of a run: Whisper is released before the Momen stage (V2), so the larger model, not the sum."""
-    return round(max(estimate_ollama_ram_gb(settings.ollama_model), estimate_whisper_ram_gb(settings.whisper_model)), 1)
+    model = settings.whisper_model if whisper_model is None else whisper_model
+    return round(max(estimate_ollama_ram_gb(settings.ollama_model), estimate_whisper_ram_gb(model)), 1)
 
 
 def free_ram_gb() -> float:
@@ -81,9 +83,10 @@ def ollama_resident_gb(settings: Settings) -> float:
     return round(total / 1024**3, 1)
 
 
-def ram_warning(settings: Settings, *, available_gb: float | None = None) -> str | None:
+def ram_warning(settings: Settings, *, available_gb: float | None = None,
+                whisper_model: str | None = None) -> str | None:
     avail = free_ram_gb() if available_gb is None else float(available_gb)
-    req = required_ram_gb(settings)
+    req = required_ram_gb(settings, whisper_model=whisper_model)
     if avail + ollama_resident_gb(settings) < req:
         return (
             f"RAM bebas ({avail:.1f} GB) kurang dari perkiraan kebutuhan "

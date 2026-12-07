@@ -333,6 +333,7 @@ class HealthOut(BaseModel):
     ffmpeg_has_libass: bool
     ollama: bool
     ollama_model: bool
+    whisper_model: str = "large-v3-turbo"
     whisper_model_cached: bool
     disk_free_gb: float
     ram_free_gb: float | None = None
@@ -382,6 +383,7 @@ class SettingsOut(BaseModel):
     range_max_height: int
     max_upload_gb: int = 8
     frame_mode: str = "auto"
+    whisper_model: str = "large-v3-turbo"
 
 
 class FontItemOut(BaseModel):

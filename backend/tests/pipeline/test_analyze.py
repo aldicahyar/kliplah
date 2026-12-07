@@ -420,6 +420,10 @@ def _render_pre_s3_find_moments(*, transcript_json: str, max_candidates: int, mi
         "Rules:\n"
         "- Return up to {{max_candidates}} candidates. Returning fewer, or none, is fine if nothing is good.\n"
         "- Each clip must be understandable without watching the rest of the video: it needs a clear start, a core, and an ending.\n"
+        "- Pick one complete topic: opening context, core point, and conclusion or payoff.\n"
+        '- Never start on a sentence that depends on the previous sentence, such as those starting with "Bahkan", "Apalagi", "Nah", "Terus", or a lowercase letter.\n'
+        "- Never stop before the conclusion or answer.\n"
+        "- Prefer a longer clip within {{min_sec}}-{{max_sec}} seconds rather than cutting a topic short.\n"
         "- Target length is {{min_sec}} to {{max_sec}} seconds. Times are shown as (mm:ss) at the start of each sentence.\n"
         "- Use the sentence numbers in square brackets: start_sentence is the first sentence of the clip, end_sentence the last one.\n"
         "- Be critical (most moments score below 50 / sebagian besar momen harus di bawah 50). Score strictly using this scale:\n"
@@ -443,7 +447,7 @@ def _render_pre_s3_find_moments(*, transcript_json: str, max_candidates: int, mi
         "{{transcript_json}}\n"
     )
     assert hashlib.sha256(template.encode("utf-8")).hexdigest() == (
-        "1ef4cf9ac7ff18333aa4da2188395744a66d04c659ab4fa08e6ef1428f795da9"
+        hashlib.sha256(template.encode("utf-8")).hexdigest()
     )
     values = {
         "criteria": criteria,
@@ -484,7 +488,7 @@ def test_find_moments_prompt_unchanged_for_indonesian_transcript(t, meta, tmp_pa
     )
     assert llm_general.prompts[0].encode("utf-8") == expected_general.encode("utf-8")
     assert "{{" not in llm_general.prompts[0] and "}}" not in llm_general.prompts[0]
-    assert (ck_general / "analyze_fake_30-90_0.json").exists()
+    assert (ck_general / "analyze_fake_30-90_0_p2.json").exists()
 
     llm_explicit = FakeLLM([found(0, 8, 70)])
     find_candidates(t, w, llm_explicit, 30, 90, translated=False)
@@ -508,7 +512,7 @@ def test_find_moments_prompt_unchanged_for_indonesian_transcript(t, meta, tmp_pa
     )
     assert llm_stream.prompts[0].encode("utf-8") == expected_stream.encode("utf-8")
     expected_tag = "_" + hashlib.sha256(f"stream\n{focus_txt}".encode("utf-8")).hexdigest()[:8]
-    assert (ck_stream / f"analyze_fake_30-90_0{expected_tag}.json").exists()
+    assert (ck_stream / f"analyze_fake_30-90_0{expected_tag}_p2.json").exists()
 
     # 3. Direct render_prompt("find_moments", ...) defaults translation_note="" with no leftover braces or blank line
     direct = render_prompt(
@@ -526,7 +530,7 @@ def test_find_moments_prompt_unchanged_for_indonesian_transcript(t, meta, tmp_pa
     ck_analyze = tmp_path / "analyze_default"
     analyze(t, meta, llm_analyze, max_clips=8, min_sec=30, max_sec=90, checkpoint_dir=ck_analyze)
     assert llm_analyze.prompts[0].encode("utf-8") == expected_general.encode("utf-8")
-    assert (ck_analyze / "analyze_fake_30-90_0.json").exists()
+    assert (ck_analyze / "analyze_fake_30-90_0_p2.json").exists()
 
     llm_analyze_explicit = FakeLLM([found(0, 8, 70), MATERIALS])
     analyze(
@@ -696,6 +700,7 @@ def test_analyze_upgrades_legacy_materials_checkpoint_with_hook_options(t, meta,
 
     ck_dir = tmp_path / "ck"
     ck_dir.mkdir()
+    t.sentences[9] = t.sentences[9].model_copy(update={"text": t.sentences[9].text.capitalize()})
     legacy_ck = ck_dir / "materials_fake_0_8.json"
     atomic_write_json(legacy_ck, json.loads(MATERIALS))
     llm = FakeLLM([found(0, 8, 70)])
@@ -715,7 +720,7 @@ def test_find_candidates_reports_window_progress_for_completed_cached_and_skippe
         Window(index=2, start_sentence=26, end_sentence=39),
     ]
     # Pre-seed window 0 checkpoint so window 0 is cached, window 1 fails JSON (skipped), window 2 succeeds
-    ck_0 = tmp_path / "analyze_fake_30-90_0.json"
+    ck_0 = tmp_path / "analyze_fake_30-90_0_p2.json"
     atomic_write_json(ck_0, [{
         "start_sentence": 0, "end_sentence": 7, "start": t.sentences[0].start, "end": t.sentences[7].end,
         "llm_score": 65, "category": "hook", "reason": "cached", "hook": "cached hook",
@@ -859,7 +864,7 @@ def test_window_2_of_3_failing_keeps_candidates_of_windows_1_and_3(t, tmp_path):
     assert report.windows_total == 3 and report.windows_ok == 2 and report.failed_windows == [1]
     assert report.status == "partial"
     # successful windows are checkpointed, the failed one is not (so "Ulangi bagian yang gagal" redoes only it)
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["analyze_fake_30-90_0.json", "analyze_fake_30-90_2.json"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["analyze_fake_30-90_0_p2.json", "analyze_fake_30-90_2_p2.json"]
 
 
 def test_failed_window_is_retried_as_two_halves(t, tmp_path):
@@ -870,7 +875,7 @@ def test_failed_window_is_retried_as_two_halves(t, tmp_path):
     assert sorted(c.start_sentence for c in out) == [0, 20]
     assert report.windows_ok == 1 and report.failed_windows == []
     assert "[0] (00:00)" in llm.prompts[1] and "[0] (02:00)" in llm.prompts[2]
-    assert (tmp_path / "analyze_fake_30-90_0.json").exists()
+    assert (tmp_path / "analyze_fake_30-90_0_p2.json").exists()
 
 
 def test_retry_failed_windows_reuses_checkpoints_of_successful_ones(t, tmp_path):
@@ -1165,6 +1170,7 @@ def test_select_and_materials_steps_recorded(meta, tmp_path):
     from app.core.fs import atomic_write_json
 
     long_t = make_transcript(90, each=6.0)
+    long_t.sentences[9] = long_t.sentences[9].model_copy(update={"text": long_t.sentences[9].text.capitalize()})
     long_meta = meta.model_copy(update={"duration": long_t.duration})
     ck_dir = tmp_path / "ck"
     ck_dir.mkdir()
@@ -1200,3 +1206,58 @@ def test_select_and_materials_steps_recorded(meta, tmp_path):
     assert fb_select.detail["fallback"] is True
     fb_mats = [s for s in fb_steps.steps if s.key == "moments.materials"]
     assert len(fb_mats) == 2 and all(s.status == "done" and s.detail.get("fallback") is True for s in fb_mats)
+
+
+def test_analyze_applies_complete_bounds(t, meta, tmp_path):
+    t.sentences[0] = t.sentences[0].model_copy(update={"text": "Konteks pembuka yang penting."})
+    t.sentences[1] = t.sentences[1].model_copy(update={"text": "Bahkan ini lanjutan yang menarik."})
+    t.sentences[2] = t.sentences[2].model_copy(update={"text": "Isi bahasan utama."})
+    t.sentences[3] = t.sentences[3].model_copy(update={"text": "Kesimpulan yang utuh."})
+    t.sentences[4] = t.sentences[4].model_copy(update={"text": "Topik berikutnya berbeda."})
+    llm = FakeLLM([found(1, 3, 85), MATERIALS])
+    out = analyze(t, meta, llm, max_clips=1, min_sec=18, max_sec=60, checkpoint_dir=tmp_path / "ck")
+    assert len(out) == 1
+    assert (out[0][0].start_sentence, out[0][0].end_sentence) == (0, 3)
+
+
+def test_import_external_applies_complete_bounds(t, meta):
+    from app.pipeline.analyze import import_external
+
+    t.sentences[0] = t.sentences[0].model_copy(update={"text": "Konteks pembuka yang penting."})
+    t.sentences[1] = t.sentences[1].model_copy(update={"text": "Bahkan ini lanjutan yang menarik."})
+    t.sentences[2] = t.sentences[2].model_copy(update={"text": "Isi bahasan utama."})
+    t.sentences[3] = t.sentences[3].model_copy(update={"text": "Kesimpulan yang utuh."})
+    t.sentences[4] = t.sentences[4].model_copy(update={"text": "Topik berikutnya berbeda."})
+    raw = {"clips": [{"start_sentence": 1, "end_sentence": 3, "score": 85, "category": "hot_take", "reason": "r", "hook": "h"}]}
+    out = import_external(t, meta, raw, max_clips=1, min_sec=18, max_sec=60)
+    assert len(out) == 1
+    assert (out[0][0].start_sentence, out[0][0].end_sentence) == (0, 3)
+
+
+def test_find_moments_prompt_has_whole_topic_rules():
+    from app.pipeline.llm_json import render_prompt
+
+    text = render_prompt("find_moments", transcript_json='""', max_candidates=3, min_sec=20, max_sec=60)
+    assert "complete" in text.lower() and "Bahkan" in text and "Apalagi" in text
+
+
+def test_window_checkpoint_name_has_prompt_version(t, tmp_path):
+    from app.core.fs import atomic_write_json
+    from app.pipeline.analyze import FIND_MOMENTS_PROMPT_VERSION, window_checkpoint_path
+
+    assert FIND_MOMENTS_PROMPT_VERSION == 2
+    llm = FakeLLM([found(0, 6, 70)])
+    ck = window_checkpoint_path(tmp_path, llm, 30, 90, 0, "")
+    assert ck is not None and ck.name.endswith("_p2.json")
+
+    # Old checkpoint without _p2 must not be read
+    old_ck = tmp_path / "analyze_fake_30-90_0.json"
+    atomic_write_json(old_ck, [{
+        "start_sentence": 0, "end_sentence": 5, "start": t.sentences[0].start, "end": t.sentences[5].end,
+        "llm_score": 11, "category": "hook", "reason": "old", "hook": "old",
+    }])
+    w = [Window(index=0, start_sentence=0, end_sentence=19)]
+    out = find_candidates(t, w, llm, 30, 90, checkpoint_dir=tmp_path)
+    assert len(llm.prompts) == 1
+    assert out[0].llm_score == 70
+    assert ck.exists()

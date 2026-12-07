@@ -10,9 +10,11 @@ from tests.helpers import W
 class FakeTranscriber:
     def __init__(self):
         self.calls: list[float] = []
+        self.tails: list[str | None] = []
 
-    def transcribe_chunk(self, wav, start, end):
+    def transcribe_chunk(self, wav, start, end, prompt_tail=None, **kwargs):
         self.calls.append(start)
+        self.tails.append(prompt_tail)
         return [Word(w=f"k{int(start)}.", start=start + 1, end=start + 1.5)]
 
 
@@ -69,9 +71,9 @@ def test_ensure_loaded_called_before_first_chunk_and_skipped_when_all_cached(tmp
         def ensure_loaded(self):
             events.append("ensure_loaded")
 
-        def transcribe_chunk(self, wav, start, end):
+        def transcribe_chunk(self, wav, start, end, prompt_tail=None, **kwargs):
             events.append(f"chunk:{int(start)}-{int(end)}")
-            return super().transcribe_chunk(wav, start, end)
+            return super().transcribe_chunk(wav, start, end, prompt_tail=prompt_tail)
 
     t1 = tmp_path / "fresh"
     seen: list[float] = []
@@ -129,9 +131,9 @@ def test_transcribe_labels_transcript_with_detected_language(tmp_path):
             super().__init__()
             self.language: str | None = None
 
-        def transcribe_chunk(self, wav, start, end):
+        def transcribe_chunk(self, wav, start, end, prompt_tail=None, **kwargs):
             self.language = "en"
-            return super().transcribe_chunk(wav, start, end)
+            return super().transcribe_chunk(wav, start, end, prompt_tail=prompt_tail)
 
     f = DetectingTranscriber()
     t = transcribe(Path("a.wav"), 600, tmp_path, f, "small", [])
@@ -152,7 +154,7 @@ def test_transcribe_persists_detected_language_across_checkpoint_resume(tmp_path
             self.target_language = target_language
             self.calls: list[tuple[float, str | None]] = []
 
-        def transcribe_chunk(self, wav, start, end):
+        def transcribe_chunk(self, wav, start, end, prompt_tail=None, **kwargs):
             self.calls.append((start, self.language))
             if start == 0:
                 self.language = "ko"
@@ -173,7 +175,7 @@ def test_transcribe_persists_detected_language_across_checkpoint_resume(tmp_path
             self.target_language = target_language
             self.calls: list[tuple[float, str | None]] = []
 
-        def transcribe_chunk(self, wav, start, end):
+        def transcribe_chunk(self, wav, start, end, prompt_tail=None, **kwargs):
             # Chunk 1 has < 10 words so it cannot detect on its own; it must inherit "ko" before running.
             self.calls.append((start, self.language))
             return [Word(w="akhir.", start=start + 1.0, end=start + 1.5)]
@@ -218,7 +220,7 @@ def test_transcribe_resume_ignores_readonly_language_on_slotted_fake(tmp_path):
         def __init__(self):
             self.calls = []
 
-        def transcribe_chunk(self, wav, start, end):
+        def transcribe_chunk(self, wav, start, end, prompt_tail=None, **kwargs):
             self.calls.append(start)
             return [Word(w="halo.", start=start + 1, end=start + 1.5)]
 
@@ -258,7 +260,7 @@ def test_transcript_never_spans_two_ranges():
 
 def test_transcribe_and_merge_range_pass_language_to_split_sentences(tmp_path):
     class JaTranscriber:
-        def transcribe_chunk(self, wav, start, end):
+        def transcribe_chunk(self, wav, start, end, prompt_tail=None, **kwargs):
             return [
                 Word(w="これ", start=start + 0.1, end=start + 0.3),
                 Word(w="は", start=start + 0.3, end=start + 0.5),
@@ -275,3 +277,35 @@ def test_transcribe_and_merge_range_pass_language_to_split_sentences(tmp_path):
         30.0,
     )
     assert [s.text for s in merged.sentences] == ["你好"]
+
+
+def test_first_chunk_has_no_tail_next_chunk_gets_previous_tail(tmp_path):
+    f = FakeTranscriber()
+    transcribe(Path("a.wav"), 1200, tmp_path, f, "large-v3-turbo", [])
+    assert f.tails == [None, "k0."]
+
+
+def test_tail_comes_from_cached_chunk_on_resume(tmp_path):
+    transcribe(Path("a.wav"), 1200, tmp_path, FakeTranscriber(), "large-v3-turbo", [])
+    (tmp_path / "transcript.json").unlink()
+    (tmp_path / "checkpoints" / "transcribe_large-v3-turbo_1.json").unlink()
+    f2 = FakeTranscriber()
+    transcribe(Path("a.wav"), 1200, tmp_path, f2, "large-v3-turbo", [])
+    assert f2.calls == [600]
+    assert f2.tails == ["k0."]
+
+
+def test_single_chunk_video_no_tail(tmp_path):
+    f = FakeTranscriber()
+    transcribe(Path("a.wav"), 300, tmp_path, f, "large-v3-turbo", [])
+    assert f.tails == [None]
+
+
+def test_prompt_tail_cut_on_word_boundary():
+    from app.pipeline.transcribe import prompt_tail_from_words
+
+    words = [Word(w=f"kata{i}", start=i * 0.5, end=i * 0.5 + 0.4) for i in range(60)]
+    tail = prompt_tail_from_words(words, max_chars=200)
+    assert 0 < len(tail) <= 200
+    assert tail.startswith("kata")
+    assert prompt_tail_from_words([]) == ""

@@ -175,7 +175,8 @@ def test_default_transcribe_passes_language_and_target_language(tmp_path, monkey
     seen: dict = {}
 
     class FakeFW:
-        def __init__(self, model_name, language=None, target_language="id", allow_uncatalogued_language=False):
+        def __init__(self, model_name, language=None, target_language="id", allow_uncatalogued_language=False,
+                     title=None, **kwargs):
             seen["init"] = (model_name, language, target_language)
             seen["allow_uncatalogued"] = allow_uncatalogued_language
 

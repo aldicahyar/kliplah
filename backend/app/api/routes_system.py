@@ -131,16 +131,22 @@ def health(request: Request, engine: Engine = Depends(get_engine_dep),
     if not isinstance(avail_ram, (int, float)):
         avail_ram = memory.free_ram_gb()
     avail_ram = round(float(avail_ram), 1)
+    try:
+        with session_scope(engine) as s:
+            whisper_model = get_app_settings(s, settings=settings)["whisper_model"]
+    except Exception:
+        whisper_model = "large-v3-turbo"
     return {
         "ffmpeg": bool(tools.get("ffmpeg", False)),
         "ffmpeg_has_libass": bool(tools.get("ffmpeg_has_libass", False)),
         "ollama": bool(tools.get("ollama", False)),
         "ollama_model": bool(tools.get("ollama_model", False)),
-        "whisper_model_cached": _whisper_model_cached(settings.whisper_model),
+        "whisper_model": whisper_model,
+        "whisper_model_cached": _whisper_model_cached(whisper_model),
         "disk_free_gb": tools.get("disk_free_gb", 0.0),
         "ram_free_gb": avail_ram,
-        "ram_required_gb": memory.required_ram_gb(settings),
-        "ram_warning": (memory.ram_warning(settings, available_gb=avail_ram)
+        "ram_required_gb": memory.required_ram_gb(settings, whisper_model=whisper_model),
+        "ram_warning": (memory.ram_warning(settings, available_gb=avail_ram, whisper_model=whisper_model)
                         if _moments_use_ollama(engine, settings) else None),
         "data_dir": str(Path(settings.data_dir).resolve()),
         "db": _db_ok(engine),

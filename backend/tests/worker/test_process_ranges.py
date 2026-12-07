@@ -459,3 +459,31 @@ def test_cached_ranged_ingest_uses_ingest_step_labels_range_template(engine, set
     ]
 
 
+def test_ranges_first_chunk_of_each_range_has_no_tail(engine, settings, monkeypatch):
+    seen_tails: list[list[str | None]] = []
+    pid, jid = _setup(
+        engine, moment_source="claude_manual", ranges=[[1800, 1830], [3600, 3640]], whisper_model="large-v3-turbo"
+    )
+    rec = RangeRecorder(settings, engine, (pid, jid))
+
+    class FakeFW:
+        def __init__(self, model_name, language=None, target_language="id", allow_uncatalogued_language=False, title=None):
+            self.language = language or "id"
+            self.target_language = target_language
+            self._tails: list[str | None] = []
+            seen_tails.append(self._tails)
+
+        def transcribe_chunk(self, wav, start, end, prompt_tail=None):
+            self._tails.append(prompt_tail)
+            return [Word(w=f"kata{int(start)}.", start=start + 0.1, end=start + 0.5)]
+
+        def release(self):
+            pass
+
+    monkeypatch.setattr(process, "FasterWhisperTranscriber", FakeFW)
+    deps = rec.deps()
+    deps.transcribe = process.default_transcribe
+    assert run_process_job(engine, jid, deps) == "paused"
+    assert seen_tails == [[None], [None]]
+
+

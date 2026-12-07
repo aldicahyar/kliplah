@@ -24,7 +24,7 @@ def test_create_project_copies_default_template_style_and_enqueues(engine, setti
     assert p.style_template_id == default.id
     assert p.source_type == "youtube" and p.youtube_url == URL and p.video_id == "dQw4w9WgXcQ"
     assert p.status == "queued" and p.moment_source == "claude_manual" and p.max_clips == 8
-    assert p.whisper_model == settings.whisper_model
+    assert p.whisper_model == "large-v3-turbo"
     assert len(p.id) == 32
     jobs = _jobs(engine, p.id)
     assert [(j.type, j.status, j.clip_id) for j in jobs] == [("process", "queued", None)]
@@ -76,6 +76,35 @@ def test_create_project_uses_app_setting_default_content_type(engine, settings):
     assert (p.content_type, p.min_clip_sec, p.max_clip_sec) == ("stream", 15, 35)
     explicit = projects.create_project(engine, url=URL, content_type="podcast", settings=settings)
     assert (explicit.content_type, explicit.min_clip_sec, explicit.max_clip_sec) == ("podcast", 30, 90)
+
+
+def test_new_project_snapshots_app_setting_model(engine, settings):
+    from app.db.engine import session_scope
+    from app.services.settings_store import put_app_settings
+
+    with session_scope(engine) as s:
+        put_app_settings(s, {"whisper_model": "small"}, settings=settings)
+    p = projects.create_project(engine, url=URL, settings=settings)
+    assert p.whisper_model == "small"
+
+
+def test_existing_project_keeps_its_model(engine, settings):
+    from app.db.engine import session_scope
+    from app.services.settings_store import put_app_settings
+
+    p = projects.create_project(engine, url=URL, settings=settings)
+    assert p.whisper_model == "large-v3-turbo"
+    with session_scope(engine) as s:
+        put_app_settings(s, {"whisper_model": "small"}, settings=settings)
+    reloaded, *_ = projects.get_project(engine, p.id)
+    assert reloaded.whisper_model == "large-v3-turbo"
+
+
+def test_whisper_factor_per_model():
+    assert projects.whisper_factor("small") == 0.85
+    assert projects.whisper_factor("medium") == 1.0
+    assert projects.whisper_factor("large-v3-turbo") == 1.3
+    assert projects.whisper_factor("unknown-model") == 1.3
 
 
 def test_create_project_upload_moves_file(engine, settings, tmp_path):
@@ -249,7 +278,7 @@ def test_probe_estimates_and_warns_for_long_video(engine, settings, monkeypatch)
 
     ranged = projects.probe(engine, URL, ranges=[[1800, 3600]], settings=settings)
     assert ranged["warnings"] == []
-    assert ranged["estimate"]["process_minutes"] == 37
+    assert ranged["estimate"]["process_minutes"] == 50
     assert ranged["estimate"]["disk_gb"] == 1.1
 
 
@@ -580,7 +609,20 @@ def test_probe_constants_calibrated(engine, settings, monkeypatch):
     )
     b = res["estimate"]["breakdown"]
     assert b["chat_min"] == 5
-    assert 25 <= b["transcribe_min"] <= 26
+    assert 38 <= b["transcribe_min"] <= 40
+
+
+def test_probe_estimate_uses_given_whisper_model(engine, settings, monkeypatch):
+    from app.core.models import VideoMeta
+
+    meta = VideoMeta(source_type="youtube", project_id="vid_wm", title="Stream", duration=31380.0,
+                     video_id="vid_wm", subtitles={"manual": [], "auto": ["id"]}, has_live_chat=True)
+    monkeypatch.setattr(projects, "probe_youtube", lambda url, s, cookies_browser="": meta)
+    kwargs = dict(ranges=[[19200, 21000]], content_type="stream", moment_source="ollama", settings=settings)
+    small = projects.probe(engine, URL, whisper_model="small", **kwargs)
+    assert 25 <= small["estimate"]["breakdown"]["transcribe_min"] <= 26
+    default = projects.probe(engine, URL, **kwargs)  # app setting: large-v3-turbo
+    assert 38 <= default["estimate"]["breakdown"]["transcribe_min"] <= 40
 
 
 def test_create_project_persists_and_normalizes_probe_metadata(engine, settings):
