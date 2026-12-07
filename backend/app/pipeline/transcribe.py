@@ -43,10 +43,21 @@ def transcribe(wav: Path, duration: float, out_dir: Path, transcriber: Transcrib
                     except AttributeError:
                         pass
 
+    bounds = chunk_bounds(duration)
+    cached_parts = [
+        read_json(ck / f"transcribe_{model_name}_{idx}.json")
+        for idx in range(len(bounds))
+    ]
+    if any(p is None for p in cached_parts):
+        ensure_loaded = getattr(transcriber, "ensure_loaded", None)
+        if callable(ensure_loaded):
+            ensure_loaded()
+
     words: list[Word] = []
-    for idx, (a, b) in enumerate(chunk_bounds(duration)):
+    for idx, ((a, b), part) in enumerate(zip(bounds, cached_parts)):
+        if on_progress and duration > 0:
+            on_progress(round(a / duration, 4))
         path = ck / f"transcribe_{model_name}_{idx}.json"
-        part = read_json(path)
         if part is None:
             part = [w.model_dump() for w in transcriber.transcribe_chunk(wav, a, b)]
             atomic_write_json(path, part)
@@ -55,7 +66,7 @@ def transcribe(wav: Path, duration: float, out_dir: Path, transcriber: Transcrib
                 resumed_lang = detected
                 atomic_write_json(lang_path, {"language": detected})
         words.extend(Word.model_validate(w) for w in part)
-        if on_progress:
+        if on_progress and duration > 0:
             on_progress(round(b / duration, 4))
 
     words = apply_corrections(words, corrections)

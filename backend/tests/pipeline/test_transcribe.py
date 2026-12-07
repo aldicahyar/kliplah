@@ -59,7 +59,63 @@ def test_corrections_applied(tmp_path):
 def test_progress_reported(tmp_path):
     seen = []
     transcribe(Path("a.wav"), 1200, tmp_path, FakeTranscriber(), "small", [], on_progress=seen.append)
-    assert seen == [0.5, 1.0]
+    assert seen == [0.0, 0.5, 0.5, 1.0]
+
+
+def test_ensure_loaded_called_before_first_chunk_and_skipped_when_all_cached(tmp_path):
+    events: list[str] = []
+
+    class TrackingTranscriber(FakeTranscriber):
+        def ensure_loaded(self):
+            events.append("ensure_loaded")
+
+        def transcribe_chunk(self, wav, start, end):
+            events.append(f"chunk:{int(start)}-{int(end)}")
+            return super().transcribe_chunk(wav, start, end)
+
+    t1 = tmp_path / "fresh"
+    seen: list[float] = []
+    transcribe(
+        Path("a.wav"),
+        1200,
+        t1,
+        TrackingTranscriber(),
+        "small",
+        [],
+        on_progress=lambda p: events.append(f"progress:{p}") or seen.append(p),
+    )
+    assert seen == [0.0, 0.5, 0.5, 1.0]
+    assert events == [
+        "ensure_loaded",
+        "progress:0.0",
+        "chunk:0-600",
+        "progress:0.5",
+        "progress:0.5",
+        "chunk:600-1200",
+        "progress:1.0",
+    ]
+
+    # When all chunk checkpoints already exist (only final transcript.json missing),
+    # ensure_loaded must not be called unnecessarily.
+    (t1 / "transcript.json").unlink()
+    events.clear()
+    seen.clear()
+    transcribe(
+        Path("a.wav"),
+        1200,
+        t1,
+        TrackingTranscriber(),
+        "small",
+        [],
+        on_progress=lambda p: events.append(f"progress:{p}") or seen.append(p),
+    )
+    assert seen == [0.0, 0.5, 0.5, 1.0]
+    assert events == [
+        "progress:0.0",
+        "progress:0.5",
+        "progress:0.5",
+        "progress:1.0",
+    ]
 
 
 def test_transcribe_language_param(tmp_path):

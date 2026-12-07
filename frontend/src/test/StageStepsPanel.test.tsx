@@ -1437,4 +1437,135 @@ describe("useProjectSteps & StageStepsPanel", () => {
     expect(sigCached.container.textContent).not.toMatch(/\p{Extended_Pictographic}/u);
   });
 
+  it("excludes prepare.proxy (including ranged parts) from prepare.clip summary and toggle list", async () => {
+    const user = userEvent.setup();
+    const preparePayload: ProjectSteps = {
+      stages: {
+        prepare: {
+          job_id: "job-prep-proxy",
+          eta_sec: null,
+          steps: [
+            {
+              id: "pr-c1",
+              job_id: "job-prep-proxy",
+              project_id: "proj-prep",
+              stage: "prepare",
+              seq: 1,
+              key: "prepare.clip",
+              label: "Klip 1 dari 2",
+              part: 1,
+              total_parts: 2,
+              status: "done",
+              started_at: "2026-12-06T10:00:00Z",
+              finished_at: "2026-12-06T10:00:06Z",
+              activity: null,
+              detail: null,
+            },
+            {
+              id: "pr-c2",
+              job_id: "job-prep-proxy",
+              project_id: "proj-prep",
+              stage: "prepare",
+              seq: 2,
+              key: "prepare.clip",
+              label: "Klip 2 dari 2",
+              part: 2,
+              total_parts: 2,
+              status: "done",
+              started_at: "2026-12-06T10:00:06Z",
+              finished_at: "2026-12-06T10:00:10Z",
+              activity: null,
+              detail: null,
+            },
+            {
+              id: "pr-p1",
+              job_id: "job-prep-proxy",
+              project_id: "proj-prep",
+              stage: "prepare",
+              seq: 3,
+              key: "prepare.proxy",
+              label: "Membuat pratinjau rentang 1 dari 2",
+              part: 1,
+              total_parts: 2,
+              status: "cached",
+              started_at: "2026-12-06T10:00:10Z",
+              finished_at: "2026-12-06T10:00:10Z",
+              activity: null,
+              detail: null,
+            },
+            {
+              id: "pr-p2",
+              job_id: "job-prep-proxy",
+              project_id: "proj-prep",
+              stage: "prepare",
+              seq: 4,
+              key: "prepare.proxy",
+              label: "Membuat pratinjau rentang 2 dari 2",
+              part: 2,
+              total_parts: 2,
+              status: "done",
+              started_at: "2026-12-06T10:00:10Z",
+              finished_at: "2026-12-06T10:00:40Z",
+              activity: null,
+              detail: null,
+            },
+          ],
+        },
+      },
+    };
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => jsonResponse(preparePayload));
+    renderPanel({ projectId: "proj-prep", stage: "prepare", live: false });
+
+    // Summary averages ONLY prepare.clip (6s + 4s => 5 dtk), NOT prepare.proxy (30s)
+    expect(await screen.findByText("Selesai: bagian 1–2 · rata-rata 5 dtk")).toBeInTheDocument();
+    expect(screen.getByText("Membuat pratinjau rentang 1 dari 2").closest("li")).toHaveTextContent("=");
+    expect(screen.getByText("Membuat pratinjau rentang 2 dari 2").closest("li")).toHaveTextContent("✓");
+    expect(screen.queryByText("Klip 1 dari 2")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Lihat per bagian" }));
+    expect(screen.getByText("Klip 1 dari 2")).toBeInTheDocument();
+    expect(screen.getByText("Klip 2 dari 2")).toBeInTheDocument();
+    // Proxy rows appear once (in otherSteps), never duplicated inside the prepare.clip parts toggle
+    expect(screen.getAllByText("Membuat pratinjau rentang 1 dari 2")).toHaveLength(1);
+    expect(screen.getAllByText("Membuat pratinjau rentang 2 dari 2")).toHaveLength(1);
+  });
+
+  it("renders signals.none skipped step instead of empty-state message", async () => {
+    const signalsSkippedPayload: ProjectSteps = {
+      stages: {
+        signals: {
+          job_id: "job-sig-none",
+          eta_sec: null,
+          steps: [
+            {
+              id: "sn-1",
+              job_id: "job-sig-none",
+              project_id: "proj-sig-none",
+              stage: "signals",
+              seq: 1,
+              key: "signals.none",
+              label: "Tidak ada sinyal yang berlaku untuk video ini",
+              part: null,
+              total_parts: null,
+              status: "skipped",
+              started_at: "2026-12-06T10:00:00Z",
+              finished_at: "2026-12-06T10:00:00Z",
+              activity: null,
+              detail: null,
+            },
+          ],
+        },
+      },
+    };
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => jsonResponse(signalsSkippedPayload));
+    const { container } = renderPanel({ projectId: "proj-sig-none", stage: "signals", live: false });
+
+    const row = (await screen.findByText("Tidak ada sinyal yang berlaku untuk video ini")).closest("li")!;
+    expect(row).toHaveTextContent("–");
+    expect(row).toHaveTextContent("dilewati");
+    expect(screen.queryByText(/Belum ada catatan langkah/i)).not.toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/\p{Extended_Pictographic}/u);
+  });
 });

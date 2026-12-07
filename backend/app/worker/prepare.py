@@ -381,7 +381,29 @@ def prepare_project_clips(
     proxy_fn = make_proxy if deps.proxy is None else deps.proxy
     if meta_raw and meta_raw.get("ranges"):
         smap = SourceMap.from_meta(VideoMeta.model_validate(meta_raw), d)
-        for rf in smap.files:
-            proxy_fn(smap.path(rf), d / f"proxy_r{rf.index}.mp4")
+        total = len(smap.files)
+        for idx, rf in enumerate(smap.files, 1):
+            out_path = d / f"proxy_r{rf.index}.mp4"
+            was_cached = out_path.exists()
+            h = steps.begin(
+                "prepare.proxy",
+                f"Membuat pratinjau rentang {idx} dari {total}",
+                part=idx,
+                total_parts=total,
+            )
+            try:
+                proxy_fn(smap.path(rf), out_path)
+            except Exception as exc:
+                h.end("failed", error=str(exc))
+                raise
+            h.end("cached" if was_cached else "done")
     else:
-        proxy_fn(d / "source.mp4", d / "proxy.mp4")
+        out_path = d / "proxy.mp4"
+        was_cached = out_path.exists()
+        h = steps.begin("prepare.proxy", "Membuat pratinjau")
+        try:
+            proxy_fn(d / "source.mp4", out_path)
+        except Exception as exc:
+            h.end("failed", error=str(exc))
+            raise
+        h.end("cached" if was_cached else "done")

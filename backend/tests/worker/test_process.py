@@ -1562,3 +1562,61 @@ def test_stage_transcribe_records_whisper_steps_with_minutes(engine, settings, m
         ("transcribe.load", "Memuat model Whisper", "done"),
         ("transcribe.whisper", "Mentranskrip · menit 00:45 dari 01:30", "failed"),
     ]
+
+
+def test_stage_transcribe_load_ends_before_first_chunk(engine, settings, monkeypatch):
+    import sys
+    import types
+    import numpy as np
+    from app.providers import transcriber as transcriber_mod
+
+    pid, jid = _setup(engine, moment_source="claude_manual", last_completed_stage="audio", whisper_model="small")
+    d = settings.data_dir / "projects" / pid
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "audio.wav").write_bytes(b"w")
+    (d / "meta.json").write_text(
+        VideoMeta(source_type="youtube", project_id=pid, title="Long", duration=900.0).model_dump_json(),
+        encoding="utf-8",
+    )
+
+    observed: dict[str, list[tuple[str, str, str]]] = {}
+
+    class FakeWhisperModel:
+        def __init__(self, model_name, device="cpu", compute_type="int8"):
+            observed["during_load"] = [
+                (s.key, s.status, s.label) for s in _job_steps(engine, jid, "transcribe")
+            ]
+
+        def transcribe(self, audio, **kwargs):
+            chunk_idx = len([k for k in observed if k.startswith("during_chunk_")])
+            observed[f"during_chunk_{chunk_idx}"] = [
+                (s.key, s.status, s.label) for s in _job_steps(engine, jid, "transcribe")
+            ]
+            w = types.SimpleNamespace(word="Halo.", start=0.1, end=0.5, probability=0.95)
+            seg = types.SimpleNamespace(words=[w])
+            info = types.SimpleNamespace(language="id", language_probability=0.95)
+            return [seg], info
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=FakeWhisperModel))
+    monkeypatch.setattr(transcriber_mod, "read_wav_chunk", lambda wav, start, end: np.array([0.1, 0.2], dtype=np.float32))
+
+    deps = Recorder(settings).deps()
+    deps.transcribe = process.default_transcribe
+    assert run_process_job(engine, jid, deps) == "paused"
+
+    assert observed["during_load"] == [("transcribe.load", "running", "Memuat model Whisper")]
+    assert observed["during_chunk_0"] == [
+        ("transcribe.load", "done", "Memuat model Whisper"),
+        ("transcribe.whisper", "running", "Mentranskrip · menit 00:00 dari 15:00"),
+    ]
+    assert observed["during_chunk_1"] == [
+        ("transcribe.load", "done", "Memuat model Whisper"),
+        ("transcribe.whisper", "running", "Mentranskrip · menit 10:00 dari 15:00"),
+    ]
+    assert [(s.key, s.status, s.label) for s in _job_steps(engine, jid, "transcribe")] == [
+        ("transcribe.load", "done", "Memuat model Whisper"),
+        ("transcribe.whisper", "done", "Mentranskrip · menit 15:00 dari 15:00"),
+    ]
+
+
+

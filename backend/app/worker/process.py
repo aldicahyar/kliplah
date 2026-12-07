@@ -227,12 +227,15 @@ def default_signals(
     """Collect profile-relevant signals (live chat and audio peaks) on the original video timeline."""
     profile = profile_for(project.content_type)
     pdir = project_dir(settings, project.id)
+    recorded_any = False
     if bool(meta.heatmap):
         steps.begin("signals.heatmap", "Membaca heatmap YouTube").end("done")
+        recorded_any = True
 
     chat_list: list[dict] = []
     vid = meta.video_id or project.video_id
     if "live_chat" in profile.signals and meta.has_live_chat and vid:
+        recorded_any = True
         chat_h = steps.begin("signals.chat", "Membaca live chat")
         try:
             until_sec = smap.files[-1].end if meta.ranges and smap.files else None
@@ -250,6 +253,7 @@ def default_signals(
 
     audio_list: list[dict] = []
     if "audio_peak" in profile.signals:
+        recorded_any = True
         audio_h = steps.begin("signals.audio", "Mencari puncak suara")
         try:
             for rf in smap.files:
@@ -264,6 +268,8 @@ def default_signals(
             audio_list = []
             audio_h.end("failed", error=str(e)[:300])
 
+    if not recorded_any:
+        steps.begin("signals.none", "Tidak ada sinyal yang berlaku untuk video ini").end("skipped")
     return Signals(chat=chat_list, audio=audio_list)
 
 

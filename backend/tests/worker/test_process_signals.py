@@ -343,7 +343,7 @@ def test_stage_signals_records_applicable_steps(engine, settings, monkeypatch):
         ("signals.audio", "Mencari puncak suara", None, None, "done", None),
     ]
 
-    # Case 2: Podcast without heatmap has no applicable signals steps -> nothing recorded
+    # Case 2: Podcast without heatmap has no applicable signals steps -> signals.none skipped
     pid2, jid2 = _setup(engine, moment_source="claude_manual", content_type="podcast", last_completed_stage="transcribe")
     d2 = settings.data_dir / "projects" / pid2
     d2.mkdir(parents=True, exist_ok=True)
@@ -365,7 +365,7 @@ def test_stage_signals_records_applicable_steps(engine, settings, monkeypatch):
     assert [
         (s.key, s.label, s.status, s.detail)
         for s in _job_steps(engine, jid2, "signals")
-    ] == []
+    ] == [("signals.none", "Tidak ada sinyal yang berlaku untuk video ini", "skipped", None)]
 
     # Case 3: Existing signals.json records a single cached step without invoking deps.signals
     pid3, jid3 = _setup(engine, moment_source="claude_manual", content_type="stream", last_completed_stage="transcribe")
@@ -488,3 +488,29 @@ def test_stage_signals_records_applicable_steps(engine, settings, monkeypatch):
         (s.key, s.label, s.status)
         for s in _job_steps(engine, jid6, "signals")
     ] == [("signals.heatmap", "Membaca heatmap YouTube", "done")]
+
+
+def test_stage_signals_records_skipped_when_no_signal_applies(settings, engine):
+    from tests.worker.test_process import _job_steps
+
+    pid, jid = _setup(engine, moment_source="claude_manual", content_type="podcast", last_completed_stage="transcribe")
+    d = settings.data_dir / "projects" / pid
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "meta.json").write_text(
+        VideoMeta(
+            source_type="upload",
+            project_id=pid,
+            title="Upload Podcast Tanpa Heatmap",
+            duration=180.0,
+            has_live_chat=False,
+            heatmap=[],
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+    deps = Recorder(settings).deps()
+    deps.signals = process.default_signals
+    assert run_process_job(engine, jid, deps) == "paused"
+    steps = _job_steps(engine, jid, "signals")
+    assert [(s.key, s.label, s.status, s.detail) for s in steps] == [
+        ("signals.none", "Tidak ada sinyal yang berlaku untuk video ini", "skipped", None)
+    ]

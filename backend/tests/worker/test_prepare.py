@@ -1073,6 +1073,7 @@ def test_build_clips_records_prepare_steps_with_activities(engine, settings, pro
     ] == [
         ("prepare", "prepare.clip", "Klip 1 dari 2", 1, 2, "done", None),
         ("prepare", "prepare.clip", "Klip 2 dari 2", 2, 2, "done", None),
+        ("prepare", "prepare.proxy", "Membuat pratinjau", None, None, "done", None),
     ]
 
     # Part C: Failure on clip 2 cleans up clip 1's uncommitted thumbnail folder and marks clip 2 step failed
@@ -1112,3 +1113,151 @@ def test_build_clips_records_prepare_steps_with_activities(engine, settings, pro
     ]
     assert {c.id for c in _clips(engine, project_id)} == existing_clip_ids
     assert {p.name for p in (pdir / "clips").iterdir()} == existing_clip_ids
+
+
+def test_prepare_records_proxy_step(engine, settings, project_id, monkeypatch):
+    from app.db.tables import JobStep
+    from app.services.steps import DbStepRecorder
+    from app.worker import prepare, queue
+
+    def _steps_for(jid: str) -> list[JobStep]:
+        with Session(engine) as s:
+            return list(s.exec(select(JobStep).where(JobStep.job_id == jid).order_by(JobStep.seq)).all())
+
+    monkeypatch.setattr(
+        prepare,
+        "reframe_clip",
+        lambda src, ls, le, models_dir=None, keep_group=True: (
+            [ReframeSegment(start=0.0, end=round(le - ls, 3), mode="track", x=0.5)],
+            "face_crop",
+        ),
+    )
+    monkeypatch.setattr(
+        prepare,
+        "make_thumbnail",
+        lambda src, tm, out: (out.parent.mkdir(parents=True, exist_ok=True), out.write_bytes(b"jpg")),
+    )
+
+    proxy_calls: list[tuple[str, str]] = []
+
+    def fake_make_proxy(src: Path, out: Path) -> None:
+        proxy_calls.append((src.name, out.name))
+        if out.exists():
+            return
+        out.write_bytes(b"proxy")
+
+    monkeypatch.setattr(prepare, "make_proxy", fake_make_proxy)
+
+    # Case 1: Single-source -> "Membuat pratinjau" (done), then rerun with existing proxy -> cached
+    with Session(engine, expire_on_commit=False) as s:
+        j1 = queue.enqueue(s, "process", project_id)
+        assert queue.claim_next(s).id == j1.id
+        jid1 = j1.id
+    with Session(engine, expire_on_commit=False) as rec_s:
+        prepare_project_clips(
+            engine,
+            project_id,
+            [_pick(5.0, 35.0, 80)],
+            settings=settings,
+            steps=DbStepRecorder(rec_s, jid1, project_id, "prepare"),
+        )
+        queue.finish_job(rec_s, jid1)
+    assert [(r.key, r.label, r.part, r.total_parts, r.status) for r in _steps_for(jid1)] == [
+        ("prepare.clip", "Klip 1 dari 1", 1, 1, "done"),
+        ("prepare.proxy", "Membuat pratinjau", None, None, "done"),
+    ]
+    assert proxy_calls == [("source.mp4", "proxy.mp4")]
+
+    proxy_calls.clear()
+    with Session(engine, expire_on_commit=False) as s:
+        j2 = queue.enqueue(s, "process", project_id)
+        assert queue.claim_next(s).id == j2.id
+        jid2 = j2.id
+    with Session(engine, expire_on_commit=False) as rec_s:
+        prepare_project_clips(
+            engine,
+            project_id,
+            [_pick(5.0, 35.0, 80)],
+            settings=settings,
+            steps=DbStepRecorder(rec_s, jid2, project_id, "prepare"),
+        )
+        queue.finish_job(rec_s, jid2)
+    assert [(r.key, r.label, r.part, r.total_parts, r.status) for r in _steps_for(jid2)] == [
+        ("prepare.clip", "Klip 1 dari 1", 1, 1, "done"),
+        ("prepare.proxy", "Membuat pratinjau", None, None, "cached"),
+    ]
+    assert proxy_calls == [("source.mp4", "proxy.mp4")]
+
+    # Case 2: Ranged project (2 ranges) -> "Membuat pratinjau rentang i dari 2", partial cache -> cached + done
+    with Session(engine) as s:
+        p_ranged = Project(
+            youtube_url="https://youtu.be/dQw4w9WgXcQ",
+            transcript_source="youtube_manual",
+            target_language="id",
+            ranges=[[1800, 1860], [3600, 3660]],
+        )
+        s.add(p_ranged)
+        s.commit()
+        rpid = p_ranged.id
+
+    rd = Path(settings.data_dir) / "projects" / rpid
+    rtdir = rd / "transcripts" / "youtube-manual-id"
+    rtdir.mkdir(parents=True)
+    (rd / "source_r0.mp4").write_bytes(b"v0")
+    (rd / "source_r1.mp4").write_bytes(b"v1")
+    (rd / "proxy_r0.mp4").write_bytes(b"cached-r0")  # pre-existing proxy for range 0
+    t_base = make_transcript(12, each=5.0)
+    words, sents = [], []
+    for i, sent in enumerate(t_base.sentences):
+        shift = 1800.0 if i < 6 else 3600.0 - 30.0
+        a, b = sent.word_range
+        for w in t_base.words[a:b]:
+            words.append(w.model_copy(update={"start": round(w.start + shift, 3), "end": round(w.end + shift, 3)}))
+        sents.append(sent.model_copy(update={"start": round(sent.start + shift, 3), "end": round(sent.end + shift, 3)}))
+    rt = t_base.model_copy(update={"duration": 4000.0, "words": words, "sentences": sents})
+    (rtdir / "transcript.json").write_text(rt.model_dump_json(), encoding="utf-8")
+    (rd / "silences.json").write_text("[]", encoding="utf-8")
+    (rd / "signals.json").write_text('{"chat": [], "audio": []}', encoding="utf-8")
+    ranges_meta = [
+        {"index": 0, "start": 1800.0, "end": 1860.0, "file": "source_r0.mp4"},
+        {"index": 1, "start": 3600.0, "end": 3660.0, "file": "source_r1.mp4"},
+    ]
+    (rd / "meta.json").write_text(
+        VideoMeta(
+            source_type="youtube",
+            project_id=rpid,
+            title="Ranged",
+            duration=4000.0,
+            ranges=ranges_meta,
+            transcript_source="youtube_manual",
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+
+    proxy_calls.clear()
+    with Session(engine, expire_on_commit=False) as s:
+        jr = queue.enqueue(s, "process", rpid)
+        assert queue.claim_next(s).id == jr.id
+        jidr = jr.id
+    with Session(engine, expire_on_commit=False) as rec_s:
+        prepare_project_clips(
+            engine,
+            rpid,
+            [_pick(3605.0, 3625.0, 90)],
+            settings=settings,
+            steps=DbStepRecorder(rec_s, jidr, rpid, "prepare"),
+        )
+        queue.finish_job(rec_s, jidr)
+
+    assert [(r.key, r.label, r.part, r.total_parts, r.status) for r in _steps_for(jidr)] == [
+        ("prepare.clip", "Klip 1 dari 1", 1, 1, "done"),
+        ("prepare.proxy", "Membuat pratinjau rentang 1 dari 2", 1, 2, "cached"),
+        ("prepare.proxy", "Membuat pratinjau rentang 2 dari 2", 2, 2, "done"),
+    ]
+    assert proxy_calls == [("source_r0.mp4", "proxy_r0.mp4"), ("source_r1.mp4", "proxy_r1.mp4")]
+    assert (rd / "proxy_r0.mp4").read_bytes() == b"cached-r0"
+    assert (rd / "proxy_r1.mp4").read_bytes() == b"proxy"
+
+
+
+

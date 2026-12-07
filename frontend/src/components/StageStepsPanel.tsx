@@ -236,7 +236,9 @@ export function StageStepsPanel({
   const partGroupSteps =
     stage === "moments"
       ? steps.filter((s) => s.key === "moments.window" || s.key === "moments.window_half")
-      : steps.filter((s) => s.part != null);
+      : stage === "prepare"
+        ? steps.filter((s) => s.key === "prepare.clip")
+        : steps.filter((s) => s.part != null);
 
   const nonRunningPartSteps = partGroupSteps.filter((s) => s.status !== "running");
   const doneSummary = summarizeDoneParts(partGroupSteps);
@@ -249,7 +251,9 @@ export function StageStepsPanel({
             s.key !== "moments.window_half" &&
             s.status !== "running",
         )
-      : steps.filter((s) => s.part == null && s.status !== "running");
+      : stage === "prepare"
+        ? steps.filter((s) => s.key !== "prepare.clip" && s.status !== "running")
+        : steps.filter((s) => s.part == null && s.status !== "running");
 
   const visibleFailedParts =
     doneSummary && !showParts
