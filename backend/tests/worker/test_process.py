@@ -1097,3 +1097,468 @@ def test_stage_moments_passes_steps_to_custom_analyze_when_accepted(engine, sett
     with Session(engine) as s:
         steps = list(s.exec(select(JobStep).where(JobStep.job_id == jid)).all())
     assert len(steps) == 1 and steps[0].key == "moments.select" and steps[0].status == "done"
+
+
+def _job_steps(engine, jid: str, stage: str | None = None):
+    from sqlmodel import select
+    from app.db.tables import JobStep
+
+    with Session(engine) as s:
+        stmt = select(JobStep).where(JobStep.job_id == jid)
+        if stage is not None:
+            stmt = stmt.where(JobStep.stage == stage)
+        return list(s.exec(stmt.order_by(JobStep.seq)).all())
+
+
+def test_stage_ingest_youtube_records_info_downloading_merging_steps(engine, settings, monkeypatch):
+    mono = 100.0
+    monkeypatch.setattr(process.time, "monotonic", lambda: mono)
+
+    # Case 1: full YouTube flow with on_meta, downloading, and merging
+    pid1, jid1 = _setup(engine, moment_source="claude_manual")
+    rec = Recorder(settings)
+    seen_running_counts: list[int] = []
+
+    def fake_yt_ingest(project, s, on_progress=None, on_meta=None):
+        nonlocal mono
+        seen_running_counts.append(sum(1 for st in _job_steps(engine, jid1, "ingest") if st.status == "running"))
+        on_meta(VideoMeta(
+            source_type="youtube", project_id=project.id, title="Judul YT", channel="Kanal",
+            duration=120.0, video_id="dQw4w9WgXcQ",
+        ))
+        seen_running_counts.append(sum(1 for st in _job_steps(engine, jid1, "ingest") if st.status == "running"))
+        on_progress(0.2, {"phase": "downloading", "downloaded_bytes": 200, "total_bytes": 1000, "speed_bps": 500.0})
+        seen_running_counts.append(sum(1 for st in _job_steps(engine, jid1, "ingest") if st.status == "running"))
+        mono += 1.5
+        on_progress(0.8, {"phase": "downloading", "downloaded_bytes": 800, "total_bytes": 1000, "speed_bps": 600.0})
+        on_progress(0.95, {"phase": "merging"})
+        seen_running_counts.append(sum(1 for st in _job_steps(engine, jid1, "ingest") if st.status == "running"))
+        return rec.ingest(project, s)
+
+    deps = rec.deps()
+    deps.ingest = fake_yt_ingest
+    assert run_process_job(engine, jid1, deps) == "paused"
+
+    assert seen_running_counts == [1, 0, 1, 1]
+    steps1 = _job_steps(engine, jid1, "ingest")
+    assert [(st.key, st.label, st.status) for st in steps1] == [
+        ("ingest.info", "Mengambil info video", "done"),
+        ("ingest.downloading", "Mengunduh", "done"),
+        ("ingest.merging", "Menggabungkan", "done"),
+    ]
+    assert steps1[1].detail == {"downloaded_bytes": 800, "total_bytes": 1000, "speed_bps": 600.0}
+    assert steps1[2].detail is None
+
+    # Case 2: YouTube mock without on_meta closes ingest.info when first phase event arrives
+    pid2, jid2 = _setup(engine, moment_source="claude_manual")
+
+    def fake_yt_no_meta(project, s, on_progress=None):
+        assert sum(1 for st in _job_steps(engine, jid2, "ingest") if st.status == "running") == 1
+        on_progress(0.4, {"phase": "downloading", "downloaded_bytes": 400, "total_bytes": 1000})
+        running = [st.key for st in _job_steps(engine, jid2, "ingest") if st.status == "running"]
+        assert running == ["ingest.downloading"]
+        return rec.ingest(project, s)
+
+    deps.ingest = fake_yt_no_meta
+    assert run_process_job(engine, jid2, deps) == "paused"
+    steps2 = _job_steps(engine, jid2, "ingest")
+    assert [(st.key, st.status) for st in steps2] == [
+        ("ingest.info", "done"),
+        ("ingest.downloading", "done"),
+    ]
+
+    # Case 3: pre-cached YouTube skips ingest.info and marks ingest.downloading cached
+    pid3, jid3 = _setup(engine, moment_source="claude_manual")
+    d3 = settings.data_dir / "projects" / pid3
+    d3.mkdir(parents=True, exist_ok=True)
+    (d3 / "source.mp4").write_bytes(b"v")
+    (d3 / "meta.json").write_text(
+        VideoMeta(source_type="youtube", project_id=pid3, title="Cached", duration=120.0).model_dump_json(),
+        encoding="utf-8",
+    )
+    deps.ingest = lambda proj, s: (
+        d3 / "source.mp4",
+        VideoMeta(source_type="youtube", project_id=proj.id, title="Cached", duration=120.0),
+    )
+    assert run_process_job(engine, jid3, deps) == "paused"
+    steps3 = _job_steps(engine, jid3, "ingest")
+    assert [(st.key, st.label, st.status) for st in steps3] == [
+        ("ingest.downloading", "Mengunduh", "cached"),
+    ]
+
+
+def test_stage_ingest_upload_records_file_step_and_cache(engine, settings):
+    # Case 1: fresh upload wraps ingest in ingest.file
+    pid1, jid1 = _setup(
+        engine, source_type="upload", youtube_url=None, original_filename="clip.mp4", moment_source="claude_manual"
+    )
+    rec = Recorder(settings)
+    running_during_upload: list[str] = []
+
+    def fake_upload_ingest(project, s):
+        running_during_upload.extend(
+            st.key for st in _job_steps(engine, jid1, "ingest") if st.status == "running"
+        )
+        d = settings.data_dir / "projects" / project.id
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "source.mp4").write_bytes(b"v")
+        return d / "source.mp4", VideoMeta(source_type="upload", project_id=project.id, title="clip", duration=60.0)
+
+    deps = rec.deps()
+    deps.ingest = fake_upload_ingest
+    assert run_process_job(engine, jid1, deps) == "paused"
+    assert running_during_upload == ["ingest.file"]
+    steps1 = _job_steps(engine, jid1, "ingest")
+    assert [(st.key, st.label, st.status) for st in steps1] == [("ingest.file", "Memeriksa file", "done")]
+
+    # Case 2: pre-cached upload marks ingest.file as cached
+    pid2, jid2 = _setup(
+        engine, source_type="upload", youtube_url=None, original_filename="clip.mp4", moment_source="claude_manual"
+    )
+    d2 = settings.data_dir / "projects" / pid2
+    d2.mkdir(parents=True, exist_ok=True)
+    (d2 / "source.mp4").write_bytes(b"v")
+    (d2 / "meta.json").write_text(
+        VideoMeta(source_type="upload", project_id=pid2, title="clip", duration=60.0).model_dump_json(),
+        encoding="utf-8",
+    )
+    deps.ingest = lambda proj, s: (
+        d2 / "source.mp4",
+        VideoMeta(source_type="upload", project_id=proj.id, title="clip", duration=60.0),
+    )
+    assert run_process_job(engine, jid2, deps) == "paused"
+    steps2 = _job_steps(engine, jid2, "ingest")
+    assert [(st.key, st.label, st.status) for st in steps2] == [("ingest.file", "Memeriksa file", "cached")]
+
+
+def test_stage_audio_single_source_and_cached_steps(engine, settings):
+    # Case 1: fresh single-source audio extraction and silence detection
+    pid1, jid1 = _setup(engine, moment_source="claude_manual", last_completed_stage="ingest")
+    d1 = settings.data_dir / "projects" / pid1
+    d1.mkdir(parents=True, exist_ok=True)
+    (d1 / "source.mp4").write_bytes(b"v")
+    (d1 / "meta.json").write_text(
+        VideoMeta(source_type="youtube", project_id=pid1, title="Judul", duration=120.0).model_dump_json(),
+        encoding="utf-8",
+    )
+    rec = Recorder(settings)
+    assert run_process_job(engine, jid1, rec.deps()) == "paused"
+    steps1 = _job_steps(engine, jid1, "audio")
+    assert [(st.key, st.label, st.part, st.total_parts, st.status) for st in steps1] == [
+        ("audio.extract", "Mengekstrak audio", None, None, "done"),
+        ("audio.silence", "Mendeteksi jeda hening", None, None, "done"),
+    ]
+
+    # Case 2: cached audio.wav and silences.json
+    pid2, jid2 = _setup(engine, moment_source="claude_manual", last_completed_stage="ingest")
+    d2 = settings.data_dir / "projects" / pid2
+    d2.mkdir(parents=True, exist_ok=True)
+    (d2 / "source.mp4").write_bytes(b"v")
+    (d2 / "audio.wav").write_bytes(b"w")
+    (d2 / "silences.json").write_text("[[1.0, 1.5]]", encoding="utf-8")
+    (d2 / "meta.json").write_text(
+        VideoMeta(source_type="youtube", project_id=pid2, title="Judul", duration=120.0).model_dump_json(),
+        encoding="utf-8",
+    )
+    assert run_process_job(engine, jid2, rec.deps()) == "paused"
+    steps2 = _job_steps(engine, jid2, "audio")
+    assert [(st.key, st.label, st.part, st.total_parts, st.status) for st in steps2] == [
+        ("audio.extract", "Mengekstrak audio", None, None, "cached"),
+        ("audio.silence", "Mendeteksi jeda hening", None, None, "cached"),
+    ]
+
+
+def test_stage_ingest_and_audio_failures_and_cancel_close_open_steps(engine, settings, monkeypatch):
+    # Cancel mid-download marks ingest.info=done and ingest.downloading=cancelled
+    pid1, jid1 = _setup(engine, moment_source="claude_manual")
+    mono = 100.0
+    monkeypatch.setattr(process.time, "monotonic", lambda: mono)
+
+    def cancel_ingest(project, s, on_progress=None, on_meta=None):
+        nonlocal mono
+        on_meta(VideoMeta(source_type="youtube", project_id=project.id, title="T", duration=60.0))
+        on_progress(0.1, {"phase": "downloading", "downloaded_bytes": 100, "total_bytes": 1000})
+        with Session(engine) as api_s:
+            queue.request_cancel(api_s, jid1)
+        mono += 0.6
+        on_progress(0.2, {"phase": "downloading", "downloaded_bytes": 200, "total_bytes": 1000})
+        raise AssertionError("expected JobCancelled")
+
+    deps1 = Recorder(settings).deps()
+    deps1.ingest = cancel_ingest
+    assert run_process_job(engine, jid1, deps1) == "done"
+    assert [(s.key, s.status) for s in _job_steps(engine, jid1, "ingest")] == [
+        ("ingest.info", "done"),
+        ("ingest.downloading", "cancelled"),
+    ]
+
+    # Failure in detect_silences marks audio.extract=done and audio.silence=failed
+    pid2, jid2 = _setup(engine, moment_source="claude_manual", last_completed_stage="ingest")
+    d2 = settings.data_dir / "projects" / pid2
+    d2.mkdir(parents=True, exist_ok=True)
+    (d2 / "source.mp4").write_bytes(b"v")
+    (d2 / "meta.json").write_text(
+        VideoMeta(source_type="youtube", project_id=pid2, title="Judul", duration=60.0).model_dump_json(),
+        encoding="utf-8",
+    )
+    deps2 = Recorder(settings).deps()
+    deps2.detect_silences = lambda _wav: (_ for _ in ()).throw(RuntimeError("ffmpeg boom"))
+    assert run_process_job(engine, jid2, deps2) == "done"
+    assert [(s.key, s.status) for s in _job_steps(engine, jid2, "audio")] == [
+        ("audio.extract", "done"),
+        ("audio.silence", "failed"),
+    ]
+
+
+def test_stage_ingest_probe_runs_under_ingest_info_and_marks_failed_on_error(engine, settings):
+    # Case 1: probe_fn executes while ingest.info is already running
+    pid1, jid1 = _setup(engine, moment_source="claude_manual", transcript_source="youtube_manual")
+    seen_during_probe: list[tuple[str, str]] = []
+    meta_with_manual = VideoMeta(
+        source_type="youtube", project_id=pid1, title="Judul", duration=60.0,
+        video_id="dQw4w9WgXcQ", subtitles={"manual": ["id"], "auto": []},
+    )
+
+    def probe_ok(proj, _s):
+        seen_during_probe.extend((st.key, st.status) for st in _job_steps(engine, jid1, "ingest"))
+        return meta_with_manual
+
+    rec = Recorder(settings)
+
+    def fake_ingest_with_sub(proj, s, on_progress=None, on_meta=None):
+        on_meta(meta_with_manual)
+        on_progress(0.5, {"phase": "downloading", "downloaded_bytes": 500, "total_bytes": 1000})
+        d = settings.data_dir / "projects" / proj.id
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "source.mp4").write_bytes(b"v")
+        return d / "source.mp4", meta_with_manual
+
+    deps1 = rec.deps()
+    deps1.probe = probe_ok
+    deps1.ingest = fake_ingest_with_sub
+    d1 = settings.data_dir / "projects" / pid1
+    (d1 / "subs").mkdir(parents=True, exist_ok=True)
+    sub_file = d1 / "subs" / "dQw4w9WgXcQ.id.json3"
+    sub_file.write_text('{"events": [{"tStartMs": 0, "dDurationMs": 1000, "segs": [{"utf8": "halo"}]}]}', encoding="utf-8")
+    deps1.download_subs = lambda *_a, **_kw: sub_file
+
+    assert run_process_job(engine, jid1, deps1) == "paused"
+    assert seen_during_probe == [("ingest.info", "running")]
+    assert [(st.key, st.status) for st in _job_steps(engine, jid1, "ingest")] == [
+        ("ingest.info", "done"),
+        ("ingest.downloading", "done"),
+    ]
+
+    # Case 2: probe_fn failure records ingest.info as failed
+    pid2, jid2 = _setup(engine, moment_source="claude_manual", transcript_source="youtube_manual")
+    deps2 = Recorder(settings).deps()
+    deps2.probe = lambda _p, _s: (_ for _ in ()).throw(IngestError("VIDEO_UNAVAILABLE", "Video tidak tersedia"))
+    assert run_process_job(engine, jid2, deps2) == "done"
+    assert [(st.key, st.label, st.status) for st in _job_steps(engine, jid2, "ingest")] == [
+        ("ingest.info", "Mengambil info video", "failed"),
+    ]
+
+    # Case 3: resolve_subtitle_plan failure during probe records ingest.info as failed
+    pid3, jid3 = _setup(engine, moment_source="claude_manual", transcript_source="youtube_auto")
+    deps3 = Recorder(settings).deps()
+    deps3.probe = lambda proj, _s: VideoMeta(
+        source_type="youtube", project_id=proj.id, title="No Auto", duration=60.0,
+        video_id="dQw4w9WgXcQ", subtitles={"manual": [], "auto": []},
+    )
+    assert run_process_job(engine, jid3, deps3) == "done"
+    assert [(st.key, st.label, st.status) for st in _job_steps(engine, jid3, "ingest")] == [
+        ("ingest.info", "Mengambil info video", "failed"),
+    ]
+
+    # Case 4: pre-cached youtube_manual skips probe_fn and does not open ingest.info
+    pid4, jid4 = _setup(engine, moment_source="claude_manual", transcript_source="youtube_manual")
+    d4 = settings.data_dir / "projects" / pid4
+    d4.mkdir(parents=True, exist_ok=True)
+    (d4 / "source.mp4").write_bytes(b"v")
+    cached_sub_meta = VideoMeta(
+        source_type="youtube", project_id=pid4, title="Cached Sub", duration=60.0,
+        video_id="dQw4w9WgXcQ", subtitles={"manual": ["id"], "auto": []},
+    )
+    (d4 / "meta.json").write_text(cached_sub_meta.model_dump_json(), encoding="utf-8")
+    (d4 / "subs").mkdir(parents=True, exist_ok=True)
+    sub_file4 = d4 / "subs" / "dQw4w9WgXcQ.id.json3"
+    sub_file4.write_text('{"events": [{"tStartMs": 0, "dDurationMs": 1000, "segs": [{"utf8": "halo"}]}]}', encoding="utf-8")
+    deps4 = Recorder(settings).deps()
+    deps4.probe = lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("probe_fn must not run when cached"))
+    deps4.ingest = lambda _p, _s: (d4 / "source.mp4", cached_sub_meta)
+    deps4.download_subs = lambda *_a, **_kw: sub_file4
+    assert run_process_job(engine, jid4, deps4) == "paused"
+    assert [(st.key, st.label, st.status) for st in _job_steps(engine, jid4, "ingest")] == [
+        ("ingest.downloading", "Mengunduh", "cached"),
+    ]
+
+
+def test_stage_transcribe_records_whisper_steps_with_minutes(engine, settings, monkeypatch):
+    from tests.worker.test_process_ranges import RANGES
+
+    # Case 1: Single-source Whisper records transcribe.load -> done, then throttled transcribe.whisper label updates -> done
+    mono = 100.0
+    monkeypatch.setattr(process.time, "monotonic", lambda: mono)
+    pid1, jid1 = _setup(engine, moment_source="claude_manual", last_completed_stage="audio", whisper_model="small")
+    d1 = settings.data_dir / "projects" / pid1
+    d1.mkdir(parents=True, exist_ok=True)
+    (d1 / "audio.wav").write_bytes(b"w")
+    (d1 / "meta.json").write_text(
+        VideoMeta(source_type="youtube", project_id=pid1, title="Single", duration=150.0).model_dump_json(),
+        encoding="utf-8",
+    )
+    rec1 = Recorder(settings)
+    observed: list[list[tuple[str, str, str, dict | None]]] = []
+
+    def single_transcribe(wav, duration, tdir, model, corrections, on_progress=None):
+        nonlocal mono
+        observed.append([(s.key, s.label, s.status, s.detail) for s in _job_steps(engine, jid1, "transcribe")])
+        on_progress(0.2)  # 00:30 dari 02:30 -> closes load, opens whisper
+        observed.append([(s.key, s.label, s.status, s.detail) for s in _job_steps(engine, jid1, "transcribe")])
+        mono += 0.2  # first update on whisper_handle flushes immediately and arms throttle
+        on_progress(0.5)
+        observed.append([(s.key, s.label, s.status, s.detail) for s in _job_steps(engine, jid1, "transcribe")])
+        mono += 0.2  # throttled inside min_interval=1.0
+        on_progress(0.6)
+        observed.append([(s.key, s.label, s.status, s.detail) for s in _job_steps(engine, jid1, "transcribe")])
+        mono += 1.0  # past min_interval -> flushes 02:00
+        on_progress(0.8)
+        observed.append([(s.key, s.label, s.status, s.detail) for s in _job_steps(engine, jid1, "transcribe")])
+        mono += 0.1  # throttled inside min_interval, must still flush on end()
+        on_progress(1.0)
+        (tdir / "transcript.json").write_text(rec1.transcript.model_dump_json(), encoding="utf-8")
+        return rec1.transcript
+
+    deps1 = rec1.deps()
+    deps1.transcribe = single_transcribe
+    assert run_process_job(engine, jid1, deps1) == "paused"
+
+    assert observed[0] == [("transcribe.load", "Memuat model Whisper", "running", None)]
+    assert observed[1] == [
+        ("transcribe.load", "Memuat model Whisper", "done", None),
+        ("transcribe.whisper", "Mentranskrip · menit 00:30 dari 02:30", "running", None),
+    ]
+    assert observed[2] == [
+        ("transcribe.load", "Memuat model Whisper", "done", None),
+        ("transcribe.whisper", "Mentranskrip · menit 01:15 dari 02:30", "running", {"progress": 0.5}),
+    ]
+    assert observed[3] == observed[2]
+    assert observed[4] == [
+        ("transcribe.load", "Memuat model Whisper", "done", None),
+        ("transcribe.whisper", "Mentranskrip · menit 02:00 dari 02:30", "running", {"progress": 0.8}),
+    ]
+    final1 = _job_steps(engine, jid1, "transcribe")
+    assert [(s.key, s.label, s.status, s.detail) for s in final1] == [
+        ("transcribe.load", "Memuat model Whisper", "done", None),
+        ("transcribe.whisper", "Mentranskrip · menit 02:30 dari 02:30", "done", {"progress": 1.0}),
+    ]
+
+    # Case 2: Ranged Whisper computes total from ranges (30s + 40s = 70s = 01:10) and updates across ranges
+    pid2, jid2 = _setup(
+        engine,
+        moment_source="claude_manual",
+        last_completed_stage="audio",
+        ranges=[[1800, 1830], [3600, 3640]],
+        whisper_model="small",
+    )
+    d2 = settings.data_dir / "projects" / pid2
+    d2.mkdir(parents=True, exist_ok=True)
+    for r in RANGES:
+        (d2 / r["file"]).write_bytes(b"v")
+    (d2 / "audio_r0.wav").write_bytes(b"w")
+    (d2 / "audio_r1.wav").write_bytes(b"w")
+    (d2 / "meta.json").write_text(
+        VideoMeta(source_type="youtube", project_id=pid2, title="Ranged", duration=7200.0, ranges=RANGES).model_dump_json(),
+        encoding="utf-8",
+    )
+    ranged_snapshots: list[list[tuple[str, str, str]]] = []
+
+    def ranged_transcribe(wav, duration, tdir, model, corrections, on_progress=None):
+        nonlocal mono
+        mono += 1.5
+        on_progress(0.5)
+        ranged_snapshots.append([(s.key, s.label, s.status) for s in _job_steps(engine, jid2, "transcribe")])
+        if wav.name == "audio_r1.wav":
+            mono += 1.5
+            on_progress(1.0)
+        t = rec1.transcript.model_copy(update={"duration": duration})
+        (tdir / "transcript.json").write_text(t.model_dump_json(), encoding="utf-8")
+        return t
+
+    deps2 = rec1.deps()
+    deps2.transcribe = ranged_transcribe
+    assert run_process_job(engine, jid2, deps2) == "paused"
+    assert ranged_snapshots == [
+        [
+            ("transcribe.load", "Memuat model Whisper", "done"),
+            ("transcribe.whisper", "Mentranskrip · menit 00:15 dari 01:10", "running"),
+        ],
+        [
+            ("transcribe.load", "Memuat model Whisper", "done"),
+            ("transcribe.whisper", "Mentranskrip · menit 00:50 dari 01:10", "running"),
+        ],
+    ]
+    assert [(s.key, s.label, s.status) for s in _job_steps(engine, jid2, "transcribe")] == [
+        ("transcribe.load", "Memuat model Whisper", "done"),
+        ("transcribe.whisper", "Mentranskrip · menit 01:10 dari 01:10", "done"),
+    ]
+
+    # Case 3: Single-source cached transcript.json -> one cached step without calling transcribe
+    pid3, jid3 = _setup(engine, moment_source="claude_manual", last_completed_stage="audio", whisper_model="small")
+    d3 = settings.data_dir / "projects" / pid3
+    (d3 / "transcripts" / "small").mkdir(parents=True, exist_ok=True)
+    (d3 / "transcripts" / "small" / "transcript.json").write_text(rec1.transcript.model_dump_json(), encoding="utf-8")
+    (d3 / "meta.json").write_text(
+        VideoMeta(source_type="youtube", project_id=pid3, title="Cached", duration=120.0).model_dump_json(),
+        encoding="utf-8",
+    )
+    deps3 = rec1.deps()
+    deps3.transcribe = lambda *a, **kw: (_ for _ in ()).throw(AssertionError("transcribe must not run when cached"))
+    assert run_process_job(engine, jid3, deps3) == "paused"
+    assert [(s.key, s.label, s.status) for s in _job_steps(engine, jid3, "transcribe")] == [
+        ("transcribe.whisper", "Mentranskrip · menit 02:00 dari 02:00", "cached"),
+    ]
+
+    # Case 4: Ranged cached transcript.json -> one cached step without calling transcribe
+    pid4, jid4 = _setup(
+        engine,
+        moment_source="claude_manual",
+        last_completed_stage="audio",
+        ranges=[[1800, 1830], [3600, 3640]],
+        whisper_model="small",
+    )
+    d4 = settings.data_dir / "projects" / pid4
+    (d4 / "transcripts" / "small").mkdir(parents=True, exist_ok=True)
+    (d4 / "transcripts" / "small" / "transcript.json").write_text(rec1.transcript.model_dump_json(), encoding="utf-8")
+    (d4 / "meta.json").write_text(
+        VideoMeta(source_type="youtube", project_id=pid4, title="Ranged Cached", duration=7200.0, ranges=RANGES).model_dump_json(),
+        encoding="utf-8",
+    )
+    deps4 = rec1.deps()
+    deps4.transcribe = lambda *a, **kw: (_ for _ in ()).throw(AssertionError("ranged transcribe must not run when cached"))
+    assert run_process_job(engine, jid4, deps4) == "paused"
+    assert [(s.key, s.label, s.status) for s in _job_steps(engine, jid4, "transcribe")] == [
+        ("transcribe.whisper", "Mentranskrip · menit 01:10 dari 01:10", "cached"),
+    ]
+
+    # Case 5: Whisper failure after on_progress closes load as done and whisper as failed
+    pid5, jid5 = _setup(engine, moment_source="claude_manual", last_completed_stage="audio", whisper_model="small")
+    d5 = settings.data_dir / "projects" / pid5
+    d5.mkdir(parents=True, exist_ok=True)
+    (d5 / "audio.wav").write_bytes(b"w")
+    (d5 / "meta.json").write_text(
+        VideoMeta(source_type="youtube", project_id=pid5, title="Fail", duration=90.0).model_dump_json(),
+        encoding="utf-8",
+    )
+
+    def failing_transcribe(wav, duration, tdir, model, corrections, on_progress=None):
+        on_progress(0.5)
+        raise RuntimeError("whisper crashed")
+
+    deps5 = rec1.deps()
+    deps5.transcribe = failing_transcribe
+    assert run_process_job(engine, jid5, deps5) == "done"
+    assert [(s.key, s.label, s.status) for s in _job_steps(engine, jid5, "transcribe")] == [
+        ("transcribe.load", "Memuat model Whisper", "done"),
+        ("transcribe.whisper", "Mentranskrip · menit 00:45 dari 01:30", "failed"),
+    ]

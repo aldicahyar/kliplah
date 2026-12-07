@@ -184,3 +184,278 @@ def test_ranged_ingest_progress_detail_flushes_part_changes_and_records_timing(e
     p, j = _rows(engine, pid, jid)
     assert p.stage_timings["ingest"] == 4.25
     assert j.progress_detail is None
+
+
+def test_stage_audio_records_extract_and_silence_steps(engine, settings):
+    from tests.worker.test_process import _job_steps
+
+    # Case 1: two range files without cache
+    pid1, jid1 = _setup(
+        engine, moment_source="claude_manual", ranges=[[1800, 1830], [3600, 3640]], whisper_model="small"
+    )
+    rec = RangeRecorder(settings, engine, (pid1, jid1))
+    assert run_process_job(engine, jid1, rec.deps()) == "paused"
+    audio_steps1 = _job_steps(engine, jid1, "audio")
+    assert [(s.key, s.label, s.part, s.total_parts, s.status) for s in audio_steps1] == [
+        ("audio.extract", "Mengekstrak audio rentang 1 dari 2", 1, 2, "done"),
+        ("audio.extract", "Mengekstrak audio rentang 2 dari 2", 2, 2, "done"),
+        ("audio.silence", "Mendeteksi jeda hening", None, None, "done"),
+    ]
+
+    # Case 2: partial wav cache (r0 cached, r1 fresh) + cached silences.json
+    pid2, jid2 = _setup(
+        engine,
+        moment_source="claude_manual",
+        last_completed_stage="ingest",
+        ranges=[[1800, 1830], [3600, 3640]],
+        whisper_model="small",
+    )
+    d2 = settings.data_dir / "projects" / pid2
+    d2.mkdir(parents=True, exist_ok=True)
+    for r in RANGES:
+        (d2 / r["file"]).write_bytes(b"v")
+    (d2 / "audio_r0.wav").write_bytes(b"w")
+    (d2 / "silences.json").write_text("[[1801.0, 1801.5]]", encoding="utf-8")
+    (d2 / "meta.json").write_text(
+        VideoMeta(
+            source_type="youtube", project_id=pid2, title="Judul", duration=7200.0, ranges=RANGES
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+    rec2 = RangeRecorder(settings, engine, (pid2, jid2))
+    assert run_process_job(engine, jid2, rec2.deps()) == "paused"
+    audio_steps2 = _job_steps(engine, jid2, "audio")
+    assert [(s.key, s.label, s.part, s.total_parts, s.status) for s in audio_steps2] == [
+        ("audio.extract", "Mengekstrak audio rentang 1 dari 2", 1, 2, "cached"),
+        ("audio.extract", "Mengekstrak audio rentang 2 dari 2", 2, 2, "done"),
+        ("audio.silence", "Mendeteksi jeda hening", None, None, "cached"),
+    ]
+
+
+def test_stage_ingest_ranged_records_steps_and_cache_variants(engine, settings):
+    from tests.worker.test_process import _job_steps
+
+    # Case 1: fresh ranged download
+    pid1, jid1 = _setup(
+        engine, moment_source="claude_manual", ranges=[[1800, 1830], [3600, 3640]], whisper_model="small"
+    )
+    rec1 = RangeRecorder(settings, engine, (pid1, jid1))
+
+    def fresh_ranged_ingest(project, s, on_progress=None, on_meta=None):
+        on_meta(VideoMeta(source_type="youtube", project_id=project.id, title="Judul", duration=7200.0))
+        on_progress(0.0, {"phase": "range", "part": 1, "total_parts": 2})
+        on_progress(0.25, {"phase": "range", "part": 1, "total_parts": 2, "downloaded_bytes": 500, "total_bytes": 1000})
+        on_progress(0.5, {"phase": "range", "part": 2, "total_parts": 2})
+        on_progress(0.75, {"phase": "range", "part": 2, "total_parts": 2, "downloaded_bytes": 750, "total_bytes": 1000})
+        return rec1.ingest(project, s)
+
+    deps1 = rec1.deps()
+    deps1.ingest = fresh_ranged_ingest
+    assert run_process_job(engine, jid1, deps1) == "paused"
+    steps1 = _job_steps(engine, jid1, "ingest")
+    assert [(s.key, s.label, s.part, s.total_parts, s.status) for s in steps1] == [
+        ("ingest.info", "Mengambil info video", None, None, "done"),
+        ("ingest.range", "Rentang 1 dari 2", 1, 2, "done"),
+        ("ingest.range", "Rentang 2 dari 2", 2, 2, "done"),
+    ]
+
+    # Case 2: partial range resume (source_r0.mp4 + .ranges_plan.json pre-exist; part 1 emits no downloaded_bytes)
+    pid2, jid2 = _setup(
+        engine, moment_source="claude_manual", ranges=[[1800, 1830], [3600, 3640]], whisper_model="small"
+    )
+    d2 = settings.data_dir / "projects" / pid2
+    d2.mkdir(parents=True, exist_ok=True)
+    (d2 / "source_r0.mp4").write_bytes(b"cached")
+    (d2 / ".ranges_plan.json").write_text(json.dumps(RANGES), encoding="utf-8")
+    rec2 = RangeRecorder(settings, engine, (pid2, jid2))
+
+    def partial_resume_ingest(project, s, on_progress=None, on_meta=None):
+        on_meta(VideoMeta(source_type="youtube", project_id=project.id, title="Judul", duration=7200.0))
+        on_progress(0.5, {"phase": "range", "part": 1, "total_parts": 2})
+        on_progress(0.5, {"phase": "range", "part": 2, "total_parts": 2})
+        on_progress(0.8, {"phase": "range", "part": 2, "total_parts": 2, "downloaded_bytes": 800, "total_bytes": 1000})
+        return rec2.ingest(project, s)
+
+    deps2 = rec2.deps()
+    deps2.ingest = partial_resume_ingest
+    assert run_process_job(engine, jid2, deps2) == "paused"
+    steps2 = _job_steps(engine, jid2, "ingest")
+    assert [(s.key, s.label, s.part, s.total_parts, s.status) for s in steps2] == [
+        ("ingest.info", "Mengambil info video", None, None, "done"),
+        ("ingest.range", "Rentang 1 dari 2", 1, 2, "cached"),
+        ("ingest.range", "Rentang 2 dari 2", 2, 2, "done"),
+    ]
+
+    # Case 3: full ranged pre-cache (meta.json + all source_r*.mp4 exist) -> cached steps without ingest.info
+    pid3, jid3 = _setup(
+        engine, moment_source="claude_manual", ranges=[[1800, 1830], [3600, 3640]], whisper_model="small"
+    )
+    d3 = settings.data_dir / "projects" / pid3
+    d3.mkdir(parents=True, exist_ok=True)
+    for r in RANGES:
+        (d3 / r["file"]).write_bytes(b"v")
+    cached_meta = VideoMeta(
+        source_type="youtube", project_id=pid3, title="Judul", duration=7200.0, video_id="dQw4w9WgXcQ", ranges=RANGES
+    )
+    (d3 / "meta.json").write_text(cached_meta.model_dump_json(), encoding="utf-8")
+    rec3 = RangeRecorder(settings, engine, (pid3, jid3))
+    assert run_process_job(engine, jid3, rec3.deps()) == "paused"
+    steps3 = _job_steps(engine, jid3, "ingest")
+    assert [(s.key, s.label, s.part, s.total_parts, s.status) for s in steps3] == [
+        ("ingest.range", "Rentang 1 dari 2", 1, 2, "cached"),
+        ("ingest.range", "Rentang 2 dari 2", 2, 2, "cached"),
+    ]
+
+
+def test_stage_ingest_default_ingest_partial_range_resume_end_to_end(engine, settings, monkeypatch):
+    from app.pipeline import ingest as ingest_mod
+    from tests.worker.test_process import _job_steps
+
+    pid, jid = _setup(
+        engine, moment_source="claude_manual", ranges=[[1800, 1830], [3600, 9999]], whisper_model="small"
+    )
+    d = settings.data_dir / "projects" / pid
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "source_r0.mp4").write_bytes(b"cached")
+    (d / ".ranges_plan.json").write_text(
+        json.dumps([
+            {"index": 0, "start": 1800.0, "end": 1830.0, "file": "source_r0.mp4"},
+            {"index": 1, "start": 3600.0, "end": 4000.0, "file": "source_r1.mp4"},
+        ]),
+        encoding="utf-8",
+    )
+
+    class FakeYDL:
+        def __init__(self, opts):
+            self.opts = opts
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def extract_info(self, url, download=False):
+            return {"id": "dQw4w9WgXcQ", "title": "Judul Asli", "duration": 4000.0, "formats": []}
+
+        def download(self, urls):
+            ph = self.opts["progress_hooks"][0]
+            pp = self.opts["postprocessor_hooks"][0]
+            ph({"status": "downloading", "downloaded_bytes": 500, "total_bytes": 1000, "speed": 100.0})
+            ph({"status": "finished", "downloaded_bytes": 1000})
+            pp({"status": "finished"})
+            (d / "source_r1.mp4").write_bytes(b"new-range")
+
+    monkeypatch.setattr(ingest_mod, "YoutubeDL", FakeYDL)
+    monkeypatch.setattr(ingest_mod, "ensure_disk_space", lambda *_a, **_kw: None)
+    monkeypatch.setattr(ingest_mod, "probe_duration", lambda p: 30.0 if p.name == "source_r0.mp4" else 400.0)
+
+    rec = RangeRecorder(settings, engine, (pid, jid))
+    deps = rec.deps()
+    deps.ingest = process.default_ingest
+    assert run_process_job(engine, jid, deps) == "paused"
+
+    steps = _job_steps(engine, jid, "ingest")
+    assert [(s.key, s.label, s.part, s.total_parts, s.status) for s in steps] == [
+        ("ingest.info", "Mengambil info video", None, None, "done"),
+        ("ingest.range", "Rentang 1 dari 2", 1, 2, "cached"),
+        ("ingest.range", "Rentang 2 dari 2", 2, 2, "done"),
+    ]
+    assert steps[2].detail is not None and steps[2].detail["downloaded_bytes"] == 1000
+
+
+def test_stage_transcribe_ranged_records_load_and_whisper_steps(engine, settings, monkeypatch):
+    from tests.worker.test_process import _job_steps
+
+    mono = 200.0
+    monkeypatch.setattr(process.time, "monotonic", lambda: mono)
+
+    pid, jid = _setup(
+        engine, moment_source="claude_manual", ranges=[[1800, 1830], [3600, 3640]], whisper_model="small"
+    )
+    rec = RangeRecorder(settings, engine, (pid, jid))
+    orig_transcribe = rec.transcribe
+
+    def timed_transcribe(wav, duration, tdir, model, corrections, on_progress=None):
+        nonlocal mono
+        mono += 1.5
+        return orig_transcribe(wav, duration, tdir, model, corrections, on_progress=on_progress)
+
+    deps = rec.deps()
+    deps.transcribe = timed_transcribe
+    assert run_process_job(engine, jid, deps) == "paused"
+    assert [(s.key, s.label, s.status) for s in _job_steps(engine, jid, "transcribe")] == [
+        ("transcribe.load", "Memuat model Whisper", "done"),
+        ("transcribe.whisper", "Mentranskrip · menit 00:50 dari 01:10", "done"),
+    ]
+
+
+def test_pre_ingest_range_snapshot_ignores_boolean_duration(tmp_path):
+    (tmp_path / "source_r0.mp4").write_bytes(b"cached")
+    (tmp_path / "meta.json").write_text(
+        json.dumps({
+            "duration": True,
+            "ranges": [{"index": 0, "start": 10.0, "end": 20.0, "file": "source_r0.mp4"}],
+        }),
+        encoding="utf-8",
+    )
+    snap = process._PreIngestRangeSnapshot.capture(tmp_path)
+    assert snap.meta_duration is None
+    assert snap.cached_parts([[10, 20]], None) == {1}
+
+
+def test_mmss_rounds_nearest_second_and_transcribe_label(engine, settings):
+    from tests.worker.test_process import _job_steps
+
+    assert process._mmss(9.999) == "00:10"
+    assert process._mmss(-0.4) == "00:00"
+
+    pid, jid = _setup(engine, moment_source="claude_manual", last_completed_stage="audio", whisper_model="small")
+    d = settings.data_dir / "projects" / pid
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "audio.wav").write_bytes(b"w")
+    (d / "meta.json").write_text(
+        VideoMeta(source_type="youtube", project_id=pid, title="Round", duration=30.0).model_dump_json(),
+        encoding="utf-8",
+    )
+    rec = Recorder(settings)
+    seen_labels: list[str] = []
+
+    def rounding_transcribe(wav, duration, tdir, model, corrections, on_progress=None):
+        on_progress(0.3333)  # 0.3333 * 30.0 = 9.999s -> rounds to 00:10, not 00:09
+        seen_labels.extend(s.label for s in _job_steps(engine, jid, "transcribe") if s.key == "transcribe.whisper")
+        t = rec.transcript.model_copy(update={"duration": duration})
+        (tdir / "transcript.json").write_text(t.model_dump_json(), encoding="utf-8")
+        return t
+
+    deps = rec.deps()
+    deps.transcribe = rounding_transcribe
+    assert run_process_job(engine, jid, deps) == "paused"
+    assert seen_labels == ["Mentranskrip · menit 00:10 dari 00:30"]
+
+
+def test_cached_ranged_ingest_uses_ingest_step_labels_range_template(engine, settings, monkeypatch):
+    from tests.worker.test_process import _job_steps
+
+    monkeypatch.setitem(process.INGEST_STEP_LABELS, "range", "Bagian {part}/{total}")
+    pid, jid = _setup(
+        engine, moment_source="claude_manual", ranges=[[1800, 1830], [3600, 3640]], whisper_model="small"
+    )
+    d = settings.data_dir / "projects" / pid
+    d.mkdir(parents=True, exist_ok=True)
+    for r in RANGES:
+        (d / r["file"]).write_bytes(b"v")
+    (d / "meta.json").write_text(
+        VideoMeta(
+            source_type="youtube", project_id=pid, title="Judul", duration=7200.0, video_id="dQw4w9WgXcQ", ranges=RANGES
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+    rec = RangeRecorder(settings, engine, (pid, jid))
+    assert run_process_job(engine, jid, rec.deps()) == "paused"
+    assert [(s.key, s.label, s.status) for s in _job_steps(engine, jid, "ingest")] == [
+        ("ingest.range", "Bagian 1/2", "cached"),
+        ("ingest.range", "Bagian 2/2", "cached"),
+    ]
+
+

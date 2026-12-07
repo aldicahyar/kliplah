@@ -2162,4 +2162,442 @@ describe("ProjectsPage (/)", () => {
     expect(body).toContain("padding: 2px 4px 3px;");
     expect(css).toMatch(/\.stage-item\.is-heaviest\s*\{[^}]*padding-bottom:\s*2px;[^}]*border-bottom:\s*3px solid var\(--accent\);/s);
   });
+
+  it("refetches open Momen panel across moments -> prepare -> ready so '(sementara)' clears and 'jadi klip' appears without page reload (V4a M)", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-12-06T10:00:30Z"));
+    const user = userEvent.setup();
+
+    let phase: "moments" | "prepare" | "ready" = "moments";
+    let momentsStepsCalls = 0;
+
+    const buildProj = (currentPhase: "moments" | "prepare" | "ready") => {
+      if (currentPhase === "moments") {
+        return makeProject({
+          id: "proj-m-trans",
+          title: "Video Transisi Momen",
+          status: "processing",
+          last_completed_stage: "signals",
+          stage_timings: { ingest: 15, audio: 4, transcribe: 30, translate: 12, signals: 8 },
+          active_job: {
+            ...makeProject().active_job!,
+            id: "job-m-trans",
+            project_id: "proj-m-trans",
+            status: "running",
+            stage: "moments",
+            progress: 0.5,
+            stage_started_at: "2026-12-06T10:00:00Z",
+            last_progress_at: "2026-12-06T10:00:25Z",
+          },
+        });
+      }
+      if (currentPhase === "prepare") {
+        return makeProject({
+          id: "proj-m-trans",
+          title: "Video Transisi Momen",
+          status: "processing",
+          last_completed_stage: "moments",
+          stage_timings: {
+            ingest: 15,
+            audio: 4,
+            transcribe: 30,
+            translate: 12,
+            signals: 8,
+            moments: 45,
+          },
+          active_job: {
+            ...makeProject().active_job!,
+            id: "job-m-trans",
+            project_id: "proj-m-trans",
+            status: "running",
+            stage: "prepare",
+            progress: 0.2,
+            stage_started_at: "2026-12-06T10:00:45Z",
+            last_progress_at: "2026-12-06T10:00:50Z",
+          },
+        });
+      }
+      return makeProject({
+        id: "proj-m-trans",
+        title: "Video Transisi Momen",
+        status: "ready",
+        last_completed_stage: "prepare",
+        stage_timings: {
+          ingest: 15,
+          audio: 4,
+          transcribe: 30,
+          translate: 12,
+          signals: 8,
+          moments: 45,
+          prepare: 14,
+        },
+        active_job: null,
+        current_step: null,
+      });
+    };
+
+    const buildMomentsSteps = (currentPhase: "moments" | "prepare" | "ready") => {
+      if (currentPhase === "moments") {
+        return {
+          stages: {
+            moments: {
+              job_id: "job-m-trans",
+              eta_sec: 40,
+              steps: [
+                {
+                  id: "st-w1",
+                  job_id: "job-m-trans",
+                  project_id: "proj-m-trans",
+                  stage: "moments",
+                  seq: 1,
+                  key: "moments.window",
+                  label: "Bagian 1/2 · menit 00:00–03:00",
+                  part: 1,
+                  total_parts: 2,
+                  status: "done",
+                  started_at: "2026-12-06T10:00:00Z",
+                  finished_at: "2026-12-06T10:00:20Z",
+                  activity: null,
+                  detail: {
+                    candidates: [
+                      {
+                        start: 62,
+                        end: 94,
+                        hook: "Puncak cerita pendiri",
+                        score: 90,
+                        chosen: false,
+                        clip_id: null,
+                      },
+                    ],
+                  },
+                },
+                {
+                  id: "st-w2",
+                  job_id: "job-m-trans",
+                  project_id: "proj-m-trans",
+                  stage: "moments",
+                  seq: 2,
+                  key: "moments.window",
+                  label: "Bagian 2/2 · menit 03:00–06:00",
+                  part: 2,
+                  total_parts: 2,
+                  status: "running",
+                  started_at: "2026-12-06T10:00:20Z",
+                  finished_at: null,
+                  activity: "writing",
+                  detail: { tokens: 150, tok_per_sec: 3.0 },
+                },
+              ],
+            },
+          },
+        };
+      }
+      const clipReady = currentPhase === "ready";
+      return {
+        stages: {
+          moments: {
+            job_id: "job-m-trans",
+            eta_sec: null,
+            steps: [
+              {
+                id: "st-w1",
+                job_id: "job-m-trans",
+                project_id: "proj-m-trans",
+                stage: "moments",
+                seq: 1,
+                key: "moments.window",
+                label: "Bagian 1/2 · menit 00:00–03:00",
+                part: 1,
+                total_parts: 2,
+                status: "done",
+                started_at: "2026-12-06T10:00:00Z",
+                finished_at: "2026-12-06T10:00:20Z",
+                activity: null,
+                detail: {
+                  candidates: [
+                    {
+                      start: 62,
+                      end: 94,
+                      hook: "Puncak cerita pendiri",
+                      score: 90,
+                      chosen: clipReady,
+                      clip_id: clipReady ? "clip-101" : null,
+                    },
+                  ],
+                },
+              },
+              {
+                id: "st-sel",
+                job_id: "job-m-trans",
+                project_id: "proj-m-trans",
+                stage: "moments",
+                seq: 2,
+                key: "moments.select",
+                label: "Menyeleksi dan menggabungkan kandidat",
+                part: null,
+                total_parts: null,
+                status: "done",
+                started_at: "2026-12-06T10:00:40Z",
+                finished_at: "2026-12-06T10:00:42Z",
+                activity: null,
+                detail: { chosen: 1 },
+              },
+            ],
+          },
+        },
+      };
+    };
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([buildProj(phase)]);
+      if (url.includes("/api/projects/proj-m-trans/steps?stage=moments")) {
+        momentsStepsCalls += 1;
+        return jsonResponse(buildMomentsSteps(phase));
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+    const card = (await screen.findByText("Video Transisi Momen")).closest("article") as HTMLElement;
+    const trail = within(card).getByLabelText("Tahapan proses");
+    const momentsBtn = within(trail).getByRole("button", { name: /Momen/i });
+    const panelEl = document.getElementById(momentsBtn.getAttribute("aria-controls")!)!;
+
+    await user.click(momentsBtn);
+    expect(await within(panelEl).findByText("Momen ditemukan (sementara):")).toBeInTheDocument();
+    expect(within(panelEl).queryByRole("link", { name: "jadi klip" })).not.toBeInTheDocument();
+
+    // Advance into prepare (live goes true -> false)
+    phase = "prepare";
+    await act(async () => {
+      vi.advanceTimersByTime(2000);
+    });
+
+    await waitFor(() => {
+      expect(within(trail).getByRole("button", { name: /Siapkan/i })).toHaveClass("stage-now");
+    });
+    expect(await within(panelEl).findByText("Menyeleksi dan menggabungkan kandidat")).toBeInTheDocument();
+    expect(within(panelEl).getByText("Momen ditemukan:")).toBeInTheDocument();
+    expect(within(panelEl).queryByRole("link", { name: "jadi klip" })).not.toBeInTheDocument();
+
+    const callsBeforeReady = momentsStepsCalls;
+
+    // Advance from prepare -> ready (live remains false!)
+    phase = "ready";
+    await act(async () => {
+      vi.advanceTimersByTime(2000);
+    });
+
+    const clipLink = await within(panelEl).findByRole("link", { name: "jadi klip" });
+    expect(clipLink).toHaveAttribute("href", "/tinjau?highlight=clip-101");
+    expect(panelEl.textContent).not.toMatch(/sementara/i);
+    expect(momentsStepsCalls).toBe(callsBeforeReady + 1);
+  });
+
+  it("refetches Momen panel opened during prepare when project transitions to ready with live=false throughout (V4a M)", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-12-06T10:01:00Z"));
+    const user = userEvent.setup();
+
+    let isReady = false;
+    let momentsStepsCalls = 0;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) {
+        return jsonResponse([
+          isReady
+            ? makeProject({
+                id: "proj-prep-ready-row",
+                title: "Video Buka Saat Siapkan",
+                status: "ready",
+                last_completed_stage: "prepare",
+                stage_timings: { ingest: 10, audio: 3, transcribe: 20, translate: 8, signals: 5, moments: 30, prepare: 12 },
+                active_job: null,
+                current_step: null,
+              })
+            : makeProject({
+                id: "proj-prep-ready-row",
+                title: "Video Buka Saat Siapkan",
+                status: "processing",
+                last_completed_stage: "moments",
+                stage_timings: { ingest: 10, audio: 3, transcribe: 20, translate: 8, signals: 5, moments: 30 },
+                active_job: {
+                  ...makeProject().active_job!,
+                  id: "job-pr-row",
+                  project_id: "proj-prep-ready-row",
+                  status: "running",
+                  stage: "prepare",
+                  progress: 0.3,
+                  stage_started_at: "2026-12-06T10:00:50Z",
+                  last_progress_at: "2026-12-06T10:00:58Z",
+                },
+              }),
+        ]);
+      }
+      if (url.includes("/api/projects/proj-prep-ready-row/steps?stage=moments")) {
+        momentsStepsCalls += 1;
+        return jsonResponse({
+          stages: {
+            moments: {
+              job_id: "job-pr-row",
+              eta_sec: null,
+              steps: [
+                {
+                  id: "st-w1",
+                  job_id: "job-pr-row",
+                  project_id: "proj-prep-ready-row",
+                  stage: "moments",
+                  seq: 1,
+                  key: "moments.window",
+                  label: "Bagian 1/1 · menit 00:00–03:00",
+                  part: 1,
+                  total_parts: 1,
+                  status: "done",
+                  started_at: "2026-12-06T10:00:00Z",
+                  finished_at: "2026-12-06T10:00:30Z",
+                  activity: null,
+                  detail: {
+                    candidates: [
+                      {
+                        start: 30,
+                        end: 65,
+                        hook: "Pembuka kunci",
+                        score: 89,
+                        chosen: isReady,
+                        clip_id: isReady ? "clip-prep-1" : null,
+                      },
+                    ],
+                  },
+                },
+                {
+                  id: "st-sel",
+                  job_id: "job-pr-row",
+                  project_id: "proj-prep-ready-row",
+                  stage: "moments",
+                  seq: 2,
+                  key: "moments.select",
+                  label: "Menyeleksi dan menggabungkan kandidat",
+                  part: null,
+                  total_parts: null,
+                  status: "done",
+                  started_at: "2026-12-06T10:00:30Z",
+                  finished_at: "2026-12-06T10:00:32Z",
+                  activity: null,
+                  detail: { chosen: 1 },
+                },
+              ],
+            },
+          },
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+    const card = (await screen.findByText("Video Buka Saat Siapkan")).closest("article") as HTMLElement;
+    const trail = within(card).getByLabelText("Tahapan proses");
+    const momentsBtn = within(trail).getByRole("button", { name: /Momen/i });
+    const panelEl = document.getElementById(momentsBtn.getAttribute("aria-controls")!)!;
+
+    await user.click(momentsBtn);
+    expect(await within(panelEl).findByText("Momen ditemukan:")).toBeInTheDocument();
+    expect(within(panelEl).queryByRole("link", { name: "jadi klip" })).not.toBeInTheDocument();
+    expect(momentsStepsCalls).toBe(1);
+
+    isReady = true;
+    await act(async () => {
+      vi.advanceTimersByTime(2000);
+    });
+
+    const clipLink = await within(panelEl).findByRole("link", { name: "jadi klip" });
+    expect(clipLink).toHaveAttribute("href", "/tinjau?highlight=clip-prep-1");
+    expect(panelEl.textContent).not.toMatch(/sementara/i);
+    expect(momentsStepsCalls).toBe(2);
+  });
+
+  it("does not trigger duplicate /steps refetch when switching from live Momen panel to previously visited Ingest panel (V4a M)", async () => {
+    const user = userEvent.setup();
+    let ingestCalls = 0;
+
+    const proj = makeProject({
+      id: "proj-no-dup",
+      title: "Video Tanpa Refetch Ganda",
+      status: "processing",
+      last_completed_stage: "signals",
+      stage_timings: { ingest: 15, audio: 4, transcribe: 30, translate: 12, signals: 8 },
+      active_job: {
+        ...makeProject().active_job!,
+        id: "job-no-dup",
+        project_id: "proj-no-dup",
+        status: "running",
+        stage: "moments",
+        progress: 0.4,
+      },
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/projects")) return jsonResponse([proj]);
+      if (url.includes("/api/projects/proj-no-dup/steps?stage=moments")) {
+        return jsonResponse({
+          stages: {
+            moments: {
+              job_id: "job-no-dup",
+              eta_sec: 90,
+              steps: [
+                {
+                  id: "st-live",
+                  job_id: "job-no-dup",
+                  project_id: "proj-no-dup",
+                  stage: "moments",
+                  seq: 1,
+                  key: "moments.window",
+                  label: "Bagian 1/4 · menit 00:00–03:00",
+                  part: 1,
+                  total_parts: 4,
+                  status: "running",
+                  started_at: "2026-12-06T10:00:00Z",
+                  finished_at: null,
+                  activity: "reading",
+                  detail: null,
+                },
+              ],
+            },
+          },
+        });
+      }
+      if (url.includes("/api/projects/proj-no-dup/steps?stage=ingest")) {
+        ingestCalls += 1;
+        return jsonResponse({ stages: {} });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+    const card = (await screen.findByText("Video Tanpa Refetch Ganda")).closest("article") as HTMLElement;
+    const trail = within(card).getByLabelText("Tahapan proses");
+    const momentsBtn = within(trail).getByRole("button", { name: /Momen/i });
+    const ingestBtn = within(trail).getByRole("button", { name: /Ingest/i });
+    const panelEl = document.getElementById(momentsBtn.getAttribute("aria-controls")!)!;
+
+    await user.click(ingestBtn);
+    expect(
+      await within(panelEl).findByText("Belum ada catatan langkah untuk tahap ini."),
+    ).toBeInTheDocument();
+    expect(ingestCalls).toBe(1);
+
+    await user.click(momentsBtn);
+    expect(await within(panelEl).findByText("Bagian 1/4 · menit 00:00–03:00")).toBeInTheDocument();
+
+    await user.click(ingestBtn);
+    expect(
+      await within(panelEl).findByText("Belum ada catatan langkah untuk tahap ini."),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(ingestCalls).toBe(2));
+  });
 });

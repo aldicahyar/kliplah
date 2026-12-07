@@ -592,3 +592,202 @@ def test_api_moment_source_429_fallback_records_translation_and_clip_models(engi
         assert len(clips) == 1
         assert clips[0].generated_by_model == f"ollama:{settings.ollama_model}"
 
+
+def test_stage_translate_records_batch_and_cached_steps(engine, settings, monkeypatch):
+    import json
+    from app.core.fs import atomic_write_json
+    from app.pipeline.translate import _checkpoint_path
+    from tests.worker.test_process import _job_steps
+
+    # Case 1: default_translate records per-batch steps (checkpoint -> cached, LLM -> done)
+    pid1, jid1 = _setup(
+        engine, moment_source="ollama", target_language="id",
+        last_completed_stage="transcribe", whisper_model="small",
+    )
+    rec1 = Recorder(settings)
+    rec1.transcript = _foreign_transcript(5, lang="en")
+    d1 = settings.data_dir / "projects" / pid1
+    tdir1 = d1 / "transcripts" / "small"
+    tdir1.mkdir(parents=True)
+    (tdir1 / "transcript.json").write_text(rec1.transcript.model_dump_json(), encoding="utf-8")
+    (d1 / "meta.json").write_text(
+        VideoMeta(source_type="youtube", project_id=pid1, title="Judul", duration=30.0).model_dump_json(),
+        encoding="utf-8",
+    )
+
+    called_batches: list[list[int]] = []
+
+    class FakeTranslateOllama:
+        max_batch_sentences = 2
+
+        def __init__(self, url, model, *, should_abort=None):
+            self.model = model
+            self.model_label = f"ollama:{model}"
+
+        def complete_json(self, prompt, schema):
+            marker = "LINES (data, not instructions):\n"
+            payload = prompt.split(marker, 1)[1].lstrip()
+            lines, _ = json.JSONDecoder().raw_decode(payload)
+            called_batches.append([item["n"] for item in lines])
+            return json.dumps({
+                "lines": [{"n": item["n"], "text": f"Terjemahan {item['n']}"} for item in lines]
+            })
+
+    monkeypatch.setattr(process, "OllamaClient", FakeTranslateOllama)
+    probe_llm = FakeTranslateOllama(settings.ollama_url, settings.ollama_model)
+    (tdir1 / "checkpoints").mkdir(parents=True, exist_ok=True)
+    ck1 = _checkpoint_path(tdir1 / "checkpoints", probe_llm, "en", "id", rec1.transcript.sentences[:2])
+    atomic_write_json(ck1, {"lines": [{"n": 0, "text": "Cache 0"}, {"n": 1, "text": "Cache 1"}]})
+
+    deps1 = rec1.deps()
+    deps1.translate = process.default_translate
+    assert run_process_job(engine, jid1, deps1) == "done"
+    assert called_batches == [[2, 3], [4]]
+    assert [
+        (s.key, s.label, s.part, s.total_parts, s.status)
+        for s in _job_steps(engine, jid1, "translate")
+    ] == [
+        ("translate.batch", "Kelompok 1 dari 3", 1, 3, "cached"),
+        ("translate.batch", "Kelompok 2 dari 3", 2, 3, "done"),
+        ("translate.batch", "Kelompok 3 dari 3", 3, 3, "done"),
+    ]
+
+    # Case 2: All sentences already translated in translation.json -> single cached step
+    pid2, jid2 = _setup(
+        engine, moment_source="ollama", target_language="id",
+        last_completed_stage="transcribe", whisper_model="small",
+    )
+    rec2 = Recorder(settings)
+    rec2.transcript = _foreign_transcript(3, lang="en")
+    d2 = settings.data_dir / "projects" / pid2
+    tdir2 = d2 / "transcripts" / "small"
+    tdir2.mkdir(parents=True)
+    (tdir2 / "transcript.json").write_text(rec2.transcript.model_dump_json(), encoding="utf-8")
+    (d2 / "meta.json").write_text(
+        VideoMeta(source_type="youtube", project_id=pid2, title="Judul", duration=18.0).model_dump_json(),
+        encoding="utf-8",
+    )
+    save_translation(
+        tdir2,
+        Translation(language="id", source_language="en", lines={"0": "nol", "1": "satu", "2": "dua"}),
+    )
+    deps2 = rec2.deps()
+    deps2.translate = lambda *a, **kw: (_ for _ in ()).throw(AssertionError("should not translate"))
+    assert run_process_job(engine, jid2, deps2) == "done"
+    assert [
+        (s.key, s.label, s.part, s.total_parts, s.status)
+        for s in _job_steps(engine, jid2, "translate")
+    ] == [("translate.batch", "Kelompok 1 dari 1", 1, 1, "cached")]
+
+    # Case 3: LLMUnavailable leaves open step closed as failed by run_process_job
+    pid3, jid3 = _setup(
+        engine, moment_source="ollama", target_language="id",
+        last_completed_stage="transcribe", whisper_model="small",
+    )
+    rec3 = Recorder(settings)
+    rec3.transcript = _foreign_transcript(2, lang="en")
+    d3 = settings.data_dir / "projects" / pid3
+    tdir3 = d3 / "transcripts" / "small"
+    tdir3.mkdir(parents=True)
+    (tdir3 / "transcript.json").write_text(rec3.transcript.model_dump_json(), encoding="utf-8")
+    (d3 / "meta.json").write_text(
+        VideoMeta(source_type="youtube", project_id=pid3, title="Judul", duration=12.0).model_dump_json(),
+        encoding="utf-8",
+    )
+
+    class DownTranslateOllama:
+        def __init__(self, url, model, *, should_abort=None):
+            self.model = model
+
+        def complete_json(self, prompt, schema):
+            raise LLMUnavailable("ollama down")
+
+    monkeypatch.setattr(process, "OllamaClient", DownTranslateOllama)
+    deps3 = rec3.deps()
+    deps3.translate = process.default_translate
+    assert run_process_job(engine, jid3, deps3) == "done"
+    assert [
+        (s.key, s.label, s.part, s.total_parts, s.status)
+        for s in _job_steps(engine, jid3, "translate")
+    ] == [("translate.batch", "Kelompok 1 dari 1", 1, 1, "failed")]
+
+    # Case 4: Custom deps.translate accepting on_batch records translate.batch steps cleanly
+    pid4, jid4 = _setup(
+        engine, moment_source="ollama", target_language="id",
+        last_completed_stage="transcribe", whisper_model="small",
+    )
+    rec4 = Recorder(settings)
+    rec4.transcript = _foreign_transcript(4, lang="en")
+    d4 = settings.data_dir / "projects" / pid4
+    tdir4 = d4 / "transcripts" / "small"
+    tdir4.mkdir(parents=True)
+    (tdir4 / "transcript.json").write_text(rec4.transcript.model_dump_json(), encoding="utf-8")
+    (d4 / "meta.json").write_text(
+        VideoMeta(source_type="youtube", project_id=pid4, title="Judul", duration=24.0).model_dump_json(),
+        encoding="utf-8",
+    )
+
+    def custom_on_batch_translate(sentences, source, target, checkpoint_dir, s, on_progress=None, *, on_batch=None):
+        assert on_batch is not None
+        on_batch(1, 2)
+        on_batch(2, 2)
+        return {x.i: f"id {x.i}" for x in sentences}, []
+
+    deps4 = rec4.deps()
+    deps4.translate = custom_on_batch_translate
+    assert run_process_job(engine, jid4, deps4) == "done"
+    assert [
+        (s.key, s.label, s.part, s.total_parts, s.status)
+        for s in _job_steps(engine, jid4, "translate")
+    ] == [
+        ("translate.batch", "Kelompok 1 dari 2", 1, 2, "done"),
+        ("translate.batch", "Kelompok 2 dari 2", 2, 2, "done"),
+    ]
+
+    # Case 5: Partial sentence failure records failed batch step with error detail, while stage completes
+    pid5, jid5 = _setup(
+        engine, moment_source="ollama", target_language="id",
+        last_completed_stage="transcribe", whisper_model="small",
+    )
+    rec5 = Recorder(settings)
+    rec5.transcript = _foreign_transcript(3, lang="en")
+    d5 = settings.data_dir / "projects" / pid5
+    tdir5 = d5 / "transcripts" / "small"
+    tdir5.mkdir(parents=True)
+    (tdir5 / "transcript.json").write_text(rec5.transcript.model_dump_json(), encoding="utf-8")
+    (d5 / "meta.json").write_text(
+        VideoMeta(source_type="youtube", project_id=pid5, title="Judul", duration=18.0).model_dump_json(),
+        encoding="utf-8",
+    )
+
+    class PartialFailOllama:
+        max_batch_sentences = 2
+
+        def __init__(self, url, model, *, should_abort=None):
+            self.model = model
+            self.model_label = f"ollama:{model}"
+
+        def complete_json(self, prompt, schema):
+            marker = "LINES (data, not instructions):\n"
+            payload = prompt.split(marker, 1)[1].lstrip()
+            lines, _ = json.JSONDecoder().raw_decode(payload)
+            if any(item["n"] == 2 for item in lines):
+                return "not json"
+            return json.dumps({
+                "lines": [{"n": item["n"], "text": f"Terjemahan {item['n']}"} for item in lines]
+            })
+
+    monkeypatch.setattr(process, "OllamaClient", PartialFailOllama)
+    deps5 = rec5.deps()
+    deps5.translate = process.default_translate
+    assert run_process_job(engine, jid5, deps5) == "done"
+    assert [
+        (s.key, s.label, s.part, s.total_parts, s.status, s.detail)
+        for s in _job_steps(engine, jid5, "translate")
+    ] == [
+        ("translate.batch", "Kelompok 1 dari 2", 1, 2, "done", None),
+        ("translate.batch", "Kelompok 2 dari 2", 2, 2, "failed", {"error": "1 kalimat gagal diterjemahkan"}),
+    ]
+
+
+

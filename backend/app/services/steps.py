@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import and_, func, or_, text, update
 from sqlmodel import Session, col, select
 
-from app.core.steps import STEP_STATUSES, StepHandle
+from app.core.steps import STEP_STATUSES, StepHandle, StepRecorder
 from app.db.tables import Clip, Job, JobStep, Project, utcnow
 
 ETA_WINDOW_HOURS = 24
@@ -41,6 +41,7 @@ class _DbStepHandle:
         self._step = step
         self._clock = clock
         self._min_interval = min_interval
+        self._label: str = step.label
         self._detail: dict[str, Any] = {}
         self._last_write: float | None = None
         self._first_token_at: float | None = None
@@ -52,6 +53,7 @@ class _DbStepHandle:
 
     def _flush(self, now: float) -> None:
         now_utc = utcnow()
+        self._step.label = self._label
         self._step.detail = copy.deepcopy(self._detail) if self._detail else None
         self._session.add(self._step)
         _touch_job(self._session, self._step.job_id, now_utc)
@@ -67,6 +69,8 @@ class _DbStepHandle:
     def update(self, **detail: Any) -> None:
         if self._ended:
             return
+        if isinstance(detail.get("label"), str):
+            self._label = detail.pop("label")
         if detail:
             self._detail.update(copy.deepcopy(detail))
         now = self._clock()
@@ -510,3 +514,108 @@ def current_steps_for_jobs(
         )
         out[pid] = _build_current_step(job, step, eta_val)
     return out
+
+
+class _FormatFallbackDict(dict[str, Any]):
+    def __missing__(self, key: str) -> str:
+        return "{" + key + "}"
+
+
+class PhaseStepCallback:
+    """Progress callback adapter that opens/closes `StepHandle` rows per `(phase, part)`."""
+
+    def __init__(
+        self,
+        recorder: StepRecorder,
+        labels: dict[str, str],
+        *,
+        key_prefix: str,
+        initial_handle: StepHandle | None = None,
+        end_status: Callable[[str, int | None, dict[str, Any]], str] | None = None,
+    ) -> None:
+        self._recorder = recorder
+        self._labels = dict(labels)
+        self._key_prefix = key_prefix
+        self._initial_handle = initial_handle
+        self._end_status = end_status
+        self._current_key: tuple[str, int | None] | None = None
+        self._current_handle: StepHandle | None = None
+        self._current_detail: dict[str, Any] = {}
+
+    def _format_label(self, phase: str, part: int | None, total_parts: int | None, extra: dict[str, Any]) -> str:
+        template = self._labels.get(phase, phase)
+        ctx: dict[str, Any] = dict(extra)
+        ctx["phase"] = phase
+        if part is not None:
+            ctx["part"] = part
+        if total_parts is not None:
+            ctx["total_parts"] = total_parts
+            ctx["total"] = total_parts
+        return template.format_map(_FormatFallbackDict(ctx))
+
+    def _resolve_status(self, status: str) -> str:
+        if status == "done" and self._end_status is not None and self._current_key is not None:
+            phase, part = self._current_key
+            return self._end_status(phase, part, dict(self._current_detail))
+        return status
+
+    def close_initial(self, status: str = "done") -> None:
+        if self._initial_handle is not None:
+            self._initial_handle.end(status)
+            self._initial_handle = None
+
+    def close(self, status: str = "done") -> None:
+        self.close_initial(status)
+        if self._current_handle is not None:
+            self._current_handle.end(self._resolve_status(status))
+            self._current_handle = None
+            self._current_key = None
+            self._current_detail = {}
+
+    def __call__(self, frac: float, detail: dict[str, Any] | None = None) -> None:
+        if not detail:
+            return
+        phase = detail.get("phase")
+        if not isinstance(phase, str) or not phase:
+            return
+
+        raw_part = detail.get("part")
+        part = int(raw_part) if raw_part is not None else None
+        raw_total = detail.get("total_parts")
+        total_parts = int(raw_total) if raw_total is not None else None
+        extra = {k: v for k, v in detail.items() if k not in ("phase", "part", "total_parts")}
+
+        step_key = (phase, part)
+        if step_key != self._current_key:
+            self.close("done")
+            label = self._format_label(phase, part, total_parts, extra)
+            self._current_key = step_key
+            self._current_detail = {}
+            self._current_handle = self._recorder.begin(
+                f"{self._key_prefix}.{phase}",
+                label,
+                part=part,
+                total_parts=total_parts,
+            )
+
+        if extra and self._current_handle is not None:
+            self._current_detail.update(copy.deepcopy(extra))
+            self._current_handle.update(**extra)
+
+
+def phase_steps(
+    recorder: StepRecorder,
+    labels: dict[str, str],
+    *,
+    key_prefix: str,
+    initial_handle: StepHandle | None = None,
+    end_status: Callable[[str, int | None, dict[str, Any]], str] | None = None,
+) -> PhaseStepCallback:
+    """Wrap a `(frac, detail)` progress callback to record one `StepHandle` per `(phase, part)`."""
+    return PhaseStepCallback(
+        recorder,
+        labels,
+        key_prefix=key_prefix,
+        initial_handle=initial_handle,
+        end_status=end_status,
+    )

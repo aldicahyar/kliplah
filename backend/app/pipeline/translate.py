@@ -9,6 +9,7 @@ from pathlib import Path
 
 from app.core.fs import atomic_write_json, read_json
 from app.core.models import Sentence
+from app.core.steps import NULL_STEPS, StepRecorder
 from app.domain.languages import language_name, safe_normalize_language
 from app.pipeline.llm_json import parse_llm_json, render_prompt
 from app.providers.llm import LLMClient, LLMTimeout
@@ -205,6 +206,8 @@ def translate_sentences(
     checkpoint_dir: Path,
     *,
     on_progress: Callable[[float], None] | None = None,
+    on_batch: Callable[[int, int], None] | None = None,
+    steps: StepRecorder = NULL_STEPS,
 ) -> tuple[dict[int, str], list[int]]:
     """Translate ``sentences`` from ``source`` to ``target`` in batches with validation and checkpoints.
 
@@ -227,7 +230,7 @@ def translate_sentences(
         if on_progress is not None:
             on_progress(min(1.0, round(done / total, 4)))
 
-    def run_batch(batch: list[Sentence]) -> tuple[dict[int, str], list[int]]:
+    def _load_cached_batch(batch: list[Sentence]) -> dict[int, str] | None:
         ck = _checkpoint_path(ck_dir, llm, source, target, batch)
         cached = read_json(ck)
         if cached is not None:
@@ -236,9 +239,27 @@ def translate_sentences(
                 cached.get("split_merged") is True
                 or not _has_untranslated_echo(validated_cache, batch, source, target)
             ):
-                advance(len(batch))
-                return validated_cache, []
+                return validated_cache
+        if len(batch) > 1:
+            mid = len(batch) // 2
+            left_cached = _load_cached_batch(batch[:mid])
+            if left_cached is None:
+                return None
+            right_cached = _load_cached_batch(batch[mid:])
+            if right_cached is None:
+                return None
+            merged = {**left_cached, **right_cached}
+            _save_batch_checkpoint(ck, batch, merged, split_merged=True)
+            return merged
+        return None
 
+    def run_batch(batch: list[Sentence]) -> tuple[dict[int, str], list[int], bool]:
+        cached_map = _load_cached_batch(batch)
+        if cached_map is not None:
+            advance(len(batch))
+            return cached_map, [], True
+
+        ck = _checkpoint_path(ck_dir, llm, source, target, batch)
         try:
             validated = _ask_valid_batch(batch, source, target, source_name, target_name, llm, attempts=2)
         except LLMTimeout:
@@ -253,26 +274,43 @@ def translate_sentences(
         if validated is not None:
             _save_batch_checkpoint(ck, batch, validated)
             advance(len(batch))
-            return validated, []
+            return validated, [], False
 
         if len(batch) > 1:
             mid = len(batch) // 2
-            left_ok, left_fail = run_batch(batch[:mid])
-            right_ok, right_fail = run_batch(batch[mid:])
+            left_ok, left_fail, left_cached = run_batch(batch[:mid])
+            right_ok, right_fail, right_cached = run_batch(batch[mid:])
             merged = {**left_ok, **right_ok}
             failed = left_fail + right_fail
             if not failed:
                 _save_batch_checkpoint(ck, batch, merged, split_merged=True)
-            return merged, failed
+                return merged, failed, left_cached and right_cached
+            return merged, failed, False
 
         log.warning("Kalimat %d gagal diterjemahkan setelah dicoba ulang; teks asli dipertahankan.", batch[0].i)
         advance(1)
-        return {}, [batch[0].i]
+        return {}, [batch[0].i], False
 
+    batches = _iter_batches(sentences, llm)
+    total_batches = len(batches)
     all_translations: dict[int, str] = {}
     all_failed: list[int] = []
-    for batch in _iter_batches(sentences, llm):
-        ok, fail = run_batch(batch)
+    for batch_idx, batch in enumerate(batches, start=1):
+        if on_batch is not None:
+            on_batch(batch_idx, total_batches)
+        batch_handle = steps.begin(
+            "translate.batch",
+            f"Kelompok {batch_idx} dari {total_batches}",
+            part=batch_idx,
+            total_parts=total_batches,
+        )
+        ok, fail, hit_cache = run_batch(batch)
+        if fail:
+            batch_handle.end("failed", error=f"{len(fail)} kalimat gagal diterjemahkan")
+        elif hit_cache:
+            batch_handle.end("cached")
+        else:
+            batch_handle.end("done")
         all_translations.update(ok)
         all_failed.extend(fail)
 

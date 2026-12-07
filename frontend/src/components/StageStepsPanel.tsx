@@ -15,6 +15,8 @@ export interface StageStepsPanelProps {
   projectId: string;
   stage: string;
   live: boolean;
+  activeStage?: string | null;
+  projectStatus?: string;
 }
 
 const CHECKLIST_BY_KEY: Record<string, readonly string[]> = {
@@ -145,23 +147,37 @@ function StepItemRow({ step }: { step: JobStep }) {
 }
 
 /** Expandable step log panel for a single pipeline stage (`GET /api/projects/{id}/steps`). */
-export function StageStepsPanel({ projectId, stage, live }: StageStepsPanelProps) {
+export function StageStepsPanel({
+  projectId,
+  stage,
+  live,
+  activeStage,
+  projectStatus,
+}: StageStepsPanelProps) {
   const partsListId = useId();
   const [showParts, setShowParts] = useState(false);
   const stepsQuery = useProjectSteps(projectId, stage, { live });
   const { refetch } = stepsQuery;
-  const prevLiveRef = useRef(live);
+  const prevRef = useRef({ projectId, stage, live, activeStage, projectStatus });
 
   useEffect(() => {
     setShowParts(false);
   }, [projectId, stage]);
 
   useEffect(() => {
-    if (prevLiveRef.current && !live) {
+    const prev = prevRef.current;
+    prevRef.current = { projectId, stage, live, activeStage, projectStatus };
+    if (prev.projectId !== projectId || prev.stage !== stage) {
+      return;
+    }
+    if (
+      (prev.live && !live) ||
+      prev.activeStage !== activeStage ||
+      prev.projectStatus !== projectStatus
+    ) {
       void refetch();
     }
-    prevLiveRef.current = live;
-  }, [live, refetch]);
+  }, [projectId, stage, live, activeStage, projectStatus, refetch]);
 
   const stageLabel = STAGE_LABELS[stage] ?? stage;
   const stageData = stepsQuery.data?.stages?.[stage];

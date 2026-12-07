@@ -19,6 +19,7 @@ from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.core.fs import project_dir, read_json
 from app.core.models import ReframeSegment, Sentence, Transcript, VideoMeta
+from app.core.steps import NULL_STEPS, StepRecorder
 from app.db.tables import Clip, Job, Project, utcnow
 from app.domain.layouts import FACECAM_LAYOUTS, split_segments_at_pieces
 from app.domain.profiles import profile_for
@@ -173,7 +174,13 @@ def _ensure_clip_translations(
     return tr
 
 
-def build_clips_from_picks(engine: Engine, project_id: str, picks: list[Pick], deps: PrepareDeps) -> list[str]:
+def build_clips_from_picks(
+    engine: Engine,
+    project_id: str,
+    picks: list[Pick],
+    deps: PrepareDeps,
+    steps: StepRecorder = NULL_STEPS,
+) -> list[str]:
     """Replace the project's `proposed` and `ready` clips with clips built from `picks`; returns the new clip ids.
 
     Clips the user already acted on (approved, rendering, rendered, render_failed, rejected) are kept as they are.
@@ -254,96 +261,121 @@ def build_clips_from_picks(engine: Engine, project_id: str, picks: list[Pick], d
     )
 
     clips: list[Clip] = []
-    thumb_loc: dict[str, tuple[Path, float]] = {}
-    for (cand, mats), rf, s, e in prepared:
-        src = smap.path(rf)
-        ls = max(0.0, smap.to_local(rf, s))
-        le = max(ls, smap.to_local(rf, e))
-        if deps.reframe is not None:
-            segs, _ = deps.reframe(src, ls, le)
-        elif frame_mode == "full" or (profile.key == "stream" and bool(facecam_box)):
-            segs = []
-        else:
-            keep_group = False if frame_mode == "face" else keep_face_group(profile.key)
-            segs, _ = reframe_clip(src, ls, le, models_dir=Path(deps.settings.data_dir) / "models",
-                                   keep_group=keep_group)
-        cid = uuid.uuid4().hex
-        thumb_loc[cid] = (src, max(0.0, smap.to_local(rf, s + min(1.0, (e - s) / 2))))
-        piece = Piece(project_id=project_id, start=s, end=e)
-        proposed_layouts = propose_layout_segments(
-            content_type=content_type,
-            style=project_style,
-            facecam_box=facecam_box,
-            reframe=segs,
-            signals=signals,
-            clip_start=piece.start,
-            clip_end=piece.end,
-            frame_mode=frame_mode,
-        )
-        hook_options = mats.hook_options or ([mats.hook] if mats.hook else [])
-        hook_text = hook_options[0] if hook_options else mats.hook
-        clips.append(Clip(
-            id=cid, project_id=project_id, kind="single", origin="fallback" if cand.no_ai else "ai",
-            rank=0, score=cand.score, llm_score=cand.llm_score, heatmap_bonus=cand.heatmap_bonus,
-            signal_bonus=cand.signal_bonus,
-            category=cand.category or "", reason=cand.reason, pieces=[piece.model_dump()],
-            layout_segments=split_segments_at_pieces(proposed_layouts, [piece]),
-            hook_text=hook_text, hook_options=hook_options,
-            subtitles=clip_subtitle_lines(t, tr, s, e, max_words=words_per_line, source=sub_source),
-            captions={"tiktok": mats.tiktok.model_dump(), "reels": mats.reels.model_dump(),
-                      "shorts": mats.shorts.model_dump()},
-            generated_by_model=cand.generated_by_model,
-            status="proposed"))
-    clips.sort(key=lambda c: c.score, reverse=True)
-    for rank, c in enumerate(clips, 1):
-        c.rank = rank
-    thumbs = [(c.id, *thumb_loc[c.id]) for c in clips]
-
-    deletable_ids: list[str] = []
-    with Session(engine) as session:
-        stale = session.exec(
-            select(Clip).where(
-                Clip.project_id == project_id,
-                col(Clip.status).in_(("proposed", "ready")),
+    created_clip_dirs: list[Path] = []
+    thumb_fn = make_thumbnail if deps.thumbnail is None else deps.thumbnail
+    total_clips = len(prepared)
+    try:
+        for idx, ((cand, mats), rf, s, e) in enumerate(prepared, start=1):
+            h = steps.begin(
+                "prepare.clip",
+                f"Klip {idx} dari {total_clips}",
+                part=idx,
+                total_parts=total_clips,
             )
-        ).all()
-        candidate_ids = [c.id for c in stale]
-        if candidate_ids:
-            clip_jobs = session.exec(
-                select(Job).where(col(Job.clip_id).in_(candidate_ids))
+            h.activity("reframe")
+            src = smap.path(rf)
+            ls = max(0.0, smap.to_local(rf, s))
+            le = max(ls, smap.to_local(rf, e))
+            if deps.reframe is not None:
+                segs, _ = deps.reframe(src, ls, le)
+            elif frame_mode == "full" or (profile.key == "stream" and bool(facecam_box)):
+                segs = []
+            else:
+                keep_group = False if frame_mode == "face" else keep_face_group(profile.key)
+                segs, _ = reframe_clip(src, ls, le, models_dir=Path(deps.settings.data_dir) / "models",
+                                       keep_group=keep_group)
+
+            h.activity("layout")
+            cid = uuid.uuid4().hex
+            piece = Piece(project_id=project_id, start=s, end=e)
+            proposed_layouts = propose_layout_segments(
+                content_type=content_type,
+                style=project_style,
+                facecam_box=facecam_box,
+                reframe=segs,
+                signals=signals,
+                clip_start=piece.start,
+                clip_end=piece.end,
+                frame_mode=frame_mode,
+            )
+            hook_options = mats.hook_options or ([mats.hook] if mats.hook else [])
+            hook_text = hook_options[0] if hook_options else mats.hook
+            clips.append(Clip(
+                id=cid, project_id=project_id, kind="single", origin="fallback" if cand.no_ai else "ai",
+                rank=0, score=cand.score, llm_score=cand.llm_score, heatmap_bonus=cand.heatmap_bonus,
+                signal_bonus=cand.signal_bonus,
+                category=cand.category or "", reason=cand.reason, pieces=[piece.model_dump()],
+                layout_segments=split_segments_at_pieces(proposed_layouts, [piece]),
+                hook_text=hook_text, hook_options=hook_options,
+                subtitles=clip_subtitle_lines(t, tr, s, e, max_words=words_per_line, source=sub_source),
+                captions={"tiktok": mats.tiktok.model_dump(), "reels": mats.reels.model_dump(),
+                          "shorts": mats.shorts.model_dump()},
+                generated_by_model=cand.generated_by_model,
+                status="proposed"))
+
+            h.activity("thumbnail")
+            local_t = max(0.0, smap.to_local(rf, s + min(1.0, (e - s) / 2)))
+            clip_dir = d / "clips" / cid
+            created_clip_dirs.append(clip_dir)
+            thumb_fn(src, local_t, clip_dir / "thumb.jpg")
+            h.end("done")
+
+        clips.sort(key=lambda c: c.score, reverse=True)
+        for rank, c in enumerate(clips, 1):
+            c.rank = rank
+        clip_ids = [c.id for c in clips]
+
+        deletable_ids: list[str] = []
+        with Session(engine) as session:
+            stale = session.exec(
+                select(Clip).where(
+                    Clip.project_id == project_id,
+                    col(Clip.status).in_(("proposed", "ready")),
+                )
             ).all()
-            busy_clip_ids = {
-                j.clip_id
-                for j in clip_jobs
-                if j.clip_id is not None and j.status in queue.ACTIVE_STATUSES
-            }
-            deletable = [c for c in stale if c.id not in busy_clip_ids]
-            deletable_id_set = {c.id for c in deletable}
-            deletable_ids = [c.id for c in deletable]
-            if deletable_id_set:
-                for job in clip_jobs:
-                    if job.clip_id in deletable_id_set:
-                        job.clip_id = None
-                        session.add(job)
-                session.flush()
-                for c in deletable:
-                    session.delete(c)
-        session.add_all(clips)
-        session.commit()
+            candidate_ids = [c.id for c in stale]
+            if candidate_ids:
+                clip_jobs = session.exec(
+                    select(Job).where(col(Job.clip_id).in_(candidate_ids))
+                ).all()
+                busy_clip_ids = {
+                    j.clip_id
+                    for j in clip_jobs
+                    if j.clip_id is not None and j.status in queue.ACTIVE_STATUSES
+                }
+                deletable = [c for c in stale if c.id not in busy_clip_ids]
+                deletable_id_set = {c.id for c in deletable}
+                deletable_ids = [c.id for c in deletable]
+                if deletable_id_set:
+                    for job in clip_jobs:
+                        if job.clip_id in deletable_id_set:
+                            job.clip_id = None
+                            session.add(job)
+                    session.flush()
+                    for c in deletable:
+                        session.delete(c)
+            session.add_all(clips)
+            session.commit()
+    except BaseException:
+        for cdir in created_clip_dirs:
+            shutil.rmtree(cdir, ignore_errors=True)
+        raise
 
     for cid in deletable_ids:
         shutil.rmtree(d / "clips" / cid, ignore_errors=True)
-    thumb_fn = make_thumbnail if deps.thumbnail is None else deps.thumbnail
-    for cid, src, local_t in thumbs:
-        thumb_fn(src, local_t, d / "clips" / cid / "thumb.jpg")
-    return [cid for cid, _, _ in thumbs]
+    return clip_ids
 
 
-def prepare_project_clips(engine: Engine, project_id: str, picks: list[Pick],
-                          settings: Settings | None = None) -> None:
+def prepare_project_clips(
+    engine: Engine,
+    project_id: str,
+    picks: list[Pick],
+    settings: Settings | None = None,
+    steps: StepRecorder = NULL_STEPS,
+) -> None:
     """Default `ProcessDeps.prepare`: build the clips, then the 480p preview proxy."""
     deps = PrepareDeps(settings=settings or get_settings())
-    build_clips_from_picks(engine, project_id, picks, deps)
+    build_clips_from_picks(engine, project_id, picks, deps, steps=steps)
     d = project_dir(deps.settings, project_id)
     meta_raw = read_json(d / "meta.json")
     proxy_fn = make_proxy if deps.proxy is None else deps.proxy

@@ -16,6 +16,7 @@ from app.services.steps import (
     eta_sec,
     latest_steps_by_stage,
     mark_chosen,
+    phase_steps,
 )
 from app.worker import queue
 
@@ -750,3 +751,156 @@ def test_current_step_and_recover_stale_interrupted(session, monkeypatch):
     assert job.status == "queued"
     assert current_step(session, job, now) is None
     assert current_steps_for_jobs(session, {project.id: job}, now, max_clips_by_project={project.id: 2}) == {}
+
+
+def test_phase_steps_opens_new_step_per_phase_and_part(engine, session, project_and_job):
+    project, job = project_and_job
+    clock = FakeClock(0.0)
+    rec = DbStepRecorder(session, job.id, project.id, "ingest", clock=clock, min_interval=1.0)
+    info_handle = rec.begin("ingest.info", "Mengambil info video")
+
+    labels = {
+        "downloading": "Mengunduh",
+        "range": "Rentang {part} dari {total}",
+        "merging": "Menggabungkan",
+    }
+    cb = phase_steps(rec, labels, key_prefix="ingest", initial_handle=info_handle)
+
+    # Empty / phase-less details leave initial ingest.info handle untouched
+    cb(0.0, None)
+    cb(0.0, {"downloaded_bytes": 1})
+    assert [s.status for s in _steps(engine, job.id)] == ["running"]
+
+    # First phase event closes initial ingest.info ("done") before opening new step
+    cb(0.1, {"phase": "downloading", "downloaded_bytes": 100, "total_bytes": 1000, "speed_bps": 500.0})
+    rows = _steps(engine, job.id)
+    assert [(r.key, r.status) for r in rows] == [("ingest.info", "done"), ("ingest.downloading", "running")]
+    assert rows[1].label == "Mengunduh"
+    assert rows[1].part is None and rows[1].total_parts is None
+    assert rows[1].detail == {"downloaded_bytes": 100, "total_bytes": 1000, "speed_bps": 500.0}
+
+    # Same (phase, part) updates detail without opening a new step
+    clock.advance(1.5)
+    cb(0.5, {"phase": "downloading", "downloaded_bytes": 500, "total_bytes": 1000, "speed_bps": 600.0})
+    rows = _steps(engine, job.id)
+    assert len(rows) == 2
+    assert rows[1].status == "running"
+    assert rows[1].detail == {"downloaded_bytes": 500, "total_bytes": 1000, "speed_bps": 600.0}
+
+    # Range part 1 -> part 2 -> merging
+    cb(0.0, {"phase": "range", "part": 1, "total_parts": 2, "downloaded_bytes": 10})
+    rows = _steps(engine, job.id)
+    assert [(r.key, r.label, r.part, r.total_parts, r.status) for r in rows] == [
+        ("ingest.info", "Mengambil info video", None, None, "done"),
+        ("ingest.downloading", "Mengunduh", None, None, "done"),
+        ("ingest.range", "Rentang 1 dari 2", 1, 2, "running"),
+    ]
+    assert rows[2].detail == {"downloaded_bytes": 10}
+
+    cb(0.5, {"phase": "range", "part": 2, "total_parts": 2, "downloaded_bytes": 20})
+    rows = _steps(engine, job.id)
+    assert rows[2].status == "done"
+    assert (rows[3].key, rows[3].label, rows[3].part, rows[3].total_parts, rows[3].status) == (
+        "ingest.range", "Rentang 2 dari 2", 2, 2, "running"
+    )
+
+    cb(0.95, {"phase": "merging"})
+    rows = _steps(engine, job.id)
+    assert rows[3].status == "done"
+    assert (rows[4].key, rows[4].label, rows[4].status, rows[4].detail) == (
+        "ingest.merging", "Menggabungkan", "running", None
+    )
+
+    # Final close ends the last open handle and is idempotent
+    cb.close()
+    cb.close()
+    rows = _steps(engine, job.id)
+    assert all(r.status == "done" for r in rows)
+    assert [r.seq for r in rows] == [1, 2, 3, 4, 5]
+
+    # Also verify {total_parts} placeholder alias
+    cb2 = phase_steps(rec, {"range": "Bagian {part}/{total_parts}"}, key_prefix="alt")
+    cb2(0.0, {"phase": "range", "part": 1, "total_parts": 3})
+    cb2.close()
+    last = _steps(engine, job.id)[-1]
+    assert last.key == "alt.range" and last.label == "Bagian 1/3" and last.status == "done"
+
+
+def test_update_label_is_throttled_and_persists_on_flush_and_end(engine, session, project_and_job):
+    project, job = project_and_job
+    clock = FakeClock(0.0)
+    rec = DbStepRecorder(session, job.id, project.id, "transcribe", clock=clock, min_interval=1.0)
+
+    handle = rec.begin("transcribe.whisper", "Mentranskrip · menit 00:00 dari 02:00")
+    handle.update(label="Mentranskrip · menit 00:30 dari 02:00", progress=0.25)
+    row = _steps(engine, job.id)[0]
+    assert row.label == "Mentranskrip · menit 00:30 dari 02:00"
+    assert row.detail == {"progress": 0.25}
+
+    # Inside min_interval: DB keeps old label/detail until next flush or end()
+    clock.advance(0.4)
+    handle.update(label="Mentranskrip · menit 01:00 dari 02:00", progress=0.5)
+    row = _steps(engine, job.id)[0]
+    assert row.label == "Mentranskrip · menit 00:30 dari 02:00"
+    assert row.detail == {"progress": 0.25}
+
+    # Past min_interval: label-only update flushes without writing "label" into detail
+    clock.advance(0.6)  # t = 1.0
+    handle.update(label="Mentranskrip · menit 01:30 dari 02:00")
+    row = _steps(engine, job.id)[0]
+    assert row.label == "Mentranskrip · menit 01:30 dari 02:00"
+    assert row.detail == {"progress": 0.5}
+
+    # Final update inside min_interval still persists when end() runs
+    clock.advance(0.2)
+    handle.update(label="Mentranskrip · menit 02:00 dari 02:00", progress=1.0)
+    assert _steps(engine, job.id)[0].label == "Mentranskrip · menit 01:30 dari 02:00"
+
+    handle.end("done")
+    row = _steps(engine, job.id)[0]
+    assert row.status == "done"
+    assert row.label == "Mentranskrip · menit 02:00 dari 02:00"
+    assert row.detail == {"progress": 1.0}
+
+
+def test_update_throttled_label_is_not_committed_early_by_set_progress(engine, session, project_and_job):
+    project, job = project_and_job
+    clock = FakeClock(0.0)
+    rec = DbStepRecorder(session, job.id, project.id, "transcribe", clock=clock, min_interval=1.0)
+
+    handle = rec.begin("transcribe.whisper", "Mentranskrip · menit 00:00 dari 02:00")
+    handle.update(label="Mentranskrip · menit 00:30 dari 02:00", progress=0.25)
+    assert _steps(engine, job.id)[0].label == "Mentranskrip · menit 00:30 dari 02:00"
+
+    # Throttled updates inside min_interval followed by queue.set_progress / session.commit()
+    # must NOT leak the throttled label or detail into SQLite early.
+    clock.advance(0.2)
+    handle.update(label="Mentranskrip · menit 00:45 dari 02:00", progress=0.375)
+    queue.set_progress(session, job.id, "transcribe", 0.375)
+    clock.advance(0.2)
+    handle.update(label="Mentranskrip · menit 01:00 dari 02:00", progress=0.5)
+    session.commit()
+    row = _steps(engine, job.id)[0]
+    assert row.label == "Mentranskrip · menit 00:30 dari 02:00"
+    assert row.detail == {"progress": 0.25}
+
+    # Advancing past min_interval flushes the latest label and detail.
+    clock.advance(0.6)  # t = 1.0
+    handle.update(label="Mentranskrip · menit 01:30 dari 02:00", progress=0.75)
+    row = _steps(engine, job.id)[0]
+    assert row.label == "Mentranskrip · menit 01:30 dari 02:00"
+    assert row.detail == {"progress": 0.75}
+
+    # Another throttled update + set_progress stays uncommitted until end() runs.
+    clock.advance(0.2)
+    handle.update(label="Mentranskrip · menit 02:00 dari 02:00", progress=1.0)
+    queue.set_progress(session, job.id, "transcribe", 1.0)
+    assert _steps(engine, job.id)[0].label == "Mentranskrip · menit 01:30 dari 02:00"
+
+    handle.end("done")
+    row = _steps(engine, job.id)[0]
+    assert row.status == "done"
+    assert row.label == "Mentranskrip · menit 02:00 dari 02:00"
+    assert row.detail == {"progress": 1.0}
+
+

@@ -771,3 +771,159 @@ def test_translate_splits_batch_after_ollama_watchdog_timeout(tmp_path):
     assert seen_sizes == [4, 2, 2]
     assert failed == []
     assert translations == {i: f"Terjemahan {i}" for i in range(4)}
+
+
+def test_translate_sentences_reports_batches(tmp_path):
+    class _MemHandle:
+        def __init__(self, events: list[dict], key: str, label: str, part: int | None, total_parts: int | None):
+            self.record = {
+                "key": key,
+                "label": label,
+                "part": part,
+                "total_parts": total_parts,
+                "status": "running",
+                "detail": None,
+            }
+            events.append(self.record)
+
+        def activity(self, name: str) -> None:
+            pass
+
+        def update(self, **detail) -> None:
+            pass
+
+        def tokens(self, count: int) -> None:
+            pass
+
+        def end(self, status: str = "done", **detail) -> None:
+            self.record["status"] = status
+            self.record["detail"] = detail or None
+
+    class _MemRecorder:
+        def __init__(self):
+            self.events: list[dict] = []
+
+        def begin(self, key: str, label: str, *, part: int | None = None, total_parts: int | None = None):
+            return _MemHandle(self.events, key, label, part, total_parts)
+
+    # Empty input must not emit batch callbacks or step rows
+    empty_batches: list[tuple[int, int]] = []
+    empty_rec = _MemRecorder()
+    assert translate_sentences(
+        [], "en", "id", ForbiddenLLM(), tmp_path, on_batch=lambda i, n: empty_batches.append((i, n)), steps=empty_rec
+    ) == ({}, [])
+    assert empty_batches == []
+    assert empty_rec.events == []
+
+    # 5 sentences with max_batch_sentences=2 => 3 batches:
+    # batch 1 ([0,1]) cached, batch 2 ([2,3]) LLM ok, batch 3 ([4]) failed sentence
+    sents = _make_sentences(5)
+    seen_batches: list[tuple[int, int]] = []
+    called_lines: list[list[int]] = []
+
+    def handler(prompt, schema, call_idx):
+        lines = _extract_input_lines(prompt)
+        called_lines.append([x["n"] for x in lines])
+        if any(x["n"] == 4 for x in lines):
+            return "not json"
+        return json.dumps({"lines": [{"n": x["n"], "text": f"Terjemahan {x['n']}"} for x in lines]})
+
+    llm = ProgrammaticLLM(handler, model="qwen2.5:7b")
+    llm.max_batch_sentences = 2
+    ck_batch1 = _checkpoint_path(tmp_path, llm, "en", "id", sents[:2])
+    atomic_write_json(ck_batch1, {"lines": [{"n": 0, "text": "Cache 0"}, {"n": 1, "text": "Cache 1"}]})
+
+    rec = _MemRecorder()
+    translations, failed = translate_sentences(
+        sents,
+        "en",
+        "id",
+        llm,
+        tmp_path,
+        on_batch=lambda idx, total: seen_batches.append((idx, total)),
+        steps=rec,
+    )
+
+    assert seen_batches == [(1, 3), (2, 3), (3, 3)]
+    assert called_lines == [[2, 3], [4], [4]]
+    assert translations == {0: "Cache 0", 1: "Cache 1", 2: "Terjemahan 2", 3: "Terjemahan 3"}
+    assert failed == [4]
+    assert rec.events == [
+        {"key": "translate.batch", "label": "Kelompok 1 dari 3", "part": 1, "total_parts": 3, "status": "cached", "detail": None},
+        {"key": "translate.batch", "label": "Kelompok 2 dari 3", "part": 2, "total_parts": 3, "status": "done", "detail": None},
+        {"key": "translate.batch", "label": "Kelompok 3 dari 3", "part": 3, "total_parts": 3, "status": "failed", "detail": {"error": "1 kalimat gagal diterjemahkan"}},
+    ]
+
+    # LLMUnavailable propagates with the batch step left open ("running")
+    rec_err = _MemRecorder()
+    with pytest.raises(LLMUnavailable):
+        translate_sentences(sents[:2], "en", "id", RaisingLLM(), tmp_path, steps=rec_err)
+    assert len(rec_err.events) == 1
+    assert rec_err.events[0]["status"] == "running"
+
+
+def test_translate_resumes_from_both_half_checkpoints_as_cached_with_zero_llm_calls(tmp_path):
+    class _MemHandle:
+        def __init__(self, events: list[dict], key: str, label: str, part: int | None, total_parts: int | None):
+            self.record = {
+                "key": key,
+                "label": label,
+                "part": part,
+                "total_parts": total_parts,
+                "status": "running",
+                "detail": None,
+            }
+            events.append(self.record)
+
+        def activity(self, name: str) -> None:
+            pass
+
+        def update(self, **detail) -> None:
+            pass
+
+        def tokens(self, count: int) -> None:
+            pass
+
+        def end(self, status: str = "done", **detail) -> None:
+            self.record["status"] = status
+            self.record["detail"] = detail or None
+
+    class _MemRecorder:
+        def __init__(self):
+            self.events: list[dict] = []
+
+        def begin(self, key: str, label: str, *, part: int | None = None, total_parts: int | None = None):
+            return _MemHandle(self.events, key, label, part, total_parts)
+
+    sents = _make_sentences(4)
+    llm = ForbiddenLLM(model="qwen2.5:7b")
+    mid = len(sents) // 2
+    left_ck = _checkpoint_path(tmp_path, llm, "en", "id", sents[:mid])
+    right_ck = _checkpoint_path(tmp_path, llm, "en", "id", sents[mid:])
+    atomic_write_json(left_ck, {"lines": [{"n": 0, "text": "Cache 0"}, {"n": 1, "text": "Cache 1"}]})
+    atomic_write_json(right_ck, {"lines": [{"n": 2, "text": "Cache 2"}, {"n": 3, "text": "Cache 3"}]})
+
+    parent_ck = _checkpoint_path(tmp_path, llm, "en", "id", sents)
+    assert not parent_ck.exists()
+
+    rec = _MemRecorder()
+    progress: list[float] = []
+    translations, failed = translate_sentences(
+        sents, "en", "id", llm, tmp_path, on_progress=progress.append, steps=rec
+    )
+
+    assert failed == []
+    assert translations == {0: "Cache 0", 1: "Cache 1", 2: "Cache 2", 3: "Cache 3"}
+    assert progress == [1.0]
+    assert rec.events == [
+        {
+            "key": "translate.batch",
+            "label": "Kelompok 1 dari 1",
+            "part": 1,
+            "total_parts": 1,
+            "status": "cached",
+            "detail": None,
+        }
+    ]
+    assert parent_ck.exists()
+

@@ -22,18 +22,18 @@ from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.core.fs import atomic_write_json, project_dir, read_json
 from app.core.models import Candidate, Materials, Sentence, Transcript, VideoMeta, Word
-from app.core.steps import NULL_STEPS, StepRecorder
+from app.core.steps import NULL_STEPS, StepHandle, StepRecorder
 from app.db.engine import get_engine, session_scope
 from app.db.tables import Job, Project, utcnow
 from app.domain.languages import safe_normalize_language
 from app.domain.profiles import profile_for
-from app.domain.ranges import RangeFile, SourceMap
+from app.domain.ranges import RangeFile, SourceMap, normalize_ranges
 from app.domain.translation import load_translation, merge_lines, missing_sentences, save_translation, translated_view
 from app.pipeline.analyze import AnalysisReport, analyze
 from app.pipeline.audio import detect_silences, extract_audio
 from app.pipeline.audio_peaks import audio_loudness, audio_peaks
 from app.pipeline.corrections import apply_corrections, load_corrections
-from app.pipeline.ingest import IngestError, ingest_file, ingest_youtube, probe_youtube
+from app.pipeline.ingest import IngestError, _cached_meta, _range_files, ingest_file, ingest_youtube, probe_youtube
 from app.pipeline.live_chat import chat_peaks, download_live_chat, load_chat_keywords, parse_live_chat
 from app.pipeline.render import RenderError
 from app.pipeline.sentences import PAUSE_SPLIT_SEC
@@ -50,13 +50,20 @@ from app.pipeline.youtube_subs import (
 from app.providers.llm import LLMClient, LLMUnavailable, OllamaClient
 from app.providers.transcriber import FasterWhisperTranscriber
 from app.services.settings_store import get_app_settings
-from app.services.steps import DbStepRecorder
+from app.services.steps import DbStepRecorder, phase_steps
 from app.worker import queue
 from app.worker.cancel import JobCancelled
 
 log = logging.getLogger("kliplah.process")
 
 STAGES = ("ingest", "audio", "transcribe", "translate", "signals", "moments", "prepare")
+INGEST_STEP_LABELS = {
+    "info": "Mengambil info video",
+    "downloading": "Mengunduh",
+    "range": "Rentang {part} dari {total}",
+    "merging": "Menggabungkan",
+    "file": "Memeriksa file",
+}
 Pick = tuple[Candidate, Materials]
 Outcome = Literal["done", "paused", "yield"]
 
@@ -74,6 +81,15 @@ def load_picks(path: Path) -> list[Pick]:
 
 def _safe(name: str) -> str:
     return name.replace(":", "-").replace("/", "-")
+
+
+def _mmss(sec: float) -> str:
+    s = max(0, round(sec))
+    return f"{s // 60:02d}:{s % 60:02d}"
+
+
+def _transcribe_label(cur_sec: float, total_sec: float) -> str:
+    return f"Mentranskrip · menit {_mmss(cur_sec)} dari {_mmss(total_sec)}"
 
 
 def _detection_locked(out_dir: Path, model: str) -> bool:
@@ -200,13 +216,24 @@ def default_translate(
     return translate_sentences(sentences, source, target, llm, checkpoint_dir, on_progress=on_progress)
 
 
-def default_signals(project: Project, meta: VideoMeta, smap: SourceMap, settings: Settings) -> Signals:
+def default_signals(
+    project: Project,
+    meta: VideoMeta,
+    smap: SourceMap,
+    settings: Settings,
+    *,
+    steps: StepRecorder = NULL_STEPS,
+) -> Signals:
     """Collect profile-relevant signals (live chat and audio peaks) on the original video timeline."""
     profile = profile_for(project.content_type)
     pdir = project_dir(settings, project.id)
+    if bool(meta.heatmap):
+        steps.begin("signals.heatmap", "Membaca heatmap YouTube").end("done")
+
     chat_list: list[dict] = []
     vid = meta.video_id or project.video_id
     if "live_chat" in profile.signals and meta.has_live_chat and vid:
+        chat_h = steps.begin("signals.chat", "Membaca live chat")
         try:
             until_sec = smap.files[-1].end if meta.ranges and smap.files else None
             chat_path = download_live_chat(vid, pdir / "live_chat.json", settings,
@@ -214,19 +241,29 @@ def default_signals(project: Project, meta: VideoMeta, smap: SourceMap, settings
             if chat_path is not None:
                 msgs = parse_live_chat(chat_path)
                 chat_list = chat_peaks(msgs, meta.duration, load_chat_keywords())
+            chat_h.end("done")
+        except JobCancelled:
+            raise
         except Exception as e:
             log.warning("Gagal mengambil live chat untuk project %s: %s", project.id, e)
+            chat_h.end("failed", error=str(e)[:300])
 
     audio_list: list[dict] = []
     if "audio_peak" in profile.signals:
+        audio_h = steps.begin("signals.audio", "Mencari puncak suara")
         try:
             for rf in smap.files:
                 wav = pdir / (f"audio_r{rf.index}.wav" if meta.ranges else "audio.wav")
                 if wav.exists():
                     audio_list.extend(audio_peaks(audio_loudness(wav), offset=rf.start))
+            audio_h.end("done")
+        except JobCancelled:
+            raise
         except Exception as e:
             log.warning("Gagal mengambil puncak suara untuk project %s: %s", project.id, e)
             audio_list = []
+            audio_h.end("failed", error=str(e)[:300])
+
     return Signals(chat=chat_list, audio=audio_list)
 
 
@@ -259,14 +296,20 @@ def _accepted_kwargs(fn: Callable[..., object], **kwargs: object) -> dict[str, o
     }
 
 
-def default_prepare(engine: Engine, project_id: str, picks: list[Pick],
-                    settings: Settings | None = None) -> None:
+def default_prepare(
+    engine: Engine,
+    project_id: str,
+    picks: list[Pick],
+    settings: Settings | None = None,
+    steps: StepRecorder = NULL_STEPS,
+) -> None:
     from app.worker.prepare import prepare_project_clips  # prepare imports this module
 
+    extra = _accepted_kwargs(prepare_project_clips, steps=steps)
     if settings is None:
-        prepare_project_clips(engine, project_id, picks)
+        prepare_project_clips(engine, project_id, picks, **extra)
     else:
-        prepare_project_clips(engine, project_id, picks, settings=settings)
+        prepare_project_clips(engine, project_id, picks, settings=settings, **extra)
 
 
 @dataclass
@@ -279,13 +322,10 @@ class ProcessDeps:
     detect_silences: Callable[[Path], list[tuple[float, float]]] = detect_silences
     transcribe: Callable[..., Transcript] = default_transcribe
     download_subs: Callable[..., Path] = default_download_subs
-    translate: Callable[
-        [list[Sentence], str, str, Path, Settings, Callable[[float], None] | None],
-        tuple[dict[int, str], list[int]],
-    ] = default_translate
-    signals: Callable[[Project, VideoMeta, SourceMap, Settings], Signals] = default_signals
+    translate: Callable[..., tuple[dict[int, str], list[int]]] = default_translate
+    signals: Callable[..., Signals] = default_signals
     analyze: Callable[..., list[Pick]] = default_analyze
-    prepare: Callable[[Engine, str, list[Pick]], None] = default_prepare
+    prepare: Callable[..., None] = default_prepare
 
 
 def to_app_error(e: Exception) -> AppError:
@@ -294,6 +334,50 @@ def to_app_error(e: Exception) -> AppError:
     if isinstance(e, (IngestError, RenderError)):
         return AppError(e.code, str(e), retryable=getattr(e, "retryable", False))
     return AppError("UNKNOWN", f"Terjadi kesalahan tak terduga saat memproses video ({type(e).__name__}: {e}).")
+
+
+@dataclass(frozen=True)
+class _PreIngestRangeSnapshot:
+    existing_files: frozenset[str]
+    saved_plan: Any
+    meta_duration: float | None
+
+    @classmethod
+    def capture(cls, project_dir: Path) -> "_PreIngestRangeSnapshot":
+        prev_meta = read_json(project_dir / "meta.json")
+        saved = read_json(project_dir / ".ranges_plan.json")
+        meta_dur: float | None = None
+        if isinstance(prev_meta, dict):
+            if saved is None:
+                saved = prev_meta.get("ranges")
+            raw_dur = prev_meta.get("duration")
+            if isinstance(raw_dur, (int, float)) and not isinstance(raw_dur, bool) and raw_dur > 0:
+                meta_dur = float(raw_dur)
+        existing = frozenset(p.name for p in project_dir.glob("source_r*.mp4") if p.is_file())
+        return cls(existing_files=existing, saved_plan=saved, meta_duration=meta_dur)
+
+    def cached_parts(self, ranges: list | None, duration: float | None) -> set[int]:
+        if not ranges or not self.existing_files:
+            return set()
+        eff_dur = duration or self.meta_duration or None
+        try:
+            norm = normalize_ranges(ranges, eff_dur)
+        except AppError:
+            return set()
+        if not norm:
+            return set()
+        files = _range_files(norm)
+        wanted = [(f.start, f.end) for f in files]
+        if self.saved_plan is not None:
+            if not isinstance(self.saved_plan, list):
+                return set()
+            try:
+                have = [(float(r["start"]), float(r["end"])) for r in self.saved_plan]
+            except (KeyError, TypeError, ValueError):
+                return set()
+            if have != wanted:
+                return set()
+        return {idx for idx, rf in enumerate(files, start=1) if rf.file in self.existing_files}
 
 
 def _accumulate_stage_timing(project: Project, stage: str, elapsed: float) -> dict[str, float]:
@@ -408,22 +492,89 @@ class _Run:
         self.save_project(**self._meta_fields(meta))
 
     def stage_ingest(self) -> None:
-        if (self.project.source_type == "youtube"
-                and self.project.transcript_source in ("youtube_manual", "youtube_auto")):
-            probe_fn = self.deps.probe or (default_probe if self.deps.ingest is default_ingest else None)
-            if probe_fn is not None:
-                probed = probe_fn(self.project, self.settings)
-                if probed is not None:
-                    resolve_subtitle_plan(
-                        self.project.transcript_source, probed,
-                        self.project.target_language, self.project.source_language,
-                    )
-        extra = _accepted_kwargs(
-            self.deps.ingest,
-            on_progress=self._progress_reporter("ingest"),
-            on_meta=self._on_early_meta,
-        )
-        _, meta = self.deps.ingest(self.project, self.settings, **extra)
+        recorder = DbStepRecorder(self.session, self.job_id, self.project.id, "ingest", clock=time.monotonic)
+        cached = _cached_meta(self.dir / "meta.json", self.dir, self.project.ranges)
+        reporter = self._progress_reporter("ingest")
+
+        if cached is not None:
+            extra = _accepted_kwargs(
+                self.deps.ingest,
+                on_progress=reporter,
+                on_meta=self._on_early_meta,
+            )
+            _, meta = self.deps.ingest(self.project, self.settings, **extra)
+            if self.project.source_type == "upload":
+                recorder.begin("ingest.file", INGEST_STEP_LABELS["file"]).end("cached")
+            elif cached.ranges:
+                total = len(cached.ranges)
+                for i in range(1, total + 1):
+                    recorder.begin(
+                        "ingest.range",
+                        INGEST_STEP_LABELS["range"].format(part=i, total=total),
+                        part=i,
+                        total_parts=total,
+                    ).end("cached")
+            else:
+                recorder.begin("ingest.downloading", INGEST_STEP_LABELS["downloading"]).end("cached")
+        elif self.project.source_type == "upload":
+            file_handle = recorder.begin("ingest.file", INGEST_STEP_LABELS["file"])
+            extra = _accepted_kwargs(
+                self.deps.ingest,
+                on_progress=reporter,
+                on_meta=self._on_early_meta,
+            )
+            _, meta = self.deps.ingest(self.project, self.settings, **extra)
+            file_handle.end("done")
+        else:
+            info_handle = recorder.begin("ingest.info", INGEST_STEP_LABELS["info"])
+            if (self.project.source_type == "youtube"
+                    and self.project.transcript_source in ("youtube_manual", "youtube_auto")):
+                probe_fn = self.deps.probe or (default_probe if self.deps.ingest is default_ingest else None)
+                if probe_fn is not None:
+                    probed = probe_fn(self.project, self.settings)
+                    if probed is not None:
+                        resolve_subtitle_plan(
+                            self.project.transcript_source, probed,
+                            self.project.target_language, self.project.source_language,
+                        )
+
+            range_snapshot = _PreIngestRangeSnapshot.capture(self.dir) if self.project.ranges else None
+
+            def _ingest_end_status(phase: str, part: int | None, detail: dict[str, Any]) -> str:
+                if (
+                    range_snapshot is not None
+                    and phase == "range"
+                    and part is not None
+                    and detail.get("downloaded_bytes") is None
+                    and part in range_snapshot.cached_parts(self.project.ranges, self.project.duration_sec)
+                ):
+                    return "cached"
+                return "done"
+
+            steps_cb = phase_steps(
+                recorder,
+                INGEST_STEP_LABELS,
+                key_prefix="ingest",
+                initial_handle=info_handle,
+                end_status=_ingest_end_status,
+            )
+
+            def on_progress(frac: float, detail: dict[str, Any] | None = None) -> None:
+                reporter(frac, detail)
+                steps_cb(frac, detail)
+
+            def on_early_meta(early: VideoMeta) -> None:
+                steps_cb.close_initial()
+                self._on_early_meta(early)
+
+            extra = _accepted_kwargs(
+                self.deps.ingest,
+                on_progress=on_progress,
+                on_meta=on_early_meta,
+            )
+            _, meta = self.deps.ingest(self.project, self.settings, **extra)
+            steps_cb.close()
+
         plan = resolve_subtitle_plan(
             self.project.transcript_source, meta,
             self.project.target_language, self.project.source_language,
@@ -449,23 +600,50 @@ class _Run:
         return self.dir / (f"audio_r{rf.index}.wav" if self.ranged else "audio.wav")
 
     def stage_audio(self) -> None:
+        recorder = DbStepRecorder(self.session, self.job_id, self.project.id, "audio", clock=time.monotonic)
         smap = SourceMap.from_meta(self.meta, self.dir)
-        for rf in smap.files:
-            self.deps.extract_audio(smap.path(rf), self.wav(rf))
-        if read_json(self.dir / "silences.json") is None:
-            if not self.ranged:  # S1 layout, values unchanged
-                atomic_write_json(self.dir / "silences.json", self.deps.detect_silences(self.dir / "audio.wav"))
-                return
-            silences: list[tuple[float, float]] = []
-            for rf in smap.files:
-                silences.extend((smap.to_original(rf, a), smap.to_original(rf, b))
-                                for a, b in self.deps.detect_silences(self.wav(rf)))
-            atomic_write_json(self.dir / "silences.json", sorted(silences))
+        files = smap.files
+        total = len(files)
+        is_ranged = self.ranged
+        for i, rf in enumerate(files, start=1):
+            wav_path = self.wav(rf)
+            was_cached = wav_path.exists()
+            if is_ranged:
+                handle = recorder.begin(
+                    "audio.extract",
+                    f"Mengekstrak audio rentang {i} dari {total}",
+                    part=i,
+                    total_parts=total,
+                )
+            else:
+                handle = recorder.begin("audio.extract", "Mengekstrak audio")
+            self.deps.extract_audio(smap.path(rf), wav_path)
+            handle.end("cached" if was_cached else "done")
 
-    def _transcribe_youtube_subs(self, corrections: list[tuple[str, str]]) -> Transcript:
+        silence_handle = recorder.begin("audio.silence", "Mendeteksi jeda hening")
+        if read_json(self.dir / "silences.json") is not None:
+            silence_handle.end("cached")
+            return
+        if not is_ranged:  # S1 layout, values unchanged
+            atomic_write_json(self.dir / "silences.json", self.deps.detect_silences(self.dir / "audio.wav"))
+            silence_handle.end("done")
+            return
+        silences: list[tuple[float, float]] = []
+        for rf in files:
+            silences.extend((smap.to_original(rf, a), smap.to_original(rf, b))
+                            for a, b in self.deps.detect_silences(self.wav(rf)))
+        atomic_write_json(self.dir / "silences.json", sorted(silences))
+        silence_handle.end("done")
+
+    def _transcribe_youtube_subs(
+        self, corrections: list[tuple[str, str]], recorder: StepRecorder = NULL_STEPS
+    ) -> Transcript:
         cached = read_json(self.tdir / "transcript.json")
         if cached is not None:
-            return Transcript.model_validate(cached)
+            t = Transcript.model_validate(cached)
+            recorder.begin("transcribe.subs", "Mengunduh subtitel YouTube").end("cached")
+            return t
+        handle = recorder.begin("transcribe.subs", "Mengunduh subtitel YouTube")
         lang = self.project.source_language or self.project.target_language
         kind: Literal["manual", "auto"] = "manual" if self.project.transcript_source == "youtube_manual" else "auto"
         vid = self.meta.video_id or self.project.video_id
@@ -486,6 +664,7 @@ class _Run:
         t = merge_range_transcripts(parts, SUBTITLE_PAUSE_SPLIT_SEC, lang, duration)
         atomic_write_json(self.tdir / "transcript.json", t.model_dump())
         queue.set_progress(self.session, self.job_id, "transcribe", 1.0)
+        handle.end("done")
         return t
 
     def _call_transcribe(self, wav: Path, duration: float, tdir: Path, model: str,
@@ -500,39 +679,74 @@ class _Run:
 
     def stage_transcribe(self) -> None:
         self.tdir.mkdir(parents=True, exist_ok=True)
+        recorder = DbStepRecorder(self.session, self.job_id, self.project.id, "transcribe", clock=time.monotonic)
         corrections = load_corrections(Path(self.settings.data_dir) / "corrections.json")
         if self.project.transcript_source in ("youtube_manual", "youtube_auto"):
-            self._transcript = self._transcribe_youtube_subs(corrections)
+            self._transcript = self._transcribe_youtube_subs(corrections, recorder)
             return
         model = self.project.whisper_model
         lang = self.project.source_language
-        if not self.ranged:
-            self._transcript = self._call_transcribe(
-                self.dir / "audio.wav", self.meta.duration, self.tdir, model, corrections,
-                lambda p: queue.set_progress(self.session, self.job_id, "transcribe", p), lang)
+        files = SourceMap.from_meta(self.meta, self.dir).files if self.ranged else []
+        total_audio_sec = (
+            sum(max(0.0, rf.end - rf.start) for rf in files)
+            if self.ranged
+            else float(self.meta.duration or 0.0)
+        )
+        cached_raw = read_json(self.tdir / "transcript.json")
+        if cached_raw:
+            self._transcript = Transcript.model_validate(cached_raw)
+            recorder.begin("transcribe.whisper", _transcribe_label(total_audio_sec, total_audio_sec)).end("cached")
+            queue.set_progress(self.session, self.job_id, "transcribe", 1.0)
             lang = self._transcript.language
         else:
-            files = SourceMap.from_meta(self.meta, self.dir).files
-            total = sum(rf.end - rf.start for rf in files)
-            done = 0.0
-            parts: list[tuple[RangeFile, list[Word]]] = []
-            for rf in files:
-                length = round(rf.end - rf.start, 3)
-                out_dir = self.tdir / f"r{rf.index}"
-                out_dir.mkdir(parents=True, exist_ok=True)
+            load_handle: StepHandle | None = recorder.begin("transcribe.load", "Memuat model Whisper")
+            whisper_handle: StepHandle | None = None
 
-                def progress(p: float, base: float = done, length: float = length) -> None:
-                    queue.set_progress(self.session, self.job_id, "transcribe", round((base + p * length) / total, 4))
+            def report_progress(overall: float) -> None:
+                nonlocal load_handle, whisper_handle
+                queue.set_progress(self.session, self.job_id, "transcribe", overall)
+                clamped = min(1.0, max(0.0, float(overall)))
+                label = _transcribe_label(clamped * total_audio_sec, total_audio_sec)
+                if whisper_handle is None:
+                    if load_handle is not None:
+                        load_handle.end("done")
+                        load_handle = None
+                    whisper_handle = recorder.begin("transcribe.whisper", label)
+                else:
+                    whisper_handle.update(label=label, progress=clamped)
 
-                part = self._call_transcribe(self.wav(rf), length, out_dir, model, corrections, progress, lang)
-                if lang is None and part.language and _detection_locked(out_dir, model):
-                    lang = part.language
-                parts.append((rf, part.words))
-                done += length
-            self._transcript = merge_range_transcripts(
-                parts, PAUSE_SPLIT_SEC, lang or self.project.target_language or "id", self.meta.duration)
-            lang = self._transcript.language
-            atomic_write_json(self.tdir / "transcript.json", self._transcript.model_dump())
+            if not self.ranged:
+                self._transcript = self._call_transcribe(
+                    self.dir / "audio.wav", self.meta.duration, self.tdir, model, corrections,
+                    report_progress, lang)
+                lang = self._transcript.language
+            else:
+                total = total_audio_sec
+                done = 0.0
+                parts: list[tuple[RangeFile, list[Word]]] = []
+                for rf in files:
+                    length = round(rf.end - rf.start, 3)
+                    out_dir = self.tdir / f"r{rf.index}"
+                    out_dir.mkdir(parents=True, exist_ok=True)
+
+                    def progress(p: float, base: float = done, length: float = length) -> None:
+                        overall = round((base + p * length) / total, 4) if total > 0 else 0.0
+                        report_progress(overall)
+
+                    part = self._call_transcribe(self.wav(rf), length, out_dir, model, corrections, progress, lang)
+                    if lang is None and part.language and _detection_locked(out_dir, model):
+                        lang = part.language
+                    parts.append((rf, part.words))
+                    done += length
+                self._transcript = merge_range_transcripts(
+                    parts, PAUSE_SPLIT_SEC, lang or self.project.target_language or "id", self.meta.duration)
+                lang = self._transcript.language
+                atomic_write_json(self.tdir / "transcript.json", self._transcript.model_dump())
+
+            if load_handle is not None:
+                load_handle.end("done")
+            if whisper_handle is not None:
+                whisper_handle.end("done")
         if self.project.source_language is None and lang:
             self.save_project(source_language=lang)
         meta = self.meta.model_copy(update={"source_language": lang or self.project.source_language})
@@ -548,14 +762,17 @@ class _Run:
     def stage_translate(self) -> None:
         if self.project.moment_source not in ("ollama", "api") or not self.needs_translation:
             return
+        recorder = DbStepRecorder(self.session, self.job_id, self.project.id, "translate", clock=time.monotonic)
         source = self.transcript.language
         target = self.project.target_language
         tr = load_translation(self.tdir, target, source)
         missing = missing_sentences(self.transcript, tr)
         if not missing:
+            recorder.begin("translate.batch", "Kelompok 1 dari 1", part=1, total_parts=1).end("cached")
             queue.set_progress(self.session, self.job_id, "translate", 1.0)
             return
         used_llm: LLMClient | None = None
+        batch_handle: StepHandle | None = None
         try:
             if self.deps.translate is default_translate:
                 used_llm = _build_task_llm(
@@ -565,6 +782,7 @@ class _Run:
                     engine=self.engine,
                     should_abort=self._should_abort,
                 )
+                extra = _accepted_kwargs(translate_sentences, steps=recorder)
                 translated, failed = translate_sentences(
                     missing,
                     source,
@@ -572,8 +790,23 @@ class _Run:
                     used_llm,
                     self.tdir / "checkpoints",
                     on_progress=lambda p: queue.set_progress(self.session, self.job_id, "translate", p),
+                    **extra,
                 )
             else:
+                extra = _accepted_kwargs(self.deps.translate, steps=recorder)
+                if not extra:
+                    def on_batch(batch_idx: int, total_batches: int) -> None:
+                        nonlocal batch_handle
+                        if batch_handle is not None:
+                            batch_handle.end("done")
+                        batch_handle = recorder.begin(
+                            "translate.batch",
+                            f"Kelompok {batch_idx} dari {total_batches}",
+                            part=batch_idx,
+                            total_parts=total_batches,
+                        )
+
+                    extra = _accepted_kwargs(self.deps.translate, on_batch=on_batch)
                 translated, failed = self.deps.translate(
                     missing,
                     source,
@@ -581,7 +814,14 @@ class _Run:
                     self.tdir / "checkpoints",
                     self.settings,
                     lambda p: queue.set_progress(self.session, self.job_id, "translate", p),
+                    **extra,
                 )
+                if batch_handle is not None:
+                    if failed:
+                        batch_handle.end("failed", error=f"{len(failed)} kalimat gagal diterjemahkan")
+                    else:
+                        batch_handle.end("done")
+                    batch_handle = None
         except LLMUnavailable as e:
             raise AppError(
                 "OLLAMA_UNAVAILABLE",
@@ -598,12 +838,15 @@ class _Run:
                         len(failed), self.project.id)
 
     def stage_signals(self) -> None:
+        recorder = DbStepRecorder(self.session, self.job_id, self.project.id, "signals", clock=time.monotonic)
         smap = SourceMap.from_meta(self.meta, self.dir)
         sig_path = self.dir / "signals.json"
         if read_json(sig_path) is not None:
             sigs = load_signals(sig_path)
+            recorder.begin("signals.cached", "Sinyal dari cache").end("cached")
         else:
-            sigs = self.deps.signals(self.project, self.meta, smap, self.settings)
+            extra = _accepted_kwargs(self.deps.signals, steps=recorder)
+            sigs = self.deps.signals(self.project, self.meta, smap, self.settings, **extra)
             save_signals(sig_path, sigs)
         avail = {
             "heatmap": bool(self.meta.heatmap),
@@ -663,11 +906,13 @@ class _Run:
         self.save_project(ai_report=report.to_dict() if "report" in extra else None)
 
     def stage_prepare(self) -> None:
+        recorder = DbStepRecorder(self.session, self.job_id, self.project.id, "prepare", clock=time.monotonic)
         picks = load_picks(self.dir / "picks.json")
         if self.deps.prepare is default_prepare:
-            default_prepare(self.engine, self.project.id, picks, settings=self.settings)
+            default_prepare(self.engine, self.project.id, picks, settings=self.settings, steps=recorder)
         else:
-            self.deps.prepare(self.engine, self.project.id, picks)
+            extra = _accepted_kwargs(self.deps.prepare, steps=recorder)
+            self.deps.prepare(self.engine, self.project.id, picks, **extra)
 
     def run(self) -> Outcome:
         done = self.project.last_completed_stage

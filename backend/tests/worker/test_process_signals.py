@@ -291,3 +291,200 @@ def test_default_signals_passes_last_range_end_or_none(engine, settings, monkeyp
     )
     process.default_signals(proj, full_meta, SourceMap.from_meta(full_meta, pdir), settings)
     assert seen == [None]
+
+
+def test_stage_signals_records_applicable_steps(engine, settings, monkeypatch):
+    from tests.worker.test_process import _job_steps
+
+    # Case 1: Stream with heatmap + live_chat + audio_peak records all 3 steps in order
+    pid1, jid1 = _setup(engine, moment_source="claude_manual", content_type="stream", last_completed_stage="transcribe")
+    d1 = settings.data_dir / "projects" / pid1
+    d1.mkdir(parents=True, exist_ok=True)
+    (d1 / "audio.wav").write_bytes(b"w")
+    (d1 / "meta.json").write_text(
+        VideoMeta(
+            source_type="youtube",
+            project_id=pid1,
+            title="Stream",
+            duration=120.0,
+            video_id="dQw4w9WgXcQ",
+            has_live_chat=True,
+            heatmap=[{"start": 0.0, "end": 5.0, "value": 1.0}],
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        process,
+        "download_live_chat",
+        lambda vid, out, s, cookies_browser="", until_sec=None: (
+            out.parent.mkdir(parents=True, exist_ok=True),
+            out.write_text(
+                '{"replayChatItemAction":{"videoOffsetTimeMsec":"12000","actions":[{"addChatItemAction":{"item":'
+                '{"liveChatTextMessageRenderer":{"message":{"runs":[{"text":"wkwk"}]}}}}}]}}\n',
+                encoding="utf-8",
+            ),
+            out,
+        )[-1],
+    )
+    monkeypatch.setattr(
+        process,
+        "audio_loudness",
+        lambda wav: [(0.5, -24.0), (1.5, -24.0), (2.5, -24.0), (3.5, -10.0), (4.5, -24.0)],
+    )
+    deps1 = Recorder(settings).deps()
+    deps1.signals = process.default_signals
+    assert run_process_job(engine, jid1, deps1) == "paused"
+    assert [
+        (s.key, s.label, s.part, s.total_parts, s.status, s.detail)
+        for s in _job_steps(engine, jid1, "signals")
+    ] == [
+        ("signals.heatmap", "Membaca heatmap YouTube", None, None, "done", None),
+        ("signals.chat", "Membaca live chat", None, None, "done", None),
+        ("signals.audio", "Mencari puncak suara", None, None, "done", None),
+    ]
+
+    # Case 2: Podcast without heatmap has no applicable signals steps -> nothing recorded
+    pid2, jid2 = _setup(engine, moment_source="claude_manual", content_type="podcast", last_completed_stage="transcribe")
+    d2 = settings.data_dir / "projects" / pid2
+    d2.mkdir(parents=True, exist_ok=True)
+    (d2 / "meta.json").write_text(
+        VideoMeta(
+            source_type="youtube",
+            project_id=pid2,
+            title="Podcast",
+            duration=120.0,
+            video_id="dQw4w9WgXcQ",
+            has_live_chat=True,
+            heatmap=[],
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+    deps2 = Recorder(settings).deps()
+    deps2.signals = process.default_signals
+    assert run_process_job(engine, jid2, deps2) == "paused"
+    assert [
+        (s.key, s.label, s.status, s.detail)
+        for s in _job_steps(engine, jid2, "signals")
+    ] == []
+
+    # Case 3: Existing signals.json records a single cached step without invoking deps.signals
+    pid3, jid3 = _setup(engine, moment_source="claude_manual", content_type="stream", last_completed_stage="transcribe")
+    d3 = settings.data_dir / "projects" / pid3
+    d3.mkdir(parents=True, exist_ok=True)
+    (d3 / "meta.json").write_text(
+        VideoMeta(
+            source_type="youtube",
+            project_id=pid3,
+            title="Cached",
+            duration=120.0,
+            video_id="dQw4w9WgXcQ",
+            has_live_chat=True,
+            heatmap=[{"start": 0.0, "end": 5.0, "value": 1.0}],
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+    (d3 / "signals.json").write_text(
+        Signals(chat=[{"start": 10.0, "end": 20.0, "value": 1.0}], audio=[]).model_dump_json(),
+        encoding="utf-8",
+    )
+    deps3 = Recorder(settings).deps()
+    deps3.signals = lambda *a, **kw: (_ for _ in ()).throw(
+        AssertionError("deps.signals must not run when signals.json exists")
+    )
+    assert run_process_job(engine, jid3, deps3) == "paused"
+    assert [
+        (s.key, s.label, s.status, s.detail)
+        for s in _job_steps(engine, jid3, "signals")
+    ] == [
+        ("signals.cached", "Sinyal dari cache", "cached", None),
+    ]
+
+    # Case 4: Live chat failure is non-fatal -> signals.chat=failed with error, signals.audio still completes
+    pid4, jid4 = _setup(engine, moment_source="claude_manual", content_type="stream", last_completed_stage="transcribe")
+    d4 = settings.data_dir / "projects" / pid4
+    d4.mkdir(parents=True, exist_ok=True)
+    (d4 / "audio.wav").write_bytes(b"w")
+    (d4 / "meta.json").write_text(
+        VideoMeta(
+            source_type="youtube",
+            project_id=pid4,
+            title="ChatFail",
+            duration=120.0,
+            video_id="dQw4w9WgXcQ",
+            has_live_chat=True,
+            heatmap=[],
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        process,
+        "download_live_chat",
+        lambda *a, **kw: (_ for _ in ()).throw(AppError("NETWORK", "chat error", retryable=True)),
+    )
+    deps4 = Recorder(settings).deps()
+    deps4.signals = process.default_signals
+    assert run_process_job(engine, jid4, deps4) == "paused"
+    assert [
+        (s.key, s.label, s.status, s.detail)
+        for s in _job_steps(engine, jid4, "signals")
+    ] == [
+        ("signals.chat", "Membaca live chat", "failed", {"error": "chat error"}),
+        ("signals.audio", "Mencari puncak suara", "done", None),
+    ]
+    p4, _ = _rows(engine, pid4, jid4)
+    assert p4.signals_available == {"heatmap": False, "live_chat": False, "audio_peak": True}
+
+    # Case 5: Chat returning None ends done; audio failure is non-fatal -> signals.audio=failed
+    pid5, jid5 = _setup(engine, moment_source="claude_manual", content_type="stream", last_completed_stage="transcribe")
+    d5 = settings.data_dir / "projects" / pid5
+    d5.mkdir(parents=True, exist_ok=True)
+    (d5 / "audio.wav").write_bytes(b"w")
+    (d5 / "meta.json").write_text(
+        VideoMeta(
+            source_type="youtube",
+            project_id=pid5,
+            title="AudioFail",
+            duration=120.0,
+            video_id="dQw4w9WgXcQ",
+            has_live_chat=True,
+            heatmap=[],
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(process, "download_live_chat", lambda *a, **kw: None)
+    monkeypatch.setattr(
+        process,
+        "audio_loudness",
+        lambda wav: (_ for _ in ()).throw(RuntimeError("ffmpeg gagal membaca wav")),
+    )
+    deps5 = Recorder(settings).deps()
+    deps5.signals = process.default_signals
+    assert run_process_job(engine, jid5, deps5) == "paused"
+    assert [
+        (s.key, s.label, s.status, s.detail)
+        for s in _job_steps(engine, jid5, "signals")
+    ] == [
+        ("signals.chat", "Membaca live chat", "done", None),
+        ("signals.audio", "Mencari puncak suara", "failed", {"error": "ffmpeg gagal membaca wav"}),
+    ]
+
+    # Case 6: Custom deps.signals accepting `steps` receives the DbStepRecorder
+    pid6, jid6 = _setup(engine, moment_source="claude_manual", content_type="podcast", last_completed_stage="transcribe")
+    d6 = settings.data_dir / "projects" / pid6
+    d6.mkdir(parents=True, exist_ok=True)
+    (d6 / "meta.json").write_text(
+        VideoMeta(source_type="youtube", project_id=pid6, title="Custom", duration=60.0).model_dump_json(),
+        encoding="utf-8",
+    )
+
+    def custom_signals(project, meta, smap, s, *, steps):
+        steps.begin("signals.heatmap", "Membaca heatmap YouTube").end("done")
+        return Signals()
+
+    deps6 = Recorder(settings).deps()
+    deps6.signals = custom_signals
+    assert run_process_job(engine, jid6, deps6) == "paused"
+    assert [
+        (s.key, s.label, s.status)
+        for s in _job_steps(engine, jid6, "signals")
+    ] == [("signals.heatmap", "Membaca heatmap YouTube", "done")]

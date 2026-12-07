@@ -957,5 +957,158 @@ def test_prepare_respects_frame_mode_full_face_and_auto(engine, settings, projec
     assert seen_keep_group == [False, True]
 
 
+def test_build_clips_records_prepare_steps_with_activities(engine, settings, project_id, monkeypatch):
+    from app.db.tables import Job, JobStep
+    from app.services.steps import DbStepRecorder
+    from app.worker import prepare, queue
+    from app.worker.process import ProcessDeps, run_process_job, save_picks
 
+    def _steps_for(jid: str) -> list[JobStep]:
+        with Session(engine) as s:
+            return list(s.exec(select(JobStep).where(JobStep.job_id == jid).order_by(JobStep.seq)).all())
 
+    # Part A: Direct build_clips_from_picks records per-clip steps and sequential activities
+    with Session(engine, expire_on_commit=False) as s:
+        job1 = queue.enqueue(s, "process", project_id)
+        assert queue.claim_next(s).id == job1.id
+        jid1 = job1.id
+
+    observed_activities: list[tuple[int, int, str, str, str | None]] = []
+    orig_propose = prepare.propose_layout_segments
+
+    def spy_reframe(src, ls, le):
+        rows = _steps_for(jid1)
+        running = [r for r in rows if r.status == "running"]
+        assert len(running) == 1
+        observed_activities.append((running[0].part, running[0].total_parts, running[0].key, running[0].label, running[0].activity))
+        return [ReframeSegment(start=0.0, end=round(le - ls, 3), mode="track", x=0.4)], "face_crop"
+
+    def spy_layout(**kwargs):
+        rows = _steps_for(jid1)
+        running = [r for r in rows if r.status == "running"]
+        assert len(running) == 1
+        observed_activities.append((running[0].part, running[0].total_parts, running[0].key, running[0].label, running[0].activity))
+        return orig_propose(**kwargs)
+
+    def spy_thumbnail(src, tm, out):
+        rows = _steps_for(jid1)
+        running = [r for r in rows if r.status == "running"]
+        assert len(running) == 1
+        observed_activities.append((running[0].part, running[0].total_parts, running[0].key, running[0].label, running[0].activity))
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"jpg")
+
+    monkeypatch.setattr(prepare, "propose_layout_segments", spy_layout)
+    deps1 = PrepareDeps(settings=settings, reframe=spy_reframe, thumbnail=spy_thumbnail)
+    with Session(engine, expire_on_commit=False) as rec_session:
+        recorder = DbStepRecorder(rec_session, jid1, project_id, "prepare")
+        ids1 = build_clips_from_picks(
+            engine, project_id, [_pick(0.0, 40.0, 70), _pick(60.0, 100.0, 90)], deps1, steps=recorder
+        )
+        queue.finish_job(rec_session, jid1)
+
+    assert len(ids1) == 2
+    assert observed_activities == [
+        (1, 2, "prepare.clip", "Klip 1 dari 2", "reframe"),
+        (1, 2, "prepare.clip", "Klip 1 dari 2", "layout"),
+        (1, 2, "prepare.clip", "Klip 1 dari 2", "thumbnail"),
+        (2, 2, "prepare.clip", "Klip 2 dari 2", "reframe"),
+        (2, 2, "prepare.clip", "Klip 2 dari 2", "layout"),
+        (2, 2, "prepare.clip", "Klip 2 dari 2", "thumbnail"),
+    ]
+    assert [
+        (r.stage, r.key, r.label, r.part, r.total_parts, r.status, r.activity)
+        for r in _steps_for(jid1)
+    ] == [
+        ("prepare", "prepare.clip", "Klip 1 dari 2", 1, 2, "done", None),
+        ("prepare", "prepare.clip", "Klip 2 dari 2", 2, 2, "done", None),
+    ]
+
+    # Part B: stage_prepare via run_process_job forwards DbStepRecorder("prepare") through default_prepare -> prepare_project_clips
+    with Session(engine, expire_on_commit=False) as s:
+        p = s.get(Project, project_id)
+        p.moment_source = "claude_manual"
+        p.last_completed_stage = "moments"
+        p.status = "processing"
+        s.add(p)
+        s.commit()
+        job2 = queue.enqueue(s, "process", project_id)
+        assert queue.claim_next(s).id == job2.id
+        jid2 = job2.id
+
+    pdir = Path(settings.data_dir) / "projects" / project_id
+    save_picks(pdir / "picks.json", [_pick(5.0, 35.0, 80), _pick(50.0, 85.0, 95)])
+
+    stage_seen: list[tuple[str, str | None]] = []
+    monkeypatch.setattr(prepare, "propose_layout_segments", orig_propose)
+    monkeypatch.setattr(
+        prepare,
+        "reframe_clip",
+        lambda src, ls, le, models_dir=None, keep_group=True: (
+            stage_seen.extend((r.stage, r.activity) for r in _steps_for(jid2) if r.status == "running")
+            or ([ReframeSegment(start=0.0, end=round(le - ls, 3), mode="track", x=0.5)], "face_crop")
+        ),
+    )
+    monkeypatch.setattr(
+        prepare,
+        "make_thumbnail",
+        lambda src, tm, out: (
+            stage_seen.extend((r.stage, r.activity) for r in _steps_for(jid2) if r.status == "running"),
+            out.parent.mkdir(parents=True, exist_ok=True),
+            out.write_bytes(b"jpg"),
+        ),
+    )
+    monkeypatch.setattr(prepare, "make_proxy", lambda src, out: out.write_bytes(b"proxy"))
+
+    assert run_process_job(engine, jid2, ProcessDeps(settings=settings)) == "done"
+    assert stage_seen == [
+        ("prepare", "reframe"),
+        ("prepare", "thumbnail"),
+        ("prepare", "reframe"),
+        ("prepare", "thumbnail"),
+    ]
+    assert [
+        (r.stage, r.key, r.label, r.part, r.total_parts, r.status, r.activity)
+        for r in _steps_for(jid2)
+    ] == [
+        ("prepare", "prepare.clip", "Klip 1 dari 2", 1, 2, "done", None),
+        ("prepare", "prepare.clip", "Klip 2 dari 2", 2, 2, "done", None),
+    ]
+
+    # Part C: Failure on clip 2 cleans up clip 1's uncommitted thumbnail folder and marks clip 2 step failed
+    existing_clip_ids = {c.id for c in _clips(engine, project_id)}
+    assert len(existing_clip_ids) == 2
+
+    with Session(engine, expire_on_commit=False) as s:
+        p = s.get(Project, project_id)
+        p.last_completed_stage = "moments"
+        p.status = "processing"
+        s.add(p)
+        s.commit()
+        job3 = queue.enqueue(s, "process", project_id)
+        assert queue.claim_next(s).id == job3.id
+        jid3 = job3.id
+
+    thumb_calls = 0
+
+    def fail_on_second_thumb(src, tm, out):
+        nonlocal thumb_calls
+        thumb_calls += 1
+        if thumb_calls == 2:
+            raise RuntimeError("thumbnail gagal")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"jpg")
+
+    monkeypatch.setattr(prepare, "make_thumbnail", fail_on_second_thumb)
+    assert run_process_job(engine, jid3, ProcessDeps(settings=settings)) == "done"
+    with Session(engine) as s:
+        assert s.get(Job, jid3).status == "failed"
+    assert [
+        (r.stage, r.key, r.label, r.part, r.total_parts, r.status, r.activity)
+        for r in _steps_for(jid3)
+    ] == [
+        ("prepare", "prepare.clip", "Klip 1 dari 2", 1, 2, "done", None),
+        ("prepare", "prepare.clip", "Klip 2 dari 2", 2, 2, "failed", None),
+    ]
+    assert {c.id for c in _clips(engine, project_id)} == existing_clip_ids
+    assert {p.name for p in (pdir / "clips").iterdir()} == existing_clip_ids

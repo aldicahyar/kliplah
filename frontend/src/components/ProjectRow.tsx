@@ -805,6 +805,8 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
               projectId={project.id}
               stage={openStage}
               live={isActivelyProcessing && openStage === activeStage}
+              activeStage={activeStage}
+              projectStatus={project.status}
             />
           ) : null}
         </div>

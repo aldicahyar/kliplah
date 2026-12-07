@@ -2,11 +2,12 @@
 from pathlib import Path
 
 import pytest
+from sqlalchemy import delete
 from sqlmodel import Session, select
 
 from app.core.config import Settings
 from app.db.engine import get_engine, init_db
-from app.db.tables import Job, Project
+from app.db.tables import Job, JobStep, Project
 from app.worker.cancel import JobCancelled
 from app.worker.process import ProcessDeps, run_process_job
 
@@ -35,8 +36,10 @@ def _setup(engine) -> tuple[str, str]:
 
 
 def _delete_rows(engine, project_id: str) -> None:
-    """What `delete_project` leaves behind once the job is no longer `running`: no job, no project row."""
+    """What `delete_project` leaves behind once the job is no longer `running`: no job_step, job, or project row."""
     with Session(engine) as s:
+        s.exec(delete(JobStep).where(JobStep.project_id == project_id).execution_options(synchronize_session=False))
+        s.flush()
         for job in s.exec(select(Job).where(Job.project_id == project_id)).all():
             s.delete(job)
         s.flush()

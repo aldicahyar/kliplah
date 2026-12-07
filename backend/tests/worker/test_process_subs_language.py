@@ -236,3 +236,109 @@ def test_process_auto_prefers_requested_source_language_in_manual_subs(engine, s
     tpath = d / "transcripts" / "youtube-manual-ja" / "transcript.json"
     assert tpath.exists()
     assert Transcript.model_validate_json(tpath.read_text(encoding="utf-8")).language == "ja"
+
+
+def test_stage_transcribe_youtube_subs_step(engine, settings):
+    from tests.worker.test_process import _job_steps
+
+    # Case 1: Fresh YouTube subtitle download records transcribe.subs -> done
+    pid1, jid1 = _setup(
+        engine, moment_source="claude_manual", transcript_source="youtube_manual",
+        source_language="en", target_language="id",
+    )
+    d1 = settings.data_dir / "projects" / pid1
+    rec = Recorder(settings)
+    meta1 = VideoMeta(
+        source_type="youtube", project_id=pid1, title="Talk", channel="Ch",
+        duration=20.0, video_id="dQw4w9WgXcQ", subtitles={"manual": ["en"], "auto": []},
+    )
+    seen_running: list[str] = []
+
+    def fake_download_subs(vid, lang, kind, out_dir, s):
+        seen_running.extend(st.key for st in _job_steps(engine, jid1, "transcribe") if st.status == "running")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        dest = out_dir / f"{vid}.{lang}.json3"
+        dest.write_text(json.dumps(SUBS_MANUAL_SAMPLE), encoding="utf-8")
+        return dest
+
+    deps1 = rec.deps()
+    deps1.ingest = lambda proj, s: (d1 / "source.mp4", meta1)
+    deps1.download_subs = fake_download_subs
+    d1.mkdir(parents=True, exist_ok=True)
+    (d1 / "source.mp4").write_bytes(b"v")
+    assert run_process_job(engine, jid1, deps1) == "paused"
+    assert seen_running == ["transcribe.subs"]
+    assert [(st.key, st.label, st.status) for st in _job_steps(engine, jid1, "transcribe")] == [
+        ("transcribe.subs", "Mengunduh subtitel YouTube", "done"),
+    ]
+
+    # Case 2: Cached transcript.json records transcribe.subs -> cached without calling download_subs
+    pid2, jid2 = _setup(
+        engine, moment_source="claude_manual", transcript_source="youtube_manual",
+        source_language="en", target_language="id", last_completed_stage="audio",
+    )
+    d2 = settings.data_dir / "projects" / pid2
+    tdir2 = d2 / "transcripts" / "youtube-manual-en"
+    tdir2.mkdir(parents=True, exist_ok=True)
+    (d2 / "meta.json").write_text(
+        VideoMeta(
+            source_type="youtube", project_id=pid2, title="Talk", duration=20.0,
+            video_id="dQw4w9WgXcQ", transcript_source="youtube_manual", source_language="en",
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+    (tdir2 / "transcript.json").write_text(
+        make_transcript(4).model_copy(update={"language": "en"}).model_dump_json(),
+        encoding="utf-8",
+    )
+    deps2 = rec.deps()
+    deps2.download_subs = lambda *a, **kw: (_ for _ in ()).throw(AssertionError("download_subs must not run when cached"))
+    assert run_process_job(engine, jid2, deps2) == "paused"
+    assert [(st.key, st.label, st.status) for st in _job_steps(engine, jid2, "transcribe")] == [
+        ("transcribe.subs", "Mengunduh subtitel YouTube", "cached"),
+    ]
+
+    # Case 3: Failure in download_subs marks transcribe.subs -> failed
+    pid3, jid3 = _setup(
+        engine, moment_source="claude_manual", transcript_source="youtube_manual",
+        source_language="en", target_language="id", last_completed_stage="audio",
+    )
+    d3 = settings.data_dir / "projects" / pid3
+    d3.mkdir(parents=True, exist_ok=True)
+    (d3 / "meta.json").write_text(
+        VideoMeta(
+            source_type="youtube", project_id=pid3, title="Talk", duration=20.0,
+            video_id="dQw4w9WgXcQ", transcript_source="youtube_manual", source_language="en",
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+    deps3 = rec.deps()
+    deps3.download_subs = lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("sub download failed"))
+    assert run_process_job(engine, jid3, deps3) == "done"
+    assert [(st.key, st.label, st.status) for st in _job_steps(engine, jid3, "transcribe")] == [
+        ("transcribe.subs", "Mengunduh subtitel YouTube", "failed"),
+    ]
+
+    # Case 4: Schema-invalid cached transcript.json must fail validation BEFORE creating a cached JobStep
+    pid4, jid4 = _setup(
+        engine, moment_source="claude_manual", transcript_source="youtube_manual",
+        source_language="en", target_language="id", last_completed_stage="audio",
+    )
+    d4 = settings.data_dir / "projects" / pid4
+    tdir4 = d4 / "transcripts" / "youtube-manual-en"
+    tdir4.mkdir(parents=True, exist_ok=True)
+    (d4 / "meta.json").write_text(
+        VideoMeta(
+            source_type="youtube", project_id=pid4, title="Talk", duration=20.0,
+            video_id="dQw4w9WgXcQ", transcript_source="youtube_manual", source_language="en",
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+    (tdir4 / "transcript.json").write_text(json.dumps({"invalid": "schema"}), encoding="utf-8")
+    deps4 = rec.deps()
+    deps4.download_subs = lambda *a, **kw: (_ for _ in ()).throw(AssertionError("download_subs should not run"))
+    assert run_process_job(engine, jid4, deps4) == "done"
+    _, j4 = _rows(engine, pid4, jid4)
+    assert j4.status == "failed"
+    assert _job_steps(engine, jid4, "transcribe") == []
+
