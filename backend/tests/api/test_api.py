@@ -1344,56 +1344,6 @@ def test_probe_returns_resolution_options_and_project_stores_download_max_height
     assert ok.json()["project"]["download_max_height"] == 1440
 
 
-def test_suggest_focus_uses_ollama_and_falls_back_to_chapters_without_ai(client, monkeypatch):
-    from app.services import projects
-
-    class FakeOllama:
-        def __init__(self, *a, **kw):
-            pass
-
-        def complete_json(self, prompt, schema, **kw):
-            return json.dumps({"suggestions": ["Momen lucu", "Debat strategi", "Tips praktis"]})
-
-    monkeypatch.setattr(projects, "OllamaClient", FakeOllama)
-    r = client.post(
-        "/api/projects/suggest-focus",
-        json={
-            "title": "Podcast Startup",
-            "description": "Membahas produk lokal",
-            "chapters": [{"start": 0, "end": 60, "title": "Pembuka"}],
-            "content_type": "podcast",
-        },
-    )
-    assert r.status_code == 200, r.text
-    assert r.json() == {"suggestions": ["Momen lucu", "Debat strategi", "Tips praktis"], "ai": True}
-
-    # When Ollama fails, fall back to heuristic chapter titles with ai=False
-    class BrokenOllama:
-        def __init__(self, *a, **kw):
-            pass
-
-        def complete_json(self, prompt, schema, **kw):
-            raise RuntimeError("Ollama down")
-
-    monkeypatch.setattr(projects, "OllamaClient", BrokenOllama)
-    r2 = client.post(
-        "/api/projects/suggest-focus",
-        json={
-            "title": "Podcast Startup",
-            "chapters": [
-                {"start": 0, "end": 60, "title": "Risiko Modal Awal"},
-                {"start": 60, "end": 120, "title": "Strategi Harga"},
-                {"start": 120, "end": 180, "title": "Kesalahan Rekrutmen"},
-            ],
-        },
-    )
-    assert r2.status_code == 200, r2.text
-    assert r2.json() == {
-        "suggestions": ["Risiko Modal Awal", "Strategi Harga", "Kesalahan Rekrutmen"],
-        "ai": False,
-    }
-
-
 def test_reanalyze_moments_accepts_optional_frame_mode(client, engine):
     from app.db.tables import Project
 
@@ -1417,65 +1367,14 @@ def _real_ollama_with(monkeypatch, handler):
                         lambda *a, **kw: real(*a, transport=httpx.MockTransport(handler), **kw))
 
 
-def test_suggest_focus_works_with_real_ollama_client(client, monkeypatch):
-    import json as _json
-
-    import httpx
-
-    seen = []
-
-    def ok(req):
-        seen.append(_json.loads(req.content))
-        reply = _json.dumps({"suggestions": ["Momen lucu", "Tips praktis", "Debat strategi"]})
-        return httpx.Response(200, text=_json.dumps({"response": reply, "done": True}) + "\n")
-
-    _real_ollama_with(monkeypatch, ok)
-    r = client.post("/api/projects/suggest-focus", json={"title": "Podcast Startup", "chapters": []})
-    assert r.status_code == 200, r.text
-    assert r.json() == {"suggestions": ["Momen lucu", "Tips praktis", "Debat strategi"], "ai": True}
-    assert isinstance(seen[0]["format"], dict)  # a JSON schema, not a prompt string
-    assert "Podcast Startup" in seen[0]["prompt"]
-
-
-def test_suggest_focus_fails_fast_when_ollama_is_out_of_memory(client, monkeypatch):
-    import time as _time
-
-    import httpx
-
-    calls = []
-
-    def oom(req):
-        calls.append(1)
-        return httpx.Response(500, text='{"error":"model requires more system memory than is available"}')
-
-    _real_ollama_with(monkeypatch, oom)
-    t0 = _time.monotonic()
-    r = client.post("/api/projects/suggest-focus", json={
-        "title": "Podcast Startup", "chapters": [{"start": 0, "end": 60, "title": "Pembuka"}]})
-    assert r.status_code == 200, r.text
-    assert r.json()["ai"] is False
-    assert len(calls) == 1  # no 20/40/80 s OOM backoff and no second num_ctx attempt
-    assert _time.monotonic() - t0 < 5
-
-
-def test_suggest_focus_heuristic_uses_description_lines_without_chapters(client, monkeypatch):
-    class BrokenOllama:
-        def __init__(self, *a, **kw):
-            pass
-
-        def complete_json(self, prompt, schema, **kw):
-            raise RuntimeError("Ollama down")
-
-    from app.services import projects
-
-    monkeypatch.setattr(projects, "OllamaClient", BrokenOllama)
+def test_suggest_focus_heuristic_uses_description_lines_without_chapters(client):
     r = client.post("/api/projects/suggest-focus", json={
         "title": "Wawancara Lengkap",
         "description": "Cara memulai bisnis kopi\nhttps://contoh.id/link\n#kopi #bisnis\n\nKesalahan umum pemula\n"
                        "Strategi harga yang tepat\n00:00 Pembuka",
     })
     body = r.json()
-    assert body["ai"] is False
+    assert body["source"] == "deskripsi"
     assert body["suggestions"][:3] == ["Cara memulai bisnis kopi", "Kesalahan umum pemula", "Strategi harga yang tepat"]
     assert not any("http" in s or s.startswith("#") for s in body["suggestions"])
 
@@ -1562,18 +1461,8 @@ def test_apply_frame_mode_endpoint(client, engine):
     assert bad.status_code == 422
 
 
-def test_suggest_focus_heuristic_skips_promotional_description_lines(client, monkeypatch):
-    """Real description (GTA video): only promo lines were short enough, so the title must be used instead."""
-    class BrokenOllama:
-        def __init__(self, *a, **kw):
-            pass
-
-        def complete_json(self, prompt, schema, **kw):
-            raise RuntimeError("Ollama down")
-
-    from app.services import projects
-
-    monkeypatch.setattr(projects, "OllamaClient", BrokenOllama)
+def test_suggest_focus_heuristic_skips_promotional_description_lines(client):
+    """Real description (GTA video): only promo lines were short enough, so the topic line is used."""
     r = client.post("/api/projects/suggest-focus", json={
         "title": "Kenapa Game Mirip GTA Gagal Semua??",
         "description": "GTA salah satu game minat paling tinggi dari sekian game terkenal yang pasti kamu mainin gak "
@@ -1582,14 +1471,8 @@ def test_suggest_focus_heuristic_skips_promotional_description_lines(client, mon
                        "Endorse dan Kerjasama : business@mindplace.id\nFollow instagram kami\nCara menang lawan bos",
     })
     body = r.json()
-    assert body["ai"] is False
+    assert body["source"] == "deskripsi"
     assert body["suggestions"] == ["Cara menang lawan bos"]
-
-
-def test_suggest_focus_allows_sixty_seconds():
-    from app.services import projects
-
-    assert projects.SUGGEST_FOCUS_TIMEOUT_SEC == 60.0
 
 
 def test_ram_warning_counts_model_already_loaded_in_ollama(settings, monkeypatch):

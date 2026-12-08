@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, File, Form, Query, Request, Response, UploadFile
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import Engine
 from sqlmodel import select
 
@@ -38,6 +38,7 @@ from app.api.schemas import (
     ApplyFrameModeOut,
     RerenderAllOut,
     SuggestFocusOut,
+    SuggestFocusTranslateOut,
     TranslationImportOut,
 )
 from app.core.config import Settings
@@ -110,6 +111,7 @@ class SuggestFocusIn(BaseModel):
     chapters: list[dict[str, Any]] = []
     subtitles: dict[str, list[str]] | None = None
     content_type: str = "general"
+    language: str | None = None
 
 
 @router.post("/suggest-focus", response_model=SuggestFocusOut)
@@ -123,6 +125,24 @@ def suggest_focus_project(body: SuggestFocusIn, engine: Engine = Depends(get_eng
         chapters=body.chapters,
         subtitles=body.subtitles,
         content_type=body.content_type,
+        language=body.language,
+        settings=settings,
+    )
+
+
+class SuggestFocusTranslateIn(BaseModel):
+    suggestions: list[str] = Field(min_length=1, max_length=6)
+    language: str
+
+
+@router.post("/suggest-focus/translate", response_model=SuggestFocusTranslateOut)
+def translate_focus_project(
+    body: SuggestFocusTranslateIn,
+    settings: Settings = Depends(get_settings_dep),
+) -> dict:
+    return projects.translate_focus_suggestions(
+        body.suggestions,
+        body.language,
         settings=settings,
     )
 

@@ -79,6 +79,24 @@ export function useProbeProject() {
   });
 }
 
+export type FocusSource =
+  | "transkrip_manual"
+  | "transkrip_otomatis"
+  | "transkrip_terjemahan_youtube"
+  | "bab"
+  | "deskripsi"
+  | "judul"
+  | "kosong";
+
+export const FOCUS_SOURCE_NOTE: Record<Exclude<FocusSource, "kosong">, string> = {
+  transkrip_manual: "Dari subtitel video",
+  transkrip_otomatis: "Dari subtitel otomatis; ejaan bisa meleset",
+  transkrip_terjemahan_youtube: "Dari subtitel terjemahan YouTube; ejaan bisa meleset",
+  bab: "Dari bab video",
+  deskripsi: "Dari deskripsi video",
+  judul: "Dari judul video",
+};
+
 export interface SuggestFocusInput {
   url?: string | null;
   title: string;
@@ -86,17 +104,40 @@ export interface SuggestFocusInput {
   chapters?: Array<Record<string, unknown>>;
   subtitles?: Record<string, string[]> | null;
   content_type?: string;
+  language?: string | null;
 }
 
 export interface SuggestFocusResult {
   suggestions: string[];
-  ai: boolean;
+  source: FocusSource;
+  needs_translation: boolean;
+  language: string | null;
 }
 
 export function useSuggestFocus() {
   return useMutation({
     mutationFn: (input: SuggestFocusInput) =>
       apiFetch<SuggestFocusResult>("/api/projects/suggest-focus", {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+  });
+}
+
+export interface TranslateFocusInput {
+  suggestions: string[];
+  language: string;
+}
+
+export interface TranslateFocusResult {
+  suggestions: string[];
+  translated: boolean;
+}
+
+export function useTranslateFocus() {
+  return useMutation({
+    mutationFn: (input: TranslateFocusInput) =>
+      apiFetch<TranslateFocusResult>("/api/projects/suggest-focus/translate", {
         method: "POST",
         body: JSON.stringify(input),
       }),

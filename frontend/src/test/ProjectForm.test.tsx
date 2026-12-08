@@ -675,9 +675,10 @@ describe("ProjectForm", () => {
     expect(capturedBody!.download_max_height).toBe(1440);
   });
 
-  it("loads clickable 'Cari apa?' suggestions asynchronously after probe with 'tanpa AI' fallback label (R-14)", async () => {
+  it("loads clickable 'Cari apa?' suggestions asynchronously after probe with source note (R-14)", async () => {
     const user = userEvent.setup();
     let resolveSuggest!: (res: Response) => void;
+    let capturedSuggestBody: Record<string, unknown> | null = null;
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
@@ -690,6 +691,7 @@ describe("ProjectForm", () => {
         return jsonResponse(PROBE_RESPONSE);
       }
       if (url.endsWith("/api/projects/suggest-focus") && init?.method === "POST") {
+        capturedSuggestBody = JSON.parse(String(init.body)) as Record<string, unknown>;
         return new Promise((resolve) => {
           resolveSuggest = resolve;
         });
@@ -701,16 +703,273 @@ describe("ProjectForm", () => {
     await user.type(screen.getByLabelText(/url youtube/i), "https://www.youtube.com/watch?v=abc123");
     await user.click(screen.getByRole("button", { name: /cek video/i }));
 
-    expect(await screen.findByText("Menyiapkan saran...")).toBeInTheDocument();
+    expect(await screen.findByText("Menyiapkan saran dari transkrip...")).toBeInTheDocument();
     // Submit button must NOT be blocked while suggestions load
     expect(screen.getByRole("button", { name: /mulai proses project/i })).toBeEnabled();
+    expect(capturedSuggestBody).not.toBeNull();
+    expect((capturedSuggestBody as Record<string, unknown> | null)?.language).toBe("en");
 
-    resolveSuggest(jsonResponse({ suggestions: ["Debat strategi", "Tips tim kecil"], ai: false }));
+    resolveSuggest(
+      jsonResponse({
+        suggestions: ["Debat strategi", "Tips tim kecil"],
+        source: "transkrip_otomatis",
+        needs_translation: false,
+        language: "en",
+      }),
+    );
 
     const chip = await screen.findByRole("button", { name: "Debat strategi" });
-    expect(screen.getByText("Saran tanpa AI")).toBeInTheDocument();
+    expect(screen.getByText("Dari subtitel otomatis; ejaan bisa meleset")).toBeInTheDocument();
+    expect(screen.queryByText("Saran tanpa AI")).not.toBeInTheDocument();
     await user.click(chip);
     expect(screen.getByLabelText(/cari apa\?/i)).toHaveValue("Debat strategi");
+  });
+
+  it("shows empty-state note when suggest-focus returns kosong", async () => {
+    const user = userEvent.setup();
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/system/profiles")) return jsonResponse(PROFILES_RESPONSE);
+      if (url.endsWith("/api/system/languages")) return jsonResponse(LANGUAGES_RESPONSE);
+      if (url.endsWith("/api/style-templates")) return jsonResponse(STYLES_RESPONSE);
+      if (url.endsWith("/api/system/settings")) return jsonResponse({ frame_mode: "auto", max_upload_gb: 8 });
+      if (url.endsWith("/api/projects/probe") && init?.method === "POST") {
+        return jsonResponse(PROBE_RESPONSE);
+      }
+      if (url.endsWith("/api/projects/suggest-focus") && init?.method === "POST") {
+        return jsonResponse({ suggestions: [], source: "kosong", needs_translation: false, language: null });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    renderProjectForm();
+    await user.type(screen.getByLabelText(/url youtube/i), "https://www.youtube.com/watch?v=abc123");
+    await user.click(screen.getByRole("button", { name: /cek video/i }));
+
+    expect(
+      await screen.findByText("Belum ada saran: video ini tidak punya transkrip, bab, atau deskripsi."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows error note when suggest-focus fails", async () => {
+    const user = userEvent.setup();
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/system/profiles")) return jsonResponse(PROFILES_RESPONSE);
+      if (url.endsWith("/api/system/languages")) return jsonResponse(LANGUAGES_RESPONSE);
+      if (url.endsWith("/api/style-templates")) return jsonResponse(STYLES_RESPONSE);
+      if (url.endsWith("/api/system/settings")) return jsonResponse({ frame_mode: "auto", max_upload_gb: 8 });
+      if (url.endsWith("/api/projects/probe") && init?.method === "POST") {
+        return jsonResponse(PROBE_RESPONSE);
+      }
+      if (url.endsWith("/api/projects/suggest-focus") && init?.method === "POST") {
+        return jsonResponse({ error: { code: "INTERNAL", message: "boom" } }, 500);
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    renderProjectForm();
+    await user.type(screen.getByLabelText(/url youtube/i), "https://www.youtube.com/watch?v=abc123");
+    await user.click(screen.getByRole("button", { name: /cek video/i }));
+
+    expect(
+      await screen.findByText("Saran gagal disiapkan. Tekan Cek video untuk mencoba lagi."),
+    ).toBeInTheDocument();
+  });
+
+  it("translates foreign suggestions and replaces chips", async () => {
+    const user = userEvent.setup();
+    let resolveTranslate!: (res: Response) => void;
+    let capturedTranslateBody: Record<string, unknown> | null = null;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/system/profiles")) return jsonResponse(PROFILES_RESPONSE);
+      if (url.endsWith("/api/system/languages")) return jsonResponse(LANGUAGES_RESPONSE);
+      if (url.endsWith("/api/style-templates")) return jsonResponse(STYLES_RESPONSE);
+      if (url.endsWith("/api/system/settings")) return jsonResponse({ frame_mode: "auto", max_upload_gb: 8 });
+      if (url.endsWith("/api/projects/probe") && init?.method === "POST") {
+        return jsonResponse({ ...PROBE_RESPONSE, source_language_hint: "ko" });
+      }
+      if (url.endsWith("/api/projects/suggest-focus") && init?.method === "POST") {
+        return jsonResponse({
+          suggestions: ["김치 찌개"],
+          source: "transkrip_otomatis",
+          needs_translation: true,
+          language: "ko",
+        });
+      }
+      if (url.endsWith("/api/projects/suggest-focus/translate") && init?.method === "POST") {
+        capturedTranslateBody = JSON.parse(String(init.body)) as Record<string, unknown>;
+        return new Promise((resolve) => {
+          resolveTranslate = resolve;
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    renderProjectForm();
+    await user.type(screen.getByLabelText(/url youtube/i), "https://www.youtube.com/watch?v=ko123");
+    await user.click(screen.getByRole("button", { name: /cek video/i }));
+
+    expect(await screen.findByRole("button", { name: "김치 찌개" })).toBeInTheDocument();
+    expect(screen.getByText("Menerjemahkan saran ke bahasa Indonesia...")).toBeInTheDocument();
+    expect(capturedTranslateBody).toEqual({ suggestions: ["김치 찌개"], language: "ko" });
+
+    resolveTranslate(jsonResponse({ suggestions: ["Sup kimchi"], translated: true }));
+
+    expect(await screen.findByRole("button", { name: "Sup kimchi" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "김치 찌개" })).not.toBeInTheDocument();
+    expect(screen.getByText("Dari subtitel otomatis; ejaan bisa meleset; diterjemahkan AI")).toBeInTheDocument();
+  });
+
+  it("keeps original chips when translation fails", async () => {
+    const user = userEvent.setup();
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/system/profiles")) return jsonResponse(PROFILES_RESPONSE);
+      if (url.endsWith("/api/system/languages")) return jsonResponse(LANGUAGES_RESPONSE);
+      if (url.endsWith("/api/style-templates")) return jsonResponse(STYLES_RESPONSE);
+      if (url.endsWith("/api/system/settings")) return jsonResponse({ frame_mode: "auto", max_upload_gb: 8 });
+      if (url.endsWith("/api/projects/probe") && init?.method === "POST") {
+        return jsonResponse({ ...PROBE_RESPONSE, source_language_hint: "ko" });
+      }
+      if (url.endsWith("/api/projects/suggest-focus") && init?.method === "POST") {
+        return jsonResponse({
+          suggestions: ["김치 찌개"],
+          source: "transkrip_otomatis",
+          needs_translation: true,
+          language: "ko",
+        });
+      }
+      if (url.endsWith("/api/projects/suggest-focus/translate") && init?.method === "POST") {
+        return jsonResponse({ suggestions: ["김치 찌개"], translated: false });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    renderProjectForm();
+    await user.type(screen.getByLabelText(/url youtube/i), "https://www.youtube.com/watch?v=ko123");
+    await user.click(screen.getByRole("button", { name: /cek video/i }));
+
+    expect(await screen.findByText("Belum diterjemahkan: AI tidak tersedia saat ini")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "김치 찌개" })).toBeInTheDocument();
+  });
+
+  it("does not change textarea when translation arrives after a click", async () => {
+    const user = userEvent.setup();
+    let resolveTranslate!: (res: Response) => void;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/system/profiles")) return jsonResponse(PROFILES_RESPONSE);
+      if (url.endsWith("/api/system/languages")) return jsonResponse(LANGUAGES_RESPONSE);
+      if (url.endsWith("/api/style-templates")) return jsonResponse(STYLES_RESPONSE);
+      if (url.endsWith("/api/system/settings")) return jsonResponse({ frame_mode: "auto", max_upload_gb: 8 });
+      if (url.endsWith("/api/projects/probe") && init?.method === "POST") {
+        return jsonResponse({ ...PROBE_RESPONSE, source_language_hint: "ko" });
+      }
+      if (url.endsWith("/api/projects/suggest-focus") && init?.method === "POST") {
+        return jsonResponse({
+          suggestions: ["김치 찌개"],
+          source: "transkrip_otomatis",
+          needs_translation: true,
+          language: "ko",
+        });
+      }
+      if (url.endsWith("/api/projects/suggest-focus/translate") && init?.method === "POST") {
+        return new Promise((resolve) => {
+          resolveTranslate = resolve;
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    renderProjectForm();
+    await user.type(screen.getByLabelText(/url youtube/i), "https://www.youtube.com/watch?v=ko123");
+    await user.click(screen.getByRole("button", { name: /cek video/i }));
+
+    const chip = await screen.findByRole("button", { name: "김치 찌개" });
+    await user.click(chip);
+    expect(screen.getByLabelText(/cari apa\?/i)).toHaveValue("김치 찌개");
+
+    resolveTranslate(jsonResponse({ suggestions: ["Sup kimchi"], translated: true }));
+
+    expect(await screen.findByRole("button", { name: "Sup kimchi" })).toBeInTheDocument();
+    expect(screen.getByLabelText(/cari apa\?/i)).toHaveValue("김치 찌개");
+  });
+
+  it("stale translation is ignored after re-probe", async () => {
+    const user = userEvent.setup();
+    let resolveTranslateA!: (res: Response) => void;
+    let probeCount = 0;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/system/profiles")) return jsonResponse(PROFILES_RESPONSE);
+      if (url.endsWith("/api/system/languages")) return jsonResponse(LANGUAGES_RESPONSE);
+      if (url.endsWith("/api/style-templates")) return jsonResponse(STYLES_RESPONSE);
+      if (url.endsWith("/api/system/settings")) return jsonResponse({ frame_mode: "auto", max_upload_gb: 8 });
+      if (url.endsWith("/api/projects/probe") && init?.method === "POST") {
+        probeCount += 1;
+        if (probeCount === 1) {
+          return jsonResponse({ ...PROBE_RESPONSE, source_language_hint: "ko" });
+        }
+        return jsonResponse({ ...PROBE_RESPONSE, source_language_hint: "id" });
+      }
+      if (url.endsWith("/api/projects/suggest-focus") && init?.method === "POST") {
+        const body = JSON.parse(String(init.body)) as { language?: string };
+        if (body.language === "ko") {
+          return jsonResponse({
+            suggestions: ["김치 찌개"],
+            source: "transkrip_otomatis",
+            needs_translation: true,
+            language: "ko",
+          });
+        }
+        return jsonResponse({
+          suggestions: ["Minyak tanah"],
+          source: "transkrip_otomatis",
+          needs_translation: false,
+          language: "id",
+        });
+      }
+      if (url.endsWith("/api/projects/suggest-focus/translate") && init?.method === "POST") {
+        return new Promise((resolve) => {
+          resolveTranslateA = resolve;
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    renderProjectForm();
+    const urlInput = screen.getByLabelText(/url youtube/i);
+    await user.type(urlInput, "https://www.youtube.com/watch?v=videoA");
+    await user.click(screen.getByRole("button", { name: /cek video/i }));
+
+    expect(await screen.findByRole("button", { name: "김치 찌개" })).toBeInTheDocument();
+
+    await user.clear(urlInput);
+    await user.type(urlInput, "https://www.youtube.com/watch?v=videoB");
+    await user.click(screen.getByRole("button", { name: /cek video/i }));
+
+    expect(await screen.findByRole("button", { name: "Minyak tanah" })).toBeInTheDocument();
+
+    resolveTranslateA(jsonResponse({ suggestions: ["Sup kimchi"], translated: true }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Minyak tanah" })).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("button", { name: "Sup kimchi" })).not.toBeInTheDocument();
   });
 
   it("shows Indonesian local validation errors and API 400/422 errors", async () => {

@@ -238,9 +238,27 @@ class ProbeOut(BaseModel):
     warnings: list[str]
 
 
+FocusSource = Literal[
+    "transkrip_manual",
+    "transkrip_otomatis",
+    "transkrip_terjemahan_youtube",
+    "bab",
+    "deskripsi",
+    "judul",
+    "kosong",
+]
+
+
 class SuggestFocusOut(BaseModel):
     suggestions: list[str]
-    ai: bool
+    source: FocusSource
+    needs_translation: bool
+    language: str | None = None
+
+
+class SuggestFocusTranslateOut(BaseModel):
+    suggestions: list[str]
+    translated: bool
 
 
 class LocalProbeOut(BaseModel):

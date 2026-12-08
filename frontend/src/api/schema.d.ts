@@ -21,6 +21,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/suggest-focus/translate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Translate Focus Project */
+        post: operations["translate_focus_project_api_projects_suggest_focus_translate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/probe": {
         parameters: {
             query?: never;
@@ -1766,8 +1783,11 @@ export interface components {
             ollama: boolean;
             /** Ollama Model */
             ollama_model: boolean;
-            /** Whisper Model */
-            whisper_model?: string;
+            /**
+             * Whisper Model
+             * @default large-v3-turbo
+             */
+            whisper_model: string;
             /** Whisper Model Cached */
             whisper_model_cached: boolean;
             /** Disk Free Gb */
@@ -2241,11 +2261,6 @@ export interface components {
              * @default auto
              */
             frame_mode: string;
-            /**
-             * Whisper Model
-             * @default large-v3-turbo
-             */
-            whisper_model?: string;
             /** Download Max Height */
             download_max_height?: number | null;
             /** Keep Source */
@@ -2363,11 +2378,6 @@ export interface components {
              * @default auto
              */
             frame_mode: string;
-            /**
-             * Whisper Model
-             * @default large-v3-turbo
-             */
-            whisper_model?: string;
             /** Download Max Height */
             download_max_height?: number | null;
             /** Keep Source */
@@ -2509,7 +2519,7 @@ export interface components {
              * Whisper Model
              * @default large-v3-turbo
              */
-            whisper_model?: string;
+            whisper_model: string;
         } & {
             [key: string]: unknown;
         };
@@ -2707,13 +2717,36 @@ export interface components {
              * @default general
              */
             content_type: string;
+            /** Language */
+            language?: string | null;
         };
         /** SuggestFocusOut */
         SuggestFocusOut: {
             /** Suggestions */
             suggestions: string[];
-            /** Ai */
-            ai: boolean;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "transkrip_manual" | "transkrip_otomatis" | "transkrip_terjemahan_youtube" | "bab" | "deskripsi" | "judul" | "kosong";
+            /** Needs Translation */
+            needs_translation: boolean;
+            /** Language */
+            language?: string | null;
+        };
+        /** SuggestFocusTranslateIn */
+        SuggestFocusTranslateIn: {
+            /** Suggestions */
+            suggestions: string[];
+            /** Language */
+            language: string;
+        };
+        /** SuggestFocusTranslateOut */
+        SuggestFocusTranslateOut: {
+            /** Suggestions */
+            suggestions: string[];
+            /** Translated */
+            translated: boolean;
         };
         /** TemplateCreate */
         TemplateCreate: {
@@ -2789,6 +2822,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SuggestFocusOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    translate_focus_project_api_projects_suggest_focus_translate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuggestFocusTranslateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestFocusTranslateOut"];
                 };
             };
             /** @description Bad Request */

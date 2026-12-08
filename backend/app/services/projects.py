@@ -1,6 +1,7 @@
 """Project service: create (YouTube link or upload), list, get, delete, retry and update."""
 import copy
 import json
+import logging
 import math
 import re
 import shutil
@@ -33,12 +34,15 @@ from app.pipeline.ingest import (
     probe_media_file,
     probe_youtube,
 )
-from app.pipeline.youtube_subs import TRANSCRIPT_SOURCES, download_subs, resolve_subtitle_plan
+from app.pipeline.youtube_subs import TRANSCRIPT_SOURCES, download_subs, parse_json3, resolve_subtitle_plan
 from app.services import steps, styles
+from app.services.focus_topics import NO_SPACE_LANGS, focus_topics, lang_base
 from app.providers.llm import OOM_FALLBACK_NUM_CTX, OllamaClient
 from app.services._common import domain_errors, err, fetch
 from app.services.settings_store import FRAME_MODES, MOMENT_SOURCES, get_app_settings
 from app.worker import queue
+
+logger = logging.getLogger(__name__)
 
 UPDATABLE = ("style", "facecam_box", "keep_source", "content_type")
 CLIP_COUNT_STATUSES = (
@@ -276,7 +280,6 @@ def probe(engine: Engine, url: str, *, ranges: list | None = None, source_langua
     }
 
 
-_SUB_TAG = re.compile(r"<[^>]+>")
 _DOMAIN = re.compile(r"\b[\w-]+\.(com|id|co|net|org|me|ly|io|gg|tv)\b")
 _PROMO_WORDS = ("endorse", "kerjasama", "kerja sama", "saweran", "sawer", "donasi", "sponsor", "rekomendasi barang",
                 "follow", "subscribe", "instagram", "tiktok", "twitter", "facebook", "discord", "whatsapp",
@@ -323,39 +326,7 @@ def _heuristic_focus_suggestions(title: str, chapters: list[dict] | None,
     return out
 
 
-def _fetch_sub_snippet(url: str, subtitles: dict[str, list[str]] | None, settings: Settings,
-                       cookies_browser: str = "") -> str | None:
-    if not url or not subtitles:
-        return None
-    manual = subtitles.get("manual") or []
-    auto = subtitles.get("auto") or []
-    kind: str | None = "manual" if manual else ("auto" if auto else None)
-    lang = (manual[0] if manual else (auto[0] if auto else None))
-    if not kind or not lang:
-        return None
-    try:
-        vid = parse_youtube_id(url)
-        with tempfile.TemporaryDirectory() as tmp:
-            sub_path = download_subs(vid, lang, kind, Path(tmp), settings, cookies_browser=cookies_browser)
-            raw = sub_path.read_text(encoding="utf-8", errors="ignore")
-            lines: list[str] = []
-            for ln in raw.splitlines():
-                t = _SUB_TAG.sub("", ln).strip()
-                if not t or "-->" in t or t.isdigit() or t.startswith(("WEBVTT", "Kind:", "Language:", "NOTE")):
-                    continue
-                if not lines or lines[-1] != t:  # auto captions repeat each line while it scrolls
-                    lines.append(t)
-            return " ".join(lines)[:1500] or None  # a shorter prompt: prompt reading dominates on CPU
-    except Exception:
-        return None
-
-
-SUGGEST_FOCUS_TIMEOUT_SEC = 60.0  # measured ~21 s for qwen3:4b on CPU without subtitles; never blocks Mulai
-_SUGGEST_FOCUS_SCHEMA = {
-    "type": "object",
-    "properties": {"suggestions": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 5}},
-    "required": ["suggestions"],
-}
+SUGGEST_FOCUS_TIMEOUT_SEC = 60.0  # measured ~21 s for qwen3:4b on CPU; used for translation only
 
 
 def suggest_focus(
@@ -367,47 +338,155 @@ def suggest_focus(
     chapters: list[dict] | None = None,
     subtitles: dict[str, list[str]] | None = None,
     content_type: str = "general",
+    language: str | None = None,
     settings: Settings | None = None,
 ) -> dict:
-    """Suggest 3-5 clickable 'Cari apa?' focus prompts via Ollama within SUGGEST_FOCUS_TIMEOUT_SEC; else chapters."""
+    """Suggest up to 6 clickable 'Cari apa?' focus topics from YouTube transcript, else chapters/description/title."""
+    del content_type  # kept for API backward compatibility
     settings = settings or get_settings()
-    with session_scope(engine) as s:
-        cookies_browser = str(get_app_settings(s, settings=settings).get("cookies_browser", ""))
+    subs = subtitles or {}
+    manual = list(subs.get("manual") or [])
+    auto = list(subs.get("auto") or [])
+    lang_l = lang_base(language) or (lang_base(auto[0]) if auto else None)
+    is_foreign = lang_l is not None and lang_l not in ("id", "en")
 
-    snippet = _fetch_sub_snippet(url or "", subtitles, settings, cookies_browser) if url else None
-    chapter_titles = [str(c.get("title") or "").strip() for c in (chapters or []) if str(c.get("title") or "").strip()]
-    parts = [f"Judul: {title}", f"Jenis konten: {content_type}"]
-    if snippet:
-        parts.append(f"Cuplikan subtitel: {snippet}")
+    video_id: str | None = None
+    if url:
+        try:
+            video_id = parse_youtube_id(url)
+        except IngestError as exc:
+            logger.warning("suggest_focus invalid url %r: %s", url, exc)
+
+    cookies_browser = ""
+    if video_id:
+        with session_scope(engine) as s:
+            cookies_browser = str(get_app_settings(s, settings=settings).get("cookies_browser", ""))
+
+    def _try_track(track_lang: str, kind: str) -> list[str]:
+        assert video_id is not None
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                sub_path = download_subs(
+                    video_id, track_lang, kind, Path(tmp), settings, cookies_browser=cookies_browser
+                )
+                data = json.loads(sub_path.read_text(encoding="utf-8", errors="ignore"))
+                return focus_topics(parse_json3(data))
+        except Exception as exc:
+            logger.warning("suggest_focus failed for %s (%s/%s): %s", video_id, track_lang, kind, exc)
+            return []
+
+    if is_foreign and video_id:
+        manual_id = next((code for code in manual if lang_base(code) == "id"), None)
+        if manual_id:
+            topics = _try_track(manual_id, "manual")
+            if topics:
+                return {
+                    "suggestions": topics,
+                    "source": "transkrip_manual",
+                    "needs_translation": False,
+                    "language": lang_l,
+                }
+        if auto or manual:
+            topics = _try_track("id", "auto")
+            if topics:
+                return {
+                    "suggestions": topics,
+                    "source": "transkrip_terjemahan_youtube",
+                    "needs_translation": False,
+                    "language": lang_l,
+                }
+
+    if video_id and lang_l not in NO_SPACE_LANGS:
+        candidates: list[tuple[str, str]] = []
+        if lang_l:
+            for code in manual:
+                if lang_base(code) == lang_l:
+                    candidates.append((code, "manual"))
+                    break
+            for code in auto:
+                if lang_base(code) == lang_l:
+                    candidates.append((code, "auto"))
+                    break
+        if manual:
+            candidates.append((manual[0], "manual"))
+        if auto:
+            candidates.append((auto[0], "auto"))
+
+        seen_candidates: set[tuple[str, str]] = set()
+        for track_lang, kind in candidates:
+            if (track_lang, kind) in seen_candidates:
+                continue
+            seen_candidates.add((track_lang, kind))
+            topics = _try_track(track_lang, kind)
+            if topics:
+                source = "transkrip_manual" if kind == "manual" else "transkrip_otomatis"
+                return {
+                    "suggestions": topics,
+                    "source": source,
+                    "needs_translation": is_foreign,
+                    "language": lang_l,
+                }
+
+    suggestions = _heuristic_focus_suggestions(title, chapters, description)
+    has_chapters = any(str(c.get("title") or "").strip() for c in (chapters or []))
+    if not suggestions:
+        source = "kosong"
+    elif has_chapters:
+        source = "bab"
+    elif _description_lines(description):
+        source = "deskripsi"
     else:
-        if description:
-            parts.append(f"Deskripsi: {description[:1000]}")
-        if chapter_titles:
-            parts.append("Bab: " + "; ".join(chapter_titles[:12]))
+        source = "judul"
 
+    return {
+        "suggestions": suggestions,
+        "source": source,
+        "needs_translation": bool(suggestions and is_foreign),
+        "language": lang_l,
+    }
+
+
+_TRANSLATE_FOCUS_SCHEMA = {
+    "type": "object",
+    "properties": {"translations": {"type": "array", "items": {"type": "string"}}},
+    "required": ["translations"],
+}
+
+
+def translate_focus_suggestions(
+    suggestions: list[str],
+    language: str,
+    settings: Settings | None = None,
+) -> dict:
+    """Translate short focus suggestion phrases from a foreign language to Indonesian via Ollama."""
+    settings = settings or get_settings()
+    lang_label = language_name(language) or language
+    numbered = "\n".join(f"{i}. {text}" for i, text in enumerate(suggestions, 1))
     prompt = (
-        "Kamu asisten editor video pendek. Dari info video di bawah, tulis 3 sampai 5 topik fokus pencarian klip "
-        "yang singkat (maks. 8 kata) dan spesifik, dalam Bahasa Indonesia. Balas hanya JSON "
-        '{"suggestions": ["..."]}.\n\n' + "\n".join(parts)
+        f"Terjemahkan setiap frasa berikut dari bahasa {lang_label} ke Bahasa Indonesia. "
+        "Terjemahan singkat, urutan dan jumlah sama.\n"
+        'Balas hanya JSON {"translations": ["..."]}.\n'
+        f"{numbered}"
     )
     try:
-        # One total deadline (SUGGEST_FOCUS_TIMEOUT_SEC): no OOM back-off (20/40/80 s), the small context up front
-        # so an OOM does not retry, and an abort function so the client's watchdog enforces the deadline even
-        # while tokens trickle in.
-        client = OllamaClient(settings.ollama_url, settings.ollama_model, timeout=SUGGEST_FOCUS_TIMEOUT_SEC,
-                              should_abort=lambda: False, oom_retry_delays=())
+        client = OllamaClient(
+            settings.ollama_url,
+            settings.ollama_model,
+            timeout=SUGGEST_FOCUS_TIMEOUT_SEC,
+            should_abort=lambda: False,
+            oom_retry_delays=(),
+        )
         client.num_ctx = OOM_FALLBACK_NUM_CTX
-        raw = client.complete_json(prompt, _SUGGEST_FOCUS_SCHEMA)
+        raw = client.complete_json(prompt, _TRANSLATE_FOCUS_SCHEMA)
         res = json.loads(raw) if isinstance(raw, str) else raw
-        raw_list = res.get("suggestions") if isinstance(res, dict) else None
-        if isinstance(raw_list, list):
-            cleaned = [x.strip() for x in raw_list if isinstance(x, str) and x.strip()][:5]
-            if cleaned:
-                return {"suggestions": cleaned, "ai": True}
-    except Exception:  # Ollama off, timeout, OOM or an invalid reply: suggestions never block the form
-        pass
-
-    return {"suggestions": _heuristic_focus_suggestions(title, chapters, description), "ai": False}
+        raw_list = res.get("translations") if isinstance(res, dict) else None
+        if isinstance(raw_list, list) and len(raw_list) == len(suggestions):
+            cleaned = [x.strip() for x in raw_list if isinstance(x, str) and x.strip()]
+            if len(cleaned) == len(suggestions):
+                return {"suggestions": cleaned, "translated": True}
+    except Exception as exc:
+        logger.warning("translate_focus_suggestions failed for %s: %s", language, exc)
+    return {"suggestions": list(suggestions), "translated": False}
 
 
 def probe_local_file(path: Path, *, original_filename: str | None = None) -> dict:

@@ -1,10 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { ApiError } from "../api/client";
 import {
+  FOCUS_SOURCE_NOTE,
   useCreateProject,
   useProbeLocalFile,
   useProbeProject,
   useSuggestFocus,
+  useTranslateFocus,
   useUploadProject,
 } from "../api/projects";
 import { useAiProviders, useHealth, useLanguages, useProfiles, useSystemSettings, useStyleTemplates } from "../api/system";
@@ -70,6 +72,7 @@ export function ProjectForm() {
 
   const probeMutation = useProbeProject();
   const suggestFocusMutation = useSuggestFocus();
+  const translateFocusMutation = useTranslateFocus();
   const localProbeMutation = useProbeLocalFile();
   const createMutation = useCreateProject();
   const uploadMutation = useUploadProject();
@@ -77,6 +80,7 @@ export function ProjectForm() {
   const [sourceType, setSourceType] = useState<SourceType>("youtube");
   const [youtubeUrl, setYoutubeUrl] = useState("");
   const [probedUrl, setProbedUrl] = useState<string | null>(null);
+  const [translatingUrl, setTranslatingUrl] = useState<string | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [probedFileKey, setProbedFileKey] = useState<string | null>(null);
   const [rangeRows, setRangeRows] = useState<RangeRow[]>([]);
@@ -236,8 +240,10 @@ export function ProjectForm() {
       const maxClips = parseOptionalPositiveInt(maxClipsRaw, "Maksimal klip");
 
       setProbedUrl(null);
+      setTranslatingUrl(null);
       setDownloadMaxHeight(null);
       suggestFocusMutation.reset();
+      translateFocusMutation.reset();
       probeMutation.mutate(
         {
           url: trimmedUrl,
@@ -258,14 +264,28 @@ export function ProjectForm() {
               const below = [...opts].filter((o) => o.height <= defH).sort((a, b) => b.height - a.height)[0];
               setDownloadMaxHeight((exact ?? below ?? opts[0]).height);
             }
-            suggestFocusMutation.mutate({
-              url: trimmedUrl,
-              title: data.title,
-              description: (data as { description?: string | null }).description ?? null,
-              chapters: data.chapters,
-              subtitles: data.subtitles,
-              content_type: contentType,
-            });
+            suggestFocusMutation.mutate(
+              {
+                url: trimmedUrl,
+                title: data.title,
+                description: (data as { description?: string | null }).description ?? null,
+                chapters: data.chapters,
+                subtitles: data.subtitles,
+                content_type: contentType,
+                language: data.source_language_hint ?? null,
+              },
+              {
+                onSuccess: (focusData) => {
+                  if (focusData.needs_translation && focusData.language && focusData.suggestions.length > 0) {
+                    setTranslatingUrl(trimmedUrl);
+                    translateFocusMutation.mutate({
+                      suggestions: focusData.suggestions,
+                      language: focusData.language,
+                    });
+                  }
+                },
+              },
+            );
           },
         },
       );
@@ -616,35 +636,65 @@ export function ProjectForm() {
           onChange={(e) => setFocusPrompt(e.target.value)}
         />
         {sourceType === "youtube" && probedUrl === youtubeUrl.trim() && suggestFocusMutation.isPending ? (
-          <p className="key-footnote">Menyiapkan saran...</p>
+          <p className="key-footnote">Menyiapkan saran dari transkrip...</p>
+        ) : null}
+        {sourceType === "youtube" && probedUrl === youtubeUrl.trim() && suggestFocusMutation.isError ? (
+          <p className="key-footnote">Saran gagal disiapkan. Tekan Cek video untuk mencoba lagi.</p>
         ) : null}
         {sourceType === "youtube" &&
         probedUrl === youtubeUrl.trim() &&
         suggestFocusMutation.data &&
+        (suggestFocusMutation.data.source === "kosong" || suggestFocusMutation.data.suggestions.length === 0) ? (
+          <p className="key-footnote">Belum ada saran: video ini tidak punya transkrip, bab, atau deskripsi.</p>
+        ) : null}
+        {sourceType === "youtube" &&
+        probedUrl === youtubeUrl.trim() &&
+        suggestFocusMutation.data &&
+        suggestFocusMutation.data.source !== "kosong" &&
         suggestFocusMutation.data.suggestions.length > 0 ? (
-          <div className="focus-suggestions" aria-label="Saran fokus pencarian">
-            <div className="hook-options">
-              {suggestFocusMutation.data.suggestions.map((item) => (
-                <button
-                  key={item}
-                  type="button"
-                  className="hook-option"
-                  onClick={() =>
-                    setFocusPrompt((prev) => {
-                      const trimmed = prev.trim();
-                      if (!trimmed) return item;
-                      return trimmed.includes(item) ? prev : `${trimmed}; ${item}`;
-                    })
-                  }
-                >
-                  {item}
-                </button>
-              ))}
-            </div>
-            {!suggestFocusMutation.data.ai ? (
-              <span className="key-footnote">Saran tanpa AI</span>
-            ) : null}
-          </div>
+          (() => {
+            const translationActive = translatingUrl === probedUrl;
+            const translated = translationActive && translateFocusMutation.data?.translated === true;
+            const displaySuggestions = translated
+              ? translateFocusMutation.data!.suggestions
+              : suggestFocusMutation.data.suggestions;
+            const sourceNote =
+              FOCUS_SOURCE_NOTE[suggestFocusMutation.data.source as Exclude<typeof suggestFocusMutation.data.source, "kosong">];
+            let footnote = sourceNote;
+            if (translationActive && translateFocusMutation.isPending) {
+              footnote = "Menerjemahkan saran ke bahasa Indonesia...";
+            } else if (translated) {
+              footnote = `${sourceNote}; diterjemahkan AI`;
+            } else if (
+              translationActive &&
+              ((translateFocusMutation.data && !translateFocusMutation.data.translated) || translateFocusMutation.isError)
+            ) {
+              footnote = "Belum diterjemahkan: AI tidak tersedia saat ini";
+            }
+            return (
+              <div className="focus-suggestions" aria-label="Saran fokus pencarian">
+                <div className="hook-options">
+                  {displaySuggestions.map((item) => (
+                    <button
+                      key={item}
+                      type="button"
+                      className="hook-option"
+                      onClick={() =>
+                        setFocusPrompt((prev) => {
+                          const trimmed = prev.trim();
+                          if (!trimmed) return item;
+                          return trimmed.includes(item) ? prev : `${trimmed}; ${item}`;
+                        })
+                      }
+                    >
+                      {item}
+                    </button>
+                  ))}
+                </div>
+                <span className="key-footnote">{footnote}</span>
+              </div>
+            );
+          })()
         ) : null}
       </div>
 
