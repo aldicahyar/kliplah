@@ -707,12 +707,15 @@ def test_api_clip_materials_regenerates_hooks(client, engine, monkeypatch):
         shorts=cap,
     )
     monkeypatch.setattr(mat_svc, "generate_materials_from_text", lambda text, llm: mats)
+    monkeypatch.setattr(mat_svc, "_spawn_thread", lambda job: job())
 
     r = client.post(f"/api/clips/{c.id}/materials")
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert body["hook_options"] == ["Hook Baru 1", "Hook Baru 2", "Hook Baru 3"]
-    assert body["hook_text"] == "Hook Baru 1"
+    assert r.status_code == 202, r.text
+    assert r.json()["materials_status"] == "running"
+    got = client.get(f"/api/clips/{c.id}").json()
+    assert got["hook_options"] == ["Hook Baru 1", "Hook Baru 2", "Hook Baru 3"]
+    assert got["hook_text"] == "Hook Baru 1"
+    assert got["materials_status"] == "idle"
 
 
 def test_api_facecam_detect_saves_box(client, engine, settings, monkeypatch):
@@ -1660,3 +1663,76 @@ def test_get_steps_endpoint_and_current_step_in_project_list(client, engine):
     assert cur_step["eta_sec"] == pytest.approx(160.0, abs=5.0)
     assert cur_step["last_update_at"] is not None
     assert by_id[p_idle.id]["current_step"] is None
+
+
+def test_clip_out_has_materials_fields(client, engine):
+    p = _add(engine, Project(status="ready", style=default_style()))
+    pieces = [{"project_id": p.id, "start": 1.0, "end": 40.0}]
+    c = _add(
+        engine,
+        Clip(
+            project_id=p.id,
+            origin="ai",
+            rank=1,
+            score=70,
+            pieces=pieces,
+            materials_pieces=pieces,
+        ),
+    )
+    got = client.get(f"/api/clips/{c.id}").json()
+    assert got["materials_status"] == "idle"
+    assert got["materials_error"] is None
+    assert got["materials_pieces"] == pieces
+    assert got["edited_fields"] == []
+    assert got["materials_stale"] is False
+
+    with Session(engine) as s:
+        db_clip = s.get(Clip, c.id)
+        assert db_clip is not None
+        db_clip.materials_pieces = [{"project_id": p.id, "start": 2.0, "end": 40.0}]
+        s.add(db_clip)
+        s.commit()
+
+    got2 = client.get(f"/api/clips/{c.id}").json()
+    assert got2["materials_stale"] is True
+
+
+def test_materials_route_returns_202_running(client, engine, monkeypatch):
+    from app.services import materials as mat_svc
+
+    p = _add(engine, Project(status="ready", style=default_style()))
+    c = _add(
+        engine,
+        Clip(
+            project_id=p.id,
+            origin="ai",
+            rank=1,
+            score=80,
+            pieces=[{"project_id": p.id, "start": 0.0, "end": 10.0}],
+            subtitles=[{"id": 0, "start": 0.0, "end": 2.0, "text": "halo dunia", "words": []}],
+            status="proposed",
+        ),
+    )
+    monkeypatch.setattr(mat_svc, "_spawn_thread", lambda job: None)
+    r = client.post(f"/api/clips/{c.id}/materials")
+    assert r.status_code == 202, r.text
+    assert r.json()["materials_status"] == "running"
+
+
+def test_lifespan_resets_running(settings, engine):
+    p = _add(engine, Project(status="ready", style=default_style()))
+    c = _add(
+        engine,
+        Clip(
+            project_id=p.id,
+            origin="ai",
+            rank=1,
+            score=80,
+            materials_status="running",
+            status="proposed",
+        ),
+    )
+    with TestClient(create_app(settings)) as c2:
+        got = c2.get(f"/api/clips/{c.id}").json()
+        assert got["materials_status"] == "failed"
+        assert got["materials_error"] == "Server dimulai ulang sebelum selesai; coba lagi."

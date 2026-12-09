@@ -1,13 +1,20 @@
 import { useState, type ReactNode } from "react";
-import type { ClipCrossItem } from "../api/clips";
+import type { ClipCrossItem, PlatformName } from "../api/clips";
+import { useProjectTranscript } from "../api/projects";
 import type { PlatformLimits } from "../api/system";
 import { formatModelLabel } from "../lib/aiReport";
 import {
   buildHookTextShadow,
   resolveHookOverlayStyle,
   resolveSubtitleOverlayStyle,
+  type NormalizedPiece,
+  type TranscriptSentence,
 } from "../lib/clipPreview";
+import { clipDurationSec, type TrimEdge, type TrimStep } from "../lib/clipTrim";
+import { CaptionEditor, type CaptionField } from "./CaptionEditor";
 import { ClipSourcePlayer, type PlayerCommand } from "./ClipSourcePlayer";
+import { ClipTrimControls } from "./ClipTrimControls";
+import { HookEditor } from "./HookEditor";
 
 export interface ClipEntryProps {
   variant: "lead" | "compact";
@@ -22,6 +29,18 @@ export interface ClipEntryProps {
   onHookChange?: (clipId: string, hookText: string) => void;
   hookDisabled?: boolean;
   hookError?: string | null;
+  hookEditing?: boolean;
+  onStartHookEdit?: (clipId: string) => void;
+  onCancelHookEdit?: () => void;
+  captionsOpen?: boolean;
+  onToggleCaptions?: (clipId: string) => void;
+  onCaptionSave?: (
+    clipId: string,
+    platform: PlatformName,
+    field: CaptionField,
+    value: string | string[],
+  ) => void;
+  captionError?: string | null;
   previewEnabled?: boolean;
   projectRanges?: number[][] | null;
   projectStyle?: Record<string, unknown> | null;
@@ -29,6 +48,20 @@ export interface ClipEntryProps {
   onTogglePreview?: (clipId: string) => void;
   playerCommand?: PlayerCommand | null;
   platformLimits?: PlatformLimits;
+  trimPieces?: NormalizedPiece[];
+  projectDurationSec?: number | null;
+  projectMinClipSec?: number | null;
+  projectMaxClipSec?: number | null;
+  onTrimNudge?: (
+    clip: ClipCrossItem,
+    edge: TrimEdge,
+    step: TrimStep,
+    sentences: TranscriptSentence[],
+    durationSec: number | null,
+  ) => void;
+  onTrimReset?: (clip: ClipCrossItem) => void;
+  canTrimReset?: boolean;
+  trimError?: string | null;
   actions?: ReactNode;
   metaExtra?: ReactNode;
   footerExtra?: ReactNode;
@@ -115,6 +148,13 @@ export function ClipEntry({
   onHookChange,
   hookDisabled = false,
   hookError = null,
+  hookEditing = false,
+  onStartHookEdit,
+  onCancelHookEdit,
+  captionsOpen = false,
+  onToggleCaptions,
+  onCaptionSave,
+  captionError = null,
   previewEnabled = false,
   projectRanges = null,
   projectStyle = null,
@@ -122,6 +162,14 @@ export function ClipEntry({
   onTogglePreview,
   playerCommand = null,
   platformLimits,
+  trimPieces,
+  projectDurationSec = null,
+  projectMinClipSec = null,
+  projectMaxClipSec = null,
+  onTrimNudge,
+  onTrimReset,
+  canTrimReset = false,
+  trimError = null,
   actions,
   metaExtra,
   footerExtra,
@@ -129,13 +177,15 @@ export function ClipEntry({
   const [thumbFailed, setThumbFailed] = useState(false);
 
   const headline = clip.hook_text?.trim() || "Klip tanpa judul";
+  const effectiveDurationSec = trimPieces ? clipDurationSec(trimPieces) : clip.duration_sec;
+  const effectivePieces = trimPieces ?? clip.pieces;
   const scoreDisplay = Math.round(clip.score);
-  const durationLabel = formatDuration(clip.duration_sec);
-  const timecodeRange = extractTimecodeRange(clip.pieces);
+  const durationLabel = formatDuration(effectiveDurationSec);
+  const timecodeRange = extractTimecodeRange(effectivePieces as Array<Record<string, unknown>>);
   const captionLabel = timecodeRange ? `${timecodeRange} · ${durationLabel}` : durationLabel;
   const hookOptions = Array.isArray(clip.hook_options) ? clip.hook_options.filter(Boolean) : [];
   const modelLabel = formatModelLabel(clip.generated_by_model);
-  const durationWarning = buildDurationWarning(clip.duration_sec, platformLimits);
+  const durationWarning = buildDurationWarning(effectiveDurationSec, platformLimits);
   const hookStyle = resolveHookOverlayStyle(
     projectStyle,
     (clip.style_override as Record<string, unknown> | undefined) ?? null,
@@ -276,44 +326,45 @@ export function ClipEntry({
 
         {clip.reason ? <p className="standfirst">{clip.reason}</p> : null}
 
-        {onHookChange && hookOptions.length > 0 ? (
-          <div className="hook-picker" role="group" aria-label="Pilihan hook">
-            <span className="caps hook-picker-label">Pilihan hook</span>
-            <div className="hook-options">
-              {hookOptions.map((option, idx) => {
-                const isActive = option.trim() === (clip.hook_text ?? "").trim();
-                return (
-                  <button
-                    key={`${idx}-${option}`}
-                    type="button"
-                    className={`hook-option${isActive ? " is-active" : ""}`}
-                    aria-pressed={isActive}
-                    disabled={hookDisabled}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (!isActive) {
-                        onHookChange(clip.id, option);
-                      }
-                    }}
-                  >
-                    {option}
-                  </button>
-                );
-              })}
-            </div>
-            {hookError ? (
-              <p className="clip-hook-error" role="alert">
-                {hookError}
-              </p>
-            ) : null}
-          </div>
+        {onHookChange ? (
+          <HookEditor
+            hookText={clip.hook_text ?? ""}
+            hookOptions={hookOptions}
+            edited={(clip.edited_fields ?? []).includes("hook_text")}
+            disabled={hookDisabled}
+            error={hookError}
+            editing={hookEditing}
+            onStartEdit={() => onStartHookEdit?.(clip.id)}
+            onCancel={() => onCancelHookEdit?.()}
+            onSave={(text) => {
+              onCancelHookEdit?.();
+              if (text !== (clip.hook_text ?? "")) {
+                onHookChange(clip.id, text);
+              }
+            }}
+            onPickOption={(option) => {
+              onCancelHookEdit?.();
+              onHookChange(clip.id, option);
+            }}
+          />
+        ) : null}
+
+        {onCaptionSave ? (
+          <CaptionEditor
+            captions={clip.captions ?? {}}
+            editedFields={clip.edited_fields ?? []}
+            open={captionsOpen}
+            onToggle={() => onToggleCaptions?.(clip.id)}
+            onSave={(platform, field, value) => onCaptionSave(clip.id, platform, field, value)}
+            error={captionError}
+          />
         ) : null}
 
         {previewEnabled && isPreviewOpen && clip.project_id ? (
           <ClipSourcePlayer
             clipId={clip.id}
             projectId={clip.project_id}
-            pieces={clip.pieces}
+            pieces={effectivePieces}
             projectRanges={projectRanges}
             hookText={clip.hook_text}
             hookStyle={hookStyle}
@@ -324,8 +375,23 @@ export function ClipEntry({
               projectStyle,
               (clip.style_override as Record<string, unknown> | undefined) ?? null,
             )}
-            durationSec={clip.duration_sec}
+            durationSec={effectiveDurationSec}
             playerCommand={playerCommand}
+            trimSlot={
+              clip.kind === "single" && onTrimNudge && trimPieces ? (
+                <ClipTrimSection
+                  clip={clip}
+                  pieces={trimPieces}
+                  projectDurationSec={projectDurationSec}
+                  projectMinClipSec={projectMinClipSec}
+                  projectMaxClipSec={projectMaxClipSec}
+                  onTrimNudge={onTrimNudge}
+                  onTrimReset={onTrimReset}
+                  canTrimReset={canTrimReset}
+                  trimError={trimError}
+                />
+              ) : null
+            }
             onClose={() => onTogglePreview?.(clip.id)}
           />
         ) : null}
@@ -334,5 +400,48 @@ export function ClipEntry({
         {footerExtra ? <div className="clip-footer-extra">{footerExtra}</div> : null}
       </div>
     </article>
+  );
+}
+
+function ClipTrimSection({
+  clip,
+  pieces,
+  projectDurationSec,
+  projectMinClipSec,
+  projectMaxClipSec,
+  onTrimNudge,
+  onTrimReset,
+  canTrimReset,
+  trimError,
+}: {
+  clip: ClipCrossItem;
+  pieces: NormalizedPiece[];
+  projectDurationSec: number | null;
+  projectMinClipSec: number | null;
+  projectMaxClipSec: number | null;
+  onTrimNudge: NonNullable<ClipEntryProps["onTrimNudge"]>;
+  onTrimReset?: ClipEntryProps["onTrimReset"];
+  canTrimReset: boolean;
+  trimError: string | null;
+}) {
+  const transcriptQuery = useProjectTranscript(clip.project_id ?? "", Boolean(clip.project_id));
+  const sentences = transcriptQuery.data?.sentences ?? [];
+  const durationSec =
+    typeof transcriptQuery.data?.duration === "number"
+      ? transcriptQuery.data.duration
+      : projectDurationSec;
+
+  return (
+    <ClipTrimControls
+      pieces={pieces}
+      sentences={sentences}
+      durationSec={durationSec}
+      projectMinSec={projectMinClipSec}
+      projectMaxSec={projectMaxClipSec}
+      onNudge={(edge, step) => onTrimNudge(clip, edge, step, sentences, durationSec)}
+      onReset={() => onTrimReset?.(clip)}
+      canReset={canTrimReset}
+      error={trimError}
+    />
   );
 }

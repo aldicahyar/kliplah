@@ -1,0 +1,167 @@
+import { QueryClient } from "@tanstack/react-query";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  CLIP_KEYS,
+  type ClipCrossItem,
+  type ClipCrossListResponse,
+  type ClipWithStyleOut,
+  materialsPollInterval,
+  regenerateMaterials,
+  replaceClipInLists,
+  updateClipCaptions,
+  updateClipPieces,
+} from "../api/clips";
+
+function makeClipItem(overrides: Partial<ClipCrossItem> = {}): ClipCrossItem {
+  return {
+    id: "clip-1",
+    project_id: "proj-1",
+    kind: "single",
+    origin: "ai",
+    rank: 1,
+    score: 90,
+    llm_score: 88,
+    heatmap_bonus: 2,
+    signal_bonus: 0,
+    category: "insight",
+    reason: "Bagus",
+    pieces: [{ project_id: "proj-1", start: 10, end: 40 }],
+    layout_segments: [],
+    style_override: {},
+    style: null,
+    overlays: [],
+    hook_text: "Hook awal",
+    hook_options: ["Hook awal"],
+    subtitles: [],
+    captions: {},
+    platform_uploads: {
+      tiktok: { uploaded: false, uploaded_at: null },
+      reels: { uploaded: false, uploaded_at: null },
+      shorts: { uploaded: false, uploaded_at: null },
+    },
+    status: "proposed",
+    needs_rerender: false,
+    output_path: null,
+    created_at: "2026-12-09T00:00:00Z",
+    updated_at: "2026-12-09T00:00:00Z",
+    duration_sec: 30,
+    project_title: "Project",
+    project_content_type: "podcast",
+    active_render_job: null,
+    materials_status: "idle",
+    materials_stale: false,
+    ...overrides,
+  };
+}
+
+function makeListResponse(items: ClipCrossItem[]): ClipCrossListResponse {
+  return {
+    items,
+    total: items.length,
+    page: 1,
+    page_size: 20,
+    status_counts: {
+      proposed: items.length,
+      ready: 0,
+      approved: 0,
+      rejected: 0,
+      rendering: 0,
+      rendered: 0,
+      render_failed: 0,
+    },
+  };
+}
+
+describe("clips API (V8)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("updateClipPieces sends PATCH with { pieces }", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ id: "clip-1", pieces: [{ project_id: "p1", start: 5, end: 40 }] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    const pieces = [{ project_id: "p1", start: 5, end: 40 }];
+    await updateClipPieces("clip-1", pieces);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/clips/clip-1");
+    expect(init?.method).toBe("PATCH");
+    expect(JSON.parse(String(init?.body))).toEqual({ pieces });
+  });
+
+  it("updateClipCaptions sends PATCH with { captions }", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ id: "clip-1" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    const captions = { tiktok: { title: "Judul Baru" } };
+    await updateClipCaptions("clip-1", captions);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/clips/clip-1");
+    expect(init?.method).toBe("PATCH");
+    expect(JSON.parse(String(init?.body))).toEqual({ captions });
+  });
+
+  it("regenerateMaterials sends POST /api/clips/{id}/materials", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ id: "clip-1", materials_status: "running" }), {
+        status: 202,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    await regenerateMaterials("clip-1");
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/clips/clip-1/materials");
+    expect(init?.method).toBe("POST");
+  });
+
+  it("replaceClipInLists updates matching clip across multiple list caches", () => {
+    const qc = new QueryClient();
+    const keyA = CLIP_KEYS.list({ status: "proposed", page: 1 });
+    const keyB = CLIP_KEYS.list({ status: "ready", page: 1 });
+    qc.setQueryData(keyA, makeListResponse([makeClipItem({ id: "clip-1", hook_text: "Lama" })]));
+    qc.setQueryData(
+      keyB,
+      makeListResponse([
+        makeClipItem({ id: "clip-2", hook_text: "Lain" }),
+        makeClipItem({ id: "clip-1", hook_text: "Lama" }),
+      ]),
+    );
+
+    const updated = {
+      ...makeClipItem({ id: "clip-1", hook_text: "Baru", materials_stale: true }),
+      effective_style: {},
+    } as unknown as ClipWithStyleOut;
+
+    replaceClipInLists(qc, updated);
+
+    expect(qc.getQueryData<ClipCrossListResponse>(keyA)?.items[0].hook_text).toBe("Baru");
+    expect(qc.getQueryData<ClipCrossListResponse>(keyA)?.items[0].materials_stale).toBe(true);
+    expect(qc.getQueryData<ClipCrossListResponse>(keyB)?.items[0].hook_text).toBe("Lain");
+    expect(qc.getQueryData<ClipCrossListResponse>(keyB)?.items[1].hook_text).toBe("Baru");
+  });
+
+  it("materialsPollInterval returns 5000 when running and fallback is false or > 5000", () => {
+    expect(materialsPollInterval([], false)).toBe(false);
+    expect(materialsPollInterval([], 3000)).toBe(3000);
+    expect(materialsPollInterval([makeClipItem({ materials_status: "idle" })], false)).toBe(false);
+    expect(materialsPollInterval([makeClipItem({ materials_status: "running" })], false)).toBe(5000);
+    expect(materialsPollInterval([makeClipItem({ materials_status: "running" })], 10000)).toBe(5000);
+    expect(materialsPollInterval([makeClipItem({ materials_status: "running" })], 2000)).toBe(2000);
+    expect(materialsPollInterval([makeClipItem({ materials_status: "running" })], 3000)).toBe(3000);
+  });
+});

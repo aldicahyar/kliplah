@@ -44,6 +44,8 @@ function makeClip(id: string, hook = `Hook ${id}`): ClipCrossItem {
     project_title: "Project 1",
     project_content_type: "podcast",
     active_render_job: null,
+    materials_status: "idle",
+    materials_stale: false,
   };
 }
 

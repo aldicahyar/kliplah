@@ -775,3 +775,98 @@ def test_apply_frame_mode_rejects_unknown_mode(engine, settings, ready_project):
     with pytest.raises(AppError) as e:
         clips.apply_frame_mode(engine, project.id, "bogus", settings=settings)
     assert e.value.code == "VALIDATION"
+
+
+def test_patch_hook_free_text_marks_edited(engine, settings, make_clip):
+    c = make_clip(0.0, 10.0, hook_text="A", hook_options=["A", "B"])
+    updated = clips.patch_clip(engine, c.id, {"hook_text": "Tulisan saya"}, settings=settings)
+    assert "hook_text" in updated.edited_fields
+
+
+def test_patch_hook_ai_option_unmarks_edited(engine, settings, make_clip):
+    c = make_clip(0.0, 10.0, hook_text="A", hook_options=["A", "B"])
+    clips.patch_clip(engine, c.id, {"hook_text": "Tulisan saya"}, settings=settings)
+    updated = clips.patch_clip(engine, c.id, {"hook_text": " B "}, settings=settings)
+    assert "hook_text" not in updated.edited_fields
+
+
+def test_patch_hook_empty_counts_as_edited(engine, settings, make_clip):
+    c = make_clip(0.0, 10.0, hook_text="A", hook_options=["A", "B"])
+    updated = clips.patch_clip(engine, c.id, {"hook_text": ""}, settings=settings)
+    assert "hook_text" in updated.edited_fields
+
+
+def test_patch_caption_field_marks_only_changed(engine, settings, make_clip):
+    c = make_clip(
+        0.0,
+        10.0,
+        captions={"tiktok": {"title": "Lama", "caption": "Isi", "hashtags": ["#satu"]}},
+    )
+    updated = clips.patch_clip(
+        engine,
+        c.id,
+        {"captions": {"tiktok": {"title": "Baru", "caption": "Isi", "hashtags": ["#satu"]}}},
+        settings=settings,
+    )
+    assert updated.edited_fields == ["captions.tiktok.title"]
+
+
+def test_patch_caption_empty_releases_field(engine, settings, make_clip):
+    c = make_clip(
+        0.0,
+        10.0,
+        captions={"tiktok": {"title": "Lama", "caption": "Isi", "hashtags": ["#satu"]}},
+    )
+    clips.patch_clip(
+        engine,
+        c.id,
+        {"captions": {"tiktok": {"title": "Baru", "hashtags": ["#dua"]}}},
+        settings=settings,
+    )
+    updated = clips.patch_clip(
+        engine,
+        c.id,
+        {"captions": {"tiktok": {"title": "", "hashtags": []}}},
+        settings=settings,
+    )
+    assert updated.edited_fields == []
+
+
+def test_patch_pieces_sets_materials_pieces_when_null(engine, settings, ready_project, make_clip):
+    from app.api.schemas import ClipOut
+
+    project, _ = ready_project
+    c = make_clip(0.0, 10.0)
+    old_pieces = list(c.pieces)
+    updated = clips.patch_clip(
+        engine,
+        c.id,
+        {"pieces": [{"project_id": project.id, "start": 1.0, "end": 10.0}]},
+        settings=settings,
+    )
+    assert updated.materials_pieces == old_pieces
+    assert ClipOut.model_validate(updated).materials_stale is True
+
+
+def test_patch_pieces_back_to_original_clears_stale(engine, settings, ready_project, make_clip):
+    from app.api.schemas import ClipOut
+
+    project, _ = ready_project
+    c = make_clip(0.0, 10.0)
+    old_pieces = list(c.pieces)
+    clips.patch_clip(
+        engine,
+        c.id,
+        {"pieces": [{"project_id": project.id, "start": 1.0, "end": 10.0}]},
+        settings=settings,
+    )
+    reverted = clips.patch_clip(engine, c.id, {"pieces": old_pieces}, settings=settings)
+    assert ClipOut.model_validate(reverted).materials_stale is False
+
+
+def test_patch_does_not_accept_materials_fields(engine, settings, make_clip):
+    c = make_clip(0.0, 10.0)
+    for field in ("edited_fields", "materials_status", "materials_error", "materials_pieces"):
+        with pytest.raises(AppError) as e:
+            clips.patch_clip(engine, c.id, {field: []}, settings=settings)
+        assert e.value.code == "VALIDATION"

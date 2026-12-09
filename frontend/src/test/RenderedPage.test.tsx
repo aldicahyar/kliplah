@@ -123,6 +123,8 @@ function makeClip(overrides: Partial<ClipCrossItem> = {}): ClipCrossItem {
     duration_sec: 45,
     project_title: "Podcast Startup Lokal",
     project_content_type: "podcast",
+    materials_status: "idle",
+    materials_stale: false,
     active_render_job: null,
     ...overrides,
   };

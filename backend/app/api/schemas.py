@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, computed_field
 
 
 class ErrorDetailOut(BaseModel):
@@ -322,8 +322,17 @@ class ClipOut(BaseModel):
     needs_rerender: bool
     output_path: str | None
     generated_by_model: str | None = None
+    materials_status: str = "idle"
+    materials_error: str | None = None
+    materials_pieces: list[dict[str, Any]] | None = None
+    edited_fields: list[str] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
+
+    @computed_field
+    @property
+    def materials_stale(self) -> bool:
+        return self.materials_pieces is not None and self.materials_pieces != self.pieces
 
 
 class ClipWithStyleOut(ClipOut):

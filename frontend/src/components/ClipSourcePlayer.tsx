@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../api/client";
 import { useUpdateClipLayout } from "../api/clips";
 import { useBurnedSubtitles, useProjectTranscript, useSetSubtitleOffset } from "../api/projects";
@@ -27,8 +27,9 @@ import {
 
 export interface PlayerCommand {
   seq: number;
-  kind: "toggle" | "seekBy" | "toggleLoop";
+  kind: "toggle" | "seekBy" | "toggleLoop" | "playFrom";
   deltaSec?: number;
+  atSec?: number;
 }
 
 export interface ClipSourcePlayerProps {
@@ -47,6 +48,7 @@ export interface ClipSourcePlayerProps {
   subtitleStyle?: SubtitleOverlayStyle;
   durationSec?: number;
   playerCommand?: PlayerCommand | null;
+  trimSlot?: ReactNode;
   onClose: () => void;
 }
 
@@ -74,6 +76,7 @@ export function ClipSourcePlayer({
   subtitleStyle,
   durationSec,
   playerCommand = null,
+  trimSlot = null,
   onClose,
 }: ClipSourcePlayerProps) {
   const normalizedPieces = useMemo(
@@ -374,6 +377,24 @@ export function ClipSourcePlayer({
     }
   };
 
+  const handlePlayFrom = (atSec: number) => {
+    const clampedOut = Math.max(0, Math.min(totalDuration, atSec));
+    const { index, localTime } = locateOutputTime(segments, clampedOut);
+    const targetSeg = segments[index];
+    if (!targetSeg) return;
+    setIsEnded(false);
+    setOutTime(clampedOut);
+    if (index !== segmentIndex) {
+      if (videoRef.current && targetSeg.src !== activeSegment?.src) {
+        videoRef.current.pause();
+      }
+      setSegmentIndex(index);
+    }
+    shouldAutoPlayRef.current = true;
+    setIsPlaying(true);
+    seekAndPlay(index, true, localTime);
+  };
+
   useEffect(() => {
     if (!playerCommand) return;
     if (playerCommand.seq === prevCommandSeqRef.current) return;
@@ -384,6 +405,8 @@ export function ClipSourcePlayer({
       handleSeekBy(playerCommand.deltaSec ?? 0);
     } else if (playerCommand.kind === "toggleLoop") {
       setLooping((v) => !v);
+    } else if (playerCommand.kind === "playFrom") {
+      handlePlayFrom(playerCommand.atSec ?? 0);
     }
   });
 
@@ -643,6 +666,8 @@ export function ClipSourcePlayer({
           </p>
         ) : null}
       </div>
+
+      {trimSlot}
 
       <div className="clip-transcript-box" aria-label="Transkrip cuplikan">
         <div className="caps hook-picker-label">Transkrip cuplikan sumber</div>

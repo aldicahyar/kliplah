@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
+  materialsPollInterval,
   useBulkClips,
   useClips,
   useRejectClip,
@@ -17,6 +18,7 @@ import {
 import { AppShell } from "../components/AppShell";
 import { ClipEntry } from "../components/ClipEntry";
 import { ConfirmBar } from "../components/ConfirmBar";
+import { MaterialsStatusRow } from "../components/MaterialsStatusRow";
 import { StatusNotice } from "../components/StatusNotice";
 import { useHighlightScroll, useLocateHighlightPage } from "../lib/useHighlightScroll";
 
@@ -104,7 +106,10 @@ export function ReadyRenderPage() {
       page,
       page_size: PAGE_SIZE,
     },
-    { refetchInterval: queueHasActive ? 2000 : false },
+    {
+      refetchInterval: (data) =>
+        materialsPollInterval(data?.items ?? [], queueHasActive ? 2000 : false),
+    },
   );
 
   const items = clipsQuery.data?.items ?? [];
@@ -345,6 +350,7 @@ export function ReadyRenderPage() {
                     </button>
                   </>
                 }
+                footerExtra={<MaterialsStatusRow clip={clip} />}
               />
             );
           })}

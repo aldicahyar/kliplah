@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "./client";
 import { PROJECT_KEYS } from "./projects";
 import type { components } from "./schema";
@@ -12,6 +12,17 @@ export type BulkClipsAction = components["schemas"]["BulkClipsIn"]["action"];
 export type BulkActionResult = components["schemas"]["BulkActionOut"];
 export type RejectBelowResult = components["schemas"]["RejectBelowOut"];
 export type PlatformName = components["schemas"]["PlatformUploadPatchIn"]["platform"];
+
+export interface ClipPiece {
+  project_id: string;
+  start: number;
+  end: number;
+  [key: string]: unknown;
+}
+
+export type ClipCaptionsPatch = Partial<
+  Record<PlatformName, Partial<{ title: string; caption: string; hashtags: string[] }>>
+>;
 
 export interface FetchClipsParams {
   status?: string | null;
@@ -104,6 +115,84 @@ export async function updateClipHook(
   });
 }
 
+export async function updateClipPieces(
+  clipId: string,
+  pieces: ClipPiece[],
+): Promise<ClipWithStyleOut> {
+  return apiFetch<ClipWithStyleOut>(`/api/clips/${clipId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ pieces }),
+  });
+}
+
+export async function updateClipCaptions(
+  clipId: string,
+  captions: ClipCaptionsPatch,
+): Promise<ClipWithStyleOut> {
+  return apiFetch<ClipWithStyleOut>(`/api/clips/${clipId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ captions }),
+  });
+}
+
+export async function regenerateMaterials(clipId: string): Promise<ClipWithStyleOut> {
+  return apiFetch<ClipWithStyleOut>(`/api/clips/${clipId}/materials`, {
+    method: "POST",
+  });
+}
+
+function piecesDurationSec(pieces: { [key: string]: unknown }[]): number | null {
+  if (!Array.isArray(pieces) || pieces.length === 0) return null;
+  let total = 0;
+  for (const p of pieces) {
+    const start =
+      typeof p.start === "number" ? p.start : typeof p.start_sec === "number" ? p.start_sec : null;
+    const end =
+      typeof p.end === "number" ? p.end : typeof p.end_sec === "number" ? p.end_sec : null;
+    if (start === null || end === null) return null;
+    total += Math.max(0, end - start);
+  }
+  return total;
+}
+
+export function replaceClipInLists(
+  queryClient: QueryClient,
+  clip: ClipWithStyleOut | ClipOut,
+): void {
+  const computedDuration = piecesDurationSec(clip.pieces);
+  queryClient.setQueriesData<ClipCrossListResponse>(
+    { queryKey: ["clips", "list"] },
+    (old) => {
+      if (!old) return old;
+      return {
+        ...old,
+        items: old.items.map((item) => {
+          if (item.id !== clip.id) return item;
+          return {
+            ...item,
+            ...clip,
+            platform_uploads: item.platform_uploads,
+            duration_sec:
+              "duration_sec" in clip && typeof clip.duration_sec === "number"
+                ? clip.duration_sec
+                : (computedDuration ?? item.duration_sec),
+          };
+        }),
+      };
+    },
+  );
+}
+
+export function materialsPollInterval(
+  items: ClipCrossItem[],
+  fallback: number | false,
+): number | false {
+  const hasRunning = items.some((item) => item.materials_status === "running");
+  if (!hasRunning) return fallback;
+  if (fallback === false || fallback > 5000) return 5000;
+  return fallback;
+}
+
 export async function updatePlatformUpload(
   clipId: string,
   platform: PlatformName,
@@ -117,12 +206,21 @@ export async function updatePlatformUpload(
 
 export function useClips(
   params: FetchClipsParams,
-  options?: { refetchInterval?: number | false },
+  options?: {
+    refetchInterval?:
+      | number
+      | false
+      | ((data: ClipCrossListResponse | undefined) => number | false);
+  },
 ) {
+  const intervalOpt = options?.refetchInterval;
   return useQuery({
     queryKey: CLIP_KEYS.list(params),
     queryFn: ({ signal }) => fetchClips(params, signal),
-    refetchInterval: options?.refetchInterval,
+    refetchInterval:
+      typeof intervalOpt === "function"
+        ? (query) => intervalOpt(query.state.data)
+        : intervalOpt,
   });
 }
 
@@ -230,18 +328,7 @@ export function useUpdateClipHook() {
       }
     },
     onSuccess: (updated) => {
-      queryClient.setQueriesData<ClipCrossListResponse>(
-        { queryKey: ["clips", "list"] },
-        (old) => {
-          if (!old) return old;
-          return {
-            ...old,
-            items: old.items.map((item) =>
-              item.id === updated.id ? { ...item, hook_text: updated.hook_text } : item,
-            ),
-          };
-        },
-      );
+      replaceClipInLists(queryClient, updated);
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: PROJECT_KEYS.all });
@@ -276,5 +363,37 @@ export function useUpdateClipLayout() {
         body: JSON.stringify({ layout_segments: layoutSegments }),
       }),
     onSuccess: invalidate,
+  });
+}
+
+export function useUpdateClipPieces() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ clipId, pieces }: { clipId: string; pieces: ClipPiece[] }) =>
+      updateClipPieces(clipId, pieces),
+    onSuccess: (updated) => {
+      replaceClipInLists(queryClient, updated);
+    },
+  });
+}
+
+export function useUpdateClipCaptions() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ clipId, captions }: { clipId: string; captions: ClipCaptionsPatch }) =>
+      updateClipCaptions(clipId, captions),
+    onSuccess: (updated) => {
+      replaceClipInLists(queryClient, updated);
+    },
+  });
+}
+
+export function useRegenerateMaterials() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (clipId: string) => regenerateMaterials(clipId),
+    onSuccess: (updated) => {
+      replaceClipInLists(queryClient, updated);
+    },
   });
 }

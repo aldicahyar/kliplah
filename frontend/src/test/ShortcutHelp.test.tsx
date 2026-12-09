@@ -46,4 +46,13 @@ describe("ShortcutHelp", () => {
     fireEvent.click(screen.getByRole("button", { name: "Tutup" }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("includes Sunting group with H and C", () => {
+    render(<ShortcutHelp open onClose={vi.fn()} />);
+    expect(screen.getByRole("heading", { name: "Sunting" })).toBeInTheDocument();
+    expect(screen.getByText("Tulis hook sendiri")).toBeInTheDocument();
+    expect(screen.getByText("Buka / tutup caption")).toBeInTheDocument();
+    expect(screen.getByText("H")).toBeInTheDocument();
+    expect(screen.getByText("C")).toBeInTheDocument();
+  });
 });

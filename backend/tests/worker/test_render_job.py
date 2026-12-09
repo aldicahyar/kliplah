@@ -492,3 +492,63 @@ def test_render_job_from_ready_permanent_failure_marks_render_failed(engine, set
     )
     assert _get(engine, Job, jid).status == "failed"
     assert _get(engine, Clip, cid).status == "render_failed"
+
+
+def test_render_uses_patched_pieces_and_subtitles(engine, settings):
+    from app.services import clips as clips_svc
+    from app.worker.process import transcript_dir
+    from tests.helpers import make_transcript
+
+    transcript = make_transcript(n=5, each=6.0)
+    with Session(engine) as s:
+        p = Project(status="ready", duration_sec=30.0, youtube_url="https://youtu.be/dQw4w9WgXcQ")
+        s.add(p)
+        s.commit()
+        pid = p.id
+        clip = Clip(
+            project_id=pid,
+            origin="ai",
+            rank=1,
+            score=80,
+            hook_text="Hook awal",
+            pieces=[{"project_id": pid, "start": 6.0, "end": 12.0}],
+            layout_segments=[{"start": 0.0, "end": 6.0, "layout": "fit_blur"}],
+            subtitles=[{"id": 0, "start": 0.0, "end": 2.0, "text": "lama", "words": []}],
+            status="proposed",
+        )
+        s.add(clip)
+        s.commit()
+        cid = clip.id
+        tdir = transcript_dir(settings, p)
+
+    pdir = Path(settings.data_dir) / "projects" / pid
+    pdir.mkdir(parents=True, exist_ok=True)
+    (pdir / "source.mp4").write_bytes(b"v")
+    tdir.mkdir(parents=True, exist_ok=True)
+    (tdir / "transcript.json").write_text(transcript.model_dump_json(), encoding="utf-8")
+
+    patched = clips_svc.patch_clip(
+        engine,
+        cid,
+        {"pieces": [{"project_id": pid, "start": 0.0, "end": 12.0}]},
+        settings=settings,
+    )
+    assert len(patched.subtitles) > 1
+
+    approved = clips_svc.approve(engine, cid)
+    assert approved.status == "approved"
+
+    with Session(engine) as s:
+        job = queue.claim_next(s)
+        assert job is not None
+        jid = job.id
+
+    fake = FakeRender()
+    run_render_job(engine, jid, render=fake, settings=settings, probe=_fake_probe)
+
+    spec, out_dir = fake.calls[0]
+    assert len(spec.pieces) == 1
+    assert spec.pieces[0].start == 0.0
+    assert spec.pieces[0].end == 12.0
+    ass_text = (out_dir / "subs.ass").read_text(encoding="utf-8")
+    assert transcript.words[0].w in ass_text

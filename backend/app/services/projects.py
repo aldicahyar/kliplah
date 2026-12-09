@@ -5,7 +5,6 @@ import logging
 import math
 import re
 import shutil
-import tempfile
 import uuid
 from pathlib import Path
 from typing import Any, Literal
@@ -34,10 +33,16 @@ from app.pipeline.ingest import (
     probe_media_file,
     probe_youtube,
 )
-from app.pipeline.youtube_subs import TRANSCRIPT_SOURCES, download_subs, parse_json3, resolve_subtitle_plan
+from app.pipeline.youtube_subs import (
+    TRANSCRIPT_SOURCES,
+    fetch_json3,
+    load_caption_info,
+    parse_json3,
+    resolve_subtitle_plan,
+)
 from app.services import steps, styles
-from app.services.focus_topics import NO_SPACE_LANGS, focus_topics, lang_base
-from app.providers.llm import OOM_FALLBACK_NUM_CTX, OllamaClient
+from app.services.focus_topics import focus_topics, lang_base
+from app.providers.llm import OllamaClient
 from app.services._common import domain_errors, err, fetch
 from app.services.settings_store import FRAME_MODES, MOMENT_SOURCES, get_app_settings
 from app.worker import queue
@@ -357,75 +362,63 @@ def suggest_focus(
         except IngestError as exc:
             logger.warning("suggest_focus invalid url %r: %s", url, exc)
 
-    cookies_browser = ""
-    if video_id:
-        with session_scope(engine) as s:
-            cookies_browser = str(get_app_settings(s, settings=settings).get("cookies_browser", ""))
+    attempts: list[tuple[str, str, str]] = []
+    seen_attempts: set[tuple[str, str]] = set()
 
-    def _try_track(track_lang: str, kind: str) -> list[str]:
-        assert video_id is not None
-        try:
-            with tempfile.TemporaryDirectory() as tmp:
-                sub_path = download_subs(
-                    video_id, track_lang, kind, Path(tmp), settings, cookies_browser=cookies_browser
-                )
-                data = json.loads(sub_path.read_text(encoding="utf-8", errors="ignore"))
-                return focus_topics(parse_json3(data))
-        except Exception as exc:
-            logger.warning("suggest_focus failed for %s (%s/%s): %s", video_id, track_lang, kind, exc)
-            return []
+    def _add_attempt(track_lang: str, kind: str, source_label: str) -> None:
+        if (track_lang, kind) not in seen_attempts:
+            seen_attempts.add((track_lang, kind))
+            attempts.append((track_lang, kind, source_label))
 
-    if is_foreign and video_id:
+    if is_foreign:
         manual_id = next((code for code in manual if lang_base(code) == "id"), None)
         if manual_id:
-            topics = _try_track(manual_id, "manual")
-            if topics:
-                return {
-                    "suggestions": topics,
-                    "source": "transkrip_manual",
-                    "needs_translation": False,
-                    "language": lang_l,
-                }
+            _add_attempt(manual_id, "manual", "transkrip_manual")
         if auto or manual:
-            topics = _try_track("id", "auto")
-            if topics:
-                return {
-                    "suggestions": topics,
-                    "source": "transkrip_terjemahan_youtube",
-                    "needs_translation": False,
-                    "language": lang_l,
-                }
-
-    if video_id and lang_l not in NO_SPACE_LANGS:
-        candidates: list[tuple[str, str]] = []
+            _add_attempt("id", "auto", "transkrip_terjemahan_youtube")
+    else:
         if lang_l:
             for code in manual:
                 if lang_base(code) == lang_l:
-                    candidates.append((code, "manual"))
+                    _add_attempt(code, "manual", "transkrip_manual")
                     break
             for code in auto:
                 if lang_base(code) == lang_l:
-                    candidates.append((code, "auto"))
+                    _add_attempt(code, "auto", "transkrip_otomatis")
                     break
-        if manual:
-            candidates.append((manual[0], "manual"))
-        if auto:
-            candidates.append((auto[0], "auto"))
+        for code in manual:
+            if lang_base(code) in ("id", "en"):
+                _add_attempt(code, "manual", "transkrip_manual")
+                break
+        for code in auto:
+            if lang_base(code) in ("id", "en"):
+                _add_attempt(code, "auto", "transkrip_otomatis")
+                break
 
-        seen_candidates: set[tuple[str, str]] = set()
-        for track_lang, kind in candidates:
-            if (track_lang, kind) in seen_candidates:
-                continue
-            seen_candidates.add((track_lang, kind))
-            topics = _try_track(track_lang, kind)
-            if topics:
-                source = "transkrip_manual" if kind == "manual" else "transkrip_otomatis"
-                return {
-                    "suggestions": topics,
-                    "source": source,
-                    "needs_translation": is_foreign,
-                    "language": lang_l,
-                }
+    if video_id and attempts:
+        cookies_browser = ""
+        with session_scope(engine) as s:
+            cookies_browser = str(get_app_settings(s, settings=settings).get("cookies_browser", ""))
+        info: dict | None = None
+        try:
+            info = load_caption_info(video_id, settings, cookies_browser=cookies_browser)
+        except Exception as exc:
+            logger.warning("suggest_focus info failed for %s: %s", video_id, exc)
+        if info is not None:
+            for track_lang, kind, source_label in attempts:
+                try:
+                    data = fetch_json3(info, track_lang, kind, settings, cookies_browser=cookies_browser)
+                    topics = focus_topics(parse_json3(data))
+                except Exception as exc:
+                    logger.warning("suggest_focus failed for %s (%s/%s): %s", video_id, track_lang, kind, exc)
+                    continue
+                if topics:
+                    return {
+                        "suggestions": topics,
+                        "source": source_label,
+                        "needs_translation": False,
+                        "language": lang_l,
+                    }
 
     suggestions = _heuristic_focus_suggestions(title, chapters, description)
     has_chapters = any(str(c.get("title") or "").strip() for c in (chapters or []))
@@ -460,7 +453,7 @@ def translate_focus_suggestions(
 ) -> dict:
     """Translate short focus suggestion phrases from a foreign language to Indonesian via Ollama."""
     settings = settings or get_settings()
-    lang_label = language_name(language) or language
+    lang_label = language_name(language, "id") or language
     numbered = "\n".join(f"{i}. {text}" for i, text in enumerate(suggestions, 1))
     prompt = (
         f"Terjemahkan setiap frasa berikut dari bahasa {lang_label} ke Bahasa Indonesia. "
@@ -476,7 +469,6 @@ def translate_focus_suggestions(
             should_abort=lambda: False,
             oom_retry_delays=(),
         )
-        client.num_ctx = OOM_FALLBACK_NUM_CTX
         raw = client.complete_json(prompt, _TRANSLATE_FOCUS_SCHEMA)
         res = json.loads(raw) if isinstance(raw, str) else raw
         raw_list = res.get("translations") if isinstance(res, dict) else None

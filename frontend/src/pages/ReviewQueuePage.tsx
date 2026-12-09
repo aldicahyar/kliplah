@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
+  materialsPollInterval,
   useBulkClips,
   useClips,
   useReadyClip,
   useRejectBelow,
   useRejectClip,
   useRestoreClip,
+  useUpdateClipCaptions,
   useUpdateClipHook,
   type ClipCrossItem,
+  type PlatformName,
 } from "../api/clips";
 import { useProjects } from "../api/projects";
 import { usePlatformLimits } from "../api/system";
@@ -17,12 +20,16 @@ import { BulkActionBar } from "../components/BulkActionBar";
 import { ClipEntry } from "../components/ClipEntry";
 import type { PlayerCommand } from "../components/ClipSourcePlayer";
 import { EditorialDropdown } from "../components/EditorialDropdown";
+import { MaterialsStatusRow } from "../components/MaterialsStatusRow";
 import { ShortcutHelp } from "../components/ShortcutHelp";
 import { StatusNotice } from "../components/StatusNotice";
 import { UndoBar } from "../components/UndoBar";
 import { describeAiReport } from "../lib/aiReport";
+import type { TranscriptSentence } from "../lib/clipPreview";
+import { clipDurationSec, type TrimEdge, type TrimStep } from "../lib/clipTrim";
 import { reviewFootnote } from "../lib/reviewShortcuts";
 import { resolveProjectSearchTitle } from "../lib/search";
+import { useClipTrim } from "../lib/useClipTrim";
 import { useHighlightScroll, useLocateHighlightPage } from "../lib/useHighlightScroll";
 import { UNDO_MS, useReviewUndo, type ReviewDecision } from "../lib/useReviewUndo";
 
@@ -64,6 +71,11 @@ export function ReviewQueuePage() {
     null,
   );
   const [previewClipId, setPreviewClipId] = useState<string | null>(null);
+  const [editingHookClipId, setEditingHookClipId] = useState<string | null>(null);
+  const [openCaptionsIds, setOpenCaptionsIds] = useState<Record<string, boolean>>({});
+  const [captionErrorState, setCaptionErrorState] = useState<{ clipId: string; message: string } | null>(
+    null,
+  );
   const [playerCommand, setPlayerCommand] = useState<PlayerCommand | null>(null);
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState<boolean>(false);
   const shouldScrollOnFocusRef = useRef(false);
@@ -75,14 +87,19 @@ export function ReviewQueuePage() {
 
   const projectsQuery = useProjects({ refetchInterval: false });
   const platformLimitsQuery = usePlatformLimits();
-  const clipsQuery = useClips({
-    status: "proposed",
-    project_id: projectId || null,
-    min_score: minScore > 0 ? minScore : null,
-    sort: "score_desc",
-    page,
-    page_size: PAGE_SIZE,
-  });
+  const clipsQuery = useClips(
+    {
+      status: "proposed",
+      project_id: projectId || null,
+      min_score: minScore > 0 ? minScore : null,
+      sort: "score_desc",
+      page,
+      page_size: PAGE_SIZE,
+    },
+    {
+      refetchInterval: (data) => materialsPollInterval(data?.items ?? [], false),
+    },
+  );
 
   const readyMutation = useReadyClip();
   const rejectMutation = useRejectClip();
@@ -90,6 +107,8 @@ export function ReviewQueuePage() {
   const bulkMutation = useBulkClips();
   const rejectBelowMutation = useRejectBelow();
   const hookMutation = useUpdateClipHook();
+  const captionsMutation = useUpdateClipCaptions();
+  const trim = useClipTrim();
 
   const items = clipsQuery.data?.items ?? [];
   const total = clipsQuery.data?.total ?? 0;
@@ -135,11 +154,23 @@ export function ReviewQueuePage() {
   );
 
   const projectMap = useMemo(() => {
-    const map = new Map<string, { ranges: number[][] | null; style: Record<string, unknown> }>();
+    const map = new Map<
+      string,
+      {
+        ranges: number[][] | null;
+        style: Record<string, unknown>;
+        duration_sec: number | null;
+        min_clip_sec: number | null;
+        max_clip_sec: number | null;
+      }
+    >();
     for (const p of projectsQuery.data ?? []) {
       map.set(p.id, {
         ranges: (p.ranges as number[][] | null | undefined) ?? null,
         style: (p.style as Record<string, unknown> | undefined) ?? {},
+        duration_sec: typeof p.duration_sec === "number" ? p.duration_sec : null,
+        min_clip_sec: typeof p.min_clip_sec === "number" ? p.min_clip_sec : null,
+        max_clip_sec: typeof p.max_clip_sec === "number" ? p.max_clip_sec : null,
       });
     }
     return map;
@@ -227,6 +258,12 @@ export function ReviewQueuePage() {
       setFeedbackNotice(null);
       setPartialBulkError(null);
 
+      try {
+        await Promise.all(targetClips.map((c) => trim.flush(c.id)));
+      } catch {
+        return;
+      }
+
       const targetIds = new Set(targetClips.map((c) => c.id));
       if (targetClips.length === 1) {
         const idx = activeItems.findIndex((c) => c.id === targetClips[0].id);
@@ -262,7 +299,7 @@ export function ReviewQueuePage() {
         }
       }
     },
-    [activeItems, resolvedFocusedId, previewClipId, decide],
+    [activeItems, resolvedFocusedId, previewClipId, decide, trim],
   );
 
   const handleUndo = useCallback(async () => {
@@ -384,6 +421,21 @@ export function ReviewQueuePage() {
           seq: (prev?.seq ?? 0) + 1,
           kind: "seekBy",
           deltaSec: event.key === "ArrowRight" ? 5 : -5,
+        }));
+        return;
+      }
+
+      if (key === "h" && resolvedFocusedId) {
+        event.preventDefault();
+        setEditingHookClipId(resolvedFocusedId);
+        return;
+      }
+
+      if (key === "c" && resolvedFocusedId) {
+        event.preventDefault();
+        setOpenCaptionsIds((prev) => ({
+          ...prev,
+          [resolvedFocusedId]: !prev[resolvedFocusedId],
         }));
         return;
       }
@@ -584,8 +636,39 @@ export function ReviewQueuePage() {
                   shouldScrollOnFocusRef.current = false;
                   setFocusedClipId(id);
                 }}
-                hookDisabled={hookMutation.isPending}
+                hookDisabled={hookMutation.isPending && hookMutation.variables?.clipId === clip.id}
                 hookError={hookErrorState?.clipId === clip.id ? hookErrorState.message : null}
+                hookEditing={editingHookClipId === clip.id}
+                onStartHookEdit={(id) => {
+                  shouldScrollOnFocusRef.current = false;
+                  setFocusedClipId(id);
+                  setEditingHookClipId(id);
+                }}
+                onCancelHookEdit={() => setEditingHookClipId(null)}
+                captionsOpen={Boolean(openCaptionsIds[clip.id])}
+                onToggleCaptions={(id) => {
+                  shouldScrollOnFocusRef.current = false;
+                  setFocusedClipId(id);
+                  setOpenCaptionsIds((prev) => ({ ...prev, [id]: !prev[id] }));
+                }}
+                captionError={captionErrorState?.clipId === clip.id ? captionErrorState.message : null}
+                onCaptionSave={(id, platform: PlatformName, field, value) => {
+                  setCaptionErrorState(null);
+                  captionsMutation.mutate(
+                    {
+                      clipId: id,
+                      captions: { [platform]: { [field]: value } },
+                    },
+                    {
+                      onError: (err) => {
+                        setCaptionErrorState({
+                          clipId: id,
+                          message: err instanceof Error ? err.message : "Gagal menyimpan caption.",
+                        });
+                      },
+                    },
+                  );
+                }}
                 previewEnabled
                 projectRanges={projMeta?.ranges ?? null}
                 projectStyle={projMeta?.style ?? null}
@@ -598,6 +681,37 @@ export function ReviewQueuePage() {
                   setPlayerCommand(null);
                 }}
                 platformLimits={platformLimitsQuery.data}
+                trimPieces={trim.piecesFor(clip)}
+                projectDurationSec={projMeta?.duration_sec ?? null}
+                projectMinClipSec={projMeta?.min_clip_sec ?? null}
+                projectMaxClipSec={projMeta?.max_clip_sec ?? null}
+                canTrimReset={trim.isDirty(clip)}
+                trimError={trim.error(clip.id)}
+                onTrimNudge={(
+                  targetClip: ClipCrossItem,
+                  edge: TrimEdge,
+                  step: TrimStep,
+                  sentences: TranscriptSentence[],
+                  durationSec: number | null,
+                ) => {
+                  const nextPieces = trim.nudge(targetClip, edge, step, sentences, durationSec);
+                  if (!nextPieces) return;
+                  const atSec =
+                    edge === "start" ? 0 : Math.max(0, clipDurationSec(nextPieces) - 3);
+                  setPlayerCommand((prev) => ({
+                    seq: (prev?.seq ?? 0) + 1,
+                    kind: "playFrom",
+                    atSec,
+                  }));
+                }}
+                onTrimReset={(targetClip: ClipCrossItem) => {
+                  if (!trim.reset(targetClip)) return;
+                  setPlayerCommand((prev) => ({
+                    seq: (prev?.seq ?? 0) + 1,
+                    kind: "playFrom",
+                    atSec: 0,
+                  }));
+                }}
                 onHookChange={(id, hookText) => {
                   setHookErrorState(null);
                   hookMutation.mutate(
@@ -638,6 +752,7 @@ export function ReviewQueuePage() {
                     </button>
                   </>
                 }
+                footerExtra={<MaterialsStatusRow clip={clip} />}
               />
             );
           })}

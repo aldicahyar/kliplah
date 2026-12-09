@@ -13,10 +13,13 @@ from app.db.tables import Project
 from app.domain.ranges import RangeFile
 from app.pipeline import youtube_subs
 from app.pipeline.youtube_subs import (
+    SUGGEST_SUBS_TIMEOUT_SEC,
     SubtitlePlan,
     clip_words_to_ranges,
     distribute_words,
     download_subs,
+    fetch_json3,
+    load_caption_info,
     parse_json3,
     resolve_subtitle_plan,
     resolve_transcript_source,
@@ -492,6 +495,167 @@ def test_explicit_youtube_sub_source_validates_before_download(engine_and_settin
     assert run_process_job(engine, jid_m, deps_m) == "done"
     pm, jm = _rows(engine, pid_m, jid_m)
     assert pm.status == "failed" and jm.error_code == "VALIDATION"
+
+
+def test_load_caption_info_extracts_once_and_filters_keys(monkeypatch, tmp_path):
+    s = Settings(_env_file=None, data_dir=tmp_path)
+    calls = []
+
+    class _InfoYDL:
+        def __init__(self, opts):
+            self.opts = opts
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def extract_info(self, url, download=False):
+            calls.append((url, download, self.opts))
+            return {
+                "id": "vid123",
+                "title": "Ignored",
+                "subtitles": {"id": [{"ext": "json3", "url": "https://example.com/id.json3"}]},
+                "automatic_captions": None,
+            }
+
+    monkeypatch.setattr(youtube_subs, "YoutubeDL", _InfoYDL)
+    info = load_caption_info("vid123", s, cookies_browser="firefox")
+    assert info == {
+        "subtitles": {"id": [{"ext": "json3", "url": "https://example.com/id.json3"}]},
+        "automatic_captions": {},
+    }
+    assert len(calls) == 1
+    assert calls[0][0] == "https://www.youtube.com/watch?v=vid123"
+    assert calls[0][1] is False
+    assert calls[0][2]["cookiesfrombrowser"] == ("firefox",)
+
+
+def test_load_caption_info_wraps_errors_in_app_error(monkeypatch, tmp_path):
+    s = Settings(_env_file=None, data_dir=tmp_path)
+
+    class _ErrYDL:
+        def __init__(self, opts):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def extract_info(self, url, download=False):
+            raise RuntimeError("network boom")
+
+    monkeypatch.setattr(youtube_subs, "YoutubeDL", _ErrYDL)
+    with pytest.raises(AppError):
+        load_caption_info("vid123", s)
+
+
+def test_fetch_json3_selects_orig_for_auto_and_passes_timeout(monkeypatch, tmp_path):
+    s = Settings(_env_file=None, data_dir=tmp_path)
+    seen = []
+
+    class _Resp:
+        def __init__(self, data: bytes):
+            self._data = data
+
+        def read(self):
+            return self._data
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    class _FetchYDL:
+        def __init__(self, opts):
+            self.opts = opts
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def urlopen(self, url):
+            seen.append((url, self.opts))
+            return _Resp(json.dumps({"events": [{"tStartMs": 0}]}).encode("utf-8"))
+
+    monkeypatch.setattr(youtube_subs, "YoutubeDL", _FetchYDL)
+    info = {
+        "subtitles": {
+            "id": [
+                {"ext": "vtt", "url": "https://example.com/id.vtt"},
+                {"ext": "json3", "url": "https://example.com/id-manual.json3"},
+            ]
+        },
+        "automatic_captions": {
+            "ko": [{"ext": "json3", "url": "https://example.com/ko.json3"}],
+            "ko-orig": [
+                {"ext": "srv1", "url": "https://example.com/ko-orig.srv1"},
+                {"ext": "json3", "url": "https://example.com/ko-orig.json3"},
+            ],
+            "en": [{"ext": "json3", "url": "https://example.com/en.json3"}],
+        },
+    }
+
+    res_ko = fetch_json3(info, "ko", "auto", s, cookies_browser="chrome")
+    assert res_ko == {"events": [{"tStartMs": 0}]}
+    assert seen[0][0] == "https://example.com/ko-orig.json3"
+    assert seen[0][1]["socket_timeout"] == SUGGEST_SUBS_TIMEOUT_SEC
+    assert seen[0][1]["cookiesfrombrowser"] == ("chrome",)
+
+    res_en = fetch_json3(info, "en", "auto", s, timeout=5.0)
+    assert res_en == {"events": [{"tStartMs": 0}]}
+    assert seen[1][0] == "https://example.com/en.json3"
+    assert seen[1][1]["socket_timeout"] == 5.0
+
+    res_id = fetch_json3(info, "id", "manual", s)
+    assert res_id == {"events": [{"tStartMs": 0}]}
+    assert seen[2][0] == "https://example.com/id-manual.json3"
+
+
+def test_fetch_json3_missing_track_or_format_raises_app_error(tmp_path):
+    s = Settings(_env_file=None, data_dir=tmp_path)
+    info = {
+        "subtitles": {"id": [{"ext": "vtt", "url": "https://example.com/id.vtt"}]},
+        "automatic_captions": {},
+    }
+    with pytest.raises(AppError):
+        fetch_json3(info, "id", "manual", s)
+    with pytest.raises(AppError):
+        fetch_json3(info, "ko", "auto", s)
+
+
+def test_fetch_json3_urlopen_failure_no_retry(monkeypatch, tmp_path):
+    s = Settings(_env_file=None, data_dir=tmp_path)
+    calls = []
+
+    class _FailYDL:
+        def __init__(self, opts):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def urlopen(self, url):
+            calls.append(url)
+            raise TimeoutError("timed out")
+
+    monkeypatch.setattr(youtube_subs, "YoutubeDL", _FailYDL)
+    info = {
+        "subtitles": {},
+        "automatic_captions": {"id": [{"ext": "json3", "url": "https://example.com/id.json3"}]},
+    }
+    with pytest.raises(AppError):
+        fetch_json3(info, "id", "auto", s)
+    assert calls == ["https://example.com/id.json3"]
 
 
 @pytest.fixture

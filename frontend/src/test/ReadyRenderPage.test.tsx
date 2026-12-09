@@ -69,6 +69,8 @@ function makeClip(overrides: Partial<ClipCrossItem> = {}): ClipCrossItem {
     project_title: "Wawancara Pendiri Startup Lokal",
     project_content_type: "podcast",
     active_render_job: null,
+    materials_status: "idle",
+    materials_stale: false,
     ...overrides,
   };
 }
@@ -400,5 +402,55 @@ describe("ReadyRenderPage (/siap-render)", () => {
     const heading = await screen.findByRole("heading", { name: "Siap Sorotan" });
     expect(heading.closest("article")).toHaveAttribute("data-highlighted", "true");
     expect(heading.closest("article")).toHaveClass("is-search-highlighted");
+  });
+
+  it("V8: renders MaterialsStatusRow without trim/hook/caption editors and polls every 5s while running", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    let clipListCalls = 0;
+    let materialsCalls = 0;
+    let currentClip = makeClip({
+      id: "clip-mat",
+      hook_text: "Hook Siap Render",
+      materials_status: "failed",
+      materials_error: "Ollama sibuk.",
+      materials_stale: true,
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.includes("/api/system/render-queue")) return jsonResponse(makeRenderQueue());
+      if (url.endsWith("/api/clips/clip-mat/materials") && init?.method === "POST") {
+        materialsCalls += 1;
+        currentClip = { ...currentClip, materials_status: "running", materials_error: null };
+        return jsonResponse({ ...currentClip, effective_style: {} }, 202);
+      }
+      if (url.includes("/api/clips")) {
+        clipListCalls += 1;
+        return jsonResponse(makeClipList([currentClip]));
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderReadyPage();
+    await screen.findByRole("heading", { name: "Hook Siap Render" });
+
+    expect(screen.getByText("Isi klip berubah sejak hook dan caption dibuat.")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Ollama sibuk.");
+    expect(screen.queryByText("BATAS KLIP")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Tulis sendiri" })).not.toBeInTheDocument();
+    expect(screen.queryByText("TIKTOK · REELS · SHORTS")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Coba lagi" }));
+    expect(materialsCalls).toBe(1);
+    expect(
+      await screen.findByText("Membuat ulang hook dan caption... (biasanya 2-5 menit)"),
+    ).toBeInTheDocument();
+
+    const callsBeforePoll = clipListCalls;
+    await vi.advanceTimersByTimeAsync(5200);
+    expect(clipListCalls).toBeGreaterThan(callsBeforePoll);
+    vi.useRealTimers();
   });
 });

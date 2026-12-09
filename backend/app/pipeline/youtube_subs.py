@@ -1,5 +1,6 @@
 """Download, parse, and range-clip YouTube json3 subtitles."""
 from dataclasses import dataclass
+import json
 import re
 from pathlib import Path
 from typing import Literal
@@ -15,6 +16,7 @@ from app.domain.ranges import RangeFile
 from app.pipeline.ingest import _map_download_error, _watch_url, ytdl_base_opts
 
 SUBTITLE_PAUSE_SPLIT_SEC = 1.0
+SUGGEST_SUBS_TIMEOUT_SEC = 10.0
 TRANSCRIPT_SOURCES = ("auto", "youtube_manual", "youtube_auto", "whisper")
 _TAG_RE = re.compile(r"<[^>]+>|\{\\[^}]*\}")
 
@@ -159,6 +161,51 @@ def download_subs(video_id: str, lang: str, kind: Literal["manual", "auto"], out
     if written != dest:
         written.replace(dest)
     return dest
+
+
+def load_caption_info(video_id: str, settings: Settings, cookies_browser: str = "") -> dict:
+    """One yt-dlp extraction; returns {"subtitles": {...}, "automatic_captions": {...}}."""
+    try:
+        with YoutubeDL(ytdl_base_opts(settings, cookies_browser)) as ydl:
+            info = ydl.extract_info(_watch_url(video_id), download=False) or {}
+    except AppError:
+        raise
+    except DownloadError as e:
+        mapped = _map_download_error(e)
+        raise AppError(mapped.code, str(mapped), retryable=mapped.retryable) from e
+    except Exception as e:
+        raise AppError("INVALID_STATE", f"Info subtitle {video_id} tidak tersedia") from e
+    return {
+        "subtitles": dict(info.get("subtitles") or {}),
+        "automatic_captions": dict(info.get("automatic_captions") or {}),
+    }
+
+
+def fetch_json3(
+    info: dict,
+    lang: str,
+    kind: Literal["manual", "auto"],
+    settings: Settings,
+    cookies_browser: str = "",
+    *,
+    timeout: float = SUGGEST_SUBS_TIMEOUT_SEC,
+) -> dict:
+    """Fetch one json3 caption track by URL from `info`, single attempt, raising AppError on any failure."""
+    caps = (info.get("automatic_captions") if kind == "auto" else info.get("subtitles")) or {}
+    key = f"{lang}-orig" if kind == "auto" and f"{lang}-orig" in caps else lang
+    formats = caps.get(key) or []
+    url = next((f.get("url") for f in formats if isinstance(f, dict) and f.get("ext") == "json3" and f.get("url")), None)
+    if not url:
+        raise AppError("INVALID_STATE", f"Subtitle {lang} tidak tersedia")
+    opts = {**ytdl_base_opts(settings, cookies_browser), "socket_timeout": timeout}
+    try:
+        with YoutubeDL(opts) as ydl:
+            with ydl.urlopen(url) as resp:
+                return json.loads(resp.read())
+    except AppError:
+        raise
+    except Exception as e:
+        raise AppError("INVALID_STATE", f"Subtitle {lang} tidak tersedia") from e
 
 
 def parse_json3(data: dict) -> list[Word]:

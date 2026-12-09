@@ -109,6 +109,10 @@ class Clip(SQLModel, table=True):
     needs_rerender: bool = False
     output_path: str | None = None
     generated_by_model: str | None = None
+    materials_status: str = "idle"
+    materials_error: str | None = None
+    materials_pieces: list | None = Field(default=None, sa_column=_json())
+    edited_fields: list = Field(default_factory=list, sa_column=_json(nullable=False))
     created_at: datetime = _ts()
     updated_at: datetime = _ts()
 

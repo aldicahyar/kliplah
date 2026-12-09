@@ -34,6 +34,13 @@ export const REVIEW_SHORTCUT_GROUPS: ShortcutGroup[] = [
     ],
   },
   {
+    title: "Sunting",
+    items: [
+      { keys: ["H"], label: "Tulis hook sendiri" },
+      { keys: ["C"], label: "Buka / tutup caption" },
+    ],
+  },
+  {
     title: "Umum",
     items: [
       { keys: ["/", "Ctrl+K"], label: "Cari" },

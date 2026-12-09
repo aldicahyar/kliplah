@@ -117,6 +117,8 @@ function makeRejectedClip(overrides: Partial<ClipCrossItem> = {}): ClipCrossItem
     project_title: "Seminar Ekonomi Digital",
     project_content_type: "podcast",
     active_render_job: null,
+    materials_status: "idle",
+    materials_stale: false,
     ...overrides,
   };
 }

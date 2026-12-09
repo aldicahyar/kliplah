@@ -50,6 +50,7 @@ def test_regenerate_materials_keeps_user_edited_hook(engine, settings, make_clip
         hook_text="Hook editan user",
         hook_options=["Hook lama 1", "Hook lama 2"],
         captions=old_captions,
+        edited_fields=["hook_text"],
     )
     llm = FakeLLM([
         _new_materials_json(
@@ -234,21 +235,19 @@ def test_regenerate_materials_rejects_clip_that_started_rendering_during_llm(eng
 
     llm = RenderingStartsDuringLLM([_new_materials_json("Hook baru 1", "Hook baru 2")])
 
-    with pytest.raises(AppError) as exc_info:
-        materials_service.regenerate_materials(engine, clip.id, llm=llm, settings=settings)
+    updated = materials_service.regenerate_materials(engine, clip.id, llm=llm, settings=settings)
 
-    assert exc_info.value.code == "INVALID_STATE"
-    assert exc_info.value.status == 409
-    assert exc_info.value.message == "Klip sedang dirender; tunggu sampai selesai sebelum mengubahnya."
     assert len(llm.prompts) == 1
+    assert updated.hook_text == "Hook awal"
+    assert updated.hook_options == ["Hook baru 1", "Hook baru 2"]
 
     with Session(engine) as s:
         saved = s.get(Clip, clip.id)
         assert saved is not None
         assert saved.status == "rendering"
         assert saved.hook_text == "Hook awal"
-        assert saved.hook_options == ["Hook awal"]
-        assert saved.captions == old_captions
+        assert saved.hook_options == ["Hook baru 1", "Hook baru 2"]
+        assert saved.captions["tiktok"]["title"] == "Judul Baru tiktok"
         assert saved.needs_rerender is False
 
 
@@ -291,4 +290,157 @@ def test_regenerate_materials_uses_task_router_for_api_project_and_updates_model
         saved = s.get(Clip, clip.id)
         assert saved is not None
         assert saved.generated_by_model == "gemini:gemini-2.5-flash"
+
+
+def test_start_materials_runs_and_keeps_edited_fields(engine, settings, ready_project, make_clip):
+    project, _ = ready_project
+    old_captions = {
+        p: {"title": "Judul Lama", "caption": f"Caption lama {p}", "hashtags": ["#lama"]}
+        for p in ("tiktok", "reels", "shorts")
+    }
+    clip = make_clip(
+        hook_text="Hook tangan",
+        hook_options=["Opsi lama 1", "Opsi lama 2"],
+        captions=old_captions,
+        edited_fields=["hook_text", "captions.reels.caption"],
+    )
+    llm = FakeLLM([_new_materials_json("Opsi baru 1", "Opsi baru 2")])
+
+    started = materials_service.start_materials(
+        engine, clip.id, settings=settings, llm=llm, runner=lambda f: f()
+    )
+    assert started.materials_status == "running"
+
+    with Session(engine) as s:
+        saved = s.get(Clip, clip.id)
+        assert saved is not None
+        assert saved.hook_text == "Hook tangan"
+        assert saved.hook_options == ["Opsi baru 1", "Opsi baru 2"]
+        assert saved.captions["reels"]["caption"] == "Caption lama reels"
+        assert saved.captions["reels"]["title"] == "Judul Baru reels"
+        assert saved.captions["tiktok"]["caption"] == "Caption tiktok."
+        assert saved.materials_status == "idle"
+        assert saved.materials_error is None
+        assert saved.materials_pieces == saved.pieces
+
+
+def test_start_materials_replaces_ai_hook(engine, settings, make_clip):
+    clip = make_clip(
+        hook_text="Opsi lama 2",
+        hook_options=["Opsi lama 1", "Opsi lama 2"],
+        edited_fields=[],
+    )
+    llm = FakeLLM([_new_materials_json("Opsi baru 1", "Opsi baru 2")])
+    materials_service.start_materials(engine, clip.id, settings=settings, llm=llm, runner=lambda f: f())
+    with Session(engine) as s:
+        saved = s.get(Clip, clip.id)
+        assert saved is not None
+        assert saved.hook_text == "Opsi baru 1"
+
+
+def test_start_materials_rejects_when_running(engine, settings, make_clip):
+    clip = make_clip(materials_status="running")
+    with pytest.raises(AppError) as exc_info:
+        materials_service.start_materials(engine, clip.id, settings=settings, runner=lambda f: None)
+    assert exc_info.value.code == "INVALID_STATE"
+    assert exc_info.value.message == "Hook dan caption sedang dibuat ulang."
+
+
+def test_start_materials_rejects_when_rendering(engine, settings, make_clip):
+    clip = make_clip(status="rendering")
+    with pytest.raises(AppError) as exc_info:
+        materials_service.start_materials(engine, clip.id, settings=settings, runner=lambda f: None)
+    assert exc_info.value.code == "INVALID_STATE"
+
+
+def test_start_materials_failure_sets_failed(engine, settings, make_clip):
+    clip = make_clip(hook_text="Awal")
+    materials_service.start_materials(
+        engine, clip.id, settings=settings, llm=RaisingLLM(), runner=lambda f: f()
+    )
+    with Session(engine) as s:
+        saved = s.get(Clip, clip.id)
+        assert saved is not None
+        assert saved.materials_status == "failed"
+        assert saved.materials_error is not None
+        assert saved.materials_error.startswith("Ollama tidak tersedia")
+
+    bad_llm = FakeLLM(["bukan json", "bukan json"])
+    materials_service.start_materials(
+        engine, clip.id, settings=settings, llm=bad_llm, runner=lambda f: f()
+    )
+    with Session(engine) as s:
+        saved = s.get(Clip, clip.id)
+        assert saved is not None
+        assert saved.materials_status == "failed"
+        assert saved.materials_error == "Ollama tidak mengembalikan materi JSON yang valid; coba lagi."
+
+
+def test_pieces_changed_during_run_stays_stale(engine, settings, ready_project, make_clip):
+    from app.api.schemas import ClipOut
+    from app.services import clips as clips_service
+
+    project, _ = ready_project
+    clip = make_clip(0.0, 10.0)
+    started_pieces = list(clip.pieces)
+
+    def run_with_mid_patch(job):
+        clips_service.patch_clip(
+            engine,
+            clip.id,
+            {"pieces": [{"project_id": project.id, "start": 1.0, "end": 10.0}]},
+            settings=settings,
+        )
+        job()
+
+    llm = FakeLLM([_new_materials_json("Baru 1", "Baru 2")])
+    materials_service.start_materials(
+        engine, clip.id, settings=settings, llm=llm, runner=run_with_mid_patch
+    )
+    with Session(engine) as s:
+        saved = s.get(Clip, clip.id)
+        assert saved is not None
+        assert saved.materials_pieces == started_pieces
+        assert ClipOut.model_validate(saved).materials_stale is True
+
+
+def test_rendering_at_finish_keeps_hook_text(engine, settings, make_clip):
+    clip = make_clip(status="approved", hook_text="Hook sebelum render", hook_options=["Hook sebelum render"])
+
+    def run_while_rendering(job):
+        with Session(engine) as s:
+            row = s.get(Clip, clip.id)
+            assert row is not None
+            row.status = "rendering"
+            s.add(row)
+            s.commit()
+        job()
+
+    llm = FakeLLM([_new_materials_json("Opsi baru 1", "Opsi baru 2")])
+    materials_service.start_materials(
+        engine, clip.id, settings=settings, llm=llm, runner=run_while_rendering
+    )
+    with Session(engine) as s:
+        saved = s.get(Clip, clip.id)
+        assert saved is not None
+        assert saved.hook_text == "Hook sebelum render"
+        assert saved.hook_options == ["Opsi baru 1", "Opsi baru 2"]
+        assert saved.captions["tiktok"]["title"] == "Judul Baru tiktok"
+        assert saved.materials_status == "idle"
+
+
+def test_reset_running_materials(engine, make_clip):
+    a = make_clip(rank=1, materials_status="running")
+    b = make_clip(rank=2, materials_status="running")
+    c = make_clip(rank=3, materials_status="idle")
+
+    count = materials_service.reset_running_materials(engine)
+    assert count == 2
+    with Session(engine) as s:
+        for cid in (a.id, b.id):
+            row = s.get(Clip, cid)
+            assert row is not None
+            assert row.materials_status == "failed"
+            assert row.materials_error == "Server dimulai ulang sebelum selesai; coba lagi."
+        assert s.get(Clip, c.id).materials_status == "idle"
 

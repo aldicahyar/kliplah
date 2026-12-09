@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from app.api.main import create_app
 from app.core.config import Settings
@@ -47,24 +46,32 @@ KO_TRACK = [
 @dataclass
 class _FakeSubsState:
     calls: list[tuple[str, str]] = field(default_factory=list)
+    info_calls: int = 0
+    info_error: Exception | None = None
     tracks: dict[tuple[str, str], list[tuple[float, str]] | Exception] = field(default_factory=dict)
 
 
 @pytest.fixture
-def fake_subs(monkeypatch, tmp_path):
+def fake_subs(monkeypatch):
     state = _FakeSubsState()
 
     class _NoOllama:
         def __init__(self, *a, **kw):
             raise AssertionError("suggest_focus must not instantiate OllamaClient")
 
-    def _download(vid, lang, kind, out, settings, cookies_browser=""):
+    def _load_info(vid, settings, cookies_browser=""):
+        state.info_calls += 1
+        if state.info_error is not None:
+            raise state.info_error
+        return {"subtitles": {}, "automatic_captions": {}}
+
+    def _fetch_json3(info, lang, kind, settings, cookies_browser="", *, timeout=10.0):
         state.calls.append((lang, kind))
         payload = state.tracks.get((lang, kind))
         if isinstance(payload, Exception):
             raise payload
         if payload is None:
-            raise AppError("DOWNLOAD", f"missing track {(lang, kind)}")
+            raise AppError("INVALID_STATE", f"missing track {(lang, kind)}")
         events = [
             {
                 "tStartMs": int(sec * 1000),
@@ -73,12 +80,11 @@ def fake_subs(monkeypatch, tmp_path):
             }
             for sec, text in payload
         ]
-        path = Path(out) / f"{vid}.{lang}.{kind}.json3"
-        path.write_text(json.dumps({"events": events}), encoding="utf-8")
-        return path
+        return {"events": events}
 
     monkeypatch.setattr(projects, "OllamaClient", _NoOllama)
-    monkeypatch.setattr(projects, "download_subs", _download)
+    monkeypatch.setattr(projects, "load_caption_info", _load_info)
+    monkeypatch.setattr(projects, "fetch_json3", _fetch_json3)
     return state
 
 
@@ -237,21 +243,52 @@ def test_foreign_uses_youtube_indonesian_track(client, fake_subs):
     assert fake_subs.calls == [("id", "auto")]
 
 
-def test_foreign_falls_back_to_original_and_needs_translation(client, fake_subs):
-    fake_subs.tracks[("id", "auto")] = AppError("DOWNLOAD", "HTTP 429")
+def test_foreign_never_uses_original_transcript_and_falls_back(client, fake_subs):
+    fake_subs.tracks[("id", "auto")] = AppError("INVALID_STATE", "HTTP 429")
     fake_subs.tracks[("ko", "auto")] = KO_TRACK
+    chapters = [{"start": 0, "end": 60, "title": "김치 만들기"}]
     r = client.post(
         URL,
-        json={"url": VIDEO, "title": "Korean Video", "subtitles": {"manual": [], "auto": ["ko"]}, "language": "ko"},
+        json={
+            "url": VIDEO,
+            "title": "Korean Video",
+            "chapters": chapters,
+            "subtitles": {"manual": [], "auto": ["ko"]},
+            "language": "ko",
+        },
     )
     assert r.status_code == 200, r.text
     assert r.json() == {
-        "suggestions": ["김치 찌개"],
-        "source": "transkrip_otomatis",
+        "suggestions": ["김치 만들기"],
+        "source": "bab",
         "needs_translation": True,
         "language": "ko",
     }
-    assert fake_subs.calls == [("id", "auto"), ("ko", "auto")]
+    assert fake_subs.calls == [("id", "auto")]
+    assert fake_subs.info_calls == 1
+
+
+def test_foreign_manual_id_fails_falls_back_to_auto_id_once(client, fake_subs):
+    fake_subs.tracks[("id", "manual")] = AppError("INVALID_STATE", "failed")
+    fake_subs.tracks[("id", "auto")] = ID_TRACK
+    r = client.post(
+        URL,
+        json={
+            "url": VIDEO,
+            "title": "Korean Video",
+            "subtitles": {"manual": ["id", "ko"], "auto": ["ko"]},
+            "language": "ko",
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert r.json() == {
+        "suggestions": ["Minyak tanah", "Bumi datar"],
+        "source": "transkrip_terjemahan_youtube",
+        "needs_translation": False,
+        "language": "ko",
+    }
+    assert fake_subs.calls == [("id", "manual"), ("id", "auto")]
+    assert fake_subs.info_calls == 1
 
 
 def test_foreign_manual_indonesian_used_directly(client, fake_subs):
@@ -273,10 +310,11 @@ def test_foreign_manual_indonesian_used_directly(client, fake_subs):
         "language": "ko",
     }
     assert fake_subs.calls == [("id", "manual")]
+    assert fake_subs.info_calls == 1
 
 
-def test_no_space_language_skips_transcript(client, fake_subs):
-    fake_subs.tracks[("id", "auto")] = AppError("DOWNLOAD", "HTTP 429")
+def test_japanese_follows_same_foreign_path(client, fake_subs):
+    fake_subs.tracks[("id", "auto")] = AppError("INVALID_STATE", "HTTP 429")
     chapters = [{"start": 0, "end": 60, "title": "Opening"}]
     r = client.post(
         URL,
@@ -296,6 +334,71 @@ def test_no_space_language_skips_transcript(client, fake_subs):
         "language": "ja",
     }
     assert fake_subs.calls == [("id", "auto")]
+    assert fake_subs.info_calls == 1
+
+
+def test_english_with_only_foreign_track_skips_fetch_and_info(client, fake_subs):
+    fake_subs.tracks[("ko", "auto")] = KO_TRACK
+    chapters = [{"start": 0, "end": 60, "title": "Intro Topic"}]
+    r = client.post(
+        URL,
+        json={
+            "url": VIDEO,
+            "title": "English Video",
+            "chapters": chapters,
+            "subtitles": {"manual": [], "auto": ["ko"]},
+            "language": "en",
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert r.json() == {
+        "suggestions": ["Intro Topic"],
+        "source": "bab",
+        "needs_translation": False,
+        "language": "en",
+    }
+    assert fake_subs.calls == []
+    assert fake_subs.info_calls == 0
+
+
+def test_empty_subtitles_skips_load_caption_info(client, fake_subs):
+    r = client.post(
+        URL,
+        json={
+            "url": VIDEO,
+            "title": "Judul Video",
+            "subtitles": {"manual": [], "auto": []},
+            "language": "id",
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["source"] == "judul"
+    assert fake_subs.info_calls == 0
+    assert fake_subs.calls == []
+
+
+def test_load_caption_info_error_falls_back_with_200(client, fake_subs):
+    fake_subs.info_error = AppError("NETWORK", "yt-dlp failed")
+    chapters = [{"start": 0, "end": 60, "title": "Bab Satu"}]
+    r = client.post(
+        URL,
+        json={
+            "url": VIDEO,
+            "title": "Judul Video",
+            "chapters": chapters,
+            "subtitles": {"manual": [], "auto": ["id"]},
+            "language": "id",
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert r.json() == {
+        "suggestions": ["Bab Satu"],
+        "source": "bab",
+        "needs_translation": False,
+        "language": "id",
+    }
+    assert fake_subs.info_calls == 1
+    assert fake_subs.calls == []
 
 
 def _real_ollama_with(monkeypatch, handler):
@@ -381,7 +484,7 @@ def test_translate_oom_fails_fast(client, monkeypatch):
     r = client.post(URL + "/translate", json={"suggestions": ["김치 찌개"], "language": "ko"})
     assert r.status_code == 200, r.text
     assert r.json() == {"suggestions": ["김치 찌개"], "translated": False}
-    assert len(calls) == 1
+    assert len(calls) == 2
     assert _time.monotonic() - t0 < 5
 
 
@@ -395,3 +498,25 @@ def test_translate_rejects_empty_or_too_many(client):
 
 def test_translate_timeout_is_sixty_seconds():
     assert projects.SUGGEST_FOCUS_TIMEOUT_SEC == 60.0
+
+
+def test_translate_uses_indonesian_language_name_and_default_num_ctx(client, monkeypatch):
+    from app.providers.llm import DEFAULT_NUM_CTX
+
+    seen: dict = {}
+
+    class InspectOllama:
+        def __init__(self, *a, **kw):
+            self.num_ctx = DEFAULT_NUM_CTX
+
+        def complete_json(self, prompt, schema, **kw):
+            seen["prompt"] = prompt
+            seen["num_ctx"] = self.num_ctx
+            return json.dumps({"translations": ["Sup kimchi"]})
+
+    monkeypatch.setattr(projects, "OllamaClient", InspectOllama)
+    r = client.post(URL + "/translate", json={"suggestions": ["김치 찌개"], "language": "ko"})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"suggestions": ["Sup kimchi"], "translated": True}
+    assert "bahasa Korea" in seen["prompt"]
+    assert seen["num_ctx"] == DEFAULT_NUM_CTX

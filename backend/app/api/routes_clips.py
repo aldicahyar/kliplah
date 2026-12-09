@@ -135,15 +135,15 @@ def save_as_template(clip_id: str, body: TemplateName, engine: Engine = Depends(
     return dump(styles.save_clip_as_template(engine, clip_id, body.name))
 
 
-@router.post("/{clip_id}/materials", response_model=ClipWithStyleOut)
+@router.post("/{clip_id}/materials", status_code=202, response_model=ClipWithStyleOut)
 def regenerate_materials_route(
     clip_id: str,
     engine: Engine = Depends(get_engine_dep),
     settings: Settings = Depends(get_settings_dep),
 ) -> dict:
-    from app.services.materials import regenerate_materials
+    from app.services.materials import start_materials
 
-    return _with_style(engine, regenerate_materials(engine, clip_id, settings=settings))
+    return _with_style(engine, start_materials(engine, clip_id, settings=settings))
 
 
 # ---------- files ----------

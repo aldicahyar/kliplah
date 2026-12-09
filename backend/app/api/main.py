@@ -15,6 +15,7 @@ from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.db.engine import get_engine, init_db
 from app.services._common import STATUS
+from app.services.materials import reset_running_materials
 from app.services.styles import ensure_default_template
 
 log = logging.getLogger(__name__)
@@ -102,6 +103,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         init_db(engine)
+        reset_running_materials(engine)
         ensure_default_template(engine)
         try:
             yield

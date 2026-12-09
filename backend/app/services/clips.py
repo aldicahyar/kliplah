@@ -39,6 +39,7 @@ from app.worker.process import transcript_dir
 PATCHABLE = ("pieces", "layout_segments", "style_override", "overlays", "subtitles", "hook_text", "captions")
 RERENDER_FIELDS = ("pieces", "layout_segments", "style_override", "overlays", "subtitles", "hook_text")
 PLATFORMS = ("tiktok", "reels", "shorts")
+CAPTION_FIELDS = ("title", "caption", "hashtags")
 VALID_CLIP_STATUSES = ("proposed", "ready", "approved", "rejected", "rendering", "rendered", "render_failed")
 VALID_CLIP_SORTS = ("score_desc", "created_desc", "rank_asc")
 READYABLE = ("proposed", "ready")
@@ -490,6 +491,32 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
         changed = [f for f in PATCHABLE if new[f] != before[f]]
         if not changed:
             return clip
+        edited = set(clip.edited_fields or [])
+        if "hook_text" in changed:
+            opts = {o.strip() for o in (clip.hook_options or []) if isinstance(o, str) and o.strip()}
+            trimmed = new["hook_text"].strip()
+            if trimmed and trimmed in opts:
+                edited.discard("hook_text")
+            else:
+                edited.add("hook_text")
+        if "captions" in changed:
+            for platform in PLATFORMS:
+                old_cap = before["captions"].get(platform) or {}
+                new_cap = new["captions"].get(platform) or {}
+                for field in CAPTION_FIELDS:
+                    default_val: Any = [] if field == "hashtags" else ""
+                    old_val = old_cap.get(field, default_val)
+                    new_val = new_cap.get(field, default_val)
+                    if new_val != old_val:
+                        key = f"captions.{platform}.{field}"
+                        is_empty = (len(new_val) == 0) if field == "hashtags" else (new_val == "")
+                        if is_empty:
+                            edited.discard(key)
+                        else:
+                            edited.add(key)
+        clip.edited_fields = sorted(edited)
+        if pieces_changed and clip.materials_pieces is None:
+            clip.materials_pieces = copy.deepcopy(before["pieces"])
         for f in changed:
             setattr(clip, f, new[f])  # JSON columns are not mutation-tracked: assign new values
         if pieces_changed:

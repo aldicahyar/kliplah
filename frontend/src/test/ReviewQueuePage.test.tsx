@@ -109,6 +109,8 @@ function makeClip(overrides: Partial<ClipCrossItem> = {}): ClipCrossItem {
     project_title: "Wawancara Pendiri Startup Lokal",
     project_content_type: "podcast",
     active_render_job: null,
+    materials_status: "idle",
+    materials_stale: false,
     ...overrides,
   };
 }
@@ -1593,5 +1595,435 @@ describe("ReviewQueuePage V6 fast review queue", () => {
 
     await screen.findByRole("heading", { level: 3, name: "Klip Halaman Dua" });
     expect(screen.queryByRole("region", { name: "Aksi klip terpilih" })).not.toBeInTheDocument();
+  });
+
+  it("V8: debounces multiple rapid nudges into one PATCH and triggers playFrom", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const playMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(HTMLMediaElement.prototype, "play", { configurable: true, value: playMock });
+    Object.defineProperty(HTMLMediaElement.prototype, "pause", { configurable: true, value: vi.fn() });
+
+    const patchPayloads: unknown[] = [];
+    const baseClip = makeClip({
+      id: "clip-trim",
+      hook_text: "Klip Geser",
+      pieces: [{ project_id: "proj-1", start: 25, end: 55 }],
+      duration_sec: 30,
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/projects")) {
+        return jsonResponse([makeProject({ duration_sec: 120, min_clip_sec: 30, max_clip_sec: 90 })]);
+      }
+      if (url.endsWith("/api/projects/proj-1/transcript")) {
+        return jsonResponse({
+          language: "id",
+          duration: 120,
+          sentences: [
+            { i: 0, start: 0, end: 10, text: "Satu." },
+            { i: 1, start: 10, end: 18, text: "Dua." },
+            { i: 2, start: 18, end: 25, text: "Tiga." },
+            { i: 3, start: 25, end: 55, text: "Empat." },
+            { i: 4, start: 55, end: 65, text: "Lima." },
+          ],
+        });
+      }
+      if (url.endsWith("/api/clips/clip-trim") && init?.method === "PATCH") {
+        const body = JSON.parse(String(init.body));
+        patchPayloads.push(body);
+        return jsonResponse({ ...baseClip, pieces: body.pieces, effective_style: {} });
+      }
+      if (url.includes("/api/clips")) {
+        return jsonResponse(makeClipList([baseClip]));
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderReviewQueue();
+    await screen.findByRole("heading", { level: 3, name: "Klip Geser" });
+    await user.click(screen.getByRole("button", { name: /Putar cuplikan sumber Klip Geser/i }));
+    await screen.findByText("BATAS KLIP");
+
+    const startPlus = screen.getByRole("button", { name: "Tambah awal 1 kalimat" });
+    await user.click(startPlus);
+    await user.click(startPlus);
+    await user.click(startPlus);
+
+    expect(patchPayloads).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(650);
+
+    expect(patchPayloads).toHaveLength(1);
+    expect(patchPayloads[0]).toEqual({
+      pieces: [{ project_id: "proj-1", start: 0, end: 55 }],
+    });
+    expect(playMock).toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Tambah akhir 1 kalimat" }));
+    await vi.advanceTimersByTimeAsync(650);
+    expect(patchPayloads).toHaveLength(2);
+    expect(patchPayloads[1]).toEqual({
+      pieces: [{ project_id: "proj-1", start: 0, end: 65 }],
+    });
+    vi.useRealTimers();
+  });
+
+  it("V8: pressing A after nudge flushes pending PATCH first and aborts approve on 422", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const calls: string[] = [];
+    let failPatch = false;
+
+    const baseClip = makeClip({
+      id: "clip-flush",
+      hook_text: "Klip Flush",
+      pieces: [{ project_id: "proj-1", start: 10, end: 40 }],
+      duration_sec: 30,
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/projects")) return jsonResponse([makeProject({ duration_sec: 120 })]);
+      if (url.endsWith("/api/projects/proj-1/transcript")) {
+        return jsonResponse({ language: "id", duration: 120, sentences: [] });
+      }
+      if (url.endsWith("/api/clips/clip-flush") && init?.method === "PATCH") {
+        calls.push("PATCH");
+        if (failPatch) {
+          return jsonResponse({ error: { code: "VALIDATION", message: "Rentang belum diunduh." } }, 422);
+        }
+        const body = JSON.parse(String(init.body));
+        return jsonResponse({ ...baseClip, pieces: body.pieces, effective_style: {} });
+      }
+      if (url.endsWith("/api/clips/clip-flush/ready") && init?.method === "POST") {
+        calls.push("READY");
+        return jsonResponse({ ...baseClip, status: "ready" });
+      }
+      if (url.includes("/api/clips")) {
+        return jsonResponse(makeClipList([baseClip]));
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderReviewQueue();
+    await screen.findByRole("heading", { level: 3, name: "Klip Flush" });
+    await user.click(screen.getByRole("button", { name: /Putar cuplikan sumber Klip Flush/i }));
+    await screen.findByText("BATAS KLIP");
+
+    failPatch = true;
+    await user.click(screen.getByRole("button", { name: "Tambah awal 0,5 detik" }));
+    await user.keyboard("a");
+
+    await screen.findByText("Rentang belum diunduh.");
+    expect(calls).toEqual(["PATCH"]);
+
+    calls.length = 0;
+    failPatch = false;
+    await user.click(screen.getByRole("button", { name: "Tambah awal 0,5 detik" }));
+    await user.keyboard("a");
+
+    await vi.waitFor(() => {
+      expect(calls).toEqual(["PATCH", "READY"]);
+    });
+    vi.useRealTimers();
+  });
+
+  it("V8: ignores stale slow PATCH response and keeps newer optimistic bounds", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    let resolveFirstPatch!: (res: Response) => void;
+    let patchCount = 0;
+
+    const baseClip = makeClip({
+      id: "clip-race",
+      hook_text: "Klip Race",
+      pieces: [{ project_id: "proj-1", start: 10, end: 40 }],
+      duration_sec: 30,
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/projects")) return Promise.resolve(jsonResponse([makeProject({ duration_sec: 120 })]));
+      if (url.endsWith("/api/projects/proj-1/transcript")) {
+        return Promise.resolve(jsonResponse({ language: "id", duration: 120, sentences: [] }));
+      }
+      if (url.endsWith("/api/clips/clip-race") && init?.method === "PATCH") {
+        patchCount += 1;
+        if (patchCount === 1) {
+          return new Promise<Response>((resolve) => {
+            resolveFirstPatch = resolve;
+          });
+        }
+        const body = JSON.parse(String(init.body));
+        return Promise.resolve(jsonResponse({ ...baseClip, pieces: body.pieces, effective_style: {} }));
+      }
+      if (url.includes("/api/clips")) {
+        return Promise.resolve(jsonResponse(makeClipList([baseClip])));
+      }
+      return Promise.resolve(jsonResponse({}, 404));
+    });
+
+    renderReviewQueue();
+    await screen.findByRole("heading", { level: 3, name: "Klip Race" });
+    await user.click(screen.getByRole("button", { name: /Putar cuplikan sumber Klip Race/i }));
+    await screen.findByText("BATAS KLIP");
+
+    const finePlus = screen.getByRole("button", { name: "Tambah awal 0,5 detik" });
+    await user.click(finePlus); // start = 9.5
+    await vi.advanceTimersByTimeAsync(650); // fires first PATCH (9.5)
+
+    await user.click(finePlus); // start = 9.0 while first PATCH is in flight
+    expect(screen.getByText("00:09,0 - 00:40,0 · 31 dtk")).toBeInTheDocument();
+
+    resolveFirstPatch(
+      jsonResponse({
+        ...baseClip,
+        pieces: [{ project_id: "proj-1", start: 9.5, end: 40 }],
+        effective_style: {},
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(700);
+
+    expect(screen.getByText("00:09,0 - 00:40,0 · 31 dtk")).toBeInTheDocument();
+    vi.useRealTimers();
+  });
+
+  it("V8: hides trim controls for compilation clips and shows them on open compact entry", async () => {
+    const user = userEvent.setup();
+    const clips = [
+      makeClip({ id: "clip-comp", kind: "compilation", hook_text: "Klip Kompilasi", rank: 1 }),
+      makeClip({ id: "clip-compact", kind: "single", hook_text: "Klip Kedua", rank: 2 }),
+    ];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/projects")) return jsonResponse([makeProject({ duration_sec: 120 })]);
+      if (url.endsWith("/api/projects/proj-1/transcript")) {
+        return jsonResponse({}, 500);
+      }
+      if (url.includes("/api/clips")) {
+        return jsonResponse(makeClipList(clips));
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderReviewQueue();
+    await screen.findByRole("heading", { level: 3, name: "Klip Kompilasi" });
+    await user.click(screen.getByRole("button", { name: /Putar cuplikan sumber Klip Kompilasi/i }));
+    expect(screen.queryByText("BATAS KLIP")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Putar cuplikan sumber Klip Kedua/i }));
+    await screen.findByText("BATAS KLIP");
+    expect(screen.getByRole("button", { name: "Tambah awal 1 kalimat" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Tambah awal 0,5 detik" })).toBeEnabled();
+  });
+
+  it("V8: H opens hook editor on focused clip and typing shortcut keys inside input does not trigger shortcuts", async () => {
+    const user = userEvent.setup();
+    const baseClip = makeClip({
+      id: "clip-hook-edit",
+      hook_text: "Hook awal",
+      hook_options: ["Hook awal", "Opsi 2"],
+    });
+    const patchCalls: unknown[] = [];
+    const approveCalls: string[] = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/projects")) return jsonResponse([makeProject()]);
+      if (url.endsWith("/api/clips/clip-hook-edit") && init?.method === "PATCH") {
+        const body = JSON.parse(String(init.body));
+        patchCalls.push(body);
+        return jsonResponse({
+          ...baseClip,
+          hook_text: body.hook_text,
+          edited_fields: ["hook_text"],
+          effective_style: {},
+        });
+      }
+      if (url.endsWith("/api/clips/clip-hook-edit/ready")) {
+        approveCalls.push("ready");
+        return jsonResponse({ ...baseClip, status: "ready" });
+      }
+      if (url.includes("/api/clips")) {
+        return jsonResponse(makeClipList([baseClip]));
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderReviewQueue();
+    await screen.findByRole("heading", { level: 3, name: "Hook awal" });
+
+    await user.keyboard("h");
+    const input = await screen.findByRole("textbox", { name: "Tulis hook sendiri" });
+    expect(document.activeElement).toBe(input);
+
+    await user.clear(input);
+    await user.type(input, "jaxzhcl? ");
+    expect(approveCalls).toEqual([]);
+    expect(screen.queryByRole("dialog", { name: "Pintasan keyboard" })).not.toBeInTheDocument();
+
+    await user.keyboard("{Enter}");
+    await vi.waitFor(() => {
+      expect(patchCalls).toEqual([{ hook_text: "jaxzhcl? " }]);
+    });
+  });
+
+  it("V8: C toggles caption editor on focused clip and typing in caption fields does not trigger shortcuts", async () => {
+    const user = userEvent.setup();
+    const baseClip = makeClip({
+      id: "clip-cap-edit",
+      hook_text: "Klip Caption",
+      captions: {
+        tiktok: { title: "Judul lama", caption: "Isi", hashtags: ["#tag"] },
+      },
+    });
+    const patchCalls: unknown[] = [];
+    const approveCalls: string[] = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/projects")) return jsonResponse([makeProject()]);
+      if (url.endsWith("/api/clips/clip-cap-edit") && init?.method === "PATCH") {
+        const body = JSON.parse(String(init.body));
+        patchCalls.push(body);
+        return jsonResponse({ ...baseClip, captions: { ...baseClip.captions, ...body.captions }, effective_style: {} });
+      }
+      if (url.endsWith("/api/clips/clip-cap-edit/ready")) {
+        approveCalls.push("ready");
+        return jsonResponse({ ...baseClip, status: "ready" });
+      }
+      if (url.includes("/api/clips")) {
+        return jsonResponse(makeClipList([baseClip]));
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderReviewQueue();
+    await screen.findByRole("heading", { level: 3, name: "Klip Caption" });
+
+    await user.keyboard("c");
+    const titleInput = await screen.findByLabelText("Judul");
+    await user.clear(titleInput);
+    await user.type(titleInput, "jaxzhc ");
+    expect(approveCalls).toEqual([]);
+
+    fireEvent.blur(titleInput);
+    await vi.waitFor(() => {
+      expect(patchCalls).toEqual([{ captions: { tiktok: { title: "jaxzhc " } } }]);
+    });
+  });
+
+  it("V8: ReviewQueuePage shows MaterialsStatusRow and polls every 5s while materials_status is running", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let clipListCalls = 0;
+    const runningClip = makeClip({
+      id: "clip-poll",
+      hook_text: "Klip Polling",
+      materials_status: "running",
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/projects")) return jsonResponse([makeProject()]);
+      if (url.includes("/api/clips")) {
+        clipListCalls += 1;
+        return jsonResponse(makeClipList([runningClip]));
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderReviewQueue();
+    await screen.findByText("Membuat ulang hook dan caption... (biasanya 2-5 menit)");
+
+    const before = clipListCalls;
+    await vi.advanceTimersByTimeAsync(5200);
+    expect(clipListCalls).toBeGreaterThan(before);
+    vi.useRealTimers();
+  });
+});
+
+describe("ReviewQueuePage V8 Minor fixes", () => {
+  it("V8 Minor: Kembalikan replays the restored clip from its start", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const playMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(HTMLMediaElement.prototype, "play", { configurable: true, value: playMock });
+    Object.defineProperty(HTMLMediaElement.prototype, "pause", { configurable: true, value: vi.fn() });
+
+    const patchPayloads: unknown[] = [];
+    const baseClip = makeClip({
+      id: "clip-reset",
+      hook_text: "Klip Kembali",
+      pieces: [{ project_id: "proj-1", start: 25, end: 55 }],
+      duration_sec: 30,
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/projects")) {
+        return jsonResponse([makeProject({ duration_sec: 120, min_clip_sec: 30, max_clip_sec: 90 })]);
+      }
+      if (url.endsWith("/api/projects/proj-1/transcript")) {
+        return jsonResponse({
+          language: "id",
+          duration: 120,
+          sentences: [
+            { i: 0, start: 0, end: 25, text: "Satu." },
+            { i: 1, start: 25, end: 55, text: "Dua." },
+            { i: 2, start: 55, end: 65, text: "Tiga." },
+          ],
+        });
+      }
+      if (url.endsWith("/api/clips/clip-reset") && init?.method === "PATCH") {
+        const body = JSON.parse(String(init.body));
+        patchPayloads.push(body);
+        return jsonResponse({ ...baseClip, pieces: body.pieces, effective_style: {} });
+      }
+      if (url.includes("/api/clips")) {
+        return jsonResponse(makeClipList([baseClip]));
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderReviewQueue();
+    await screen.findByRole("heading", { level: 3, name: "Klip Kembali" });
+    await user.click(screen.getByRole("button", { name: /Putar cuplikan sumber Klip Kembali/i }));
+    await screen.findByText("BATAS KLIP");
+
+    await user.click(screen.getByRole("button", { name: "Tambah akhir 1 kalimat" }));
+    await vi.advanceTimersByTimeAsync(650);
+    expect(patchPayloads).toHaveLength(1);
+
+    const playsBefore = playMock.mock.calls.length;
+    await user.click(screen.getByRole("button", { name: "Kembalikan" }));
+    await waitFor(() => expect(playMock.mock.calls.length).toBeGreaterThan(playsBefore));
+    await vi.advanceTimersByTimeAsync(650);
+    expect(patchPayloads[1]).toEqual({ pieces: [{ project_id: "proj-1", start: 25, end: 55 }] });
+    vi.useRealTimers();
+  });
+
+  it("V8 Minor: saving one clip's hook only disables that clip's hook controls", async () => {
+    const user = userEvent.setup();
+    const clip1 = makeClip({ id: "clip-h1", hook_text: "Hook Satu", hook_options: ["Hook Satu", "Opsi Satu"] });
+    const clip2 = makeClip({ id: "clip-h2", hook_text: "Hook Dua", hook_options: ["Hook Dua", "Opsi Dua"] });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url === "/api/projects") return jsonResponse([makeProject()]);
+      if (url === "/api/clips/clip-h1" && init?.method === "PATCH") {
+        return new Promise<Response>(() => {});
+      }
+      if (url.startsWith("/api/clips")) return jsonResponse(makeClipList([clip1, clip2]));
+      return jsonResponse({}, 404);
+    });
+
+    renderReviewQueue();
+    await screen.findByRole("heading", { level: 3, name: "Hook Satu" });
+    await user.click(screen.getByRole("button", { name: "Opsi Satu" }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Hook Satu" })).toBeDisabled());
+    expect(screen.getByRole("button", { name: "Opsi Dua" })).toBeEnabled();
   });
 });

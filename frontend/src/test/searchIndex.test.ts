@@ -94,6 +94,8 @@ function makeClip(overrides: Partial<ClipCrossItem> = {}): ClipCrossItem {
     project_title: "Ekonomi Digital Indonesia",
     project_content_type: "podcast",
     active_render_job: null,
+    materials_status: "idle",
+    materials_stale: false,
     ...overrides,
   };
 }

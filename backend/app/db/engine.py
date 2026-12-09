@@ -13,7 +13,7 @@ from app.core.config import Settings
 from app.core.errors import AppError
 
 DB_FILENAME = "kliplah.db"
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 # Statements that bring a database from version ``v - 1`` to ``v``. Fresh databases are created
 # directly at SCHEMA_VERSION by ``create_all`` and never run these.
@@ -61,6 +61,13 @@ MIGRATIONS: dict[int, list[str]] = {
         """.strip(),
         "CREATE INDEX IF NOT EXISTS ix_job_step_job_id ON job_step (job_id)",
         "CREATE INDEX IF NOT EXISTS ix_job_step_project_id ON job_step (project_id)",
+    ],
+    12: [
+        "ALTER TABLE clip ADD COLUMN materials_status TEXT NOT NULL DEFAULT 'idle'",
+        "ALTER TABLE clip ADD COLUMN materials_error TEXT",
+        "ALTER TABLE clip ADD COLUMN materials_pieces TEXT",
+        "ALTER TABLE clip ADD COLUMN edited_fields TEXT NOT NULL DEFAULT '[]'",
+        "UPDATE clip SET materials_pieces = pieces WHERE materials_pieces IS NULL",
     ],
 }
 
