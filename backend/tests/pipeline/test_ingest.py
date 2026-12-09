@@ -1239,3 +1239,16 @@ def test_ingest_uses_same_format_opts(tmp_path, range_ydl):
     range_opts = range_ydl.downloads[-1]
     assert range_opts["format"] == expected["format"]
     assert range_opts["format_sort"] == expected["format_sort"]
+
+
+def test_ytdl_base_opts_enables_node_js_runtime(tmp_path):
+    """Minor V10: deno is not installed; node (nvm, >= 22) must be allowed so YouTube JS challenges get solved."""
+    opts = ytdl_base_opts(Settings(_env_file=None, data_dir=tmp_path))
+    assert opts["js_runtimes"] == {"deno": {}, "node": {}}
+
+
+def test_yt_dlp_ejs_solver_installed():
+    """Minor V10: the challenge solver scripts come from the yt-dlp-ejs package, not from GitHub at runtime."""
+    from yt_dlp.dependencies import yt_dlp_ejs
+
+    assert yt_dlp_ejs is not None

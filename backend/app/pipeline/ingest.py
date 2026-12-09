@@ -203,7 +203,10 @@ def meta_from_info(info: dict) -> VideoMeta:
 
 def ytdl_base_opts(settings: Settings, cookies_browser: str = "") -> dict:
     """yt-dlp options shared by probing and downloading."""
-    opts: dict = {"quiet": True, "noprogress": True, "noplaylist": True}
+    # deno is yt-dlp's only default JS runtime; node (>= 22, installed via nvm) also solves YouTube's JS
+    # challenges with the yt-dlp-ejs scripts, so formats are not missing and downloads are not throttled.
+    opts: dict = {"quiet": True, "noprogress": True, "noplaylist": True,
+                  "js_runtimes": {"deno": {}, "node": {}}}
     if cookies_browser:
         opts["cookiesfrombrowser"] = (cookies_browser,)
     return opts

@@ -17,6 +17,7 @@ dependencies = [
     "sqlmodel>=0.0.50",
     "python-multipart>=0.0.34",
     "psutil>=7.2.2",
+    "yt-dlp-ejs==0.8.0",
 ]
 
 [dependency-groups]
