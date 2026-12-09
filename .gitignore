@@ -19,3 +19,5 @@ dist/
 frontend/public/fonts/**/*.woff2
 # Dokumen perencanaan buatan AI (PRD, desain, rencana) - hanya disimpan lokal
 docs/
+# Laporan kerja Antigravity - hanya disimpan lokal
+progress.md
