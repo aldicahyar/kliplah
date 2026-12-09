@@ -26,6 +26,7 @@ from app.api.schemas import (
     ProfileItemOut,
     RenderQueueStatusOut,
     SettingsOut,
+    StageRatesOut,
     StorageLimitsIn,
     StorageLimitsOut,
     StorageReportOut,
@@ -306,3 +307,19 @@ def put_storage_limits(body: StorageLimitsIn, engine: Engine = Depends(get_engin
         limits = set_storage_limits(s, body.model_dump(exclude_none=True))
     storage.invalidate_cache()
     return limits
+
+
+@router.get("/stage-rates", response_model=StageRatesOut)
+def get_stage_rates(engine: Engine = Depends(get_engine_dep),
+                    settings: Settings = Depends(get_settings_dep)) -> dict:
+    from app.services.estimates import stage_rates
+
+    with session_scope(engine) as s:
+        app = get_app_settings(s, settings=settings)
+        rates = stage_rates(s, max_clips=int(app["max_clips"]))
+    return {
+        "rates": [r.to_dict() for r in rates],
+        "app_whisper_model": app["whisper_model"],
+        "app_moment_source": app["moment_source"],
+        "app_max_clips": int(app["max_clips"]),
+    }

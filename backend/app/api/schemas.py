@@ -209,10 +209,21 @@ class ProbeSubtitlePlanOut(BaseModel):
     needs_translation: bool | None
 
 
+class StageRateOut(BaseModel):
+    stage: str
+    group: str
+    model: str | None = None
+    sec_per_min: float
+    fixed_sec: float
+    samples: int
+    source: str
+
+
 class ProbeEstimateOut(BaseModel):
     process_minutes: int
     breakdown: dict[str, int]
     disk_gb: float
+    basis: list[StageRateOut] = Field(default_factory=list)
 
 
 class ProbeOut(BaseModel):
@@ -681,3 +692,32 @@ class RestoreOut(BaseModel):
 class RestoreCancelOut(BaseModel):
     project: ProjectOut
     state: Literal["cancelled", "cancelling"]
+
+
+class StageRatesOut(BaseModel):
+    rates: list[StageRateOut]
+    app_whisper_model: str
+    app_moment_source: str
+    app_max_clips: int
+
+
+class ActivityActiveOut(BaseModel):
+    id: str
+    title: str | None = None
+    status: str
+    stage: str | None = None
+    progress: float = 0.0
+    progress_detail: dict[str, Any] | None = None
+    started_at: datetime | None = None
+
+
+class ActivityRecentOut(BaseModel):
+    id: str
+    title: str | None = None
+    status: str
+    updated_at: datetime
+
+
+class ActivityOut(BaseModel):
+    active: list[ActivityActiveOut]
+    recent: list[ActivityRecentOut]

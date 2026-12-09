@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { ActivityObserver } from "./ActivityObserver";
 import { SearchMorph } from "./SearchMorph";
 import {
   usePauseRenderQueue,
@@ -705,6 +706,7 @@ function AppShellRoot(
         <HealthEffectObserver onUpdate={handleHealthUpdate} />
       ) : null}
       {queryClient ? <RenderQueueObserver onUpdate={handleQueueUpdate} /> : null}
+      {queryClient ? <ActivityObserver /> : null}
       <AppShellFrame
         summary={props.summary}
         sidebarExtra={props.sidebarExtra}

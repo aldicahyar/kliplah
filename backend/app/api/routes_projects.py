@@ -14,6 +14,7 @@ from sqlmodel import select
 
 from app.api.deps import dump, file_or_404, get_engine_dep, get_settings_dep
 from app.api.schemas import (
+    ActivityOut,
     BurnedSubtitlesOut,
     ERROR_RESPONSES,
     ArchiveOut,
@@ -335,6 +336,11 @@ def upload_project(file: UploadFile | None = File(None), upload_token: str | Non
 def list_projects(engine: Engine = Depends(get_engine_dep)) -> list[dict]:
     items = projects.list_projects(engine)
     return projects.enrich_project_summaries(engine, items)
+
+
+@router.get("/activity", response_model=ActivityOut)
+def get_activity(engine: Engine = Depends(get_engine_dep)) -> dict:
+    return projects.activity(engine)
 
 
 @router.get("/{project_id}", response_model=ProjectDetailOut)

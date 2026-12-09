@@ -1,5 +1,6 @@
 """Project service: create (YouTube link or upload), list, get, delete, retry and update."""
 import copy
+from datetime import datetime, timedelta
 import json
 import logging
 import math
@@ -41,6 +42,21 @@ from app.pipeline.youtube_subs import (
     resolve_subtitle_plan,
 )
 from app.services import steps, styles
+from app.services.estimates import (
+    CHAT_SEC_PER_HOUR,
+    DOWNLOAD_SEC_PER_HOUR,
+    ENCODE_FACTOR,
+    LLM_SEC_PER_CLIP,
+    LLM_SEC_PER_WINDOW,
+    LLM_WINDOW_SEC,
+    STAGE_KEYS,
+    TRANSLATE_SEC_PER_MIN,
+    WHISPER_FACTOR,
+    WHISPER_FACTORS,
+    estimate_seconds,
+    group_of,
+    whisper_factor,
+)
 from app.services.focus_topics import focus_topics, lang_base
 from app.providers.llm import OllamaClient
 from app.services._common import domain_errors, err, fetch
@@ -59,21 +75,6 @@ CLIP_COUNT_STATUSES = (
     "render_failed",
     "rejected",
 )
-# perkiraan dari uji nyata 2026-11-27 (i7-1355U, tanpa GPU)
-DOWNLOAD_SEC_PER_HOUR = 120.0
-ENCODE_FACTOR = 0.35
-WHISPER_FACTOR = 0.85
-WHISPER_FACTORS = {"small": 0.85, "medium": 1.0, "large-v3-turbo": 1.3}
-CHAT_SEC_PER_HOUR = 50.0
-LLM_SEC_PER_WINDOW = 480.0
-LLM_WINDOW_SEC = 300.0
-LLM_SEC_PER_CLIP = 25.0
-TRANSLATE_SEC_PER_MIN = 190.0  # kalibrasi uji nyata 2026-11-28 (i7-1355U tanpa GPU, qwen3:4b)
-
-
-def whisper_factor(model: str) -> float:
-    """Transcription time per second of video for `model`; unknown models get the turbo factor."""
-    return WHISPER_FACTORS.get((model or "").strip().lower(), 1.3)
 
 
 def _breakdown_minutes(secs: dict[str, float]) -> tuple[int, dict[str, int]]:
@@ -201,37 +202,25 @@ def probe(engine: Engine, url: str, *, ranges: list | None = None, source_langua
     video_rate = 0.6 * 1024**2 if norm else 1.5 * 1024**2
     disk_bytes = effective_dur * (video_rate + 32 * 1024)
     disk_gb = round(disk_bytes / 1024**3, 1)
-    download_sec = (effective_dur / 3600.0) * DOWNLOAD_SEC_PER_HOUR
-    encode_sec = effective_dur * ENCODE_FACTOR if norm else 0.0
     est_model = whisper_model if whisper_model is not None else app["whisper_model"]
-    whisper_sec = effective_dur * whisper_factor(est_model) if plan.source == "whisper" else 0.0
-    chat_dur = norm[-1][1] if norm else meta.duration
-    chat_sec = (
-        (chat_dur / 3600.0) * CHAT_SEC_PER_HOUR
-        if meta.has_live_chat and "live_chat" in profile.signals
-        else 0.0
-    )
-    translate_sec = (
-        (effective_dur / 60.0) * TRANSLATE_SEC_PER_MIN
-        if effective_dur > 0 and needs_tr and resolved_moment == "ollama"
-        else 0.0
-    )
-    llm_sec = (
-        (effective_dur / LLM_WINDOW_SEC) * LLM_SEC_PER_WINDOW + resolved_clips * LLM_SEC_PER_CLIP
-        if effective_dur > 0 and resolved_moment == "ollama"
-        else 0.0
-    )
-    process_minutes, breakdown = _breakdown_minutes({
-        "download_min": download_sec,
-        "encode_min": encode_sec,
-        "transcribe_min": whisper_sec,
-        "chat_min": chat_sec,
-        "translate_min": translate_sec,
-        "llm_min": llm_sec,
-    })
     if effective_dur <= 0:
         process_minutes = 0
-        breakdown = {k: 0 for k in breakdown}
+        breakdown = {f"{k}_min": 0 for k in STAGE_KEYS}
+        basis: list[dict] = []
+    else:
+        with session_scope(engine) as s:
+            secs, basis_rates = estimate_seconds(
+                s,
+                minutes=effective_dur / 60.0,
+                group=group_of(norm),
+                whisper_model=est_model if plan.source == "whisper" else None,
+                translate=bool(needs_tr and resolved_moment == "ollama"),
+                signals=bool(meta.has_live_chat and "live_chat" in profile.signals),
+                moments_ollama=resolved_moment == "ollama",
+                max_clips=resolved_clips,
+            )
+        process_minutes, breakdown = _breakdown_minutes({f"{k}_min": v for k, v in secs.items()})
+        basis = [r.to_dict() for r in basis_rates]
     warnings = _probe_warnings(effective_dur, plan, cand_lang, needs_tr, resolved_moment)
     est_bytes = meta.estimated_bytes
     scale = (effective_dur / meta.duration) if (norm and meta.duration > 0) else None
@@ -277,7 +266,12 @@ def probe(engine: Engine, url: str, *, ranges: list | None = None, source_langua
             "needs_translation": plan.needs_translation,
         },
         "translation_engine": "ollama" if resolved_moment == "ollama" else "claude",
-        "estimate": {"process_minutes": process_minutes, "breakdown": breakdown, "disk_gb": disk_gb},
+        "estimate": {
+            "process_minutes": process_minutes,
+            "breakdown": breakdown,
+            "disk_gb": disk_gb,
+            "basis": basis,
+        },
         "estimated_download_bytes": est_bytes,
         "resolution_options": res_options,
         "default_download_height": default_dl_height,
@@ -608,6 +602,49 @@ def create_project(engine: Engine, *, url: str | None = None, upload_path: Path 
 def list_projects(engine: Engine) -> list[Project]:
     with session_scope(engine) as s:
         return list(s.exec(select(Project).order_by(col(Project.created_at).desc())).all())
+
+
+def activity(engine: Engine, *, now: datetime | None = None) -> dict:
+    """Return lightweight active (queued/processing) and recent (<=10 min finished) project activity."""
+    ref = now or utcnow()
+    cutoff = ref - timedelta(seconds=600)
+    with session_scope(engine) as s:
+        active_rows = s.exec(
+            select(Project).where(col(Project.status).in_(("queued", "processing")))
+        ).all()
+        jobs = _active_jobs_by_project(s, [p.id for p in active_rows]) if active_rows else {}
+        active: list[dict] = []
+        for p in active_rows:
+            job = jobs.get(p.id)
+            active.append({
+                "id": p.id,
+                "title": p.title,
+                "status": p.status,
+                "stage": job.stage if job else None,
+                "progress": float(job.progress) if job else 0.0,
+                "progress_detail": job.progress_detail if job else None,
+                "started_at": job.started_at if job else None,
+            })
+        active.sort(key=lambda item: (item["started_at"] is None, item["started_at"] or ref))
+
+        recent_rows = s.exec(
+            select(Project)
+            .where(
+                col(Project.status).in_(("ready", "failed", "awaiting_moments")),
+                Project.updated_at >= cutoff,
+            )
+            .order_by(col(Project.updated_at).desc())
+        ).all()
+        recent = [
+            {
+                "id": p.id,
+                "title": p.title,
+                "status": p.status,
+                "updated_at": p.updated_at,
+            }
+            for p in recent_rows
+        ]
+    return {"active": active, "recent": recent}
 
 
 def _active_jobs_by_project(session: Session, project_ids: list[str]) -> dict[str, Job]:

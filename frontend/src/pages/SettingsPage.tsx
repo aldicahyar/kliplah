@@ -24,6 +24,7 @@ import { FRAME_MODE_OPTIONS } from "../lib/format";
 import { LiquidButton } from "../components/LiquidButton";
 import { StatusNotice } from "../components/StatusNotice";
 import { StorageSection } from "../components/StorageSection";
+import { StageRatesSection } from "../components/StageRatesSection";
 import { useToast } from "../components/Toast";
 
 type TaskKey = "moments" | "materials" | "translate";
@@ -951,6 +952,7 @@ export function SettingsPage() {
       ) : null}
 
       <StorageSection />
+      <StageRatesSection />
     </AppShell>
   );
 }

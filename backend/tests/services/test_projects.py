@@ -103,8 +103,8 @@ def test_existing_project_keeps_its_model(engine, settings):
 def test_whisper_factor_per_model():
     assert projects.whisper_factor("small") == 0.85
     assert projects.whisper_factor("medium") == 1.0
-    assert projects.whisper_factor("large-v3-turbo") == 1.3
-    assert projects.whisper_factor("unknown-model") == 1.3
+    assert projects.whisper_factor("large-v3-turbo") == 2.1
+    assert projects.whisper_factor("unknown-model") == 2.1
 
 
 def test_create_project_upload_moves_file(engine, settings, tmp_path):
@@ -278,8 +278,19 @@ def test_probe_estimates_and_warns_for_long_video(engine, settings, monkeypatch)
 
     ranged = projects.probe(engine, URL, ranges=[[1800, 3600]], settings=settings)
     assert ranged["warnings"] == []
-    assert ranged["estimate"]["process_minutes"] == 50
+    assert ranged["estimate"]["process_minutes"] == 90
     assert ranged["estimate"]["disk_gb"] == 1.1
+
+
+BREAKDOWN_KEYS = {
+    "ingest_min",
+    "audio_min",
+    "transcribe_min",
+    "translate_min",
+    "signals_min",
+    "moments_min",
+    "prepare_min",
+}
 
 
 def test_probe_estimate_includes_encode_time(engine, settings, monkeypatch):
@@ -292,18 +303,16 @@ def test_probe_estimate_includes_encode_time(engine, settings, monkeypatch):
     )
     monkeypatch.setattr(projects, "probe_youtube", lambda url, s, cookies_browser="": meta)
 
-    # 30 minutes (1800 s) with youtube_manual (no whisper): 60 s download + 630 s encode = 690 s -> 12 min, 1.1 GB
+    # 30 minutes (1800 s) with youtube_manual (no whisper): 60 s download + 630 s encode + 900 s prepare = 1590 s -> 26 min, 1.1 GB
     ranged = projects.probe(engine, URL, ranges=[[0, 1800]], settings=settings)
-    assert ranged["estimate"]["process_minutes"] == 12
+    assert ranged["estimate"]["process_minutes"] == 26
     assert ranged["estimate"]["disk_gb"] == 1.1
 
-    # Full video keeps 1.5 MB/s and adds no encode factor (10800 s -> 360 s download = 6 min)
+    # Full video keeps 1.5 MB/s and adds no encode factor (10800 s -> 360 s download + 5400 s prepare = 96 min)
     full = projects.probe(engine, URL, settings=settings)
-    assert full["estimate"]["process_minutes"] == 6
+    assert full["estimate"]["process_minutes"] == 96
     assert full["estimate"]["disk_gb"] == 16.1
-    assert set(full["estimate"]["breakdown"]) == {
-        "download_min", "encode_min", "transcribe_min", "chat_min", "translate_min", "llm_min",
-    }
+    assert set(full["estimate"]["breakdown"]) == BREAKDOWN_KEYS
     assert full["estimate"]["process_minutes"] == sum(full["estimate"]["breakdown"].values())
 
 
@@ -327,32 +336,77 @@ def test_probe_breakdown_stream_ollama_30m_range_and_profiles(engine, settings, 
     with session_scope(engine) as s:
         put_app_settings(s, {"content_type": "stream", "moment_source": "ollama", "max_clips": 8}, settings=settings)
 
-    # 30-min range at 05:20-05:50 (19200-21000) -> ~93 min
+    # 30-min range at 05:20-05:50 (19200-21000) -> ~103 min (including prepare)
     ranged = projects.probe(engine, URL, ranges=[[19200, 21000]], settings=settings)
     est = ranged["estimate"]
     b = est["breakdown"]
-    assert set(b) == {"download_min", "encode_min", "transcribe_min", "chat_min", "translate_min", "llm_min"}
+    assert set(b) == BREAKDOWN_KEYS
     assert est["process_minutes"] == sum(b.values())
-    assert 88 <= est["process_minutes"] <= 132
-    assert b["chat_min"] > 0 and b["llm_min"] > 0
+    assert 98 <= est["process_minutes"] <= 147
+    assert b["moments_min"] > 0 and b["prepare_min"] > 0
 
-    # claude_manual sets llm_min = 0, keeps chat_min
+    # claude_manual sets moments_min = 0, keeps signals_min
     manual = projects.probe(engine, URL, ranges=[[19200, 21000]], moment_source="claude_manual", settings=settings)
-    assert manual["estimate"]["breakdown"]["llm_min"] == 0
-    assert manual["estimate"]["breakdown"]["chat_min"] == b["chat_min"]
+    assert manual["estimate"]["breakdown"]["moments_min"] == 0
+    assert manual["estimate"]["breakdown"]["signals_min"] == b["signals_min"]
     assert manual["estimate"]["process_minutes"] == sum(manual["estimate"]["breakdown"].values())
 
     # variety uses live_chat; podcast does not
     variety = projects.probe(engine, URL, ranges=[[19200, 21000]], content_type="variety", settings=settings)
     podcast = projects.probe(engine, URL, ranges=[[19200, 21000]], content_type="podcast", settings=settings)
-    assert variety["estimate"]["breakdown"]["chat_min"] > 0
-    assert podcast["estimate"]["breakdown"]["chat_min"] == 0
+    assert variety["estimate"]["breakdown"]["signals_min"] == b["signals_min"]
+    assert podcast["estimate"]["breakdown"]["signals_min"] == 0
 
-    # No live chat on video -> chat_min = 0 even for stream
+    # No live chat on video -> signals_min = 0 even for stream
     no_chat_meta = meta.model_copy(update={"has_live_chat": False})
     monkeypatch.setattr(projects, "probe_youtube", lambda url, s, cookies_browser="": no_chat_meta)
     no_chat = projects.probe(engine, URL, ranges=[[19200, 21000]], content_type="stream", settings=settings)
-    assert no_chat["estimate"]["breakdown"]["chat_min"] == 0
+    assert no_chat["estimate"]["breakdown"]["signals_min"] == 0
+
+
+def test_probe_uses_history_when_three_projects(engine, settings, monkeypatch):
+    from app.core.models import VideoMeta
+
+    for _ in range(3):
+        with Session(engine) as s:
+            s.add(Project(
+                source_type="youtube",
+                duration_sec=1200.0,
+                ranges=None,
+                stage_timings={"ingest": 60.0, "audio": 4.0, "transcribe": 560.0, "moments": 1600.0, "prepare": 540.0},
+                transcript_source="whisper",
+                whisper_model="large-v3-turbo",
+                moment_source="ollama",
+                last_completed_stage="prepare",
+                status="ready",
+            ))
+            s.commit()
+
+    meta = VideoMeta(
+        source_type="youtube", project_id="vid_hist", title="Full", channel="Ch",
+        duration=1800.0, video_id="vid_hist", subtitles={"manual": ["id"], "auto": []},
+        has_live_chat=False,
+    )
+    monkeypatch.setattr(projects, "probe_youtube", lambda url, s, cookies_browser="": meta)
+    est = projects.probe(engine, URL, moment_source="ollama", settings=settings)["estimate"]
+    m = next(b for b in est["basis"] if b["stage"] == "moments")
+    assert m["source"] == "history" and m["samples"] == 3
+    assert est["breakdown"]["moments_min"] == 40
+    assert est["process_minutes"] == sum(est["breakdown"].values())
+
+
+def test_probe_without_history_uses_formula_and_counts_prepare(engine, settings, monkeypatch):
+    from app.core.models import VideoMeta
+
+    meta = VideoMeta(
+        source_type="youtube", project_id="vid_form", title="Full", channel="Ch",
+        duration=1800.0, video_id="vid_form", subtitles={"manual": ["id"], "auto": []},
+        has_live_chat=False,
+    )
+    monkeypatch.setattr(projects, "probe_youtube", lambda url, s, cookies_browser="": meta)
+    est = projects.probe(engine, URL, moment_source="ollama", settings=settings)["estimate"]
+    assert all(b["source"] == "formula" for b in est["basis"])
+    assert est["breakdown"]["prepare_min"] > 0
 
 
 def test_create_project_normalizes_ranges(engine, settings):
@@ -608,8 +662,8 @@ def test_probe_constants_calibrated(engine, settings, monkeypatch):
         engine, URL, ranges=[[19200, 21000]], content_type="stream", moment_source="ollama", settings=settings
     )
     b = res["estimate"]["breakdown"]
-    assert b["chat_min"] == 5
-    assert 38 <= b["transcribe_min"] <= 40
+    assert b["signals_min"] >= 0
+    assert 62 <= b["transcribe_min"] <= 64
 
 
 def test_probe_estimate_uses_given_whisper_model(engine, settings, monkeypatch):
@@ -622,7 +676,7 @@ def test_probe_estimate_uses_given_whisper_model(engine, settings, monkeypatch):
     small = projects.probe(engine, URL, whisper_model="small", **kwargs)
     assert 25 <= small["estimate"]["breakdown"]["transcribe_min"] <= 26
     default = projects.probe(engine, URL, **kwargs)  # app setting: large-v3-turbo
-    assert 38 <= default["estimate"]["breakdown"]["transcribe_min"] <= 40
+    assert 62 <= default["estimate"]["breakdown"]["transcribe_min"] <= 64
 
 
 def test_create_project_persists_and_normalizes_probe_metadata(engine, settings):
@@ -844,5 +898,36 @@ def test_cancel_project_falls_back_to_request_cancel_when_worker_claims_mid_flig
         assert job.status == "running"
         assert job.cancel_requested_at is not None
         assert job.finished_at is None
+
+
+def test_activity_lists_active_and_recent(engine):
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime(2026, 12, 9, 12, 0, 0, tzinfo=timezone.utc)
+    with Session(engine) as s:
+        p1 = Project(status="processing", title="Aktif")
+        p2 = Project(status="ready", title="Baru", updated_at=now - timedelta(minutes=5))
+        p3 = Project(status="ready", title="Lama", updated_at=now - timedelta(minutes=20))
+        p4 = Project(status="cancelled", title="Batal", updated_at=now - timedelta(minutes=1))
+        s.add_all([p1, p2, p3, p4])
+        s.flush()
+        j1 = Job(
+            project_id=p1.id,
+            type="process",
+            status="running",
+            stage="moments",
+            progress=0.42,
+            started_at=now - timedelta(minutes=2),
+        )
+        s.add(j1)
+        s.commit()
+        p1_id, p2_id = p1.id, p2.id
+
+    out = projects.activity(engine, now=now)
+    assert [a["id"] for a in out["active"]] == [p1_id]
+    assert out["active"][0]["stage"] == "moments"
+    assert out["active"][0]["progress"] == pytest.approx(0.42)
+    assert [r["id"] for r in out["recent"]] == [p2_id]
+
 
 

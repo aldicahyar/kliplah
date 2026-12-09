@@ -10,6 +10,11 @@ import {
   type ProjectSummary,
 } from "../api/projects";
 import {
+  isJobProgressMeasured,
+  parseProgressDetail,
+  type ProgressDetail,
+} from "../lib/activity";
+import {
   FRAME_MODE_OPTIONS,
   PROJECT_STATUS_LABELS,
   STAGES_ORDER,
@@ -39,17 +44,6 @@ import { formatEta, formatStepDuration, stallThresholdSec } from "../lib/steps";
 export interface ProjectRowProps {
   project: ProjectSummary;
   highlighted?: boolean;
-}
-
-interface ProgressDetail {
-  phase?: string;
-  downloaded_bytes?: number;
-  total_bytes?: number | null;
-  speed_bps?: number | null;
-  eta_sec?: number | null;
-  part?: number;
-  total_parts?: number;
-  failed_parts?: number;
 }
 
 const URL_ONLY_RE = /^https?:\/\/\S+$/i;
@@ -84,15 +78,6 @@ function getMomentSourceLabel(momentSource: string): string {
     return "API";
   }
   return "Ollama";
-}
-
-function parseProgressDetail(
-  raw: Record<string, unknown> | null | undefined,
-): ProgressDetail | null {
-  if (!raw || typeof raw !== "object") {
-    return null;
-  }
-  return raw as ProgressDetail;
 }
 
 function buildProgressDetailText(
@@ -280,19 +265,10 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
       ? parseProgressDetail(project.active_job.progress_detail)
       : null;
   const rawProgress = project.active_job?.progress ?? 0;
-  const hasKnownDownloadTotal =
-    typeof detail?.total_bytes === "number" && detail.total_bytes > 0;
   const isMeasured =
     isActivelyProcessing &&
     project.active_job !== null &&
-    (rawProgress > 0 ||
-      ((detail?.phase === "downloading" || detail?.phase === "range") &&
-        hasKnownDownloadTotal) ||
-      detail?.phase === "merging" ||
-      (typeof detail?.part === "number" &&
-        typeof detail?.total_parts === "number" &&
-        detail.total_parts > 0 &&
-        detail?.phase !== "range"));
+    isJobProgressMeasured(project.active_job);
   const rawProgressPct = isMeasured
     ? Math.min(100, Math.max(0, rawProgress * 100))
     : null;

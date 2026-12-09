@@ -113,6 +113,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Activity */
+        get: operations["get_activity_api_projects_activity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}": {
         parameters: {
             query?: never;
@@ -1129,6 +1146,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/stage-rates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Stage Rates */
+        get: operations["get_stage_rates_api_system_stage_rates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets": {
         parameters: {
             query?: never;
@@ -1204,6 +1238,49 @@ export interface components {
             started_at?: string | null;
             /** Last Progress At */
             last_progress_at?: string | null;
+        };
+        /** ActivityActiveOut */
+        ActivityActiveOut: {
+            /** Id */
+            id: string;
+            /** Title */
+            title?: string | null;
+            /** Status */
+            status: string;
+            /** Stage */
+            stage?: string | null;
+            /**
+             * Progress
+             * @default 0
+             */
+            progress: number;
+            /** Progress Detail */
+            progress_detail?: {
+                [key: string]: unknown;
+            } | null;
+            /** Started At */
+            started_at?: string | null;
+        };
+        /** ActivityOut */
+        ActivityOut: {
+            /** Active */
+            active: components["schemas"]["ActivityActiveOut"][];
+            /** Recent */
+            recent: components["schemas"]["ActivityRecentOut"][];
+        };
+        /** ActivityRecentOut */
+        ActivityRecentOut: {
+            /** Id */
+            id: string;
+            /** Title */
+            title?: string | null;
+            /** Status */
+            status: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** AiProviderStatusOut */
         AiProviderStatusOut: {
@@ -2069,6 +2146,8 @@ export interface components {
             };
             /** Disk Gb */
             disk_gb: number;
+            /** Basis */
+            basis?: components["schemas"]["StageRateOut"][];
         };
         /** ProbeOut */
         ProbeOut: {
@@ -2567,6 +2646,34 @@ export interface components {
             whisper_model: string;
         } & {
             [key: string]: unknown;
+        };
+        /** StageRateOut */
+        StageRateOut: {
+            /** Stage */
+            stage: string;
+            /** Group */
+            group: string;
+            /** Model */
+            model?: string | null;
+            /** Sec Per Min */
+            sec_per_min: number;
+            /** Fixed Sec */
+            fixed_sec: number;
+            /** Samples */
+            samples: number;
+            /** Source */
+            source: string;
+        };
+        /** StageRatesOut */
+        StageRatesOut: {
+            /** Rates */
+            rates: components["schemas"]["StageRateOut"][];
+            /** App Whisper Model */
+            app_whisper_model: string;
+            /** App Moment Source */
+            app_moment_source: string;
+            /** App Max Clips */
+            app_max_clips: number;
         };
         /** StageStepsOut */
         StageStepsOut: {
@@ -3277,6 +3384,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectCreatedOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    get_activity_api_projects_activity_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityOut"];
                 };
             };
             /** @description Bad Request */
@@ -7813,6 +7985,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StorageLimitsOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    get_stage_rates_api_system_stage_rates_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StageRatesOut"];
                 };
             };
             /** @description Bad Request */

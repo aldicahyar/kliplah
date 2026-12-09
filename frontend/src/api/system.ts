@@ -29,6 +29,8 @@ export type PlatformLimitEntry = components["schemas"]["PlatformLimitEntryOut"];
 export type PlatformLimitEntryInput = components["schemas"]["PlatformLimitEntryIn"];
 export type PlatformLimits = components["schemas"]["PlatformLimitsOut"];
 export type PlatformLimitsUpdate = components["schemas"]["PlatformLimitsIn"];
+export type StageRate = components["schemas"]["StageRateOut"];
+export type StageRatesResponse = components["schemas"]["StageRatesOut"];
 
 export const SYSTEM_KEYS = {
   health: ["system", "health"] as const,
@@ -39,6 +41,7 @@ export const SYSTEM_KEYS = {
   settings: ["system", "settings"] as const,
   aiProviders: ["system", "ai-providers"] as const,
   platformLimits: ["system", "platform-limits"] as const,
+  stageRates: ["system", "stage-rates"] as const,
 };
 
 export async function fetchSettings(signal?: AbortSignal): Promise<SystemSettings> {
@@ -206,5 +209,13 @@ export function useUpdatePlatformLimits() {
       queryClient.setQueryData(SYSTEM_KEYS.platformLimits, data);
       void queryClient.invalidateQueries({ queryKey: SYSTEM_KEYS.platformLimits });
     },
+  });
+}
+
+export function useStageRates() {
+  return useQuery({
+    queryKey: SYSTEM_KEYS.stageRates,
+    queryFn: ({ signal }) => apiFetch<StageRatesResponse>("/api/system/stage-rates", { signal }),
+    staleTime: 30_000,
   });
 }

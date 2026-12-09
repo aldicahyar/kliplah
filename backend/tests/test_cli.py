@@ -561,14 +561,14 @@ def test_cli_probe_prints_estimate(env, monkeypatch, capsys):
     ))
     assert cli.main(["probe", URL, "--range", "00:30:00-01:00:00"]) == 0
     out = capsys.readouterr().out
-    assert "Stream Panjang" in out and "37" in out
+    assert "Stream Panjang" in out and "52" in out
     low = out.lower()
-    for word in ("unduh", "encode", "transkrip", "chat", "terjemah", "llm"):
+    for word in ("unduh & siapkan", "audio", "transkrip", "sinyal", "terjemah", "momen", "siapkan"):
         assert word in low
 
     assert cli.main(["probe", URL, "--range", "05:20:00-05:50:00", "--type", "stream", "--moments", "ollama"]) == 0
     out2 = capsys.readouterr().out
-    assert "93" in out2
+    assert "104" in out2
 
 
 def test_cli_age_restricted_exit_code_2(env, capsys):
@@ -623,7 +623,7 @@ def test_cli_probe_type_option(env, monkeypatch, capsys):
     ]) == 0
     out_stream = capsys.readouterr().out
     assert "Stream Korea" in out_stream
-    assert "chat 5m" in out_stream
+    assert "sinyal" in out_stream
     assert "terjemah 95m" in out_stream
     assert "Peringatan:" in out_stream and "Claude" in out_stream and "medium" in out_stream
 
@@ -632,7 +632,7 @@ def test_cli_probe_type_option(env, monkeypatch, capsys):
         "--source-language", "ko", "--moments", "claude",
     ]) == 0
     out_podcast = capsys.readouterr().out
-    assert "chat 0m" in out_podcast and "terjemah 0m" in out_podcast
+    assert "sinyal 0m" in out_podcast and "terjemah 0m" in out_podcast
 
 
 def test_cli_export_and_import_translation(env, tmp_path, capsys):

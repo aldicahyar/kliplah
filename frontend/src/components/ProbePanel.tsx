@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import type { LocalProbeResult, ProbeResult } from "../api/projects";
+import { describeBasis } from "../lib/estimates";
 import { formatBytesMb, formatClipDuration } from "../lib/format";
 import { StatusNotice } from "./StatusNotice";
 
@@ -165,6 +166,11 @@ export function ProbePanel({ data, isLoading, errorMessage, selectedHeight, onSe
           <dt className="caps">ESTIMASI PROSES</dt>
           <dd className="tabular">
             {data.estimate.process_minutes} menit · {data.estimate.disk_gb} GB
+            {data.estimate.basis && data.estimate.basis.length > 0 ? (
+              <span className="caps-note probe-basis">
+                {describeBasis(data.estimate.basis)}
+              </span>
+            ) : null}
           </dd>
         </div>
 

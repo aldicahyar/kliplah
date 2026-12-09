@@ -417,8 +417,9 @@ def cmd_probe(args, settings: Settings) -> Path:
     est = info["estimate"]
     b = est["breakdown"]
     print(f"Perkiraan: ~{est['process_minutes']} menit proses "
-          f"(unduh {b['download_min']}m, encode {b['encode_min']}m, transkrip {b['transcribe_min']}m, "
-          f"chat {b['chat_min']}m, terjemah {b['translate_min']}m, LLM {b['llm_min']}m), ~{est['disk_gb']} GB disk")
+          f"(unduh & siapkan {b['ingest_min']}m, audio {b['audio_min']}m, transkrip {b['transcribe_min']}m, "
+          f"terjemah {b['translate_min']}m, sinyal {b['signals_min']}m, momen {b['moments_min']}m, "
+          f"siapkan {b['prepare_min']}m), ~{est['disk_gb']} GB disk")
     for w in info["warnings"]:
         print(f"Peringatan: {w}")
     return Path(settings.data_dir)

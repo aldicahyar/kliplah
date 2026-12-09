@@ -352,8 +352,9 @@ def test_api_probe_endpoint(client, monkeypatch):
     body = r.json()
     assert seen == {"url": VIDEO_URL, "cookies_browser": "chrome"}
     assert body["transcript_source_auto"] == "youtube_manual"
-    assert body["estimate"]["process_minutes"] == 12
+    assert body["estimate"]["process_minutes"] == 26
     assert body["estimate"]["process_minutes"] == sum(body["estimate"]["breakdown"].values())
+    assert isinstance(body["estimate"]["basis"], list)
 
 
 def test_api_probe_age_restricted_400(client, monkeypatch):
@@ -1736,3 +1737,20 @@ def test_lifespan_resets_running(settings, engine):
         got = c2.get(f"/api/clips/{c.id}").json()
         assert got["materials_status"] == "failed"
         assert got["materials_error"] == "Server dimulai ulang sebelum selesai; coba lagi."
+
+
+def test_api_activity_route_not_shadowed_by_project_id(client):
+    r = client.get("/api/projects/activity")
+    assert r.status_code == 200
+    assert r.json() == {"active": [], "recent": []}
+
+
+def test_api_stage_rates_returns_app_settings(client):
+    r = client.get("/api/system/stage-rates")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["app_max_clips"] >= 1
+    assert isinstance(body["rates"], list)
+    assert {rate["group"] for rate in body["rates"]} == {"utuh", "potongan"}
+    assert "app_whisper_model" in body and "app_moment_source" in body
+
