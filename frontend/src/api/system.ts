@@ -17,6 +17,7 @@ export type SystemSettingsUpdate = Partial<
     | "content_type"
     | "cookies_browser"
     | "encode_threads"
+    | "default_download_height"
     | "range_max_height"
     | "whisper_model"
   >

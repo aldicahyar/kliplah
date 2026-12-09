@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from sqlmodel import Session, select
 
 from app.db.tables import Project
+from app.pipeline.ingest import resolution_class
 
 # perkiraan dari uji nyata 2026-11-27 (i7-1355U, tanpa GPU)
 DOWNLOAD_SEC_PER_HOUR = 120.0
@@ -23,8 +24,19 @@ LLM_SEC_PER_CLIP = 25.0
 TRANSLATE_SEC_PER_MIN = 190.0  # kalibrasi uji nyata 2026-11-28 (i7-1355U tanpa GPU, qwen3:4b)
 
 STAGE_KEYS = ("ingest", "audio", "transcribe", "translate", "signals", "moments", "prepare")
+RESOLUTION_SCALED_STAGES = ("ingest", "prepare")
 MIN_SAMPLES = 3
 PREPARE_SEC_PER_MIN = 30.0
+
+
+def resolution_factor(height: int) -> float:
+    """Linear scaling factor relative to 1080p, clamped to [0.6, 2.5]."""
+    return min(2.5, max(0.6, height / 1080.0))
+
+
+def base_height(group: str) -> int:
+    """Reference height at which legacy formula constants were calibrated."""
+    return 720 if group == "potongan" else 1080
 
 
 def whisper_factor(model: str) -> float:
@@ -43,6 +55,7 @@ class StageRate:
     fixed_sec: float
     samples: int
     source: str
+    per_height: int | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -53,6 +66,7 @@ class StageRate:
             "fixed_sec": round(self.fixed_sec, 1),
             "samples": self.samples,
             "source": self.source,
+            "per_height": self.per_height,
         }
 
 
@@ -116,12 +130,22 @@ def _collect_samples(session: Session) -> tuple[dict[tuple[str, str, str | None]
         if mins <= 0:
             continue
         grp = group_of(p.ranges)
+        if p.source_height is not None and p.source_height > 0:
+            h_project = resolution_class(p.source_width, p.source_height)
+        elif p.download_max_height is not None and p.download_max_height > 0:
+            h_project = p.download_max_height
+        else:
+            h_project = base_height(grp)
+        factor = resolution_factor(h_project)
         timings = p.stage_timings
 
         for stg in ("ingest", "audio", "prepare"):
             sec = _valid_sec(timings.get(stg))
             if sec is not None:
-                samples[(stg, grp, None)].append(sec / mins)
+                val = sec / mins
+                if stg in RESOLUTION_SCALED_STAGES:
+                    val /= factor
+                samples[(stg, grp, None)].append(val)
 
         if p.transcript_source == "whisper":
             sec = _valid_sec(timings.get("transcribe"))
@@ -151,7 +175,7 @@ def _formula_rate(stage: str, group: str, model: str | None, max_clips: int) -> 
         sec_per_min = DOWNLOAD_SEC_PER_HOUR / 60.0
         if group == "potongan":
             sec_per_min += ENCODE_FACTOR * 60.0
-        return sec_per_min, 0.0
+        return sec_per_min / resolution_factor(base_height(group)), 0.0
     if stage == "audio":
         return 0.0, 0.0
     if stage == "transcribe":
@@ -163,7 +187,7 @@ def _formula_rate(stage: str, group: str, model: str | None, max_clips: int) -> 
     if stage == "moments":
         return LLM_SEC_PER_WINDOW / LLM_WINDOW_SEC * 60.0, float(max_clips) * LLM_SEC_PER_CLIP
     if stage == "prepare":
-        return PREPARE_SEC_PER_MIN, 0.0
+        return PREPARE_SEC_PER_MIN / resolution_factor(base_height(group)), 0.0
     return 0.0, 0.0
 
 
@@ -174,6 +198,7 @@ def _build_rate(
     model: str | None,
     max_clips: int,
 ) -> StageRate:
+    per_height = 1080 if stage in RESOLUTION_SCALED_STAGES else None
     vals = samples.get((stage, group, model), [])
     if len(vals) >= MIN_SAMPLES:
         return StageRate(
@@ -184,6 +209,7 @@ def _build_rate(
             fixed_sec=0.0,
             samples=len(vals),
             source="history",
+            per_height=per_height,
         )
     sec_per_min, fixed_sec = _formula_rate(stage, group, model, max_clips)
     return StageRate(
@@ -194,6 +220,7 @@ def _build_rate(
         fixed_sec=fixed_sec,
         samples=len(vals),
         source="formula",
+        per_height=per_height,
     )
 
 
@@ -224,9 +251,11 @@ def estimate_seconds(
     signals: bool,
     moments_ollama: bool,
     max_clips: int,
+    height: int | None = None,
 ) -> tuple[dict[str, float], list[StageRate]]:
     """Estimate seconds per stage and return the rate basis for stages with >0 seconds."""
     samples, _ = _collect_samples(session)
+    factor = resolution_factor(height if height is not None and height > 0 else base_height(group))
     active = {
         "ingest": True,
         "audio": True,
@@ -244,7 +273,8 @@ def estimate_seconds(
             continue
         model = (whisper_model or "").strip().lower() if stg == "transcribe" else None
         rate = _build_rate(samples, stg, group, model, max_clips)
-        sec = rate.sec_per_min * minutes + rate.fixed_sec
+        scale = factor if stg in RESOLUTION_SCALED_STAGES else 1.0
+        sec = rate.sec_per_min * minutes * scale + rate.fixed_sec
         secs[stg] = sec
         if sec > 0:
             basis.append(rate)

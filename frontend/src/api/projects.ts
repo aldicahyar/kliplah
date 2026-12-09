@@ -9,6 +9,7 @@ export type ProjectCreated = components["schemas"]["ProjectCreatedOut"];
 export type ProjectCreateInput = components["schemas"]["ProjectCreate"];
 export type ProbeInput = components["schemas"]["ProbeRequest"];
 export type ProbeResult = components["schemas"]["ProbeOut"];
+export type ProbeResolutionOption = components["schemas"]["ProbeResolutionOut"];
 export type LocalProbeResult = components["schemas"]["LocalProbeOut"];
 export type MomentsPart = components["schemas"]["MomentsPartOut"];
 export type MomentsImportResult = components["schemas"]["MomentsImportOut"];

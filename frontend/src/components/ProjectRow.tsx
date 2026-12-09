@@ -522,6 +522,9 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
         <div className="byline caps">
           <span>{project.content_type}</span>
           <span>{getSourceLabel(project)}</span>
+          {typeof project.source_resolution_class === "number" && project.source_resolution_class > 0 ? (
+            <span>{`Sumber ${project.source_resolution_class}p`}</span>
+          ) : null}
           <span>{getMomentSourceLabel(project.moment_source)}</span>
         </div>
 

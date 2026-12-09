@@ -278,7 +278,7 @@ def test_probe_estimates_and_warns_for_long_video(engine, settings, monkeypatch)
 
     ranged = projects.probe(engine, URL, ranges=[[1800, 3600]], settings=settings)
     assert ranged["warnings"] == []
-    assert ranged["estimate"]["process_minutes"] == 90
+    assert ranged["estimate"]["process_minutes"] == 103
     assert ranged["estimate"]["disk_gb"] == 1.1
 
 
@@ -303,9 +303,9 @@ def test_probe_estimate_includes_encode_time(engine, settings, monkeypatch):
     )
     monkeypatch.setattr(projects, "probe_youtube", lambda url, s, cookies_browser="": meta)
 
-    # 30 minutes (1800 s) with youtube_manual (no whisper): 60 s download + 630 s encode + 900 s prepare = 1590 s -> 26 min, 1.1 GB
+    # 30 minutes (1800 s) with youtube_manual (no whisper) at default 1080p: 1.5x of 720p base (1590 s) -> 2385 s -> 40 min, 1.6 GB
     ranged = projects.probe(engine, URL, ranges=[[0, 1800]], settings=settings)
-    assert ranged["estimate"]["process_minutes"] == 26
+    assert ranged["estimate"]["process_minutes"] == 40
     assert ranged["estimate"]["disk_gb"] == 1.1
 
     # Full video keeps 1.5 MB/s and adds no encode factor (10800 s -> 360 s download + 5400 s prepare = 96 min)
@@ -342,7 +342,7 @@ def test_probe_breakdown_stream_ollama_30m_range_and_profiles(engine, settings, 
     b = est["breakdown"]
     assert set(b) == BREAKDOWN_KEYS
     assert est["process_minutes"] == sum(b.values())
-    assert 98 <= est["process_minutes"] <= 147
+    assert 98 <= est["process_minutes"] <= 160
     assert b["moments_min"] > 0 and b["prepare_min"] > 0
 
     # claude_manual sets moments_min = 0, keeps signals_min
@@ -928,6 +928,138 @@ def test_activity_lists_active_and_recent(engine):
     assert out["active"][0]["stage"] == "moments"
     assert out["active"][0]["progress"] == pytest.approx(0.42)
     assert [r["id"] for r in out["recent"]] == [p2_id]
+
+
+def test_create_youtube_project_fills_download_height(engine, settings, tmp_path):
+    from app.services.settings_store import put_app_settings
+
+    with Session(engine) as s:
+        put_app_settings(s, {"default_download_height": 1440}, settings=settings)
+
+    p_default = projects.create_project(engine, url="https://youtu.be/dQw4w9WgXcQ", settings=settings)
+    assert p_default.download_max_height == 1440
+
+    p_explicit = projects.create_project(
+        engine, url="https://youtu.be/dQw4w9WgXcQ", download_max_height=720, settings=settings
+    )
+    assert p_explicit.download_max_height == 720
+
+    up = tmp_path / "up.mp4"
+    up.write_bytes(b"v")
+    p_upload = projects.create_project(engine, upload_path=up, settings=settings)
+    assert p_upload.download_max_height is None
+
+
+def _mock_probe_meta(monkeypatch, *, duration=600.0, options=None, estimated_bytes=200_000_000):
+    from app.core.models import VideoMeta
+
+    meta = VideoMeta(
+        source_type="youtube",
+        project_id="v1",
+        title="Video Uji",
+        channel="Kanal",
+        duration=duration,
+        video_id="dQw4w9WgXcQ",
+        subtitles={"manual": ["id"], "auto": []},
+        has_live_chat=False,
+        estimated_bytes=estimated_bytes,
+        resolution_options=options if options is not None else [
+            {"height": 720, "label": "720p", "estimated_bytes": 100_000_000},
+            {"height": 1080, "label": "1080p", "estimated_bytes": 200_000_000},
+            {"height": 1440, "label": "1440p", "estimated_bytes": 400_000_000},
+        ],
+    )
+    monkeypatch.setattr(projects, "probe_youtube", lambda url, s, cookies_browser="": meta)
+    return meta
+
+
+def test_probe_options_carry_estimates(engine, settings, monkeypatch):
+    _mock_probe_meta(monkeypatch, duration=1800.0)
+    out = projects.probe(engine, "https://youtu.be/dQw4w9WgXcQ", settings=settings)
+    opts = {o["height"]: o for o in out["resolution_options"]}
+    assert opts[1440]["process_minutes"] > opts[1080]["process_minutes"] > opts[720]["process_minutes"]
+    for h, est_b in ((720, 100_000_000), (1080, 200_000_000), (1440, 400_000_000)):
+        assert opts[h]["disk_gb"] == round((est_b + 1800.0 * 32 * 1024) / 1024**3, 1)
+
+
+def test_probe_default_option_equals_top_level(engine, settings, monkeypatch):
+    _mock_probe_meta(monkeypatch, duration=1800.0)
+    out = projects.probe(engine, "https://youtu.be/dQw4w9WgXcQ", settings=settings)
+    default_opt = next(o for o in out["resolution_options"] if o["height"] == out["default_download_height"])
+    assert default_opt["process_minutes"] == out["estimate"]["process_minutes"]
+    assert default_opt["disk_gb"] == out["estimate"]["disk_gb"]
+    assert default_opt["breakdown"] == out["estimate"]["breakdown"]
+
+
+def test_probe_ranges_scale_option_bytes(engine, settings, monkeypatch):
+    _mock_probe_meta(monkeypatch, duration=600.0)
+    out = projects.probe(engine, "https://youtu.be/dQw4w9WgXcQ", ranges=[[0, 300]], settings=settings)
+    opts = {o["height"]: o for o in out["resolution_options"]}
+    assert opts[1080]["estimated_bytes"] == 100_000_000
+    assert opts[1080]["disk_gb"] == round((100_000_000 + 300.0 * 32 * 1024) / 1024**3, 1)
+
+
+def test_probe_unknown_option_size(engine, settings, monkeypatch):
+    from app.services.estimates import resolution_factor
+
+    _mock_probe_meta(
+        monkeypatch,
+        duration=600.0,
+        options=[{"height": 1440, "label": "1440p", "estimated_bytes": None}],
+        estimated_bytes=None,
+    )
+    out = projects.probe(engine, "https://youtu.be/dQw4w9WgXcQ", settings=settings)
+    opt = out["resolution_options"][0]
+    expected_bytes = 600.0 * (1.5 * 1024**2 * resolution_factor(1440) + 32 * 1024)
+    assert opt["disk_gb"] == round(expected_bytes / 1024**3, 1)
+    assert opt["disk_warning"] is None
+
+
+def test_probe_disk_warning_per_option(engine, settings, monkeypatch):
+    from collections import namedtuple
+    from app.services import storage
+
+    DiskUsage = namedtuple("DiskUsage", "total used free")
+    GB = 1024**3
+    _mock_probe_meta(
+        monkeypatch,
+        duration=600.0,
+        options=[
+            {"height": 1080, "label": "1080p", "estimated_bytes": 1 * GB},
+            {"height": 2160, "label": "2160p", "estimated_bytes": 6 * GB},
+        ],
+        estimated_bytes=1 * GB,
+    )
+    monkeypatch.setattr(storage.shutil, "disk_usage", lambda _p: DiskUsage(500 * GB, 475 * GB, 25 * GB))
+    out = projects.probe(engine, "https://youtu.be/dQw4w9WgXcQ", settings=settings)
+    opts = {o["height"]: o for o in out["resolution_options"]}
+    assert opts[1080]["disk_warning"] is None
+    assert opts[2160]["disk_warning"] is not None
+    assert not any(w.startswith("Unduhan ini") for w in out["warnings"])
+
+
+def test_probe_without_options_keeps_disk_warning(engine, settings, monkeypatch):
+    from collections import namedtuple
+    from app.services import storage
+
+    DiskUsage = namedtuple("DiskUsage", "total used free")
+    GB = 1024**3
+    _mock_probe_meta(monkeypatch, duration=600.0, options=[], estimated_bytes=6 * GB)
+    monkeypatch.setattr(storage.shutil, "disk_usage", lambda _p: DiskUsage(500 * GB, 475 * GB, 25 * GB))
+    out = projects.probe(engine, "https://youtu.be/dQw4w9WgXcQ", settings=settings)
+    assert any(w.startswith("Unduhan ini") for w in out["warnings"])
+
+
+def test_probe_default_height_from_setting(engine, settings, monkeypatch):
+    from app.services.settings_store import put_app_settings
+
+    with Session(engine) as s:
+        put_app_settings(s, {"default_download_height": 1440}, settings=settings)
+    _mock_probe_meta(monkeypatch, duration=600.0)
+    out_full = projects.probe(engine, "https://youtu.be/dQw4w9WgXcQ", settings=settings)
+    out_range = projects.probe(engine, "https://youtu.be/dQw4w9WgXcQ", ranges=[[0, 60]], settings=settings)
+    assert out_full["default_download_height"] == 1440
+    assert out_range["default_download_height"] == 1440
 
 
 

@@ -352,7 +352,7 @@ def test_api_probe_endpoint(client, monkeypatch):
     body = r.json()
     assert seen == {"url": VIDEO_URL, "cookies_browser": "chrome"}
     assert body["transcript_source_auto"] == "youtube_manual"
-    assert body["estimate"]["process_minutes"] == 26
+    assert body["estimate"]["process_minutes"] == 40
     assert body["estimate"]["process_minutes"] == sum(body["estimate"]["breakdown"].values())
     assert isinstance(body["estimate"]["basis"], list)
 
@@ -1332,11 +1332,11 @@ def test_probe_returns_resolution_options_and_project_stores_download_max_height
     assert body["default_download_height"] == 1080
     assert [o["height"] for o in body["resolution_options"]] == [720, 1080, 1440]
 
-    # With ranges, default follows range_max_height (720) and scales sizes proportionally
+    # With ranges, default follows default_download_height (1080) and scales sizes proportionally
     pr_r = client.post("/api/projects/probe", json={"url": VIDEO_URL, "ranges": [[0, 50]]})
     assert pr_r.status_code == 200
     body_r = pr_r.json()
-    assert body_r["default_download_height"] == 720
+    assert body_r["default_download_height"] == 1080
     assert body_r["resolution_options"][0]["estimated_bytes"] == 12_500_000
 
     # Invalid height rejected; valid height saved on project
@@ -1753,4 +1753,21 @@ def test_api_stage_rates_returns_app_settings(client):
     assert isinstance(body["rates"], list)
     assert {rate["group"] for rate in body["rates"]} == {"utuh", "potongan"}
     assert "app_whisper_model" in body and "app_moment_source" in body
+
+
+def test_project_out_resolution_class(client, engine):
+    from app.db.tables import Project
+
+    p_vert = _add(engine, Project(source_width=1080, source_height=1920))
+    p_none = _add(engine, Project())
+
+    r = client.get("/api/projects")
+    assert r.status_code == 200
+    by_id = {item["id"]: item for item in r.json()}
+    assert by_id[p_vert.id]["source_width"] == 1080
+    assert by_id[p_vert.id]["source_height"] == 1920
+    assert by_id[p_vert.id]["source_resolution_class"] == 1080
+    assert by_id[p_none.id]["source_width"] is None
+    assert by_id[p_none.id]["source_height"] is None
+    assert by_id[p_none.id]["source_resolution_class"] is None
 

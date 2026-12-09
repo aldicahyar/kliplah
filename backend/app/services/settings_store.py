@@ -3,7 +3,16 @@ from typing import Any
 
 from sqlmodel import Session
 
-from app.core.config import DEFAULT_RANGE_MAX_HEIGHT, RANGE_MAX_HEIGHTS, Settings, cpu_count, default_encode_threads, get_settings
+from app.core.config import (
+    DEFAULT_DOWNLOAD_HEIGHT,
+    DEFAULT_RANGE_MAX_HEIGHT,
+    DOWNLOAD_HEIGHTS,
+    RANGE_MAX_HEIGHTS,
+    Settings,
+    cpu_count,
+    default_encode_threads,
+    get_settings,
+)
 from app.core.errors import AppError
 from app.db.tables import AppSetting
 from app.domain.profiles import profile_for
@@ -18,8 +27,8 @@ def _defaults(settings: Settings | None = None) -> dict[str, Any]:
     cfg = settings or get_settings()
     return {"moment_source": cfg.default_moment_source, "max_clips": 8, "content_type": "general",
             "cookies_browser": "", "encode_threads": default_encode_threads(),
-            "range_max_height": DEFAULT_RANGE_MAX_HEIGHT, "max_upload_gb": 8, "frame_mode": "auto",
-            "whisper_model": "large-v3-turbo"}
+            "range_max_height": DEFAULT_RANGE_MAX_HEIGHT, "default_download_height": DEFAULT_DOWNLOAD_HEIGHT,
+            "max_upload_gb": 8, "frame_mode": "auto", "whisper_model": "large-v3-turbo"}
 
 
 def _validate(key: str, value: Any) -> None:
@@ -40,6 +49,10 @@ def _validate(key: str, value: Any) -> None:
         if not isinstance(value, int) or isinstance(value, bool) or value not in RANGE_MAX_HEIGHTS:
             opts = ", ".join(str(h) for h in RANGE_MAX_HEIGHTS)
             raise AppError("VALIDATION", f"range_max_height harus salah satu dari: {opts}.")
+    if key == "default_download_height":
+        if not isinstance(value, int) or isinstance(value, bool) or value not in DOWNLOAD_HEIGHTS:
+            opts = ", ".join(str(h) for h in DOWNLOAD_HEIGHTS)
+            raise AppError("VALIDATION", f"Resolusi unduhan bawaan harus salah satu dari: {opts}.")
     if key == "max_upload_gb":
         if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= 100:
             raise AppError("VALIDATION", "Batas ukuran unggahan harus bilangan bulat antara 1 sampai 100 GB.")

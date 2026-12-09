@@ -420,6 +420,12 @@ def cmd_probe(args, settings: Settings) -> Path:
           f"(unduh & siapkan {b['ingest_min']}m, audio {b['audio_min']}m, transkrip {b['transcribe_min']}m, "
           f"terjemah {b['translate_min']}m, sinyal {b['signals_min']}m, momen {b['moments_min']}m, "
           f"siapkan {b['prepare_min']}m), ~{est['disk_gb']} GB disk")
+    if info.get("resolution_options"):
+        opts_str = ", ".join(
+            f"{o['label']} (~{o['process_minutes']}m, ~{o['disk_gb']} GB)"
+            for o in info["resolution_options"]
+        )
+        print(f"Pilihan resolusi: {opts_str}")
     for w in info["warnings"]:
         print(f"Peringatan: {w}")
     return Path(settings.data_dir)
@@ -441,7 +447,7 @@ def cmd_config(args, settings: Settings) -> Path:
     if args.value is None:
         raise AppError("VALIDATION", "Nilai pengaturan wajib diisi.", status=422)
     val: str | int = args.value
-    if args.key in ("max_clips", "encode_threads", "range_max_height"):
+    if args.key in ("max_clips", "encode_threads", "range_max_height", "default_download_height"):
         try:
             val = int(args.value)
         except ValueError:

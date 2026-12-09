@@ -385,7 +385,7 @@ def test_worker_allow_render_false_skips_render_but_claims_process(engine):
         assert settings_store.is_render_paused(s) is False
         assert settings_store.set_render_paused(s, True) is True
         assert settings_store.is_render_paused(s) is True
-        assert len(settings_store.get_app_settings(s)) == 9
+        assert len(settings_store.get_app_settings(s)) == 10
 
 
 def test_s1_s4_invariants_health_and_settings_keys(client):
@@ -395,7 +395,7 @@ def test_s1_s4_invariants_health_and_settings_keys(client):
 
     settings_resp = client.get("/api/system/settings")
     assert settings_resp.status_code == 200
-    assert len(settings_resp.json()) == 9
+    assert len(settings_resp.json()) == 10
 
 
 def test_patch_clip_hook_text_persists_across_cross_list_fetch(client, engine):

@@ -323,6 +323,13 @@ def restore_estimate(engine: Engine, settings: Settings, project_id: str) -> dic
         _restore_block(s, project)
     meta = process.default_probe(project, settings)
     est = meta.estimated_bytes if meta is not None else None
+    if project.download_max_height is not None and meta is not None and meta.resolution_options:
+        opts = meta.resolution_options
+        chosen = next((o for o in opts if o.get("height") == project.download_max_height), None)
+        if chosen is None:
+            lower = [o for o in opts if (o.get("height") or 0) <= project.download_max_height]
+            chosen = lower[-1] if lower else opts[0]
+        est = chosen.get("estimated_bytes")
     if est is not None and project.ranges and meta.duration > 0:
         covered = sum(float(b) - float(a) for a, b in project.ranges)
         est = int(round(est * covered / meta.duration))

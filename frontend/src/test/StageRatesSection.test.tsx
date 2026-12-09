@@ -147,4 +147,27 @@ describe("StageRatesSection", () => {
     renderSection();
     expect(screen.getByRole("region", { name: "Durasi per Tahap" })).toBeInTheDocument();
   });
+
+  it("baris ingest memuat catatan per menit video 1080p dan baris transcribe tidak", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () =>
+        Promise.resolve({
+          ...MOCK_RATES_RESPONSE,
+          rates: MOCK_RATES_RESPONSE.rates.map((r) => ({
+            ...r,
+            per_height: r.stage === "ingest" || r.stage === "prepare" ? 1080 : null,
+          })),
+        }),
+      text: () => Promise.resolve("{}"),
+    } as Response);
+
+    renderSection();
+    await waitFor(() => expect(screen.getByText("Unduh & siapkan")).toBeInTheDocument());
+    const ingestRow = screen.getByText("Unduh & siapkan").closest("tr")!;
+    const transcribeRow = screen.getByText("Transkripsi small").closest("tr")!;
+    expect(ingestRow).toHaveTextContent("per menit video 1080p");
+    expect(transcribeRow).not.toHaveTextContent("per menit video 1080p");
+  });
 });

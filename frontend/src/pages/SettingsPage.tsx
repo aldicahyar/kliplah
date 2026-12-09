@@ -36,7 +36,7 @@ interface SettingsDraft {
   content_type: string;
   cookies_browser: string;
   encode_threads: string;
-  range_max_height: string;
+  default_download_height: string;
   max_upload_gb: string;
   frame_mode: string;
   whisper_model: string;
@@ -61,6 +61,13 @@ const MOMENT_SOURCE_OPTIONS = [
   { value: "claude_manual", label: "Claude Manual (salin & tempel lokal)" },
   { value: "ollama", label: "Ollama Lokal" },
   { value: "api", label: "Rantai Penyedia AI (.env)" },
+] as const;
+
+const DOWNLOAD_HEIGHT_OPTIONS = [
+  { value: "720", label: "720p" },
+  { value: "1080", label: "1080p" },
+  { value: "1440", label: "1440p" },
+  { value: "2160", label: "2160p" },
 ] as const;
 
 const WHISPER_MODEL_OPTIONS = [
@@ -91,7 +98,9 @@ function toSettingsDraft(data: SystemSettings): SettingsDraft {
     content_type: data.content_type ?? "general",
     cookies_browser: data.cookies_browser ?? "",
     encode_threads: String(Number.isFinite(data.encode_threads) ? data.encode_threads : 4),
-    range_max_height: String(Number.isFinite(data.range_max_height) ? data.range_max_height : 720),
+    default_download_height: String(
+      Number.isFinite(data.default_download_height) ? data.default_download_height : 1080,
+    ),
     max_upload_gb: String(
       Number.isFinite((data as { max_upload_gb?: number }).max_upload_gb)
         ? (data as { max_upload_gb: number }).max_upload_gb
@@ -379,13 +388,13 @@ export function SettingsPage() {
 
     const parsedMaxClips = parsePositiveInt(settingsDraft.max_clips);
     const parsedEncodeThreads = parsePositiveInt(settingsDraft.encode_threads);
-    const parsedRangeMaxHeight = parsePositiveInt(settingsDraft.range_max_height);
+    const parsedDefaultDownloadHeight = parsePositiveInt(settingsDraft.default_download_height);
     const parsedMaxUploadGb = parsePositiveInt(settingsDraft.max_upload_gb);
 
     if (
       parsedMaxClips === null ||
       parsedEncodeThreads === null ||
-      parsedRangeMaxHeight === null ||
+      parsedDefaultDownloadHeight === null ||
       parsedMaxUploadGb === null
     ) {
       notifyError("Nilai numerik pengaturan pipeline harus minimal 1.");
@@ -418,7 +427,7 @@ export function SettingsPage() {
           content_type: settingsDraft.content_type,
           cookies_browser: settingsDraft.cookies_browser,
           encode_threads: parsedEncodeThreads,
-          range_max_height: parsedRangeMaxHeight,
+          default_download_height: parsedDefaultDownloadHeight,
           max_upload_gb: parsedMaxUploadGb,
           frame_mode: settingsDraft.frame_mode,
           whisper_model: settingsDraft.whisper_model,
@@ -605,22 +614,25 @@ export function SettingsPage() {
               </div>
 
               <div className="form-field">
-                <label className="caps" htmlFor={`${formId}-range-max-height`}>
-                  Tinggi maksimum segmen (px)
+                <label className="caps" htmlFor={`${formId}-default-download-height`}>
+                  Resolusi unduhan bawaan
                 </label>
-                <input
-                  id={`${formId}-range-max-height`}
-                  type="number"
-                  min={1}
-                  className="editorial-input tabular"
-                  value={settingsDraft.range_max_height}
-                  onChange={(event) => {
+                <EditorialDropdown
+                  id={`${formId}-default-download-height`}
+                  name="default_download_height"
+                  ariaLabel="Resolusi unduhan bawaan"
+                  options={[...DOWNLOAD_HEIGHT_OPTIONS]}
+                  value={settingsDraft.default_download_height}
+                  onChange={(value) => {
                     setSettingsDirty(true);
                     setSettingsDraft((prev) =>
-                      prev ? { ...prev, range_max_height: event.target.value } : prev,
+                      prev ? { ...prev, default_download_height: value } : prev,
                     );
                   }}
                 />
+                <p className="key-footnote">
+                  Berlaku untuk video utuh dan potongan. Resolusi lebih tinggi membuat Fokus wajah lebih tajam, tetapi unduhan dan proses lebih lama.
+                </p>
               </div>
 
               <div className="form-field">

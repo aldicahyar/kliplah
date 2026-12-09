@@ -25,7 +25,7 @@ def test_defaults(session):
     assert get_app_settings(session) == {
         "moment_source": "claude_manual", "max_clips": 8, "content_type": "general",
         "cookies_browser": "", "encode_threads": _default_threads(), "range_max_height": 720,
-        "max_upload_gb": 8, "frame_mode": "auto", "whisper_model": "large-v3-turbo",
+        "default_download_height": 1080, "max_upload_gb": 8, "frame_mode": "auto", "whisper_model": "large-v3-turbo",
     }
 
 
@@ -39,7 +39,7 @@ def test_put_app_settings_persists_patch(session):
     assert out == {
         "moment_source": "ollama", "max_clips": 5, "content_type": "general",
         "cookies_browser": "", "encode_threads": _default_threads(), "range_max_height": 720,
-        "max_upload_gb": 8, "frame_mode": "auto", "whisper_model": "large-v3-turbo",
+        "default_download_height": 1080, "max_upload_gb": 8, "frame_mode": "auto", "whisper_model": "large-v3-turbo",
     }
     assert get_app_settings(session) == out
     assert put_app_settings(session, {"content_type": "podcast"})["max_clips"] == 5
@@ -110,3 +110,12 @@ def test_whisper_model_saved_value_wins(session, tmp_path):
     settings = Settings(_env_file=None, data_dir=tmp_path)
     put_app_settings(session, {"whisper_model": "small"}, settings=settings)
     assert get_app_settings(session, settings=settings)["whisper_model"] == "small"
+
+
+def test_default_download_height_default_and_validation(session):
+    assert get_app_settings(session)["default_download_height"] == 1080
+    assert put_app_settings(session, {"default_download_height": 1440})["default_download_height"] == 1440
+    assert get_app_settings(session)["default_download_height"] == 1440
+    with pytest.raises(AppError) as e:
+        put_app_settings(session, {"default_download_height": 480})
+    assert e.value.code == "VALIDATION"

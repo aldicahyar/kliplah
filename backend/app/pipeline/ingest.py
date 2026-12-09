@@ -1,4 +1,5 @@
 """Get a source video into the project folder: from YouTube (yt-dlp) or a local file."""
+import copy
 import hashlib
 import json
 import logging
@@ -15,7 +16,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from yt_dlp import YoutubeDL
-from yt_dlp.utils import DownloadCancelled, DownloadError, download_range_func
+from yt_dlp.utils import DownloadCancelled, DownloadError, ExtractorError, download_range_func
 
 from app.core.config import DEFAULT_RANGE_MAX_HEIGHT, Settings, default_encode_threads
 from app.core.errors import AppError
@@ -55,9 +56,12 @@ def parse_youtube_id(url: str) -> str:
     return vid
 
 
-def video_format_selector(max_height: int) -> str:
-    """Shared yt-dlp format selector for both YouTube probing and full downloads."""
-    return f"bv*[height<={max_height}][ext=mp4]+ba[ext=m4a]/b[height<={max_height}]"
+def ytdl_format_opts(max_height: int) -> dict[str, Any]:
+    """Shared yt-dlp format and sort options for probing, full downloads, and range downloads."""
+    return {
+        "format": f"bv*[height<={max_height}][dynamic_range=?SDR]+ba/b[height<={max_height}][dynamic_range=?SDR]",
+        "format_sort": ["height", "vcodec:h264", "ext:mp4:m4a"],
+    }
 
 
 def estimate_stream_bytes(fmt: dict, duration: float | None) -> int | None:
@@ -99,61 +103,75 @@ def estimate_download_bytes(info: dict) -> int | None:
 RESOLUTION_TIERS = (720, 1080, 1440, 2160)
 
 
+def select_video_format(info: dict, max_height: int) -> tuple[dict | None, dict | None]:
+    """Run yt-dlp's format selector in-memory on `info` for `max_height`; returns (video_fmt, audio_fmt)."""
+    if not isinstance(info, dict):
+        return None, None
+    formats = info.get("formats")
+    if not isinstance(formats, list) or not formats:
+        return None, None
+    work = copy.deepcopy(info)
+    work.setdefault("id", "probe")
+    work.setdefault("title", "probe")
+    work.setdefault("extractor", "youtube")
+    for idx, fmt in enumerate(work["formats"]):
+        if isinstance(fmt, dict):
+            fmt.setdefault("format_id", str(idx))
+            fmt.setdefault("url", f"https://example.invalid/{idx}")
+    opts = {**ytdl_format_opts(max_height), "quiet": True, "no_warnings": True, "simulate": True}
+    try:
+        with YoutubeDL(opts) as ydl:
+            res = ydl.process_ie_result(work, download=False)
+    except (DownloadError, ExtractorError):
+        return None, None
+    if not isinstance(res, dict):
+        return None, None
+    requested = res.get("requested_formats")
+    if isinstance(requested, list) and requested:
+        video_fmt = next((f for f in requested if isinstance(f, dict) and f.get("vcodec") not in (None, "none")), None)
+        audio_fmt = next(
+            (f for f in requested if isinstance(f, dict) and f.get("acodec") not in (None, "none") and f.get("vcodec") in (None, "none")),
+            None,
+        )
+        return video_fmt, audio_fmt
+    if res.get("vcodec") not in (None, "none") and _is_num(res.get("height")) and int(res["height"]) > 0:
+        return res, None
+    return None, None
+
+
 def resolution_options_from_info(info: dict) -> list[dict]:
-    """Return available download resolutions (720p..2160p) with P-18 size estimates."""
+    """Return available download resolutions (720p..2160p) using the exact yt-dlp selector."""
     formats = info.get("formats") if isinstance(info, dict) else None
     if not isinstance(formats, list) or not formats:
         return []
     duration = info.get("duration")
     dur = float(duration) if _is_num(duration) and duration > 0 else None
 
-    audio_formats = [
-        f for f in formats
-        if isinstance(f, dict) and f.get("acodec") not in (None, "none") and f.get("vcodec") in (None, "none")
-    ]
-    best_audio = max(audio_formats, key=lambda f: float(f.get("abr") or f.get("tbr") or 0), default=None)
-    audio_bytes = estimate_stream_bytes(best_audio, dur) if best_audio is not None else None
-
-    video_formats = [
-        f for f in formats
-        if isinstance(f, dict)
-        and f.get("vcodec") not in (None, "none")
-        and _is_num(f.get("height"))
-        and f["height"] > 0
-    ]
     out: list[dict] = []
     prev_cap = 0
     for height in RESOLUTION_TIERS:
-        # The option value is the yt-dlp height cap (`height<=cap`); a tier is offered only when a format falls
-        # between the previous cap and this one, so every option downloads something different. Exact-height
-        # matching missed widescreen (1920x800) and vertical (1080x1920) videos.
-        matches = [f for f in video_formats if prev_cap < int(f["height"]) <= height]
+        # The option value is the yt-dlp height cap (`height<=cap`); a tier is offered only when the selected
+        # format falls between the previous cap and this one, so every option downloads something different.
+        video_fmt, audio_fmt = select_video_format(info, height)
+        if video_fmt is not None and _is_num(video_fmt.get("height")) and prev_cap < int(video_fmt["height"]) <= height:
+            v_bytes = estimate_stream_bytes(video_fmt, dur)
+            if audio_fmt is None:
+                est = v_bytes
+            else:
+                a_bytes = estimate_stream_bytes(audio_fmt, dur)
+                est = (v_bytes + a_bytes) if (v_bytes is not None and a_bytes is not None) else None
+            label = f"{resolution_class(video_fmt.get('width'), int(video_fmt['height']))}p"
+            out.append({"height": height, "label": label, "estimated_bytes": est})
         prev_cap = height
-        if not matches:
-            continue
-        best_v = max(
-            matches,
-            key=lambda f: (int(f["height"]), 1 if f.get("ext") == "mp4" else 0, float(f.get("tbr") or 0),
-                           float(f.get("filesize") or f.get("filesize_approx") or 0)),
-        )
-        v_bytes = estimate_stream_bytes(best_v, dur)
-        if best_v.get("acodec") not in (None, "none"):
-            est = v_bytes
-        elif v_bytes is not None and audio_bytes is not None:
-            est = v_bytes + audio_bytes
-        else:
-            est = None
-        out.append({"height": height, "label": f"{_resolution_class(best_v)}p", "estimated_bytes": est})
     return out
 
 
-def _resolution_class(fmt: dict) -> int:
-    """'1080p'-style class of a format: 1920x800 and 1080x1920 are both 1080p; without width, the height."""
-    h = int(fmt["height"])
-    w = fmt.get("width")
-    if not _is_num(w) or w <= 0:
+def resolution_class(width: int | None, height: int) -> int:
+    """'1080p'-style class of dimensions: 1920x800 and 1080x1920 are both 1080p; without width, the height."""
+    h = int(height)
+    if not _is_num(width) or width is None or width <= 0:
         return h
-    w = int(w)
+    w = int(width)
     return max(min(w, h), int(round(max(w, h) * 9 / 16)))
 
 
@@ -222,7 +240,7 @@ def _watch_url(vid: str) -> str:
 def probe_youtube(url: str, settings: Settings, cookies_browser: str = "") -> VideoMeta:
     """Read video metadata (duration, heatmap, chapters, subtitles, live chat) without downloading."""
     vid = parse_youtube_id(url)
-    opts = {**ytdl_base_opts(settings, cookies_browser), "format": video_format_selector(settings.max_video_height)}
+    opts = {**ytdl_base_opts(settings, cookies_browser), **ytdl_format_opts(settings.max_video_height)}
     try:
         with YoutubeDL(opts) as ydl:
             info = ydl.extract_info(_watch_url(vid), download=False)
@@ -506,7 +524,7 @@ def ingest_youtube(
     h = max_height if max_height is not None else settings.max_video_height
     base_opts = {
         **ytdl_base_opts(settings, cookies_browser),
-        "format": video_format_selector(h),
+        **ytdl_format_opts(h),
         "merge_output_format": "mp4",
         "outtmpl": str(d / "source.%(ext)s"),
     }
@@ -554,7 +572,7 @@ def ingest_youtube(
                     tracker.emit(idx / total_parts, {"phase": "range", "part": idx + 1, "total_parts": total_parts})
                 range_opts = {
                     **base_opts,
-                    "format": f"bv*[height<={rh}][ext=mp4]+ba[ext=m4a]/b[height<={rh}]",
+                    **ytdl_format_opts(rh),
                     "outtmpl": str(d / f"source_r{f.index}.%(ext)s"),
                     "download_ranges": download_range_func(None, [(f.start, f.end)]),
                     "force_keyframes_at_cuts": True,

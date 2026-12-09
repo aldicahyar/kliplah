@@ -49,6 +49,7 @@ function makeProject(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
     stage_timings: null,
     whisper_model: "medium",
     frame_mode: "auto",
+    source_resolution_class: null,
     keep_source: false,
     source_deleted_at: null,
     last_activity_at: "2026-11-30T06:00:00Z",
@@ -2599,5 +2600,27 @@ describe("ProjectsPage (/)", () => {
       await within(panelEl).findByText("Belum ada catatan langkah untuk tahap ini."),
     ).toBeInTheDocument();
     await waitFor(() => expect(ingestCalls).toBe(2));
+  });
+
+  it("menampilkan Sumber {source_resolution_class}p di baris project hanya bila nilainya ada", async () => {
+    const withRes = makeProject({ id: "proj-res", title: "Video 1440p", source_resolution_class: 1440 });
+    const withoutRes = makeProject({ id: "proj-nores", title: "Video Tanpa Resolusi", source_resolution_class: null });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith("/api/projects")) {
+        return jsonResponse([withRes, withoutRes]);
+      }
+      if (url.endsWith("/api/system/health")) {
+        return jsonResponse(HEALTHY_SYSTEM);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectsApp();
+    const cardWith = (await screen.findByText("Video 1440p")).closest("article") as HTMLElement;
+    const cardWithout = (await screen.findByText("Video Tanpa Resolusi")).closest("article") as HTMLElement;
+
+    expect(within(cardWith).getByText("Sumber 1440p")).toBeInTheDocument();
+    expect(within(cardWithout).queryByText(/^Sumber \d+p$/)).not.toBeInTheDocument();
   });
 });

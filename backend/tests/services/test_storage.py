@@ -400,3 +400,50 @@ def test_restore_estimate(engine, settings, monkeypatch):
     assert out["disk_warning"] is None
     monkeypatch.setattr(storage.shutil, "disk_usage", lambda p: DiskUsage(500 * GB, 478 * GB, 22 * GB))
     assert storage.restore_estimate(engine, settings, p.id)["disk_warning"].startswith("Unduhan ini")
+
+
+def test_restore_estimate_uses_project_height(engine, settings, monkeypatch):
+    from app.core.models import VideoMeta
+    from app.worker import process
+
+    p_1440 = _add(
+        engine,
+        Project(
+            status="archived",
+            youtube_url="https://youtu.be/dQw4w9WgXcQ",
+            duration_sec=600.0,
+            ranges=[[0.0, 300.0]],
+            download_max_height=1440,
+        ),
+    )
+    p_null = _add(
+        engine,
+        Project(
+            status="archived",
+            youtube_url="https://youtu.be/dQw4w9WgXcQ",
+            duration_sec=600.0,
+            ranges=[[0.0, 300.0]],
+            download_max_height=None,
+        ),
+    )
+    meta = VideoMeta(
+        source_type="youtube",
+        project_id="v",
+        title="T",
+        channel="C",
+        duration=600.0,
+        video_id="v",
+        estimated_bytes=4 * GB,
+        resolution_options=[
+            {"height": 1080, "label": "1080p", "estimated_bytes": 4 * GB},
+            {"height": 1440, "label": "1440p", "estimated_bytes": 8 * GB},
+        ],
+    )
+    monkeypatch.setattr(process, "default_probe", lambda project, s: meta)
+    monkeypatch.setattr(storage.shutil, "disk_usage", lambda p: DiskUsage(500 * GB, 100 * GB, 400 * GB))
+
+    out_1440 = storage.restore_estimate(engine, settings, p_1440.id)
+    assert out_1440["estimated_download_bytes"] == 4 * GB
+
+    out_null = storage.restore_estimate(engine, settings, p_null.id)
+    assert out_null["estimated_download_bytes"] == 2 * GB

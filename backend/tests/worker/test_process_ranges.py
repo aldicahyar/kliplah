@@ -487,3 +487,30 @@ def test_ranges_first_chunk_of_each_range_has_no_tail(engine, settings, monkeypa
     assert seen_tails == [[None], [None]]
 
 
+def test_legacy_project_null_height_uses_range_setting(engine, settings, monkeypatch):
+    from app.services.settings_store import put_app_settings
+
+    with Session(engine) as s:
+        put_app_settings(s, {"default_download_height": 1440, "range_max_height": 720}, settings=settings)
+
+    pid, jid = _setup(engine, moment_source="claude_manual", ranges=[[60, 120]], download_max_height=None)
+    seen: list[dict] = []
+
+    def fake_ingest_youtube(url, s, **kw):
+        seen.append(kw)
+        d = Path(s.data_dir) / "projects" / pid
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "source_r0.mp4").write_bytes(b"v")
+        return d / "source_r0.mp4", VideoMeta(
+            source_type="youtube", project_id=pid, title="Judul", duration=600.0,
+            ranges=[{"index": 0, "start": 60.0, "end": 120.0, "file": "source_r0.mp4"}],
+        )
+
+    monkeypatch.setattr(process, "ingest_youtube", fake_ingest_youtube)
+    rec = RangeRecorder(settings, engine, (pid, jid))
+    deps = rec.deps()
+    deps.ingest = process.default_ingest
+    assert run_process_job(engine, jid, deps) == "paused"
+    assert seen and seen[0]["range_max_height"] == 720
+
+

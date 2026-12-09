@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
-import type { LocalProbeResult, ProbeResult } from "../api/projects";
+import type { LocalProbeResult, ProbeResolutionOption, ProbeResult } from "../api/projects";
 import { describeBasis } from "../lib/estimates";
-import { formatBytesMb, formatClipDuration } from "../lib/format";
+import { formatBytesMb, formatClipDuration, formatDiskGb } from "../lib/format";
 import { StatusNotice } from "./StatusNotice";
 
 export interface LocalProbePanelProps {
@@ -74,12 +74,6 @@ export function LocalProbePanel({ data, isLoading, errorMessage, ramWarning }: L
   );
 }
 
-export interface ProbeResolutionOption {
-  height: number;
-  label: string;
-  estimated_bytes?: number | null;
-}
-
 export interface ProbePanelProps {
   data: ProbeResult | undefined;
   isLoading: boolean;
@@ -115,14 +109,18 @@ export function ProbePanel({ data, isLoading, errorMessage, selectedHeight, onSe
   const translationLabel = data.subtitle_plan.needs_translation
     ? "Perlu terjemahan"
     : "Tanpa terjemahan";
-  const resolutionOptions =
-    ((data as { resolution_options?: ProbeResolutionOption[] }).resolution_options ?? []);
+  const resolutionOptions: ProbeResolutionOption[] = data.resolution_options ?? [];
   const selectedOpt =
     selectedHeight != null
       ? resolutionOptions.find((opt) => opt.height === selectedHeight)
       : undefined;
   const displayedBytes =
     selectedOpt !== undefined ? selectedOpt.estimated_bytes : data.estimated_download_bytes;
+  const displayedEstimate = selectedOpt ?? data.estimate;
+  const displayedWarnings = [
+    ...(data.warnings ?? []),
+    ...(selectedOpt?.disk_warning ? [selectedOpt.disk_warning] : []),
+  ];
 
   return (
     <section className="probe-panel" aria-label="Hasil pemeriksaan video">
@@ -165,10 +163,10 @@ export function ProbePanel({ data, isLoading, errorMessage, selectedHeight, onSe
         <div className="probe-item">
           <dt className="caps">ESTIMASI PROSES</dt>
           <dd className="tabular">
-            {data.estimate.process_minutes} menit · {data.estimate.disk_gb} GB
-            {data.estimate.basis && data.estimate.basis.length > 0 ? (
+            {displayedEstimate.process_minutes} menit · {formatDiskGb(displayedEstimate.disk_gb)}
+            {displayedEstimate.basis && displayedEstimate.basis.length > 0 ? (
               <span className="caps-note probe-basis">
-                {describeBasis(data.estimate.basis)}
+                {describeBasis(displayedEstimate.basis)}
               </span>
             ) : null}
           </dd>
@@ -208,15 +206,15 @@ export function ProbePanel({ data, isLoading, errorMessage, selectedHeight, onSe
               );
             })}
           </div>
-          <p className="key-footnote">Resolusi lebih tinggi membuat face_crop lebih tajam.</p>
+          <p className="key-footnote">Resolusi lebih tinggi membuat Fokus wajah lebih tajam.</p>
         </div>
       ) : null}
 
-      {data.warnings && data.warnings.length > 0 ? (
+      {displayedWarnings.length > 0 ? (
         <div className="probe-warnings">
           <div className="caps">CATATAN VIDEO</div>
           <ul className="status-notice-list">
-            {data.warnings.map((warning) => (
+            {displayedWarnings.map((warning) => (
               <li key={warning}>
                 {warning}
                 {warning.startsWith("Unduhan ini") ? (

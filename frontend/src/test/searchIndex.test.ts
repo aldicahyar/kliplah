@@ -37,6 +37,7 @@ function makeProject(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
     stage_timings: null,
     whisper_model: "medium",
     frame_mode: "auto",
+    source_resolution_class: null,
     keep_source: false,
     source_deleted_at: null,
     last_activity_at: "2026-12-03T01:00:00Z",

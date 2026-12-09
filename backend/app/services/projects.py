@@ -53,8 +53,10 @@ from app.services.estimates import (
     TRANSLATE_SEC_PER_MIN,
     WHISPER_FACTOR,
     WHISPER_FACTORS,
+    base_height,
     estimate_seconds,
     group_of,
+    resolution_factor,
     whisper_factor,
 )
 from app.services.focus_topics import focus_topics, lang_base
@@ -199,53 +201,83 @@ def probe(engine: Engine, url: str, *, ranges: list | None = None, source_langua
         if plan.needs_translation is not None
         else (cand_lang is not None and cand_lang != norm_target)
     )
-    video_rate = 0.6 * 1024**2 if norm else 1.5 * 1024**2
-    disk_bytes = effective_dur * (video_rate + 32 * 1024)
-    disk_gb = round(disk_bytes / 1024**3, 1)
     est_model = whisper_model if whisper_model is not None else app["whisper_model"]
-    if effective_dur <= 0:
-        process_minutes = 0
-        breakdown = {f"{k}_min": 0 for k in STAGE_KEYS}
-        basis: list[dict] = []
-    else:
+    default_dl_height = int(app["default_download_height"])
+    grp = group_of(norm)
+    use_whisper = plan.source == "whisper"
+    need_tr = bool(needs_tr and resolved_moment == "ollama")
+    need_sig = bool(meta.has_live_chat and "live_chat" in profile.signals)
+    need_mom = resolved_moment == "ollama"
+
+    def _estimate_for(height_cls: int | None, opt_bytes: int | None) -> tuple[int, dict[str, int], list[dict], float]:
+        if opt_bytes is not None:
+            disk_bytes = float(opt_bytes) + effective_dur * 32 * 1024
+        else:
+            h_eff = height_cls if (height_cls is not None and height_cls > 0) else base_height(grp)
+            video_rate = (0.6 * 1024**2 if norm else 1.5 * 1024**2) * resolution_factor(h_eff)
+            disk_bytes = effective_dur * (video_rate + 32 * 1024)
+        opt_disk_gb = round(disk_bytes / 1024**3, 1)
+        if effective_dur <= 0:
+            return 0, {f"{k}_min": 0 for k in STAGE_KEYS}, [], opt_disk_gb
         with session_scope(engine) as s:
             secs, basis_rates = estimate_seconds(
                 s,
                 minutes=effective_dur / 60.0,
-                group=group_of(norm),
-                whisper_model=est_model if plan.source == "whisper" else None,
-                translate=bool(needs_tr and resolved_moment == "ollama"),
-                signals=bool(meta.has_live_chat and "live_chat" in profile.signals),
-                moments_ollama=resolved_moment == "ollama",
+                group=grp,
+                whisper_model=est_model if use_whisper else None,
+                translate=need_tr,
+                signals=need_sig,
+                moments_ollama=need_mom,
                 max_clips=resolved_clips,
+                height=height_cls,
             )
-        process_minutes, breakdown = _breakdown_minutes({f"{k}_min": v for k, v in secs.items()})
-        basis = [r.to_dict() for r in basis_rates]
+        mins, brk = _breakdown_minutes({f"{k}_min": v for k, v in secs.items()})
+        return mins, brk, [r.to_dict() for r in basis_rates], opt_disk_gb
+
     warnings = _probe_warnings(effective_dur, plan, cand_lang, needs_tr, resolved_moment)
     est_bytes = meta.estimated_bytes
     scale = (effective_dur / meta.duration) if (norm and meta.duration > 0) else None
     if est_bytes is not None and scale is not None:
         est_bytes = int(round(est_bytes * scale))
-    res_options = [
-        {
-            "height": opt["height"],
-            "label": opt["label"],
-            "estimated_bytes": (
-                int(round(opt["estimated_bytes"] * scale))
-                if opt.get("estimated_bytes") is not None and scale is not None
-                else opt.get("estimated_bytes")
-            ),
-        }
-        for opt in (meta.resolution_options or [])
-    ]
-    with session_scope(engine) as s:
-        range_default_h = int(get_app_settings(s, settings=settings).get("range_max_height", 720))
-    default_dl_height = range_default_h if norm else int(settings.max_video_height)
+
     from app.services.memory import ram_warning
     from app.services.storage import disk_space_warning
 
-    if (disk_warning := disk_space_warning(engine, settings, est_bytes)) is not None:
-        warnings.append(disk_warning)
+    res_options: list[dict] = []
+    for opt in (meta.resolution_options or []):
+        opt_bytes = opt.get("estimated_bytes")
+        if opt_bytes is not None and scale is not None:
+            opt_bytes = int(round(opt_bytes * scale))
+        label = str(opt["label"])
+        raw_cls = label[:-1] if label.endswith("p") else ""
+        opt_cls = int(raw_cls) if raw_cls.isdigit() else int(opt["height"])
+        opt_mins, opt_brk, opt_basis, opt_disk_gb = _estimate_for(opt_cls, opt_bytes)
+        res_options.append({
+            "height": opt["height"],
+            "label": label,
+            "estimated_bytes": opt_bytes,
+            "disk_gb": opt_disk_gb,
+            "process_minutes": opt_mins,
+            "breakdown": opt_brk,
+            "basis": opt_basis,
+            "disk_warning": disk_space_warning(engine, settings, opt_bytes),
+        })
+
+    if res_options:
+        default_opt = next((o for o in res_options if o["height"] == default_dl_height), None)
+        if default_opt is None:
+            lower = [o for o in res_options if o["height"] <= default_dl_height]
+            default_opt = lower[-1] if lower else res_options[0]
+        process_minutes = default_opt["process_minutes"]
+        breakdown = default_opt["breakdown"]
+        disk_gb = default_opt["disk_gb"]
+        basis = default_opt["basis"]
+        est_bytes = default_opt["estimated_bytes"]
+    else:
+        process_minutes, breakdown, basis, disk_gb = _estimate_for(default_dl_height, est_bytes)
+        if (disk_warning := disk_space_warning(engine, settings, est_bytes)) is not None:
+            warnings.append(disk_warning)
+
     if resolved_moment == "ollama" and (mem_warning := ram_warning(settings)) is not None:
         warnings.append(mem_warning)
     return {
@@ -577,7 +609,11 @@ def create_project(engine: Engine, *, url: str | None = None, upload_path: Path 
             source_language=norm_source, target_language=norm_target, transcript_source=transcript_source,
             moment_source=moment_source or app["moment_source"],
             frame_mode=frame_mode or app.get("frame_mode", "auto"),
-            download_max_height=download_max_height,
+            download_max_height=(
+                download_max_height
+                if download_max_height is not None
+                else (app["default_download_height"] if url is not None else None)
+            ),
             max_clips=max_clips if max_clips is not None else app["max_clips"],
             min_clip_sec=min_sec, max_clip_sec=max_sec, style=copy.deepcopy(template.style),
             style_template_id=template.id,

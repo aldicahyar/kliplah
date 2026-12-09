@@ -25,6 +25,7 @@ const DEFAULT_SETTINGS = {
   cookies_browser: "chrome",
   encode_threads: 4,
   range_max_height: 720,
+  default_download_height: 1080,
   whisper_model: "large-v3-turbo",
 };
 
@@ -537,5 +538,32 @@ describe("SettingsPage (/pengaturan)", () => {
     });
     renderSettingsPage();
     expect(await screen.findByText("Belum diunduh, sekitar 1,6 GB saat pertama dipakai")).toBeInTheDocument();
+  });
+
+  it("dropdown Resolusi unduhan bawaan menggantikan Tinggi maksimum segmen dan menyimpan default_download_height", async () => {
+    const user = userEvent.setup();
+    let capturedBody: Record<string, unknown> | null = null;
+    setupDefaultFetchMock({
+      onPutSettings: (body) => {
+        capturedBody = body as Record<string, unknown>;
+        return jsonResponse({ ...DEFAULT_SETTINGS, ...(body as Record<string, unknown>) });
+      },
+    });
+    renderSettingsPage();
+
+    const trigger = await screen.findByRole("button", { name: "Resolusi unduhan bawaan" });
+    expect(trigger).toHaveTextContent("1080p");
+    expect(screen.queryByLabelText(/Tinggi maksimum segmen/i)).not.toBeInTheDocument();
+
+    await user.click(trigger);
+    const listbox = screen.getByRole("listbox", { name: "Resolusi unduhan bawaan" });
+    await user.click(within(listbox).getByRole("option", { name: "1440p" }));
+
+    await user.click(screen.getByRole("button", { name: "Simpan pengaturan" }));
+
+    await waitFor(() => {
+      expect(capturedBody).toEqual(expect.objectContaining({ default_download_height: 1440 }));
+    });
+    expect(capturedBody).not.toHaveProperty("range_max_height");
   });
 });

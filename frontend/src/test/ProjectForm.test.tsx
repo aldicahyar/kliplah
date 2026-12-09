@@ -664,7 +664,7 @@ describe("ProjectForm", () => {
     await user.type(screen.getByLabelText(/url youtube/i), "https://www.youtube.com/watch?v=abc123");
     await user.click(screen.getByRole("button", { name: /cek video/i }));
 
-    expect(await screen.findByText(/face_crop lebih tajam/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Fokus wajah lebih tajam/i)).toBeInTheDocument();
     const opt1440 = screen.getByRole("radio", { name: /1440p/i });
     await user.click(opt1440);
     expect(opt1440).toHaveAttribute("aria-checked", "true");

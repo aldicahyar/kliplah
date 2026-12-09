@@ -110,9 +110,15 @@ export function StageRatesSection() {
               {utuhRows.map((u) => {
                 const key = `${u.stage}:${u.model ?? ""}`;
                 const p = potonganByKey.get(key);
+                const perHeight = u.per_height ?? p?.per_height;
                 return (
                   <tr key={key}>
-                    <td>{rowLabel(u.stage, u.model)}</td>
+                    <td>
+                      {rowLabel(u.stage, u.model)}
+                      {typeof perHeight === "number" && perHeight > 0 ? (
+                        <div className="caps-note">{`per menit video ${perHeight}p`}</div>
+                      ) : null}
+                    </td>
                     <td className="tabular">{formatCell(u)}</td>
                     <td className="tabular">{formatCell(p)}</td>
                   </tr>

@@ -72,6 +72,8 @@ class Project(SQLModel, table=True):
     whisper_model: str = "small"
     frame_mode: str = "auto"  # V3 R-16: auto|full|face
     download_max_height: int | None = None  # V3 R-15: 720|1080|1440|2160
+    source_width: int | None = None  # V10 R-15: actual probed width of first source video
+    source_height: int | None = None  # V10 R-15: actual probed height of first source video
     keep_source: bool = False
     source_deleted_at: datetime | None = _ts_opt()
     archive_note: dict | None = Field(default=None, sa_column=_json())  # P-21b: what archiving removed

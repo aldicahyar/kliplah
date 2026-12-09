@@ -225,6 +225,11 @@ export function formatStageDuration(sec: number): string {
 }
 
 /** Format byte size into human-readable MB or GB. */
+/** Disk estimate in GB from the backend (rounded to 0.1); below 0.1 it reads "< 0.1 GB", never "0 GB". */
+export function formatDiskGb(gb: number): string {
+  return Number.isFinite(gb) && gb >= 0.1 ? `${gb} GB` : "< 0.1 GB";
+}
+
 export function formatBytesMb(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) {
     return "0 MB";

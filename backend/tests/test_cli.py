@@ -561,14 +561,14 @@ def test_cli_probe_prints_estimate(env, monkeypatch, capsys):
     ))
     assert cli.main(["probe", URL, "--range", "00:30:00-01:00:00"]) == 0
     out = capsys.readouterr().out
-    assert "Stream Panjang" in out and "52" in out
+    assert "Stream Panjang" in out and "65" in out
     low = out.lower()
     for word in ("unduh & siapkan", "audio", "transkrip", "sinyal", "terjemah", "momen", "siapkan"):
         assert word in low
 
     assert cli.main(["probe", URL, "--range", "05:20:00-05:50:00", "--type", "stream", "--moments", "ollama"]) == 0
     out2 = capsys.readouterr().out
-    assert "104" in out2
+    assert "117" in out2
 
 
 def test_cli_age_restricted_exit_code_2(env, capsys):
@@ -880,3 +880,12 @@ def test_cli_clip_materials(env, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "Hook Baru CLI" in out
     assert _clips(settings, project.id)[0].hook_text == "Hook Baru CLI"
+
+
+def test_cli_set_default_download_height(env, capsys):
+    settings, _ = env
+    assert cli.main(["config", "set", "default_download_height", "1440"]) == 0
+    out = capsys.readouterr().out
+    assert "default_download_height=1440" in out
+    assert cli.main(["config", "get", "default_download_height"]) == 0
+    assert "default_download_height=1440" in capsys.readouterr().out

@@ -1644,4 +1644,51 @@ def test_process_passes_title_to_transcriber(engine, settings, monkeypatch):
     assert seen_titles == ["Judul Proyek"]
 
 
+def test_ingest_records_source_dimensions(engine, settings, monkeypatch):
+    pid, jid = _setup(engine, moment_source="claude_manual")
+    monkeypatch.setattr(process, "probe_media_file", lambda _p: {"width": 1920, "height": 1080, "duration": 120.0})
+    deps = Recorder(settings).deps()
+    assert run_process_job(engine, jid, deps) == "paused"
+    with Session(engine) as s:
+        p = s.get(Project, pid)
+        assert p is not None
+        assert p.source_width == 1920
+        assert p.source_height == 1080
+
+
+def test_ingest_records_dimensions_from_cache(engine, settings, monkeypatch):
+    pid, jid = _setup(engine, moment_source="claude_manual")
+    d = settings.data_dir / "projects" / pid
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "source.mp4").write_bytes(b"v")
+    (d / "meta.json").write_text(
+        VideoMeta(source_type="youtube", project_id=pid, title="Judul", duration=120.0).model_dump_json(),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(process, "probe_media_file", lambda _p: {"width": 2560, "height": 1440, "duration": 120.0})
+    deps = Recorder(settings).deps()
+    assert run_process_job(engine, jid, deps) == "paused"
+    with Session(engine) as s:
+        p = s.get(Project, pid)
+        assert p is not None
+        assert p.source_width == 2560
+        assert p.source_height == 1440
+
+
+def test_ingest_probe_failure_keeps_null(engine, settings, monkeypatch):
+    pid, jid = _setup(engine, moment_source="claude_manual")
+
+    def boom(_p):
+        raise IngestError("VALIDATION", "ffprobe gagal")
+
+    monkeypatch.setattr(process, "probe_media_file", boom)
+    deps = Recorder(settings).deps()
+    assert run_process_job(engine, jid, deps) == "paused"
+    with Session(engine) as s:
+        p = s.get(Project, pid)
+        assert p is not None
+        assert p.source_width is None
+        assert p.source_height is None
+
+
 

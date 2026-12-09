@@ -2186,9 +2186,7 @@ export interface components {
             /** Estimated Download Bytes */
             estimated_download_bytes?: number | null;
             /** Resolution Options */
-            resolution_options?: {
-                [key: string]: unknown;
-            }[];
+            resolution_options?: components["schemas"]["ProbeResolutionOut"][];
             /**
              * Default Download Height
              * @default 1080
@@ -2218,6 +2216,27 @@ export interface components {
             moment_source?: string | null;
             /** Max Clips */
             max_clips?: number | null;
+        };
+        /** ProbeResolutionOut */
+        ProbeResolutionOut: {
+            /** Height */
+            height: number;
+            /** Label */
+            label: string;
+            /** Estimated Bytes */
+            estimated_bytes?: number | null;
+            /** Disk Gb */
+            disk_gb: number;
+            /** Process Minutes */
+            process_minutes: number;
+            /** Breakdown */
+            breakdown: {
+                [key: string]: number;
+            };
+            /** Basis */
+            basis?: components["schemas"]["StageRateOut"][];
+            /** Disk Warning */
+            disk_warning?: string | null;
         };
         /** ProbeSubtitlePlanOut */
         ProbeSubtitlePlanOut: {
@@ -2387,6 +2406,10 @@ export interface components {
             frame_mode: string;
             /** Download Max Height */
             download_max_height?: number | null;
+            /** Source Width */
+            source_width?: number | null;
+            /** Source Height */
+            source_height?: number | null;
             /** Keep Source */
             keep_source: boolean;
             /** Source Deleted At */
@@ -2416,6 +2439,8 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Source Resolution Class */
+            readonly source_resolution_class: number | null;
         };
         /** ProjectRangeOut */
         ProjectRangeOut: {
@@ -2504,6 +2529,10 @@ export interface components {
             frame_mode: string;
             /** Download Max Height */
             download_max_height?: number | null;
+            /** Source Width */
+            source_width?: number | null;
+            /** Source Height */
+            source_height?: number | null;
             /** Keep Source */
             keep_source: boolean;
             /** Source Deleted At */
@@ -2537,6 +2566,8 @@ export interface components {
             last_error: components["schemas"]["ProjectErrorOut"] | null;
             clip_counts: components["schemas"]["ClipCountsOut"];
             current_step?: components["schemas"]["CurrentStepOut"] | null;
+            /** Source Resolution Class */
+            readonly source_resolution_class: number | null;
         };
         /** ReanalyzeMomentsIn */
         ReanalyzeMomentsIn: {
@@ -2630,6 +2661,11 @@ export interface components {
             /** Range Max Height */
             range_max_height: number;
             /**
+             * Default Download Height
+             * @default 1080
+             */
+            default_download_height: number;
+            /**
              * Max Upload Gb
              * @default 8
              */
@@ -2663,6 +2699,8 @@ export interface components {
             samples: number;
             /** Source */
             source: string;
+            /** Per Height */
+            per_height?: number | null;
         };
         /** StageRatesOut */
         StageRatesOut: {

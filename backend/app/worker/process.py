@@ -33,7 +33,15 @@ from app.pipeline.analyze import AnalysisReport, analyze
 from app.pipeline.audio import detect_silences, extract_audio
 from app.pipeline.audio_peaks import audio_loudness, audio_peaks
 from app.pipeline.corrections import apply_corrections, load_corrections
-from app.pipeline.ingest import IngestError, _cached_meta, _range_files, ingest_file, ingest_youtube, probe_youtube
+from app.pipeline.ingest import (
+    IngestError,
+    _cached_meta,
+    _range_files,
+    ingest_file,
+    ingest_youtube,
+    probe_media_file,
+    probe_youtube,
+)
 from app.pipeline.live_chat import chat_peaks, download_live_chat, load_chat_keywords, parse_live_chat
 from app.pipeline.render import RenderError
 from app.pipeline.sentences import PAUSE_SPLIT_SEC
@@ -597,6 +605,15 @@ class _Run:
         updates: dict = {"transcript_source": plan.source}
         if is_yt_sub:
             updates["source_language"] = plan.language
+        first_source = self.dir / (meta.ranges[0]["file"] if meta.ranges else "source.mp4")
+        try:
+            probed_dims = probe_media_file(first_source)
+            w, h = probed_dims.get("width"), probed_dims.get("height")
+            if isinstance(w, int) and w > 0 and isinstance(h, int) and h > 0:
+                updates["source_width"] = w
+                updates["source_height"] = h
+        except Exception as e:
+            log.warning("Gagal membaca resolusi sumber untuk project %s: %s", self.project.id, e)
         self.save_project(**self._meta_fields(meta), **updates)
 
     @property

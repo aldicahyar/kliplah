@@ -4,6 +4,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, computed_field
 
+from app.pipeline.ingest import resolution_class
+
 
 class ErrorDetailOut(BaseModel):
     code: str
@@ -134,6 +136,15 @@ class ProjectOut(BaseModel):
     whisper_model: str
     frame_mode: str = "auto"
     download_max_height: int | None = None
+    source_width: int | None = None
+    source_height: int | None = None
+
+    @computed_field
+    @property
+    def source_resolution_class(self) -> int | None:
+        if self.source_height is None or self.source_height <= 0:
+            return None
+        return resolution_class(self.source_width, self.source_height)
     keep_source: bool
     source_deleted_at: datetime | None
     archive_note: dict[str, Any] | None = None
@@ -217,6 +228,7 @@ class StageRateOut(BaseModel):
     fixed_sec: float
     samples: int
     source: str
+    per_height: int | None = None
 
 
 class ProbeEstimateOut(BaseModel):
@@ -224,6 +236,17 @@ class ProbeEstimateOut(BaseModel):
     breakdown: dict[str, int]
     disk_gb: float
     basis: list[StageRateOut] = Field(default_factory=list)
+
+
+class ProbeResolutionOut(BaseModel):
+    height: int
+    label: str
+    estimated_bytes: int | None = None
+    disk_gb: float
+    process_minutes: int
+    breakdown: dict[str, int]
+    basis: list[StageRateOut] = Field(default_factory=list)
+    disk_warning: str | None = None
 
 
 class ProbeOut(BaseModel):
@@ -244,7 +267,7 @@ class ProbeOut(BaseModel):
     translation_engine: str
     estimate: ProbeEstimateOut
     estimated_download_bytes: int | None = None
-    resolution_options: list[dict[str, Any]] = Field(default_factory=list)
+    resolution_options: list[ProbeResolutionOut] = Field(default_factory=list)
     default_download_height: int = 1080
     warnings: list[str]
 
@@ -419,6 +442,7 @@ class SettingsOut(BaseModel):
     cookies_browser: str
     encode_threads: int
     range_max_height: int
+    default_download_height: int = 1080
     max_upload_gb: int = 8
     frame_mode: str = "auto"
     whisper_model: str = "large-v3-turbo"

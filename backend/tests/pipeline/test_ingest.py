@@ -972,7 +972,9 @@ def test_probe_youtube_uses_download_selector_and_reports_size(monkeypatch):
     monkeypatch.setattr(ingest, "YoutubeDL", _FakeProbeYDL)
     s = Settings(_env_file=None)
     meta = ingest.probe_youtube("https://youtu.be/dQw4w9WgXcQ", s)
-    assert seen_opts[0]["format"] == ingest.video_format_selector(s.max_video_height)
+    expected = ingest.ytdl_format_opts(s.max_video_height)
+    assert seen_opts[0]["format"] == expected["format"]
+    assert seen_opts[0]["format_sort"] == expected["format_sort"]
     assert meta.estimated_bytes == 1_000_050
 
 
@@ -1077,3 +1079,163 @@ def test_resolution_options_cover_vertical_formats_with_truthful_labels():
         {"height": 1440, "label": "720p", "estimated_bytes": 17_000_000},
         {"height": 2160, "label": "1080p", "estimated_bytes": 35_000_000},
     ]
+
+
+def _full_fmt(fid, *, w=1920, h=1080, vcodec="avc1.640028", acodec="none", ext="mp4",
+              tbr=2000, filesize=None, dynamic_range="SDR", abr=None):
+    d = {
+        "format_id": fid,
+        "url": f"https://example.invalid/{fid}",
+        "ext": ext,
+        "vcodec": vcodec,
+        "acodec": acodec,
+        "width": w,
+        "height": h,
+        "tbr": tbr,
+        "filesize": filesize,
+        "dynamic_range": dynamic_range,
+    }
+    if abr is not None:
+        d["abr"] = abr
+    return d
+
+
+def test_select_prefers_vp9_1440_over_mp4_1080():
+    info = {
+        "id": "v1",
+        "title": "t",
+        "duration": 100.0,
+        "formats": [
+            _full_fmt("v1080", w=1920, h=1080, vcodec="avc1.640028", ext="mp4", filesize=20_000_000),
+            _full_fmt("v1440", w=2560, h=1440, vcodec="vp9", ext="webm", filesize=50_000_000),
+            _full_fmt("a140", w=None, h=None, vcodec="none", acodec="mp4a.40.2", ext="m4a", tbr=128, abr=128, filesize=2_000_000),
+        ],
+    }
+    v, a = ingest.select_video_format(info, 1440)
+    assert v is not None and v["height"] == 1440 and v["vcodec"].startswith("vp9")
+    assert a is not None and a["format_id"] == "a140"
+
+
+def test_select_prefers_h264_then_vp9_then_av1_same_height():
+    formats_all = [
+        _full_fmt("v_av1", vcodec="av01.0.08M.08", ext="mp4", tbr=3000, filesize=30_000_000),
+        _full_fmt("v_vp9", vcodec="vp9", ext="webm", tbr=2500, filesize=25_000_000),
+        _full_fmt("v_h264", vcodec="avc1.640028", ext="mp4", tbr=2000, filesize=20_000_000),
+        _full_fmt("a140", w=None, h=None, vcodec="none", acodec="mp4a.40.2", ext="m4a", tbr=128, abr=128, filesize=2_000_000),
+    ]
+    v1, _ = ingest.select_video_format({"id": "v1", "title": "t", "duration": 100.0, "formats": formats_all}, 1080)
+    assert v1 is not None and v1["format_id"] == "v_h264"
+
+    formats_no_h264 = [f for f in formats_all if f["format_id"] != "v_h264"]
+    v2, _ = ingest.select_video_format({"id": "v1", "title": "t", "duration": 100.0, "formats": formats_no_h264}, 1080)
+    assert v2 is not None and v2["format_id"] == "v_vp9"
+
+
+def test_select_skips_hdr():
+    info = {
+        "id": "v1",
+        "title": "t",
+        "duration": 100.0,
+        "formats": [
+            _full_fmt("v1440_sdr", w=2560, h=1440, vcodec="vp9", ext="webm", dynamic_range="SDR", filesize=40_000_000),
+            _full_fmt("v2160_hdr", w=3840, h=2160, vcodec="vp9.2", ext="webm", dynamic_range="HDR10", filesize=90_000_000),
+            _full_fmt("a140", w=None, h=None, vcodec="none", acodec="mp4a.40.2", ext="m4a", tbr=128, abr=128, filesize=2_000_000),
+        ],
+    }
+    v, _ = ingest.select_video_format(info, 2160)
+    assert v is not None and v["format_id"] == "v1440_sdr" and v["height"] == 1440
+
+
+def test_select_prefers_m4a_audio():
+    info = {
+        "id": "v1",
+        "title": "t",
+        "duration": 100.0,
+        "formats": [
+            _full_fmt("v1080", filesize=20_000_000),
+            _full_fmt("a_opus", w=None, h=None, vcodec="none", acodec="opus", ext="webm", tbr=160, abr=160, filesize=3_000_000),
+            _full_fmt("a_m4a", w=None, h=None, vcodec="none", acodec="mp4a.40.2", ext="m4a", tbr=128, abr=128, filesize=2_000_000),
+        ],
+    }
+    _, a = ingest.select_video_format(info, 1080)
+    assert a is not None and a["ext"] == "m4a"
+
+
+def test_options_match_selection():
+    info = {
+        "id": "v1",
+        "title": "t",
+        "duration": 100.0,
+        "formats": [
+            _full_fmt("v720", w=1280, h=720, vcodec="avc1.4d401f", ext="mp4", filesize=10_000_000),
+            _full_fmt("v1080_av1", w=1920, h=1080, vcodec="av01.0.08M.08", ext="mp4", filesize=35_000_000),
+            _full_fmt("v1080_vp9", w=1920, h=1080, vcodec="vp9", ext="webm", filesize=25_000_000),
+            _full_fmt("v1440_vp9", w=2560, h=1440, vcodec="vp9", ext="webm", filesize=50_000_000),
+            _full_fmt("a_opus", w=None, h=None, vcodec="none", acodec="opus", ext="webm", tbr=160, abr=160, filesize=3_000_000),
+            _full_fmt("a_m4a", w=None, h=None, vcodec="none", acodec="mp4a.40.2", ext="m4a", tbr=128, abr=128, filesize=2_000_000),
+        ],
+    }
+    opts = ingest.resolution_options_from_info(info)
+    assert [o["height"] for o in opts] == [720, 1080, 1440]
+    for item in opts:
+        v, a = ingest.select_video_format(info, item["height"])
+        assert v is not None
+        expected_size = ingest.estimate_stream_bytes(v, 100.0) + (ingest.estimate_stream_bytes(a, 100.0) if a else 0)
+        assert item["estimated_bytes"] == expected_size
+        assert item["label"] == f"{ingest.resolution_class(v.get('width'), int(v['height']))}p"
+
+
+def test_options_skip_hdr_only_tier():
+    info = {
+        "id": "v1",
+        "title": "t",
+        "duration": 100.0,
+        "formats": [
+            _full_fmt("v1440_sdr", w=2560, h=1440, vcodec="vp9", ext="webm", dynamic_range="SDR", filesize=40_000_000),
+            _full_fmt("v2160_hdr", w=3840, h=2160, vcodec="vp9.2", ext="webm", dynamic_range="HDR10", filesize=90_000_000),
+            _full_fmt("a140", w=None, h=None, vcodec="none", acodec="mp4a.40.2", ext="m4a", tbr=128, abr=128, filesize=2_000_000),
+        ],
+    }
+    opts = ingest.resolution_options_from_info(info)
+    assert [o["height"] for o in opts] == [1440]
+
+
+def test_options_vertical_label():
+    info = {
+        "id": "v1",
+        "title": "t",
+        "duration": 100.0,
+        "formats": [
+            _full_fmt("v_vert", w=1080, h=1920, vcodec="avc1.64002a", ext="mp4", filesize=30_000_000),
+            _full_fmt("a140", w=None, h=None, vcodec="none", acodec="mp4a.40.2", ext="m4a", tbr=128, abr=128, filesize=2_000_000),
+        ],
+    }
+    opts = ingest.resolution_options_from_info(info)
+    assert opts == [{"height": 2160, "label": "1080p", "estimated_bytes": 32_000_000}]
+
+
+def test_options_empty_without_formats():
+    assert ingest.resolution_options_from_info({}) == []
+    assert ingest.resolution_options_from_info({"formats": []}) == []
+
+
+def test_resolution_class():
+    assert ingest.resolution_class(1920, 800) == 1080
+    assert ingest.resolution_class(1080, 1920) == 1080
+    assert ingest.resolution_class(None, 720) == 720
+
+
+def test_ingest_uses_same_format_opts(tmp_path, range_ydl):
+    s = Settings(_env_file=None, data_dir=tmp_path)
+    expected = ingest.ytdl_format_opts(1440)
+
+    ingest_youtube("https://youtu.be/dQw4w9WgXcQ", s, max_height=1440)
+    full_opts = range_ydl.downloads[-1]
+    assert full_opts["format"] == expected["format"]
+    assert full_opts["format_sort"] == expected["format_sort"]
+
+    range_ydl.downloads.clear()
+    ingest_youtube("https://youtu.be/dQw4w9WgXcQ", s, ranges=[[60, 120]], range_max_height=1440)
+    range_opts = range_ydl.downloads[-1]
+    assert range_opts["format"] == expected["format"]
+    assert range_opts["format_sort"] == expected["format_sort"]
