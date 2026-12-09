@@ -139,6 +139,13 @@ export function ProjectForm() {
 
   const showOllamaWarning =
     momentSource === "ollama" && Boolean(health && (!health.ollama || !health.ollama_model));
+  const showFfmpegWarning = Boolean(health && !health.ffmpeg);
+  const showLibassNotice = Boolean(health && health.ffmpeg && !health.ffmpeg_has_libass);
+  const showWhisperCacheNotice = Boolean(
+    health &&
+      !health.whisper_model_cached &&
+      (transcriptSource === "auto" || transcriptSource === "whisper"),
+  );
 
   const hasConfiguredExternalProvider = Boolean(
     aiProviders?.providers.some((provider) => provider.id !== "ollama" && provider.configured),
@@ -908,6 +915,26 @@ export function ProjectForm() {
 
       {successMessage ? (
         <StatusNotice role="status" title="PROJECT DITAMBAHKAN" message={successMessage} />
+      ) : null}
+
+      {showFfmpegWarning ? (
+        <StatusNotice
+          role="status"
+          title="FFMPEG TIDAK DITEMUKAN"
+          message="ffmpeg tidak ditemukan. Unduhan dan render akan gagal sampai ffmpeg terpasang."
+        />
+      ) : null}
+
+      {showLibassNotice ? (
+        <p className="key-footnote" role="status">
+          ffmpeg tanpa libass: subtitle tidak bisa dibakar ke video.
+        </p>
+      ) : null}
+
+      {showWhisperCacheNotice ? (
+        <p className="key-footnote" role="status">
+          {`Model transkrip ${health?.whisper_model ?? "Whisper"} belum terunduh; project pertama akan mengunduhnya lebih dulu.`}
+        </p>
       ) : null}
 
       {showOllamaWarning ? (

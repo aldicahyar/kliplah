@@ -8,6 +8,7 @@ import {
 } from "../lib/estimates";
 import { canNotify, readNotifyEnabled, writeNotifyEnabled } from "../lib/notifyPrefs";
 import { EditorialCheckbox } from "./EditorialCheckbox";
+import { LoadingRule } from "./LoadingRule";
 
 function rowLabel(stage: string, model: string | null | undefined): string {
   const base = STAGE_RATE_LABELS[stage] ?? stage;
@@ -93,7 +94,7 @@ export function StageRatesSection() {
     <section className="settings-section stage-rates-section" aria-labelledby={headingId}>
       <h2 id={headingId}>Durasi per Tahap</h2>
       {ratesQuery.isLoading ? (
-        <p className="caps-note">Memuat laju per tahap...</p>
+        <LoadingRule label="Memuat laju per tahap" />
       ) : ratesQuery.isError ? (
         <p className="caps-note">Gagal memuat laju per tahap.</p>
       ) : data ? (

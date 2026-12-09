@@ -13,6 +13,7 @@ import { AppShell } from "../components/AppShell";
 import { ClipEntry } from "../components/ClipEntry";
 import { EditorialDropdown } from "../components/EditorialDropdown";
 import { EditorialProgressBar } from "../components/EditorialProgressBar";
+import { LoadingRule } from "../components/LoadingRule";
 import { PlatformColophon } from "../components/PlatformColophon";
 import { StatusNotice } from "../components/StatusNotice";
 import { formatElapsedSince, formatStageDuration, formatStallNotice } from "../lib/format";
@@ -304,7 +305,7 @@ export function RenderedPage() {
       ) : null}
 
       {clipsQuery.isLoading ? (
-        <p className="standfirst">Memuat daftar klip render...</p>
+        <LoadingRule label="Memuat daftar klip render" />
       ) : items.length === 0 ? (
         <StatusNotice
           role="status"

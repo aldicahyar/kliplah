@@ -18,6 +18,7 @@ import { usePlatformLimits } from "../api/system";
 import { AppShell } from "../components/AppShell";
 import { BulkActionBar } from "../components/BulkActionBar";
 import { ClipEntry } from "../components/ClipEntry";
+import { LoadingRule } from "../components/LoadingRule";
 import type { PlayerCommand } from "../components/ClipSourcePlayer";
 import { EditorialDropdown } from "../components/EditorialDropdown";
 import { MaterialsStatusRow } from "../components/MaterialsStatusRow";
@@ -610,7 +611,7 @@ export function ReviewQueuePage() {
       ) : null}
 
       {clipsQuery.isLoading ? (
-        <p className="standfirst">Memuat antrean tinjau...</p>
+        <LoadingRule label="Memuat antrean tinjau" />
       ) : visibleItems.length === 0 ? (
         <StatusNotice
           role="status"

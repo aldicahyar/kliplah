@@ -1382,4 +1382,129 @@ describe("ProjectForm", () => {
 
     expect(await screen.findByText("Ukuran unduhan belum diketahui")).toBeInTheDocument();
   });
+
+  it("ffmpeg tidak ada: peringatan ffmpeg tampil dan tombol Mulai tetap aktif", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) {
+        return jsonResponse({ ...HEALTHY_SYSTEM, ffmpeg: false, ffmpeg_has_libass: false });
+      }
+      if (url.endsWith("/api/system/profiles")) return jsonResponse(PROFILES_RESPONSE);
+      if (url.endsWith("/api/system/languages")) return jsonResponse(LANGUAGES_RESPONSE);
+      if (url.endsWith("/api/style-templates")) return jsonResponse([]);
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectForm();
+    expect(
+      await screen.findByText("ffmpeg tidak ditemukan. Unduhan dan render akan gagal sampai ffmpeg terpasang."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Mulai proses project/i })).toBeEnabled();
+  });
+
+  it("ffmpeg tanpa libass: catatan libass tampil", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) {
+        return jsonResponse({ ...HEALTHY_SYSTEM, ffmpeg: true, ffmpeg_has_libass: false });
+      }
+      if (url.endsWith("/api/system/profiles")) return jsonResponse(PROFILES_RESPONSE);
+      if (url.endsWith("/api/system/languages")) return jsonResponse(LANGUAGES_RESPONSE);
+      if (url.endsWith("/api/style-templates")) return jsonResponse([]);
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectForm();
+    expect(
+      await screen.findByText("ffmpeg tanpa libass: subtitle tidak bisa dibakar ke video."),
+    ).toBeInTheDocument();
+  });
+
+  it("model transkrip belum terunduh + sumber auto: catatan tampil dengan nama model", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) {
+        return jsonResponse({
+          ...HEALTHY_SYSTEM,
+          whisper_model: "large-v3-turbo",
+          whisper_model_cached: false,
+        });
+      }
+      if (url.endsWith("/api/system/profiles")) return jsonResponse(PROFILES_RESPONSE);
+      if (url.endsWith("/api/system/languages")) return jsonResponse(LANGUAGES_RESPONSE);
+      if (url.endsWith("/api/style-templates")) return jsonResponse([]);
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectForm();
+    expect(
+      await screen.findByText(
+        "Model transkrip large-v3-turbo belum terunduh; project pertama akan mengunduhnya lebih dulu.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("model transkrip belum terunduh + sumber youtube_manual: catatan tidak tampil", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) {
+        return jsonResponse({
+          ...HEALTHY_SYSTEM,
+          whisper_model: "large-v3-turbo",
+          whisper_model_cached: false,
+        });
+      }
+      if (url.endsWith("/api/system/profiles")) return jsonResponse(PROFILES_RESPONSE);
+      if (url.endsWith("/api/system/languages")) return jsonResponse(LANGUAGES_RESPONSE);
+      if (url.endsWith("/api/style-templates")) return jsonResponse([]);
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectForm();
+    expect(
+      await screen.findByText(
+        "Model transkrip large-v3-turbo belum terunduh; project pertama akan mengunduhnya lebih dulu.",
+      ),
+    ).toBeInTheDocument();
+
+    const trigger = screen.getByLabelText("Sumber transkrip");
+    await user.click(trigger);
+    await user.click(screen.getByRole("option", { name: /Subtitel manual YouTube/i }));
+
+    expect(
+      screen.queryByText(
+        "Model transkrip large-v3-turbo belum terunduh; project pertama akan mengunduhnya lebih dulu.",
+      ),
+    ).not.toBeInTheDocument();
+  });
+
+  it("health lengkap: tidak ada ketiga peringatan", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) {
+        return jsonResponse({
+          ...HEALTHY_SYSTEM,
+          whisper_model: "medium",
+          whisper_model_cached: true,
+        });
+      }
+      if (url.endsWith("/api/system/profiles")) return jsonResponse(PROFILES_RESPONSE);
+      if (url.endsWith("/api/system/languages")) return jsonResponse(LANGUAGES_RESPONSE);
+      if (url.endsWith("/api/style-templates")) return jsonResponse([]);
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectForm();
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Mulai proses project/i })).toBeEnabled();
+    });
+    expect(
+      screen.queryByText("ffmpeg tidak ditemukan. Unduhan dan render akan gagal sampai ffmpeg terpasang."),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("ffmpeg tanpa libass: subtitle tidak bisa dibakar ke video."),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/belum terunduh; project pertama akan mengunduhnya lebih dulu\./)).not.toBeInTheDocument();
+  });
 });

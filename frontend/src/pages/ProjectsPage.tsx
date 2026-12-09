@@ -2,6 +2,7 @@ import { useSearchParams } from "react-router-dom";
 import { ApiError } from "../api/client";
 import { useProjects, type ProjectSummary } from "../api/projects";
 import { AppShell } from "../components/AppShell";
+import { LoadingRule } from "../components/LoadingRule";
 import { ProjectForm } from "../components/ProjectForm";
 import { ProjectRow } from "../components/ProjectRow";
 import { StatusNotice } from "../components/StatusNotice";
@@ -85,7 +86,7 @@ export function ProjectsPage() {
       <StorageAlert />
 
       {isLoading ? (
-        <p className="section-deck">Memuat daftar project...</p>
+        <LoadingRule label="Memuat daftar project" />
       ) : isError ? (
         <StatusNotice
           role="alert"

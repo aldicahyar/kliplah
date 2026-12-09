@@ -4,6 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Kliplah — Meja Redaksi Klip Lokal</title>
+    <script>
+      try {
+        var p = localStorage.getItem("kliplah:theme");
+        var light = p === "light" || (p === "auto" && matchMedia("(prefers-color-scheme: light)").matches);
+        document.documentElement.className = light ? "theme-light" : "theme-dark";
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

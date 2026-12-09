@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../api/client";
+import { LoadingRule } from "./LoadingRule";
 import { useUpdateClipLayout } from "../api/clips";
 import { useBurnedSubtitles, useProjectTranscript, useSetSubtitleOffset } from "../api/projects";
 import {
@@ -672,7 +673,7 @@ export function ClipSourcePlayer({
       <div className="clip-transcript-box" aria-label="Transkrip cuplikan">
         <div className="caps hook-picker-label">Transkrip cuplikan sumber</div>
         {transcriptQuery.isLoading ? (
-          <p className="key-footnote">Memuat transkrip...</p>
+          <LoadingRule label="Memuat transkrip" />
         ) : transcriptQuery.isError ? (
           <p className="key-footnote">Transkrip sumber tidak tersedia untuk klip ini.</p>
         ) : matchedSentences.length === 0 ? (

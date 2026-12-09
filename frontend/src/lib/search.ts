@@ -19,12 +19,32 @@ export interface SearchHit {
   meta: string;
   to: string;
   score: number;
+  titleRanges: Array<[number, number]>;
 }
+
+export type SearchScope = "all" | "projects" | "clips";
 
 export interface SearchGroups {
   projects: SearchHit[];
   clips: SearchHit[];
   pages: SearchHit[];
+}
+
+interface IndexedCandidate {
+  key: string;
+  id: string;
+  group: "projects" | "clips" | "pages";
+  title: string;
+  meta: string;
+  to: string;
+  primaryNorm: string;
+  combinedNorm: string;
+}
+
+export interface SearchIndex {
+  projects: IndexedCandidate[];
+  clips: IndexedCandidate[];
+  pages: IndexedCandidate[];
 }
 
 const URL_ONLY_RE = /^https?:\/\/\S+$/i;
@@ -56,25 +76,84 @@ export function normalizeSearchText(value: string): string {
     .trim();
 }
 
-function tokenizeQuery(query: string): string[] {
-  const normalized = normalizeSearchText(query);
-  return normalized ? normalized.split(/\s+/).filter(Boolean) : [];
-}
-
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function scoreCandidate(
+export function parseSearchQuery(raw: string): { scope: SearchScope; text: string } {
+  const trimmed = raw.trimStart();
+  const match = /^(klip|project):(.*)$/is.exec(trimmed);
+  if (match) {
+    const prefix = match[1].toLowerCase();
+    const rest = match[2].trimStart();
+    return {
+      scope: prefix === "klip" ? "clips" : "projects",
+      text: rest,
+    };
+  }
+  return { scope: "all", text: raw };
+}
+
+export function highlightRanges(title: string, tokens: string[]): Array<[number, number]> {
+  const validTokens = tokens.filter(Boolean);
+  if (!title || validTokens.length === 0) {
+    return [];
+  }
+
+  const normPositions: Array<{ start: number; end: number }> = [];
+  let normText = "";
+  for (let i = 0; i < title.length; ) {
+    const cp = title.codePointAt(i) ?? 0;
+    const charLen = cp > 0xffff ? 2 : 1;
+    const ch = title.slice(i, i + charLen);
+    const folded = ch
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+    for (let j = 0; j < folded.length; j += 1) {
+      normText += folded[j];
+      normPositions.push({ start: i, end: i + charLen });
+    }
+    i += charLen;
+  }
+
+  const rawRanges: Array<[number, number]> = [];
+  for (const token of validTokens) {
+    let pos = normText.indexOf(token);
+    while (pos !== -1) {
+      const first = normPositions[pos];
+      const last = normPositions[pos + token.length - 1];
+      if (first && last) {
+        rawRanges.push([first.start, last.end]);
+      }
+      pos = normText.indexOf(token, pos + 1);
+    }
+  }
+
+  if (rawRanges.length === 0) {
+    return [];
+  }
+
+  rawRanges.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const merged: Array<[number, number]> = [rawRanges[0]];
+  for (let i = 1; i < rawRanges.length; i += 1) {
+    const prev = merged[merged.length - 1];
+    const curr = rawRanges[i];
+    if (curr[0] <= prev[1]) {
+      prev[1] = Math.max(prev[1], curr[1]);
+    } else {
+      merged.push(curr);
+    }
+  }
+  return merged;
+}
+
+function scorePreNormalized(
   tokens: string[],
   rawQueryNorm: string,
-  primary: string,
-  secondaries: string[],
+  primaryNorm: string,
+  combinedNorm: string,
 ): number | null {
-  const primaryNorm = normalizeSearchText(primary);
-  const secondaryNorms = secondaries.map(normalizeSearchText).filter(Boolean);
-  const combinedNorm = [primaryNorm, ...secondaryNorms].filter(Boolean).join(" ");
-
   if (tokens.length === 0) {
     return 0;
   }
@@ -153,6 +232,137 @@ export async function fetchAllClipsForSearch(signal?: AbortSignal): Promise<Clip
   return collected;
 }
 
+function buildCandidate(
+  base: Omit<IndexedCandidate, "primaryNorm" | "combinedNorm">,
+  secondaries: string[],
+): IndexedCandidate {
+  const primaryNorm = normalizeSearchText(base.title);
+  const secondaryNorms = secondaries.map(normalizeSearchText).filter(Boolean);
+  return {
+    ...base,
+    primaryNorm,
+    combinedNorm: [primaryNorm, ...secondaryNorms].filter(Boolean).join(" "),
+  };
+}
+
+/** Builds a pre-normalized search index once per corpus update. */
+export function buildSearchIndex(corpus: {
+  routes: readonly SearchRouteItem[];
+  projects: ProjectSummary[];
+  clips: ClipCrossItem[];
+}): SearchIndex {
+  const projects: IndexedCandidate[] = corpus.projects.map((project) => {
+    const title = resolveProjectSearchTitle(project);
+    const statusLabel = PROJECT_STATUS_SEARCH_LABELS[project.status] ?? project.status;
+    const metaParts = [project.channel?.trim(), statusLabel].filter(Boolean);
+    return buildCandidate(
+      {
+        key: `project:${project.id}`,
+        id: project.id,
+        group: "projects",
+        title,
+        meta: metaParts.join(" · "),
+        to: `/?highlight=${encodeURIComponent(project.id)}`,
+      },
+      [
+        project.channel ?? "",
+        project.original_filename ?? "",
+        project.content_type ?? "",
+        statusLabel,
+      ],
+    );
+  });
+
+  const clips: IndexedCandidate[] = corpus.clips.map((clip) => {
+    const title =
+      clip.hook_text?.trim() ||
+      (Array.isArray(clip.hook_options) ? clip.hook_options.find(Boolean)?.trim() : "") ||
+      "Klip tanpa judul";
+    const statusMeta = resolveClipTarget(clip);
+    const projectTitle = clip.project_title?.trim() || "Tanpa nama project";
+    const hookOpts = Array.isArray(clip.hook_options) ? clip.hook_options : [];
+    return buildCandidate(
+      {
+        key: `clip:${clip.id}`,
+        id: clip.id,
+        group: "clips",
+        title,
+        meta: `${projectTitle} · ${statusMeta.label}`,
+        to: `${statusMeta.route}?highlight=${encodeURIComponent(clip.id)}`,
+      },
+      [...hookOpts, projectTitle, statusMeta.label],
+    );
+  });
+
+  const pages: IndexedCandidate[] = corpus.routes.map((route) =>
+    buildCandidate(
+      {
+        key: `page:${route.to}`,
+        id: route.to,
+        group: "pages",
+        title: route.label,
+        meta: route.to,
+        to: route.to,
+      },
+      [route.to, route.keywords ?? ""],
+    ),
+  );
+
+  return { projects, clips, pages };
+}
+
+function queryCandidates(
+  candidates: IndexedCandidate[],
+  tokens: string[],
+  rawNorm: string,
+): SearchHit[] {
+  const hits: SearchHit[] = [];
+  for (const candidate of candidates) {
+    const score = scorePreNormalized(tokens, rawNorm, candidate.primaryNorm, candidate.combinedNorm);
+    if (score === null) continue;
+    hits.push({
+      key: candidate.key,
+      id: candidate.id,
+      group: candidate.group,
+      title: candidate.title,
+      meta: candidate.meta,
+      to: candidate.to,
+      score,
+      titleRanges: [],
+    });
+  }
+  const sorted = hits
+    // an empty query keeps the corpus order (newest first) instead of A-Z (Minor)
+    .sort((a, b) => b.score - a.score || (tokens.length > 0 ? a.title.localeCompare(b.title) : 0))
+    .slice(0, MAX_SEARCH_GROUP_RESULTS);
+
+  if (tokens.length > 0) {
+    for (const hit of sorted) {
+      hit.titleRanges = highlightRanges(hit.title, tokens);
+    }
+  }
+  return sorted;
+}
+
+/** Searches a pre-built index with optional `klip:` / `project:` prefix filtering and title highlight ranges. */
+export function searchIndex(index: SearchIndex, rawQuery: string): SearchGroups {
+  const { scope, text } = parseSearchQuery(rawQuery);
+  const rawNorm = normalizeSearchText(text);
+  const tokens = rawNorm ? rawNorm.split(/\s+/).filter(Boolean) : [];
+
+  return {
+    projects:
+      scope === "all" || scope === "projects"
+        ? queryCandidates(index.projects, tokens, rawNorm)
+        : [],
+    clips:
+      scope === "all" || scope === "clips"
+        ? queryCandidates(index.clips, tokens, rawNorm)
+        : [],
+    pages: scope === "all" ? queryCandidates(index.pages, tokens, rawNorm) : [],
+  };
+}
+
 /** Filters, ranks, and caps (<= 8 per group) projects, clips, and navigation routes. */
 export function buildSearchGroups(
   query: string,
@@ -162,85 +372,5 @@ export function buildSearchGroups(
     clips: ClipCrossItem[];
   },
 ): SearchGroups {
-  const tokens = tokenizeQuery(query);
-  const rawNorm = normalizeSearchText(query);
-
-  const projectHits: SearchHit[] = [];
-  for (const project of corpus.projects) {
-    const title = resolveProjectSearchTitle(project);
-    const statusLabel = PROJECT_STATUS_SEARCH_LABELS[project.status] ?? project.status;
-    const score = scoreCandidate(tokens, rawNorm, title, [
-      project.channel ?? "",
-      project.original_filename ?? "",
-      project.content_type ?? "",
-      statusLabel,
-    ]);
-    if (score === null) continue;
-    const metaParts = [project.channel?.trim(), statusLabel].filter(Boolean);
-    projectHits.push({
-      key: `project:${project.id}`,
-      id: project.id,
-      group: "projects",
-      title,
-      meta: metaParts.join(" · "),
-      to: `/?highlight=${encodeURIComponent(project.id)}`,
-      score,
-    });
-  }
-
-  const clipHits: SearchHit[] = [];
-  for (const clip of corpus.clips) {
-    const title =
-      clip.hook_text?.trim() ||
-      (Array.isArray(clip.hook_options) ? clip.hook_options.find(Boolean)?.trim() : "") ||
-      "Klip tanpa judul";
-    const statusMeta = resolveClipTarget(clip);
-    const projectTitle = clip.project_title?.trim() || "Tanpa nama project";
-    const hookOpts = Array.isArray(clip.hook_options) ? clip.hook_options : [];
-    const score = scoreCandidate(tokens, rawNorm, title, [
-      ...hookOpts,
-      projectTitle,
-      statusMeta.label,
-    ]);
-    if (score === null) continue;
-    clipHits.push({
-      key: `clip:${clip.id}`,
-      id: clip.id,
-      group: "clips",
-      title,
-      meta: `${projectTitle} · ${statusMeta.label}`,
-      to: `${statusMeta.route}?highlight=${encodeURIComponent(clip.id)}`,
-      score,
-    });
-  }
-
-  const pageHits: SearchHit[] = [];
-  for (const route of corpus.routes) {
-    const score = scoreCandidate(tokens, rawNorm, route.label, [
-      route.to,
-      route.keywords ?? "",
-    ]);
-    if (score === null) continue;
-    pageHits.push({
-      key: `page:${route.to}`,
-      id: route.to,
-      group: "pages",
-      title: route.label,
-      meta: route.to,
-      to: route.to,
-      score,
-    });
-  }
-
-  const sortHits = (hits: SearchHit[]) =>
-    hits
-      // an empty query keeps the corpus order (newest first) instead of A-Z (Minor)
-      .sort((a, b) => b.score - a.score || (tokens.length > 0 ? a.title.localeCompare(b.title) : 0))
-      .slice(0, MAX_SEARCH_GROUP_RESULTS);
-
-  return {
-    projects: sortHits(projectHits),
-    clips: sortHits(clipHits),
-    pages: sortHits(pageHits),
-  };
+  return searchIndex(buildSearchIndex(corpus), query);
 }

@@ -55,4 +55,10 @@ describe("ShortcutHelp", () => {
     expect(screen.getByText("H")).toBeInTheDocument();
     expect(screen.getByText("C")).toBeInTheDocument();
   });
+
+  it("includes [ shortcut 'Buka/tutup menu samping'", () => {
+    render(<ShortcutHelp open onClose={vi.fn()} />);
+    expect(screen.getByText("Buka/tutup menu samping")).toBeInTheDocument();
+    expect(screen.getAllByText("[").length).toBeGreaterThan(0);
+  });
 });

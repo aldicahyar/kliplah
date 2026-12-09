@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useProjectSteps, type JobStep } from "../api/projects";
+import { LoadingRule } from "./LoadingRule";
 import { STAGE_LABELS, formatClipDuration } from "../lib/format";
 import {
   ACTIVITY_LABELS,
@@ -189,7 +190,7 @@ export function StageStepsPanel({
         <div className="stage-steps-head">
           <span className="stage-steps-title">{`▾ ${stageLabel}`}</span>
         </div>
-        <p className="key-footnote">Memuat langkah proses…</p>
+        <LoadingRule label="Memuat langkah proses" />
       </section>
     );
   }

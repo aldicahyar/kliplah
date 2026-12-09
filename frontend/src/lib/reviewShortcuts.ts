@@ -44,6 +44,7 @@ export const REVIEW_SHORTCUT_GROUPS: ShortcutGroup[] = [
     title: "Umum",
     items: [
       { keys: ["/", "Ctrl+K"], label: "Cari" },
+      { keys: ["["], label: "Buka/tutup menu samping" },
       { keys: ["?"], label: "Tampilkan pintasan ini" },
     ],
   },

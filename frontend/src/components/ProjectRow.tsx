@@ -40,6 +40,7 @@ import { StageStepsPanel } from "./StageStepsPanel";
 import { StatusNotice } from "./StatusNotice";
 import { describeAiReport, momentsProgressText } from "../lib/aiReport";
 import { formatEta, formatStepDuration, stallThresholdSec } from "../lib/steps";
+import { useTweenedNumber } from "../lib/useTweenedNumber";
 
 export interface ProjectRowProps {
   project: ProjectSummary;
@@ -273,6 +274,43 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
     ? Math.min(100, Math.max(0, rawProgress * 100))
     : null;
   const progressPct = rawProgressPct !== null ? Math.round(rawProgressPct) : null;
+  const tweenedProgressPct = useTweenedNumber(progressPct);
+
+  const prevCompletedIndexRef = useRef<number>(lastCompletedIndex);
+  const [justDone, setJustDone] = useState<Set<number>>(() => new Set());
+  const justDoneTimersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    const prev = prevCompletedIndexRef.current;
+    prevCompletedIndexRef.current = lastCompletedIndex;
+    if (lastCompletedIndex > prev) {
+      const newlyDone: number[] = [];
+      for (let i = prev + 1; i <= lastCompletedIndex; i += 1) {
+        newlyDone.push(i);
+      }
+      setJustDone((curr) => {
+        const next = new Set(curr);
+        for (const idx of newlyDone) next.add(idx);
+        return next;
+      });
+      const timerId = window.setTimeout(() => {
+        setJustDone((curr) => {
+          const next = new Set(curr);
+          for (const idx of newlyDone) next.delete(idx);
+          return next;
+        });
+      }, 900);
+      justDoneTimersRef.current.push(timerId);
+    }
+  }, [lastCompletedIndex]);
+
+  useEffect(() => {
+    return () => {
+      for (const id of justDoneTimersRef.current) {
+        window.clearTimeout(id);
+      }
+    };
+  }, []);
 
   const detailText =
     isActivelyProcessing && activeStage
@@ -737,11 +775,14 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
             if (isOpen) {
               className += " is-open";
             }
+            if (justDone.has(index)) {
+              className += " is-just-done";
+            }
 
             let stageDurText = "";
             if (isActive) {
-              if (progressPct !== null) {
-                stageDurText = `${progressPct}% · ${formatStageDuration(activeStageSec)}`;
+              if (tweenedProgressPct !== null) {
+                stageDurText = `${tweenedProgressPct}% · ${formatStageDuration(activeStageSec)}`;
               } else if (project.status === "processing") {
                 stageDurText = formatStageDuration(activeStageSec);
               }
@@ -763,7 +804,16 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
               >
                 <span className="stage-name">{label}</span>
                 {isHeaviest ? <span className="sr-only"> (tahap terlama)</span> : null}
-                <span className="stage-dur tabular">{stageDurText}</span>
+                <span className="stage-dur tabular">
+                  {isActive && tweenedProgressPct !== null ? (
+                    <>
+                      <span aria-hidden="true">{`${tweenedProgressPct}%`}</span>
+                      {` · ${formatStageDuration(activeStageSec)}`}
+                    </>
+                  ) : (
+                    stageDurText
+                  )}
+                </span>
               </button>
             );
           })}

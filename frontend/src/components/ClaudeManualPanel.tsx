@@ -6,6 +6,7 @@ import {
   useMomentsImport,
   type ProjectSummary,
 } from "../api/projects";
+import { LoadingRule } from "./LoadingRule";
 import { StatusNotice } from "./StatusNotice";
 
 export interface ClaudeManualPanelProps {
@@ -130,7 +131,7 @@ export function ClaudeManualPanel({ project }: ClaudeManualPanelProps) {
         ) : null}
       </div>
 
-      {isLoading ? <p className="section-deck">Memuat bagian prompt Claude...</p> : null}
+      {isLoading ? <LoadingRule label="Memuat bagian prompt Claude" /> : null}
 
       {isError ? (
         <StatusNotice

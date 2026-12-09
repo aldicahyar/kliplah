@@ -18,6 +18,7 @@ import {
   type SystemSettings,
 } from "../api/system";
 import { AppShell, fetchSystemHealth } from "../components/AppShell";
+import { LoadingRule } from "../components/LoadingRule";
 import { EditorialCheckbox } from "../components/EditorialCheckbox";
 import { EditorialDropdown } from "../components/EditorialDropdown";
 import { FRAME_MODE_OPTIONS } from "../lib/format";
@@ -477,7 +478,7 @@ export function SettingsPage() {
       </header>
 
       {isLoadingInitial ? (
-        <p className="standfirst">Memuat konfigurasi sistem...</p>
+        <LoadingRule label="Memuat konfigurasi sistem" />
       ) : loadError && (!settingsDraft || !routingDraft || !limitsDraft) ? (
         <StatusNotice
           title="Gagal memuat pengaturan"

@@ -2,9 +2,14 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles/global.css";
 import { App } from "./App";
-import { applyThemeClass, readStoredTheme } from "./components/AppShell";
+import {
+  applyThemeClass,
+  getSystemPrefersLight,
+  readThemePreference,
+  resolveTheme,
+} from "./lib/theme";
 
-applyThemeClass(readStoredTheme());
+applyThemeClass(resolveTheme(readThemePreference(), getSystemPrefersLight()));
 
 const rootElement = document.getElementById("root");
 if (!rootElement) {

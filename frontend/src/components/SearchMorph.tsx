@@ -2,21 +2,28 @@ import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import {
   useCallback,
   useContext,
-  useDeferredValue,
   useEffect,
   useId,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import type { ClipCrossItem } from "../api/clips";
+import { LoadingRule } from "./LoadingRule";
 import { apiFetch } from "../api/client";
 import type { ProjectSummary } from "../api/projects";
 import {
-  buildSearchGroups,
+  clearRecentSearches,
+  pushRecentSearch,
+  readRecentSearches,
+} from "../lib/recentSearches";
+import {
+  buildSearchIndex,
   fetchAllClipsForSearch,
+  searchIndex,
   type SearchHit,
   type SearchRouteItem,
 } from "../lib/search";
@@ -102,6 +109,33 @@ function SearchIcon() {
   );
 }
 
+function renderHighlightedTitle(title: string, ranges: Array<[number, number]>): ReactNode {
+  if (!ranges || ranges.length === 0) {
+    return title;
+  }
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+  ranges.forEach(([start, end], i) => {
+    if (start > cursor) {
+      parts.push(title.slice(cursor, start));
+    }
+    parts.push(
+      <mark key={`${start}-${end}-${i}`} className="search-mark">
+        {title.slice(start, end)}
+      </mark>,
+    );
+    cursor = end;
+  });
+  if (cursor < title.length) {
+    parts.push(title.slice(cursor));
+  }
+  return parts;
+}
+
+type FlatOption =
+  | { kind: "recent"; key: string; query: string }
+  | { kind: "hit"; key: string; hit: SearchHit };
+
 /**
  * Editorial sidebar Search Morph button expanding into client-side instant search
  * (`Ctrl+K` / `/` global shortcut) with grouped Project, Klip, and Halaman hits.
@@ -117,9 +151,9 @@ export function SearchMorph({
   const [hasOpened, setHasOpened] = useState(false);
   const [openSeq, setOpenSeq] = useState(0);
   const [queryText, setQueryText] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => readRecentSearches());
   const [activeIndex, setActiveIndex] = useState(0);
-  // Typing stays responsive on a large corpus: results follow the text at lower priority (Minor).
-  const deferredQuery = useDeferredValue(queryText);
   const [corpusState, setCorpusState] = useState<{
     data?: CorpusData;
     isFetching: boolean;
@@ -143,6 +177,7 @@ export function SearchMorph({
     }
     setHasOpened(true);
     setOpenSeq((seq) => seq + 1);
+    setRecentSearches(readRecentSearches());
     setIsOpen(true);
     setActiveIndex(0);
   }, [isOpen]);
@@ -150,6 +185,7 @@ export function SearchMorph({
   const closeSearch = useCallback((restoreFocus = true) => {
     setIsOpen(false);
     setQueryText("");
+    setDebouncedQuery("");
     setActiveIndex(0);
     if (restoreFocus) {
       const target = previousFocusRef.current;
@@ -228,24 +264,49 @@ export function SearchMorph({
     return () => document.removeEventListener("keydown", handleGlobalKey);
   }, [closeSearch, isOpen, openSearch]);
 
-  const groups = useMemo(
+  useEffect(() => {
+    if (queryText === "") {
+      setDebouncedQuery("");
+      return;
+    }
+    const timerId = window.setTimeout(() => {
+      setDebouncedQuery(queryText);
+    }, 120);
+    return () => {
+      window.clearTimeout(timerId);
+    };
+  }, [queryText]);
+
+  const index = useMemo(
     () =>
-      buildSearchGroups(deferredQuery, {
+      buildSearchIndex({
         routes,
         projects: corpusState.data?.projects ?? [],
         clips: corpusState.data?.clips ?? [],
       }),
-    [corpusState.data?.clips, corpusState.data?.projects, deferredQuery, routes],
+    [corpusState.data?.clips, corpusState.data?.projects, routes],
   );
 
-  const flatHits = useMemo<SearchHit[]>(
-    () => [...groups.projects, ...groups.clips, ...groups.pages],
-    [groups.clips, groups.pages, groups.projects],
+  const groups = useMemo(
+    () => searchIndex(index, debouncedQuery),
+    [debouncedQuery, index],
   );
+
+  const showRecentGroup = debouncedQuery.trim() === "" && recentSearches.length > 0;
+
+  const flatOptions = useMemo<FlatOption[]>(() => {
+    const recentOpts: FlatOption[] = showRecentGroup
+      ? recentSearches.map((q) => ({ kind: "recent", key: `recent:${q}`, query: q }))
+      : [];
+    const hitOpts: FlatOption[] = [...groups.projects, ...groups.clips, ...groups.pages].map(
+      (hit) => ({ kind: "hit", key: hit.key, hit }),
+    );
+    return [...recentOpts, ...hitOpts];
+  }, [groups.clips, groups.pages, groups.projects, recentSearches, showRecentGroup]);
 
   useEffect(() => {
     setActiveIndex(0);
-  }, [queryText]);
+  }, [debouncedQuery]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -256,8 +317,26 @@ export function SearchMorph({
   }, [activeIndex, isOpen]);
 
   const handleSelectHit = (hit: SearchHit) => {
+    if (queryText.trim()) {
+      setRecentSearches(pushRecentSearch(queryText));
+    }
     closeSearch(false);
     onNavigate(hit.to);
+  };
+
+  const handleSelectRecent = (recentQuery: string) => {
+    setQueryText(recentQuery);
+    setDebouncedQuery(recentQuery);
+    setActiveIndex(0);
+    inputRef.current?.focus();
+  };
+
+  const handleSelectOption = (opt: FlatOption) => {
+    if (opt.kind === "recent") {
+      handleSelectRecent(opt.query);
+    } else {
+      handleSelectHit(opt.hit);
+    }
   };
 
   const handleInputKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
@@ -268,32 +347,41 @@ export function SearchMorph({
     }
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      if (flatHits.length > 0) {
-        setActiveIndex((prev) => (prev + 1) % flatHits.length);
+      if (flatOptions.length > 0) {
+        setActiveIndex((prev) => (prev + 1) % flatOptions.length);
       }
       return;
     }
     if (event.key === "ArrowUp") {
       event.preventDefault();
-      if (flatHits.length > 0) {
-        setActiveIndex((prev) => (prev - 1 + flatHits.length) % flatHits.length);
+      if (flatOptions.length > 0) {
+        setActiveIndex((prev) => (prev - 1 + flatOptions.length) % flatOptions.length);
       }
       return;
     }
     if (event.key === "Enter") {
       event.preventDefault();
-      const target = flatHits[activeIndex] ?? flatHits[0];
+      // Enter inside the debounce window: rank the text as typed now, not the previous results.
+      if (queryText.trim() !== "" && queryText !== debouncedQuery) {
+        const fresh = searchIndex(index, queryText);
+        const first = fresh.projects[0] ?? fresh.clips[0] ?? fresh.pages[0];
+        if (first) {
+          handleSelectHit(first);
+        }
+        return;
+      }
+      const target = flatOptions[activeIndex] ?? flatOptions[0];
       if (target) {
-        handleSelectHit(target);
+        handleSelectOption(target);
       }
     }
   };
 
   const hitOffsetMap = useMemo(() => {
     const map = new Map<string, number>();
-    flatHits.forEach((hit, index) => map.set(hit.key, index));
+    flatOptions.forEach((opt, idx) => map.set(opt.key, idx));
     return map;
-  }, [flatHits]);
+  }, [flatOptions]);
 
   const showInitialLoading = corpusState.isFetching && !corpusState.data;
   const renderedGroups: Array<{ label: string; items: SearchHit[] }> = [
@@ -303,7 +391,7 @@ export function SearchMorph({
   ];
 
   const activeOptionId =
-    isOpen && flatHits[activeIndex] ? `${listboxId}-opt-${activeIndex}` : undefined;
+    isOpen && flatOptions[activeIndex] ? `${listboxId}-opt-${activeIndex}` : undefined;
 
   const modalContent =
     isOpen && typeof document !== "undefined"
@@ -356,6 +444,7 @@ export function SearchMorph({
                   Esc
                 </button>
               </div>
+              <p className="search-prefix-hint caps">Awalan: klip: · project:</p>
 
               <div
                 id={listboxId}
@@ -364,7 +453,7 @@ export function SearchMorph({
                 aria-label="Hasil pencarian"
               >
                 {showInitialLoading ? (
-                  <p className="search-results-status">Memuat daftar project dan klip...</p>
+                  <LoadingRule label="Memuat daftar project dan klip" className="search-results-status" />
                 ) : corpusState.isError && !corpusState.data ? (
                   <p className="search-results-status">
                     Daftar project dan klip gagal dimuat; menampilkan menu.
@@ -375,7 +464,47 @@ export function SearchMorph({
                   </p>
                 ) : null}
 
-                {!showInitialLoading && flatHits.length === 0 ? (
+                {showRecentGroup ? (
+                  <div className="search-group">
+                    <div className="search-group-label caps search-group-label-row">
+                      <span>Terbaru</span>
+                      <button
+                        type="button"
+                        className="search-clear-history"
+                        onClick={() => {
+                          clearRecentSearches();
+                          setRecentSearches([]);
+                        }}
+                      >
+                        Hapus riwayat
+                      </button>
+                    </div>
+                    {recentSearches.map((recentQuery) => {
+                      const optKey = `recent:${recentQuery}`;
+                      const idx = hitOffsetMap.get(optKey) ?? 0;
+                      const isActive = idx === activeIndex;
+                      return (
+                        <button
+                          key={optKey}
+                          id={`${listboxId}-opt-${idx}`}
+                          role="option"
+                          aria-selected={isActive}
+                          ref={(el) => {
+                            hitRefs.current[idx] = el;
+                          }}
+                          type="button"
+                          className={`search-hit-item${isActive ? " is-active" : ""}`}
+                          onMouseEnter={() => setActiveIndex(idx)}
+                          onClick={() => handleSelectRecent(recentQuery)}
+                        >
+                          <span className="search-hit-title">{recentQuery}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+
+                {!showInitialLoading && flatOptions.length === 0 ? (
                   <p className="search-results-status">Tidak ada hasil cocok.</p>
                 ) : (
                   renderedGroups.map((group) => {
@@ -400,7 +529,9 @@ export function SearchMorph({
                               onMouseEnter={() => setActiveIndex(idx)}
                               onClick={() => handleSelectHit(hit)}
                             >
-                              <span className="search-hit-title">{hit.title}</span>
+                              <span className="search-hit-title">
+                                {renderHighlightedTitle(hit.title, hit.titleRanges)}
+                              </span>
                               {hit.meta ? (
                                 <span className="search-hit-meta">{hit.meta}</span>
                               ) : null}

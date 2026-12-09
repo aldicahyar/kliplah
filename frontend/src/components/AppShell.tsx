@@ -13,6 +13,7 @@ import {
 } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { ActivityObserver } from "./ActivityObserver";
+import { LoadingRule } from "./LoadingRule";
 import { SearchMorph } from "./SearchMorph";
 import {
   usePauseRenderQueue,
@@ -22,6 +23,16 @@ import {
 } from "../api/system";
 import { StatusNotice } from "./StatusNotice";
 import { StorageAlert } from "./StorageAlert";
+import {
+  THEME_STORAGE_KEY,
+  applyThemeClass,
+  getSystemPrefersLight,
+  persistThemePreference,
+  readThemePreference,
+  resolveTheme,
+  type ThemeMode,
+  type ThemePreference,
+} from "../lib/theme";
 
 export interface SystemHealth {
   ffmpeg: boolean;
@@ -38,9 +49,7 @@ export interface SystemHealth {
   db: boolean;
 }
 
-export type ThemeMode = "dark" | "light";
-
-export const THEME_STORAGE_KEY = "kliplah:theme";
+export { THEME_STORAGE_KEY, applyThemeClass, type ThemeMode };
 export const SIDEBAR_STORAGE_KEY = "kliplah:sidebar-collapsed";
 
 export const NAV_ROUTES = [
@@ -60,10 +69,15 @@ export function readInitialSidebarCollapsed(): boolean {
   } catch {
     // ignore storage errors in restricted environments
   }
-  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
-    return window.matchMedia("(max-width: 900px)").matches;
-  }
   return false;
+}
+
+function isNarrowViewport(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(max-width: 900px)").matches
+  );
 }
 
 function HamburgerBars() {
@@ -76,27 +90,43 @@ function HamburgerBars() {
   );
 }
 
-export function readStoredTheme(): ThemeMode {
-  try {
-    const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
-    return stored === "light" ? "light" : "dark";
-  } catch {
-    return "dark";
-  }
-}
+const THEME_OPTIONS: ReadonlyArray<{ value: ThemePreference; label: string }> = [
+  { value: "auto", label: "Otomatis" },
+  { value: "dark", label: "Gelap" },
+  { value: "light", label: "Terang" },
+];
 
-export function applyThemeClass(theme: ThemeMode): void {
-  const root = document.documentElement;
-  root.classList.remove("theme-dark", "theme-light");
-  root.classList.add(theme === "light" ? "theme-light" : "theme-dark");
-}
-
-function persistTheme(theme: ThemeMode): void {
-  try {
-    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
-  } catch {
-    // Ignore storage errors in restricted environments.
-  }
+function ThemeSwitch({
+  value,
+  onChange,
+  compact = false,
+}: {
+  value: ThemePreference;
+  onChange: (next: ThemePreference) => void;
+  compact?: boolean;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Tema"
+      className={compact ? "theme-switch theme-switch--compact" : "theme-switch"}
+    >
+      {THEME_OPTIONS.map((opt) => {
+        const active = value === opt.value;
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            className={active ? "theme-switch-btn is-active" : "theme-switch-btn"}
+            aria-pressed={active}
+            onClick={() => onChange(opt.value)}
+          >
+            {opt.label}
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 export async function fetchSystemHealth(signal?: AbortSignal): Promise<SystemHealth> {
@@ -226,21 +256,45 @@ function AppShellFrame({
   const effectiveSummary = slotStore ? slotValues.summary : summary;
   const effectiveSidebarExtra = slotStore ? slotValues.sidebarExtra : sidebarExtra;
 
-  const [theme, setTheme] = useState<ThemeMode>(() => readStoredTheme());
+  const [themePref, setThemePref] = useState<ThemePreference>(() => readThemePreference());
+  const [systemPrefersLight, setSystemPrefersLight] = useState<boolean>(() => getSystemPrefersLight());
+  const theme = resolveTheme(themePref, systemPrefersLight);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() =>
     readInitialSidebarCollapsed(),
   );
+  const [isNarrow, setIsNarrow] = useState<boolean>(() => isNarrowViewport());
+  const [narrowSheetOpen, setNarrowSheetOpen] = useState<boolean>(false);
+  const [sheetSettledClosed, setSheetSettledClosed] = useState<boolean>(true);
   const [filterBarOpen, setFilterBarOpen] = useState(false);
   const [routeAnnouncement, setRouteAnnouncement] = useState("");
+  const asideRef = useRef<HTMLElement | null>(null);
   const collapseButtonRef = useRef<HTMLButtonElement | null>(null);
   const reopenButtonRef = useRef<HTMLButtonElement | null>(null);
   const mainRef = useRef<HTMLElement | null>(null);
   const prevPathnameRef = useRef(location.pathname);
   const pendingViewTransitionRef = useRef<{ resolve: () => void; timer: number } | null>(null);
+  const sheetCloseTimerRef = useRef<number | null>(null);
 
   useLayoutEffect(() => {
     applyThemeClass(theme);
   }, [theme]);
+
+  useEffect(() => {
+    if (themePref !== "auto" || typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const mq = window.matchMedia("(prefers-color-scheme: light)");
+    setSystemPrefersLight(mq.matches);
+    const onChange = (event: MediaQueryListEvent) => {
+      setSystemPrefersLight(event.matches);
+    };
+    if (typeof mq.addEventListener === "function") {
+      mq.addEventListener("change", onChange);
+      return () => mq.removeEventListener("change", onChange);
+    }
+    mq.addListener(onChange);
+    return () => mq.removeListener(onChange);
+  }, [themePref]);
 
   useLayoutEffect(() => {
     const pending = pendingViewTransitionRef.current;
@@ -276,14 +330,100 @@ function AppShellFrame({
     return () => window.cancelAnimationFrame(rafId);
   }, [location.pathname]);
 
-  const handleToggleTheme = () => {
-    const next: ThemeMode = theme === "dark" ? "light" : "dark";
-    applyThemeClass(next);
-    persistTheme(next);
-    setTheme(next);
+  const handleSelectTheme = (next: ThemePreference) => {
+    const nextResolved = resolveTheme(next, getSystemPrefersLight());
+    applyThemeClass(nextResolved);
+    persistThemePreference(next);
+    setThemePref(next);
+    setSystemPrefersLight(getSystemPrefersLight());
   };
 
-  const handleToggleSidebar = () => {
+  const openNarrowSheet = useCallback(() => {
+    if (sheetCloseTimerRef.current !== null) {
+      window.clearTimeout(sheetCloseTimerRef.current);
+      sheetCloseTimerRef.current = null;
+    }
+    setSheetSettledClosed(false);
+    setNarrowSheetOpen(true);
+    window.requestAnimationFrame(() => {
+      collapseButtonRef.current?.focus();
+    });
+  }, []);
+
+  const closeNarrowSheet = useCallback((restoreFocus = true) => {
+    setNarrowSheetOpen(false);
+    if (prefersReducedMotion()) {
+      setSheetSettledClosed(true);
+    } else {
+      if (sheetCloseTimerRef.current !== null) {
+        window.clearTimeout(sheetCloseTimerRef.current);
+      }
+      sheetCloseTimerRef.current = window.setTimeout(() => {
+        sheetCloseTimerRef.current = null;
+        setSheetSettledClosed(true);
+      }, 220);
+    }
+    if (restoreFocus) {
+      window.requestAnimationFrame(() => {
+        reopenButtonRef.current?.focus();
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (sheetCloseTimerRef.current !== null) {
+        window.clearTimeout(sheetCloseTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const mq = window.matchMedia("(max-width: 900px)");
+    const handleViewportChange = (matches: boolean) => {
+      setIsNarrow(matches);
+      setNarrowSheetOpen(false);
+      setSheetSettledClosed(matches);
+      if (sheetCloseTimerRef.current !== null) {
+        window.clearTimeout(sheetCloseTimerRef.current);
+        sheetCloseTimerRef.current = null;
+      }
+    };
+    handleViewportChange(mq.matches);
+    const onChange = (event: MediaQueryListEvent) => {
+      handleViewportChange(event.matches);
+    };
+    if (typeof mq.addEventListener === "function") {
+      mq.addEventListener("change", onChange);
+      return () => mq.removeEventListener("change", onChange);
+    }
+    mq.addListener(onChange);
+    return () => mq.removeListener(onChange);
+  }, []);
+
+  useEffect(() => {
+    if (!isNarrow || !narrowSheetOpen) {
+      return;
+    }
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isNarrow, narrowSheetOpen]);
+
+  const handleToggleSidebar = useCallback(() => {
+    if (isNarrow) {
+      if (narrowSheetOpen) {
+        closeNarrowSheet(true);
+      } else {
+        openNarrowSheet();
+      }
+      return;
+    }
     const next = !sidebarCollapsed;
     setSidebarCollapsed(next);
     try {
@@ -298,7 +438,67 @@ function AppShellFrame({
         collapseButtonRef.current?.focus();
       }
     });
-  };
+  }, [closeNarrowSheet, isNarrow, narrowSheetOpen, openNarrowSheet, sidebarCollapsed]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (isNarrow && narrowSheetOpen) {
+        if (event.key === "Escape" && !document.querySelector('[aria-modal="true"]')) {
+          event.preventDefault();
+          closeNarrowSheet(true);
+          return;
+        }
+        if (event.key === "Tab" && asideRef.current && !document.querySelector('[aria-modal="true"]')) {
+          const focusables = Array.from(
+            asideRef.current.querySelectorAll<HTMLElement>(
+              'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+            ),
+          ).filter((el) => !el.hasAttribute("hidden") && !el.closest("[hidden]"));
+          if (focusables.length > 0) {
+            const first = focusables[0];
+            const last = focusables[focusables.length - 1];
+            const active = document.activeElement;
+            if (event.shiftKey) {
+              if (active === first || !asideRef.current.contains(active)) {
+                event.preventDefault();
+                last.focus();
+              }
+            } else if (active === last || !asideRef.current.contains(active)) {
+              event.preventDefault();
+              first.focus();
+            }
+          }
+          return;
+        }
+      }
+
+      if (
+        event.key === "[" &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey
+      ) {
+        if (document.querySelector('[aria-modal="true"]')) {
+          return;
+        }
+        const target = event.target as HTMLElement | null;
+        const tag = target?.tagName;
+        if (
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          target?.isContentEditable
+        ) {
+          return;
+        }
+        event.preventDefault();
+        handleToggleSidebar();
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [closeNarrowSheet, handleToggleSidebar, isNarrow, narrowSheetOpen]);
 
   const navigateWithTransition = useCallback(
     (to: string) => {
@@ -333,6 +533,16 @@ function AppShellFrame({
     [location.pathname, location.search, navigate],
   );
 
+  const navigateFromSidebar = useCallback(
+    (to: string) => {
+      if (isNarrow && narrowSheetOpen) {
+        closeNarrowSheet(false);
+      }
+      navigateWithTransition(to);
+    },
+    [closeNarrowSheet, isNarrow, narrowSheetOpen, navigateWithTransition],
+  );
+
   const handleNavClick = (event: ReactMouseEvent<HTMLAnchorElement>, to: string) => {
     if (
       event.defaultPrevented ||
@@ -345,14 +555,13 @@ function AppShellFrame({
       return;
     }
     event.preventDefault();
-    navigateWithTransition(to);
+    navigateFromSidebar(to);
   };
 
   const warnings = getHealthWarnings(resolvedHealth);
   const themeClass = theme === "light" ? "theme-light" : "theme-dark";
-  const themeToggleLabel = theme === "dark" ? "Ganti ke Mode Terang" : "Ganti ke Mode Gelap";
 
-  let systemStatusLabel = "MEMERIKSA STATUS SISTEM";
+  let systemStatusLabel: string | null = null;
   if (warnings.length > 0) {
     systemStatusLabel = "SISTEM PERLU PERHATIAN";
   } else if (resolvedHealth) {
@@ -360,6 +569,17 @@ function AppShellFrame({
   } else if (healthFailed) {
     systemStatusLabel = "STATUS SISTEM BELUM TERHUBUNG";
   }
+
+  const showUtilityBar = isNarrow ? !narrowSheetOpen : sidebarCollapsed;
+  const asideHidden = isNarrow
+    ? !narrowSheetOpen && (prefersReducedMotion() || sheetSettledClosed)
+    : sidebarCollapsed;
+  const asideExpanded = isNarrow ? narrowSheetOpen : !sidebarCollapsed;
+  const asideClassName = isNarrow
+    ? narrowSheetOpen
+      ? "olive-rail is-sheet is-open"
+      : "olive-rail is-sheet"
+    : "olive-rail";
 
   return (
     <div className={`app-canvas ${themeClass}`}>
@@ -370,12 +590,20 @@ function AppShellFrame({
         {routeAnnouncement}
       </div>
 
-      <div className={`newsroom-grid${sidebarCollapsed ? " is-sidebar-collapsed" : ""}`}>
+      <div className={`newsroom-grid${!isNarrow && sidebarCollapsed ? " is-sidebar-collapsed" : ""}`}>
+        {isNarrow && narrowSheetOpen ? (
+          <div
+            className="sidebar-scrim"
+            aria-hidden="true"
+            onClick={() => closeNarrowSheet(true)}
+          />
+        ) : null}
         <aside
+          ref={asideRef}
           id="editorial-sidebar"
-          className="olive-rail"
+          className={asideClassName}
           aria-label="Kolom redaksi"
-          hidden={sidebarCollapsed}
+          hidden={asideHidden}
         >
           <div className="masthead-block">
             <div className="masthead-top-row">
@@ -384,8 +612,8 @@ function AppShellFrame({
                 ref={collapseButtonRef}
                 type="button"
                 className="sidebar-toggle-btn"
-                aria-label="Sembunyikan menu samping"
-                aria-expanded={!sidebarCollapsed}
+                aria-label="Sembunyikan menu samping ([)"
+                aria-expanded={asideExpanded}
                 aria-controls="editorial-sidebar"
                 onClick={handleToggleSidebar}
               >
@@ -395,11 +623,11 @@ function AppShellFrame({
             <p className="masthead-sub">Meja redaksi pemotongan klip vertikal lokal.</p>
           </div>
 
-          {!sidebarCollapsed ? (
+          {!asideHidden ? (
             <SearchMorph
               variant="rail"
               routes={NAV_ROUTES}
-              onNavigate={navigateWithTransition}
+              onNavigate={navigateFromSidebar}
             />
           ) : null}
 
@@ -426,7 +654,7 @@ function AppShellFrame({
 
           {storageAlert}
 
-          {!sidebarCollapsed && effectiveSidebarExtra ? (
+          {!asideHidden && effectiveSidebarExtra ? (
             <div className="rail-filters">{effectiveSidebarExtra}</div>
           ) : null}
 
@@ -448,7 +676,11 @@ function AppShellFrame({
             ) : null}
 
             <div>
-              <span className="caps">{systemStatusLabel}</span>
+              {systemStatusLabel ? (
+                <span className="caps">{systemStatusLabel}</span>
+              ) : (
+                <LoadingRule label="Memeriksa status sistem" />
+              )}
             </div>
 
             {resolvedHealth?.whisper_model ? (
@@ -461,30 +693,24 @@ function AppShellFrame({
 
             <div className="flex flex-col gap-1">
               <span className="caps" style={{ color: "var(--side-muted)" }}>
-                {theme === "dark" ? "Mode Gelap" : "Mode Terang"}
+                Tema
               </span>
-              <button
-                type="button"
-                className="rail-link-act"
-                onClick={handleToggleTheme}
-              >
-                {themeToggleLabel}
-              </button>
+              <ThemeSwitch value={themePref} onChange={handleSelectTheme} />
             </div>
           </div>
         </aside>
 
         <main ref={mainRef} id="main-content" tabIndex={-1} className="reading-sheet">
           <div className="reading-sheet-inner">
-            {sidebarCollapsed ? (
+            {showUtilityBar ? (
             <div className="main-utility-bar">
               <div className="main-utility-left">
                 <button
                   ref={reopenButtonRef}
                   type="button"
                   className="sidebar-reopen-btn"
-                  aria-label="Tampilkan menu samping"
-                  aria-expanded={false}
+                  aria-label="Tampilkan menu samping ([)"
+                  aria-expanded={asideExpanded}
                   aria-controls="editorial-sidebar"
                   onClick={handleToggleSidebar}
                 >
@@ -509,17 +735,11 @@ function AppShellFrame({
                     {renderQueue.paused ? "Lanjutkan antrean" : "Jeda antrean"}
                   </button>
                 ) : null}
-                <button
-                  type="button"
-                  className="btn-outline utility-action-btn"
-                  onClick={handleToggleTheme}
-                >
-                  {themeToggleLabel}
-                </button>
+                <ThemeSwitch value={themePref} onChange={handleSelectTheme} compact />
               </div>
             </div>
           ) : null}
-          {sidebarCollapsed && effectiveSidebarExtra ? (
+          {showUtilityBar && effectiveSidebarExtra ? (
             <div className="page-filter-bar">
               <button
                 type="button"

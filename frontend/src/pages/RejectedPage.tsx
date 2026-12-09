@@ -6,6 +6,7 @@ import { usePlatformLimits } from "../api/system";
 import { AppShell } from "../components/AppShell";
 import { ClipEntry } from "../components/ClipEntry";
 import { EditorialDropdown } from "../components/EditorialDropdown";
+import { LoadingRule } from "../components/LoadingRule";
 import { StatusNotice } from "../components/StatusNotice";
 import { resolveProjectSearchTitle } from "../lib/search";
 import { useHighlightScroll, useLocateHighlightPage } from "../lib/useHighlightScroll";
@@ -160,7 +161,7 @@ export function RejectedPage() {
       ) : null}
 
       {clipsQuery.isLoading ? (
-        <p className="standfirst">Memuat arsip klip ditolak...</p>
+        <LoadingRule label="Memuat arsip klip ditolak" />
       ) : items.length === 0 ? (
         <StatusNotice
           role="status"

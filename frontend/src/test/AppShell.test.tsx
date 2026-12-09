@@ -91,7 +91,7 @@ describe("AppShell & editorial foundation", () => {
     expect(main).toHaveAttribute("id", "main-content");
   });
 
-  it("defaults to Mode Gelap (.theme-dark) and persists toggles to Mode Terang (.theme-light) in localStorage", async () => {
+  it("defaults to Gelap (.theme-dark) and persists ThemeSwitch selection to localStorage", async () => {
     const user = userEvent.setup();
     const { unmount } = renderShell(
       <AppShell health={HEALTHY}>
@@ -101,14 +101,20 @@ describe("AppShell & editorial foundation", () => {
 
     expect(document.documentElement).toHaveClass("theme-dark");
     expect(document.documentElement).not.toHaveClass("theme-light");
-    expect(screen.getByText(/mode gelap/i)).toBeInTheDocument();
+    const themeGroup = screen.getByRole("group", { name: "Tema" });
+    const gelapBtn = within(themeGroup).getByRole("button", { name: "Gelap" });
+    const terangBtn = within(themeGroup).getByRole("button", { name: "Terang" });
+    const autoBtn = within(themeGroup).getByRole("button", { name: "Otomatis" });
+    expect(gelapBtn).toHaveAttribute("aria-pressed", "true");
+    expect(terangBtn).toHaveAttribute("aria-pressed", "false");
+    expect(autoBtn).toHaveAttribute("aria-pressed", "false");
 
-    const toLightBtn = screen.getByRole("button", { name: /mode terang/i });
-    await user.click(toLightBtn);
+    await user.click(terangBtn);
 
     expect(document.documentElement).toHaveClass("theme-light");
     expect(document.documentElement).not.toHaveClass("theme-dark");
     expect(window.localStorage.getItem("kliplah:theme")).toBe("light");
+    expect(terangBtn).toHaveAttribute("aria-pressed", "true");
 
     unmount();
 
@@ -119,7 +125,7 @@ describe("AppShell & editorial foundation", () => {
     );
     expect(document.documentElement).toHaveClass("theme-light");
 
-    const toDarkBtn = screen.getByRole("button", { name: /mode gelap/i });
+    const toDarkBtn = within(screen.getByRole("group", { name: "Tema" })).getByRole("button", { name: "Gelap" });
     await user.click(toDarkBtn);
 
     expect(document.documentElement).toHaveClass("theme-dark");
@@ -384,7 +390,8 @@ describe("AppShell & editorial foundation", () => {
         <div>Konten sempit</div>
       </AppShell>,
     );
-    expect(document.querySelector(".newsroom-grid")).toHaveClass("is-sidebar-collapsed");
+    expect(document.getElementById("editorial-sidebar")).toHaveAttribute("hidden");
+    expect(screen.getByRole("button", { name: /tampilkan menu samping/i })).toBeInTheDocument();
   });
 
   it("uses editorial card-stack startViewTransition on sidebar navigation and respects prefers-reduced-motion (P-04)", async () => {
@@ -822,7 +829,8 @@ describe("AppShell & editorial foundation", () => {
     // B-05: Collapsing sidebar keeps theme toggle, render queue pause, and page filters accessible
     await user.click(screen.getByRole("button", { name: /Sembunyikan menu samping/i }));
     const utilityBar = document.querySelector(".main-utility-bar") as HTMLElement;
-    expect(within(utilityBar).getByRole("button", { name: /Ganti ke Mode Terang/i })).toBeInTheDocument();
+    const utilityThemeGroup = within(utilityBar).getByRole("group", { name: "Tema" });
+    expect(within(utilityThemeGroup).getByRole("button", { name: "Terang" })).toBeInTheDocument();
     expect(await within(utilityBar).findByRole("button", { name: /Jeda/i })).toBeInTheDocument();
 
     const filterToggle = screen.getByRole("button", { name: /Saring/i });
@@ -971,5 +979,275 @@ describe("AppShell & editorial foundation", () => {
     );
     const aside = document.querySelector("aside") as HTMLElement;
     expect(within(aside).getByText(/large-v3-turbo/)).toBeInTheDocument();
+  });
+
+  it("AppShell: health belum datang menampilkan LoadingRule 'Memeriksa status sistem', bukan teks kapital", () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise(() => {}));
+    renderShell(
+      <AppShell>
+        <div>Konten uji</div>
+      </AppShell>,
+    );
+    const aside = document.querySelector("aside") as HTMLElement;
+    expect(within(aside).queryByText("MEMERIKSA STATUS SISTEM")).toBeNull();
+    const status = within(aside).getByRole("status");
+    expect(status).toHaveTextContent("Memeriksa status sistem");
+    expect(within(status).getByText("Memeriksa status sistem")).toHaveClass("sr-only");
+  });
+
+  it("AppShell: setelah health datang, refetch tidak mengembalikan keadaan memeriksa", async () => {
+    const pendingResolvers: Array<(res: Response) => void> = [];
+    let healthCall = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/system/health")) {
+        healthCall += 1;
+        if (healthCall === 1) {
+          return new Response(JSON.stringify(HEALTHY), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Promise<Response>((resolve) => {
+          pendingResolvers.push(resolve);
+        });
+      }
+      return new Response("{}", { status: 404, headers: { "Content-Type": "application/json" } });
+    });
+
+    const client = createTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/"]}>
+          <AppShell>
+            <div>Konten uji</div>
+          </AppShell>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    const aside = document.querySelector("aside") as HTMLElement;
+    expect(await within(aside).findByText("SISTEM DAN PENYIMPANAN SIAP")).toBeInTheDocument();
+
+    void client.invalidateQueries({ queryKey: ["system", "health"] });
+    await waitFor(() => expect(healthCall).toBeGreaterThanOrEqual(2));
+
+    expect(within(aside).getByText("SISTEM DAN PENYIMPANAN SIAP")).toBeInTheDocument();
+    expect(within(aside).queryByText("Memeriksa status sistem")).toBeNull();
+
+    for (const resolve of pendingResolvers) {
+      resolve(
+        new Response(JSON.stringify(HEALTHY), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    }
+  });
+
+  it("AppShell: pilih Otomatis mengikuti prefers-color-scheme dan berubah saat media query berubah", async () => {
+    const user = userEvent.setup();
+    let prefersLight = true;
+    const listeners = new Set<(event: MediaQueryListEvent) => void>();
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === "(prefers-color-scheme: light)" ? prefersLight : false,
+      media: query,
+      onchange: null,
+      addEventListener: (_type: string, cb: (event: MediaQueryListEvent) => void) => {
+        listeners.add(cb);
+      },
+      removeEventListener: (_type: string, cb: (event: MediaQueryListEvent) => void) => {
+        listeners.delete(cb);
+      },
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => true,
+    }));
+
+    try {
+      renderShell(
+        <AppShell health={HEALTHY}>
+          <div>Konten uji</div>
+        </AppShell>,
+      );
+
+      const autoBtn = screen.getByRole("button", { name: "Otomatis" });
+      await user.click(autoBtn);
+
+      expect(window.localStorage.getItem("kliplah:theme")).toBe("auto");
+      expect(autoBtn).toHaveAttribute("aria-pressed", "true");
+      expect(document.documentElement).toHaveClass("theme-light");
+
+      prefersLight = false;
+      for (const listener of listeners) {
+        listener({ matches: false } as MediaQueryListEvent);
+      }
+
+      await waitFor(() => {
+        expect(document.documentElement).toHaveClass("theme-dark");
+      });
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
+
+  it("[ menutup dan membuka sidebar di layar lebar dan menyimpan nilainya", async () => {
+    const user = userEvent.setup();
+    renderShell(
+      <AppShell health={HEALTHY}>
+        <div>Konten utama</div>
+      </AppShell>,
+    );
+
+    const sidebar = document.getElementById("editorial-sidebar") as HTMLElement;
+    expect(sidebar).not.toHaveAttribute("hidden");
+
+    await user.keyboard("[[");
+    expect(sidebar).toHaveAttribute("hidden");
+    expect(window.localStorage.getItem("kliplah:sidebar-collapsed")).toBe("1");
+
+    await user.keyboard("[[");
+    expect(sidebar).not.toHaveAttribute("hidden");
+    expect(window.localStorage.getItem("kliplah:sidebar-collapsed")).toBe("0");
+  });
+
+  it("[ diabaikan saat fokus di input/textarea, dengan pengubah, atau saat modal terbuka", async () => {
+    const user = userEvent.setup();
+    renderShell(
+      <AppShell health={HEALTHY}>
+        <div>
+          <input aria-label="Kotak uji" />
+          <textarea aria-label="Area uji" />
+        </div>
+      </AppShell>,
+    );
+
+    const sidebar = document.getElementById("editorial-sidebar") as HTMLElement;
+    const input = screen.getByLabelText("Kotak uji");
+    input.focus();
+    await user.keyboard("[[");
+    expect(sidebar).not.toHaveAttribute("hidden");
+
+    const textarea = screen.getByLabelText("Area uji");
+    textarea.focus();
+    await user.keyboard("[[");
+    expect(sidebar).not.toHaveAttribute("hidden");
+
+    (document.activeElement as HTMLElement | null)?.blur();
+    await user.keyboard("{Control>}[[{/Control}");
+    expect(sidebar).not.toHaveAttribute("hidden");
+    await user.keyboard("{Alt>}[[{/Alt}");
+    expect(sidebar).not.toHaveAttribute("hidden");
+
+    const modal = document.createElement("div");
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    document.body.appendChild(modal);
+    try {
+      await user.keyboard("[[");
+      expect(sidebar).not.toHaveAttribute("hidden");
+    } finally {
+      modal.remove();
+    }
+  });
+
+  it("layar sempit: bawaan tertutup walau tersimpan '0'; Menu membuka lembar, Esc/lapisan/navigasi menutup, Tab berputar, dan resize ke lebar memulihkan", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem("kliplah:sidebar-collapsed", "0");
+
+    let isNarrow = true;
+    const narrowListeners = new Set<(event: MediaQueryListEvent) => void>();
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === "(max-width: 900px)" ? isNarrow : query === "(prefers-reduced-motion: reduce)",
+      media: query,
+      onchange: null,
+      addEventListener: (_type: string, cb: (event: MediaQueryListEvent) => void) => {
+        if (query === "(max-width: 900px)") narrowListeners.add(cb);
+      },
+      removeEventListener: (_type: string, cb: (event: MediaQueryListEvent) => void) => {
+        if (query === "(max-width: 900px)") narrowListeners.delete(cb);
+      },
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => true,
+    }));
+
+    try {
+      renderShell(<AppRoutes />, { initialRoute: "/" });
+
+      const sidebar = document.getElementById("editorial-sidebar") as HTMLElement;
+      expect(sidebar).toHaveAttribute("hidden");
+      expect(sidebar).toHaveClass("is-sheet");
+
+      const menuBtn = screen.getByRole("button", { name: /Tampilkan menu samping \(\[\)/i });
+      await user.click(menuBtn);
+
+      expect(sidebar).not.toHaveAttribute("hidden");
+      expect(sidebar).toHaveClass("is-sheet", "is-open");
+      expect(document.querySelector(".sidebar-scrim")).not.toBeNull();
+      expect(document.body.style.overflow).toBe("hidden");
+      expect(window.localStorage.getItem("kliplah:sidebar-collapsed")).toBe("0");
+
+      const closeBtn = screen.getByRole("button", { name: /Sembunyikan menu samping/i });
+      await waitFor(() => expect(document.activeElement).toBe(closeBtn));
+
+      // Tab trap: Shift+Tab from first focusable wraps to last; Tab from last wraps to first
+      const focusables = Array.from(
+        sidebar.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      const firstFocusable = focusables[0];
+      const lastFocusable = focusables[focusables.length - 1];
+      lastFocusable.focus();
+      await user.tab();
+      expect(document.activeElement).toBe(firstFocusable);
+      await user.tab({ shift: true });
+      expect(document.activeElement).toBe(lastFocusable);
+
+      // Esc closes and restores focus to Menu button
+      await user.keyboard("{Escape}");
+      expect(sidebar).toHaveAttribute("hidden");
+      expect(document.querySelector(".sidebar-scrim")).toBeNull();
+      expect(document.body.style.overflow).toBe("");
+      await waitFor(() => {
+        expect(document.activeElement).toBe(
+          screen.getByRole("button", { name: /Tampilkan menu samping/i }),
+        );
+      });
+
+      // Clicking scrim closes sheet
+      await user.click(screen.getByRole("button", { name: /Tampilkan menu samping/i }));
+      const scrim = document.querySelector(".sidebar-scrim") as HTMLElement;
+      await user.click(scrim);
+      expect(sidebar).toHaveAttribute("hidden");
+
+      // Selecting a nav link closes sheet and moves focus to new h1
+      await user.click(screen.getByRole("button", { name: /Tampilkan menu samping/i }));
+      await user.click(within(sidebar).getByRole("link", { name: "Ditolak" }));
+      expect(sidebar).toHaveAttribute("hidden");
+      const ditolakH1 = await screen.findByRole("heading", { level: 1, name: "Ditolak" });
+      await waitFor(() => expect(document.activeElement).toBe(ditolakH1));
+
+      // Open sheet then resize viewport to wide (> 900px)
+      await user.click(screen.getByRole("button", { name: /Tampilkan menu samping/i }));
+      expect(document.body.style.overflow).toBe("hidden");
+      isNarrow = false;
+      for (const listener of narrowListeners) {
+        listener({ matches: false } as MediaQueryListEvent);
+      }
+      await waitFor(() => {
+        expect(document.querySelector(".sidebar-scrim")).toBeNull();
+        expect(document.body.style.overflow).toBe("");
+        expect(sidebar).not.toHaveClass("is-sheet");
+        expect(sidebar).not.toHaveAttribute("hidden");
+      });
+      expect(window.localStorage.getItem("kliplah:sidebar-collapsed")).toBe("0");
+    } finally {
+      window.matchMedia = originalMatchMedia;
+      document.body.style.overflow = "";
+    }
   });
 });

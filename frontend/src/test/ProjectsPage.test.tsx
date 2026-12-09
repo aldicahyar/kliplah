@@ -7,6 +7,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "../App";
 import type { ProjectSummary } from "../api/projects";
+import { ProjectRow } from "../components/ProjectRow";
 
 const HEALTHY_SYSTEM = {
   ffmpeg: true,
@@ -2622,5 +2623,118 @@ describe("ProjectsPage (/)", () => {
 
     expect(within(cardWith).getByText("Sumber 1440p")).toBeInTheDocument();
     expect(within(cardWithout).queryByText(/^Sumber \d+p$/)).not.toBeInTheDocument();
+  });
+
+  it("ProjectRow: tahap yang berubah menjadi selesai saat rerender mendapat kelas is-just-done, hilang setelah 900 ms", () => {
+    vi.useFakeTimers();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrap = (proj: ProjectSummary) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <ProjectRow project={proj} />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    const step1 = makeProject({
+      id: "proj-flash",
+      status: "processing",
+      last_completed_stage: "ingest",
+      stage_timings: { ingest: 10 },
+      active_job: {
+        ...makeProject().active_job!,
+        id: "job-1",
+        project_id: "proj-flash",
+        status: "running",
+        stage: "audio",
+        attempts: 1,
+        progress: 0.2,
+        stage_started_at: "2026-11-30T05:59:00Z",
+        last_progress_at: "2026-11-30T05:59:10Z",
+        progress_detail: null,
+      },
+    });
+
+    const { rerender, container } = render(wrap(step1));
+    expect(container.querySelectorAll(".stage-item.is-just-done")).toHaveLength(0);
+
+    const step2 = makeProject({
+      ...step1,
+      last_completed_stage: "audio",
+      stage_timings: { ingest: 10, audio: 5 },
+      active_job: {
+        ...step1.active_job!,
+        stage: "transcribe",
+        progress: 0.1,
+      },
+    });
+
+    rerender(wrap(step2));
+    const justDone = container.querySelectorAll(".stage-item.is-just-done");
+    expect(justDone).toHaveLength(1);
+    expect(justDone[0]).toHaveTextContent("Audio");
+
+    act(() => {
+      vi.advanceTimersByTime(900);
+    });
+    expect(container.querySelectorAll(".stage-item.is-just-done")).toHaveLength(0);
+  });
+
+  it("ProjectRow: project yang sudah selesai saat pertama dirender tidak punya is-just-done", () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const doneProj = makeProject({
+      id: "proj-done-init",
+      status: "ready",
+      stage_timings: {
+        ingest: 10,
+        audio: 5,
+        transcribe: 20,
+        translate: 8,
+        signals: 4,
+        moments: 15,
+        prepare: 6,
+      },
+      active_job: null,
+    });
+    const { container } = render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <ProjectRow project={doneProj} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(container.querySelectorAll(".stage-item.is-just-done")).toHaveLength(0);
+  });
+
+  it("ProjectRow: angka persen tahap aktif dibungkus aria-hidden", () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const activeProj = makeProject({
+      id: "proj-pct-aria",
+      status: "processing",
+      stage_timings: { ingest: 10 },
+      active_job: {
+        ...makeProject().active_job!,
+        id: "job-pct",
+        project_id: "proj-pct-aria",
+        status: "running",
+        stage: "transcribe",
+        attempts: 1,
+        progress: 0.45,
+        stage_started_at: "2026-11-30T05:59:00Z",
+        last_progress_at: "2026-11-30T05:59:10Z",
+        progress_detail: null,
+      },
+    });
+    const { container } = render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <ProjectRow project={activeProj} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const activeDur = container.querySelector(".stage-item.stage-now .stage-dur");
+    const hiddenPct = activeDur?.querySelector('[aria-hidden="true"]');
+    expect(hiddenPct).not.toBeNull();
+    expect(hiddenPct).toHaveTextContent("45%");
   });
 });

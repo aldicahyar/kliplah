@@ -3,8 +3,12 @@ import type { ClipCrossItem } from "../api/clips";
 import type { ProjectSummary } from "../api/projects";
 import {
   buildSearchGroups,
+  buildSearchIndex,
   fetchAllClipsForSearch,
+  highlightRanges,
   normalizeSearchText,
+  parseSearchQuery,
+  searchIndex,
 } from "../lib/search";
 
 function makeProject(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
@@ -258,5 +262,86 @@ describe("search index helpers (P-05)", () => {
     expect(requestedUrls[0]).toContain("page_size=100");
     expect(requestedUrls[1]).toContain("page=2");
     expect(requestedUrls[1]).toContain("page_size=100");
+  });
+
+  it("parseSearchQuery mengenali awalan klip: dan project: tanpa beda huruf besar", () => {
+    expect(parseSearchQuery("klip:podcast")).toEqual({ scope: "clips", text: "podcast" });
+    expect(parseSearchQuery("Project: Rapat")).toEqual({ scope: "projects", text: "Rapat" });
+    expect(parseSearchQuery("KLIP:   ")).toEqual({ scope: "clips", text: "" });
+    expect(parseSearchQuery("kliping")).toEqual({ scope: "all", text: "kliping" });
+  });
+
+  it("searchIndex dengan scope clips mengosongkan projects dan pages", () => {
+    const idx = buildSearchIndex({
+      routes: ROUTES,
+      projects: [makeProject({ id: "p1", title: "Café Ásia" })],
+      clips: [makeClip({ id: "c1", hook_text: "Podcast Rapat Pagi" })],
+    });
+    const res = searchIndex(idx, "klip:rapat");
+    expect(res.clips).toHaveLength(1);
+    expect(res.projects).toHaveLength(0);
+    expect(res.pages).toHaveLength(0);
+  });
+
+  it("highlightRanges memetakan indeks asli pada judul berdiakritik dan huruf besar", () => {
+    expect(highlightRanges("Café Ásia", ["cafe", "asia"])).toEqual([
+      [0, 4],
+      [5, 9],
+    ]);
+    expect(highlightRanges("Podcast Rapat", ["rapat"])).toEqual([[8, 13]]);
+    expect(highlightRanges("Podcast Rapat", ["pod", "cast"])).toEqual([[0, 7]]);
+  });
+
+  it("hit.titleRanges terisi saat cocok di judul dan kosong bila cocok hanya di meta", () => {
+    const idx = buildSearchIndex({
+      routes: ROUTES,
+      projects: [makeProject({ id: "p1", title: "Café Ásia", channel: "Kanal Kopi" })],
+      clips: [makeClip({ id: "c1", hook_text: "Podcast Rapat Pagi" })],
+    });
+    const titleMatch = searchIndex(idx, "rapat");
+    expect(titleMatch.clips[0]?.titleRanges).toEqual([[8, 13]]);
+
+    const metaMatch = searchIndex(idx, "kanal");
+    expect(metaMatch.projects).toHaveLength(1);
+    expect(metaMatch.projects[0]?.titleRanges).toEqual([]);
+  });
+
+  it("buildSearchGroups lama tetap memberi hasil yang sama dengan searchIndex", () => {
+    const corpus = {
+      routes: ROUTES,
+      projects: [makeProject({ id: "p1", title: "Café Ásia" })],
+      clips: [makeClip({ id: "c1", hook_text: "Podcast Rapat Pagi" })],
+    };
+    const idx = buildSearchIndex(corpus);
+    expect(buildSearchGroups("rapat", corpus)).toEqual(searchIndex(idx, "rapat"));
+  });
+
+  it("kandidat hanya dinormalisasi saat membangun indeks, bukan berulang kali saat mencari", () => {
+    const normalizeSpy = vi.spyOn(String.prototype, "normalize");
+    const smallIdx = buildSearchIndex({
+      routes: ROUTES,
+      projects: [makeProject({ id: "p1", title: "Café Ásia" })],
+      clips: [makeClip({ id: "c1", hook_text: "Podcast Rapat Pagi" })],
+    });
+    const manyProjects = Array.from({ length: 40 }, (_, i) =>
+      makeProject({ id: `p-${i}`, title: `Proyek Lain ${i}` }),
+    );
+    const largeIdx = buildSearchIndex({
+      routes: ROUTES,
+      projects: [makeProject({ id: "p1", title: "Café Ásia" }), ...manyProjects],
+      clips: [makeClip({ id: "c1", hook_text: "Podcast Rapat Pagi" })],
+    });
+    expect(normalizeSpy.mock.calls.length).toBeGreaterThan(40);
+
+    normalizeSpy.mockClear();
+    searchIndex(smallIdx, "rapat");
+    const smallSearchCalls = normalizeSpy.mock.calls.length;
+
+    normalizeSpy.mockClear();
+    searchIndex(largeIdx, "rapat");
+    const largeSearchCalls = normalizeSpy.mock.calls.length;
+
+    expect(largeSearchCalls).toBe(smallSearchCalls);
+    normalizeSpy.mockRestore();
   });
 });
