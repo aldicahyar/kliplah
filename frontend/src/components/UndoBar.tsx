@@ -3,6 +3,7 @@ export interface UndoBarProps {
   startedAt: number;
   durationMs: number;
   pending: boolean;
+  actionLabel?: string;
   onUndo: () => void;
 }
 
@@ -12,6 +13,7 @@ export function UndoBar({
   startedAt,
   durationMs,
   pending,
+  actionLabel = "Batalkan (Z)",
   onUndo,
 }: UndoBarProps) {
   return (
@@ -24,7 +26,7 @@ export function UndoBar({
           disabled={pending}
           onClick={onUndo}
         >
-          Batalkan (Z)
+          {actionLabel}
         </button>
       </div>
       <div

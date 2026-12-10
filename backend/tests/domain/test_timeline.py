@@ -5,6 +5,7 @@ import pytest
 from app.core.errors import AppError
 from app.domain.timeline import (
     Piece,
+    newly_covered_output_spans,
     output_duration,
     output_to_source,
     remap_output_items,
@@ -129,3 +130,15 @@ def test_remap_rounds_to_millisecond():
     assert values == [0.5, 2.7, 0.5, 0.9]
     for v in values:
         assert round(v, 3) == v
+
+
+def test_newly_covered_extend_end():
+    assert newly_covered_output_spans([P(10, 40)], [P(10, 45)]) == [(30.0, 35.0)]
+
+
+def test_newly_covered_extend_start():
+    assert newly_covered_output_spans([P(10, 40)], [P(8, 40)]) == [(0.0, 2.0)]
+
+
+def test_newly_covered_shrink():
+    assert newly_covered_output_spans([P(10, 40)], [P(12, 38)]) == []

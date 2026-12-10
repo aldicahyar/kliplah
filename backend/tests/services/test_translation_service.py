@@ -548,3 +548,28 @@ def test_refresh_skips_clip_with_foreign_project_piece(engine, settings):
         assert c_local is not None and [line["text"] for line in c_local.subtitles] == ["terjemahan nol"]
         assert c_local.needs_rerender is True
 
+
+def test_refresh_skips_clip_with_subtitles_edited_field(engine, settings):
+    t = _english_transcript()
+    pid, tdir = _setup_project(engine, settings, t)
+    tr = Translation(
+        language="id",
+        source_language="en",
+        sentences=[{"i": s.i, "text": f"terjemahan {s.i}"} for s in t.sentences],
+    )
+    save_translation(tdir, tr)
+    subs = [
+        {"id": 0, "start": 0.0, "end": 3.0, "text": "lama", "edited": False, "source": "translated", "words": []}
+    ]
+    cid = _add_clip(engine, pid, [{"project_id": pid, "start": 0.0, "end": 6.0}], subs, status="approved")
+    with Session(engine) as s:
+        clip = s.get(Clip, cid)
+        assert clip is not None
+        clip.edited_fields = ["subtitles"]
+        s.add(clip)
+        s.commit()
+
+    refreshed, skipped = refresh_clip_subtitles(engine, pid, settings=settings)
+    assert refreshed == []
+    assert skipped == [cid]
+

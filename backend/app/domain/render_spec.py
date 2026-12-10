@@ -320,9 +320,11 @@ def compose_render_spec(
 
     sub_style = style["subtitle"]
     hook_style = style["hook"]
+    db = session if session is not None else getattr(resolver, "session", None)
+    language = _clip_language(clip, sub_style, db)
     try:
         subtitles = (
-            _m1_lines(clip.subtitles, sub_style["uppercase"], sub_style["language_mode"])
+            _m1_lines(clip.subtitles, sub_style["uppercase"], sub_style["language_mode"], language=language)
             if sub_style["enabled"]
             else []
         )
@@ -337,8 +339,6 @@ def compose_render_spec(
     except ValidationError as exc:
         raise _validation_error("overlays", exc) from exc
 
-    db = session if session is not None else getattr(resolver, "session", None)
-    language = _clip_language(clip, sub_style, db)
     ass_text = build_ass_v2(
         subtitles,
         hook_text,

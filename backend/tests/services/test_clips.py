@@ -870,3 +870,91 @@ def test_patch_does_not_accept_materials_fields(engine, settings, make_clip):
         with pytest.raises(AppError) as e:
             clips.patch_clip(engine, c.id, {field: []}, settings=settings)
         assert e.value.code == "VALIDATION"
+
+
+def test_patch_subtitles_syncs_words(engine, settings, make_clip):
+    c = make_clip(0.0, 10.0)
+    subs = [dict(s) for s in c.subtitles]
+    first = dict(subs[0])
+    old_words = [dict(w) for w in first["words"]]
+    assert len(old_words) >= 2
+    tokens = first["text"].split()
+    tokens[0] = "KOREKSI"
+    first["text"] = " ".join(tokens)
+    subs[0] = first
+
+    out = clips.patch_clip(engine, c.id, {"subtitles": subs}, settings=settings)
+    updated_first = out.subtitles[0]
+    assert updated_first["edited"] is True
+    assert updated_first["words"][0]["w"] == "KOREKSI"
+    assert updated_first["words"][0]["start"] == pytest.approx(old_words[0]["start"])
+    assert updated_first["words"][0]["end"] == pytest.approx(old_words[0]["end"])
+    assert all(not w.get("approx", False) for w in updated_first["words"])
+
+
+def test_patch_subtitles_marks_edited_fields(engine, settings, make_clip):
+    c = make_clip(0.0, 10.0)
+    identical = [dict(s) for s in c.subtitles]
+    same = clips.patch_clip(engine, c.id, {"subtitles": identical}, settings=settings)
+    assert "subtitles" not in (same.edited_fields or [])
+
+    subs = [dict(s) for s in c.subtitles]
+    subs[0] = {**subs[0], "text": "Teks baru"}
+    changed = clips.patch_clip(engine, c.id, {"subtitles": subs}, settings=settings)
+    assert "subtitles" in (changed.edited_fields or [])
+
+
+def test_trim_without_subtitles_does_not_mark_subtitles_edited(engine, settings, ready_project, make_clip):
+    project, _ = ready_project
+    c = make_clip(10.0, 20.0)
+    out = clips.patch_clip(
+        engine,
+        c.id,
+        {"pieces": [{"project_id": project.id, "start": 11.0, "end": 23.0}]},
+        settings=settings,
+    )
+    assert out.subtitles != c.subtitles  # the trim re-timed the lines
+    assert "subtitles" not in (out.edited_fields or [])
+
+
+def test_deleted_line_stays_deleted_after_extending_end(engine, settings, ready_project, make_clip):
+    project, _ = ready_project
+    c = make_clip(10.0, 20.0)
+    assert len(c.subtitles) >= 3
+    deleted = dict(c.subtitles[1])
+    remaining = [dict(s) for i, s in enumerate(c.subtitles) if i != 1]
+    clips.patch_clip(engine, c.id, {"subtitles": remaining}, settings=settings)
+
+    out = clips.patch_clip(
+        engine,
+        c.id,
+        {"pieces": [{"project_id": project.id, "start": 10.0, "end": 23.0}]},
+        settings=settings,
+    )
+    assert not any(
+        abs(s["start"] - deleted["start"]) < 0.05 and abs(s["end"] - deleted["end"]) < 0.05
+        for s in out.subtitles
+    )
+    assert any(s["start"] >= 10.0 - 0.05 for s in out.subtitles)
+
+
+def test_shortened_line_gap_not_refilled(engine, settings, ready_project, make_clip):
+    project, _ = ready_project
+    c = make_clip(10.0, 20.0)
+    subs = [dict(s) for s in c.subtitles]
+    assert len(subs) >= 2
+    orig_end = subs[0]["end"]
+    subs[0]["end"] = round(subs[0]["start"] + 0.5, 3)
+    assert subs[0]["end"] < orig_end - 0.2
+    clips.patch_clip(engine, c.id, {"subtitles": subs}, settings=settings)
+
+    out = clips.patch_clip(
+        engine,
+        c.id,
+        {"pieces": [{"project_id": project.id, "start": 8.0, "end": 20.0}]},
+        settings=settings,
+    )
+    # Shifted by +2.0s; the gap after line 0 should remain empty (no line inserted between shifted end and next line)
+    shifted_end = round(subs[0]["end"] + 2.0, 3)
+    next_start = round(subs[1]["start"] + 2.0, 3)
+    assert not any(s["start"] >= shifted_end - 0.01 and s["end"] <= next_start + 0.01 for s in out.subtitles)

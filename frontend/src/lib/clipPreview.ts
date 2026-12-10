@@ -381,3 +381,132 @@ export function wholeClipLayout(kind: "full" | "face", segments: unknown, durati
   const x = longest && isNum(longest.params?.x) ? (longest.params?.x as number) : 0.5;
   return [{ start: 0, end, layout: "face_crop", params: { x, zoom: 1 }, piece_index: 0, user_override: true }];
 }
+
+export type PreviewAnchor = "top" | "center" | "bottom";
+
+export interface PreviewBoxStyle {
+  enabled: boolean;
+  color: string;
+  opacity: number;
+  padding: number;
+}
+
+export interface EffectiveHookPreviewStyle extends HookOverlayStyle {
+  anchor: PreviewAnchor;
+  offsetPct: number;
+  fontPct: number;
+  box: PreviewBoxStyle;
+}
+
+export interface EffectiveSubtitlePreviewStyle extends SubtitleOverlayStyle {
+  mode: "line" | "highlight_word";
+  highlightColor: string;
+  anchor: PreviewAnchor;
+  offsetPct: number;
+  box: PreviewBoxStyle;
+}
+
+export interface EffectivePreviewStyle {
+  fontFamily: string;
+  hook: EffectiveHookPreviewStyle;
+  subtitle: EffectiveSubtitlePreviewStyle;
+}
+
+export interface SubtitleWordLike {
+  w: string;
+  start: number;
+  end: number;
+  approx?: boolean;
+}
+
+export interface ActiveSubtitleLine extends SubtitleLineLike {
+  words?: SubtitleWordLike[];
+}
+
+function asAnchor(v: unknown, fallback: PreviewAnchor): PreviewAnchor {
+  // The backend style uses "middle" (`Position.anchor`); "center" is accepted for older drafts.
+  if (v === "middle" || v === "center") return "center";
+  return v === "top" || v === "bottom" ? v : fallback;
+}
+
+function readBox(raw: unknown): PreviewBoxStyle {
+  const rec = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  return {
+    enabled: isBool(rec.enabled) ? rec.enabled : false,
+    color: isStr(rec.color) ? rec.color : "#000000",
+    opacity: isNum(rec.opacity) ? rec.opacity : 0.65,
+    padding: isNum(rec.padding) ? rec.padding : 14,
+  };
+}
+
+export function previewStyleFromEffective(
+  style: Record<string, unknown> | null | undefined,
+): EffectivePreviewStyle {
+  const root = style ?? {};
+  const sub = (root.subtitle as Record<string, unknown> | undefined) ?? {};
+  const hk = (root.hook as Record<string, unknown> | undefined) ?? {};
+  const subPos = (sub.position as Record<string, unknown> | undefined) ?? {};
+  const hkPos = (hk.position as Record<string, unknown> | undefined) ?? {};
+
+  const hkAnchor = asAnchor(hkPos.anchor, "top");
+  const hkOffsetY = isNum(hkPos.offset_y) ? hkPos.offset_y : 260;
+  const hkOffsetPct = (hkOffsetY / OUTPUT_H) * 100;
+  const hkTopPct = hkAnchor === "top" ? hkOffsetPct : hkAnchor === "center" ? 50 : 100 - hkOffsetPct;
+  const hkSize = isNum(hk.size) ? hk.size : 84;
+  const hkOutline = isNum(hk.outline_width) ? hk.outline_width : 7;
+  const hkDur = hk.duration === "full" ? "full" : isNum(hk.duration) && hk.duration > 0 ? hk.duration : 3;
+
+  const subAnchor = asAnchor(subPos.anchor, "bottom");
+  const subOffsetY = isNum(subPos.offset_y) ? subPos.offset_y : 420;
+  const subOffsetPct = (subOffsetY / OUTPUT_H) * 100;
+  const subSize = isNum(sub.size) ? sub.size : 104;
+  const subOutline = isNum(sub.outline_width) ? sub.outline_width : 8;
+
+  return {
+    fontFamily: isStr(root.font_family) ? root.font_family : "Montserrat ExtraBold",
+    hook: {
+      enabled: isBool(hk.enabled) ? hk.enabled : true,
+      color: isStr(hk.color) ? hk.color : "#FFFFFF",
+      outlineColor: isStr(hk.outline_color) ? hk.outline_color : "#000000",
+      outlineWidthPx: Math.max(1, Math.min(3, Math.round(hkOutline / 3.5))),
+      topPct: hkTopPct,
+      durationSec: hkDur,
+      anchor: hkAnchor,
+      offsetPct: hkOffsetPct,
+      fontPct: (hkSize / OUTPUT_H) * 100,
+      box: readBox(hk.box),
+    },
+    subtitle: {
+      enabled: isBool(sub.enabled) ? sub.enabled : true,
+      mode: sub.mode === "highlight_word" ? "highlight_word" : "line",
+      color: isStr(sub.color) ? sub.color : "#FFFFFF",
+      outlineColor: isStr(sub.outline_color) ? sub.outline_color : "#000000",
+      outlineWidthPx: Math.max(1, Math.min(3, Math.round(subOutline / 3.5))),
+      highlightColor: isStr(sub.highlight_color) ? sub.highlight_color : "#FFE14D",
+      uppercase: isBool(sub.uppercase) ? sub.uppercase : false,
+      bottomPct: subAnchor === "bottom" ? subOffsetPct : subAnchor === "center" ? 50 : 100 - subOffsetPct,
+      fontPct: (subSize / OUTPUT_H) * 100,
+      anchor: subAnchor,
+      offsetPct: subOffsetPct,
+      box: readBox(sub.box),
+    },
+  };
+}
+
+export function activeSubtitleLineAt(subtitles: unknown, t: number): ActiveSubtitleLine | null {
+  if (!Array.isArray(subtitles)) return null;
+  for (const raw of subtitles) {
+    if (!raw || typeof raw !== "object") continue;
+    const line = raw as Record<string, unknown>;
+    if (typeof line.start !== "number" || typeof line.end !== "number" || typeof line.text !== "string") continue;
+    if (t >= line.start && t < line.end) {
+      return {
+        start: line.start,
+        end: line.end,
+        text: line.text,
+        words: Array.isArray(line.words) ? (line.words as SubtitleWordLike[]) : undefined,
+      };
+    }
+  }
+  return null;
+}

@@ -36,11 +36,12 @@ class TemplateName(BaseModel):
 def _with_style(engine: Engine, clip: Clip) -> dict:
     with session_scope(engine) as s:
         base = styles.clip_base_style(s, clip)
+        active_job = clips.active_render_job_for(s, clip.id)
     with domain_errors("style"):
         eff = effective_style(base, clip.style_override)
     dumped = dump(clip)
     dumped["platform_uploads"] = clips.normalize_platform_uploads(dumped.get("platform_uploads"))
-    return {**dumped, "effective_style": eff}
+    return {**dumped, "effective_style": eff, "active_render_job": active_job}
 
 
 def _dump_clip(clip: Clip) -> dict:

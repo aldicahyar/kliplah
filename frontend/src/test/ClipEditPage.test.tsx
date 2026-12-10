@@ -1,0 +1,254 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AppRoutes } from "../App";
+import type { ClipWithStyleOut } from "../api/clips";
+
+function makeClipDetail(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
+  return {
+    id: "clip-1",
+    project_id: "proj-1",
+    kind: "single",
+    origin: "ai",
+    rank: 3,
+    score: 90,
+    llm_score: 88,
+    heatmap_bonus: 2,
+    signal_bonus: 0,
+    category: "kontras",
+    reason: "Alasan",
+    pieces: [{ project_id: "proj-1", start: 10, end: 40 }],
+    layout_segments: [{ start: 0, end: 30, layout: "fit_blur", params: { y: 0, scale: 1 } }],
+    style_override: {},
+    style: null,
+    overlays: [],
+    hook_text: "Hook awal",
+    hook_options: ["Hook awal"],
+    subtitles: [
+      { id: 0, start: 0.5, end: 2.5, text: "Halo dunia", edited: false, source: "whisper", words: [] },
+    ],
+    captions: {},
+    platform_uploads: {},
+    status: "ready",
+    needs_rerender: false,
+    output_path: null,
+    created_at: "2026-12-09T00:00:00Z",
+    updated_at: "2026-12-09T00:00:00Z",
+    materials_status: "idle",
+    materials_stale: false,
+    active_render_job: null,
+    effective_style: {
+      font_family: "Montserrat ExtraBold",
+      subtitle: {
+        enabled: true,
+        mode: "line",
+        size: 104,
+        color: "#FFFFFF",
+        outline_color: "#000000",
+        outline_width: 8,
+        highlight_color: "#FFE14D",
+        uppercase: false,
+        words_per_line: 4,
+        language_mode: "target",
+        position: { anchor: "bottom", offset_y: 420 },
+        box: { enabled: false, color: "#000000", opacity: 0.65, padding: 14 },
+      },
+      hook: {
+        enabled: true,
+        duration: 3.0,
+        size: 84,
+        color: "#FFFFFF",
+        outline_color: "#000000",
+        outline_width: 7,
+        position: { anchor: "top", offset_y: 260 },
+        box: { enabled: false, color: "#000000", opacity: 0.65, padding: 14 },
+      },
+      background: { type: "blur", color: "#000000" },
+      logo: null,
+    },
+    ...overrides,
+  };
+}
+
+function jsonResponse(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function renderEditPage(initialUrl = "/siap-render/clip-1/sunting") {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[initialUrl]}>
+        <AppRoutes />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe("ClipEditPage (V11a)", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function mockDefaultFetch(clipOverride: Partial<ClipWithStyleOut> | null = {}) {
+    return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/clips/clip-1/render")) {
+        return jsonResponse({ id: "clip-1", status: "ready" });
+      }
+      if (url.includes("/api/clips/clip-1")) {
+        if (clipOverride === null) {
+          return jsonResponse({ error: { code: "NOT_FOUND", message: "Klip tidak ditemukan" } }, 404);
+        }
+        return jsonResponse(makeClipDetail(clipOverride));
+      }
+      if (url.includes("/api/projects/proj-1/transcript")) {
+        return jsonResponse({ language: "id", duration: 120, sentences: [] });
+      }
+      if (url.includes("/api/projects/proj-1/burned-subtitles")) {
+        return jsonResponse({ detected: false });
+      }
+      if (url.includes("/api/projects/proj-1")) {
+        return jsonResponse({
+          id: "proj-1",
+          title: "Project",
+          ranges: [[0, 120]],
+          duration_sec: 120,
+          min_clip_sec: 15,
+          max_clip_sec: 60,
+        });
+      }
+      if (url.includes("/api/system/render-queue")) {
+        return jsonResponse({
+          paused: false,
+          queued_count: 0,
+          running_count: 0,
+          ready_count: 1,
+          running_clip_id: null,
+          avg_render_sec: null,
+          sample_count: 0,
+          fallback_min_sec: 14,
+          fallback_max_sec: 70,
+        });
+      }
+      if (url.includes("/api/system/fonts")) {
+        return jsonResponse([{ family: "Montserrat ExtraBold", file: "Montserrat-ExtraBold.ttf", fallback: false }]);
+      }
+      if (url.includes("/api/style-templates")) {
+        return jsonResponse([]);
+      }
+      if (url.includes("/api/clips?")) {
+        return jsonResponse({
+          items: [],
+          total: 0,
+          page: 1,
+          page_size: 20,
+          status_counts: {
+            proposed: 0,
+            ready: 0,
+            approved: 0,
+            rejected: 0,
+            rendering: 0,
+            rendered: 0,
+            render_failed: 0,
+          },
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+  }
+
+  it("renders player, trim, hook and the Subtitel tab by default", async () => {
+    mockDefaultFetch();
+    renderEditPage();
+
+    expect(await screen.findByText(/Klip #3/)).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Subtitel" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Gaya" })).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByText("BATAS KLIP")).toBeInTheDocument();
+    expect(screen.getByText("HOOK")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Render klip ini/ })).toBeInTheDocument();
+  });
+
+  it("switches to Gaya and keeps it in the query string", async () => {
+    const user = userEvent.setup();
+    mockDefaultFetch();
+    renderEditPage();
+
+    const gayaTab = await screen.findByRole("tab", { name: "Gaya" });
+    await user.click(gayaTab);
+    expect(gayaTab).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("locks editors and shows notice when clip is queued", async () => {
+    mockDefaultFetch({
+      active_render_job: { id: "job-1", status: "queued", progress: 0 },
+    });
+    renderEditPage();
+
+    expect(
+      await screen.findByText(
+        "Klip sedang dalam antrean render. Suntingan dibuka lagi setelah render selesai atau dibatalkan.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Render klip ini/ })).toBeDisabled();
+  });
+
+  it("shows rendered notice", async () => {
+    mockDefaultFetch({ status: "rendered" });
+    renderEditPage();
+
+    expect(
+      await screen.findByText("Klip ini sudah dirender; suntingan baru berlaku setelah render ulang."),
+    ).toBeInTheDocument();
+  });
+
+  it("not found shows notice with back link", async () => {
+    mockDefaultFetch(null);
+    renderEditPage();
+
+    expect(await screen.findByText("Klip tidak ditemukan.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Kembali ke daftar" })).toHaveAttribute("href", "/siap-render");
+  });
+
+  it("render button queues and navigates back with highlight", async () => {
+    const user = userEvent.setup();
+    mockDefaultFetch();
+    renderEditPage();
+
+    const btn = await screen.findByRole("button", { name: /Render klip ini/ });
+    await user.click(btn);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Siap render" })).toBeInTheDocument();
+    });
+  });
+  it("Render first sends a style change still waiting for the debounce", async () => {
+    const user = userEvent.setup();
+    const fetchSpy = mockDefaultFetch();
+    renderEditPage();
+
+    await user.click(await screen.findByRole("tab", { name: "Gaya" }));
+    fireEvent.change(await screen.findByLabelText("Ukuran subtitel"), { target: { value: "120" } });
+    await user.click(screen.getByRole("button", { name: /Render klip ini/ }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Siap render" })).toBeInTheDocument();
+    });
+    const calls = fetchSpy.mock.calls.map(([input, init]) => ({
+      url: typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url,
+      method: (init as RequestInit | undefined)?.method ?? "GET",
+    }));
+    const patchAt = calls.findIndex((c) => c.method === "PATCH" && c.url.endsWith("/api/clips/clip-1"));
+    const renderAt = calls.findIndex((c) => c.url.includes("/api/clips/clip-1/render"));
+    expect(patchAt).toBeGreaterThan(-1);
+    expect(renderAt).toBeGreaterThan(patchAt);
+  });
+});

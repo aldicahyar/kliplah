@@ -27,7 +27,8 @@ from app.domain.layouts import (
 )
 from app.domain.ranges import RangeFile, SourceMap
 from app.domain.style import effective_style, style_diff
-from app.domain.timeline import Piece, output_duration, remap_output_items
+from app.domain.subtitle_words import sync_line_words
+from app.domain.timeline import Piece, newly_covered_output_spans, output_duration, remap_output_items
 from app.domain.translation import Translation, load_translation
 from app.pipeline.subtitle_lines import clip_subtitle_lines, resolve_subtitle_source
 from app.services._common import domain_errors, err, fetch
@@ -94,6 +95,32 @@ def _matches_upload_filter(uploads: dict[str, dict[str, str | bool | None]],
     if uploaded:
         return all(bool(uploads[p]["uploaded"]) for p in PLATFORMS)
     return any(not bool(uploads[p]["uploaded"]) for p in PLATFORMS)
+
+
+def _job_summary(job: Job) -> dict[str, Any]:
+    dumped_job = job.model_dump(mode="json")
+    return {
+        "id": job.id,
+        "status": job.status,
+        "progress": job.progress,
+        "error_code": job.error_code,
+        "error_message": job.error_message,
+        "started_at": dumped_job["started_at"],
+        "last_progress_at": dumped_job["last_progress_at"],
+    }
+
+
+def active_render_job_for(session: Session, clip_id: str) -> dict[str, Any] | None:
+    job = session.exec(
+        select(Job)
+        .where(
+            Job.clip_id == clip_id,
+            Job.type == "render",
+            Job.status.in_(queue.ACTIVE_STATUSES),
+        )
+        .order_by(Job.created_at.desc())
+    ).first()
+    return _job_summary(job) if job is not None else None
 
 
 def list_clips_cross(
@@ -186,16 +213,7 @@ def list_clips_cross(
             ).all()
             for job in active_jobs:
                 if job.clip_id and job.clip_id not in active_jobs_by_clip:
-                    dumped_job = job.model_dump(mode="json")
-                    active_jobs_by_clip[job.clip_id] = {
-                        "id": job.id,
-                        "status": job.status,
-                        "progress": job.progress,
-                        "error_code": job.error_code,
-                        "error_message": job.error_message,
-                        "started_at": dumped_job["started_at"],
-                        "last_progress_at": dumped_job["last_progress_at"],
-                    }
+                    active_jobs_by_clip[job.clip_id] = _job_summary(job)
 
         items: list[dict[str, Any]] = []
         for clip, uploads in page_rows:
@@ -270,14 +288,27 @@ def _overlaps(a: dict, b: dict) -> bool:
     return a["start"] < b["end"] - _EPS and a["end"] > b["start"] + _EPS
 
 
+def _in_spans(line: dict, spans: list[tuple[float, float]]) -> bool:
+    dur = line["end"] - line["start"]
+    if dur <= _EPS:
+        return False
+    covered = sum(max(0.0, min(line["end"], se) - max(line["start"], ss)) for ss, se in spans)
+    return covered >= 0.5 * dur - _EPS
+
+
 def _fill_subtitles(
     existing: list[dict],
     pieces: list[Piece],
     load: Callable[[str], tuple[Transcript, Translation | None, str] | None],
     max_words: int,
+    *,
+    old_pieces: list[Piece] | None = None,
 ) -> list[dict]:
     """Add transcript lines that overlap no existing line; renumber ids 0..n-1 in time order."""
     out = list(existing)
+    spans = newly_covered_output_spans(old_pieces, pieces) if old_pieces is not None else None
+    if spans is not None and not spans:
+        return _renumber(out)
     offset = 0.0
     for piece in pieces:
         loaded = load(piece.project_id)
@@ -286,6 +317,7 @@ def _fill_subtitles(
             out += [
                 line for line in _piece_lines(t, piece, offset, max_words, tr=tr, source=source)
                 if not any(_overlaps(line, old) for old in existing)
+                and (spans is None or _in_spans(line, spans))
             ]
         offset += piece.end - piece.start
     return _renumber(out)
@@ -473,6 +505,11 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
         for field in ("subtitles", "overlays"):
             if pieces_changed or field in patch:
                 new[field] = _fit_items(new[field], duration)
+        if "subtitles" in patch:
+            proj = s.get(Project, clip.project_id)
+            language = proj.source_language if proj is not None else None
+            old_by_id = {line["id"]: line for line in before["subtitles"]}
+            new["subtitles"] = [sync_line_words(line, old_by_id.get(line["id"]), language) for line in new["subtitles"]]
         if pieces_changed or "layout_segments" in patch:
             new["layout_segments"] = _layout_for(new["layout_segments"], new_p)
             get_proj = _project_lookup(s)
@@ -486,7 +523,9 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
         if pieces_changed and "subtitles" not in patch:
             with domain_errors("style_override"):
                 max_words = effective_style(base_style, new["style_override"])["subtitle"]["words_per_line"]
-            new["subtitles"] = _fill_subtitles(new["subtitles"], new_p, _transcript_loader(s, settings), max_words)
+            new["subtitles"] = _fill_subtitles(
+                new["subtitles"], new_p, _transcript_loader(s, settings), max_words, old_pieces=old_p
+            )
 
         changed = [f for f in PATCHABLE if new[f] != before[f]]
         if not changed:
@@ -514,6 +553,8 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
                             edited.discard(key)
                         else:
                             edited.add(key)
+        if "subtitles" in patch and "subtitles" in changed:
+            edited.add("subtitles")
         clip.edited_fields = sorted(edited)
         if pieces_changed and clip.materials_pieces is None:
             clip.materials_pieces = copy.deepcopy(before["pieces"])

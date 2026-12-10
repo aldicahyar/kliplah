@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   materialsPollInterval,
   useBulkClips,
@@ -337,6 +337,15 @@ export function ReadyRenderPage() {
                     >
                       {`Render klip ini (${singleEstimateLabel})`}
                     </button>
+                    {!isQueuedOrRunning ? (
+                      <Link
+                        to={`/siap-render/${clip.id}/sunting`}
+                        className="link-act is-sub"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        Sunting lanjutan
+                      </Link>
+                    ) : null}
                     <button
                       type="button"
                       className="link-act is-sub"

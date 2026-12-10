@@ -3968,3 +3968,278 @@ textarea:focus-visible {
   color: var(--ink);
   text-decoration: underline;
 }
+
+/* V11a: Halaman sunting lanjutan */
+.clip-edit-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.clip-edit-topbar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--rule-strong);
+}
+
+.clip-edit-title-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.clip-edit-headline {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 24px;
+  line-height: 1.2;
+  color: var(--ink);
+}
+
+.clip-edit-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-shrink: 0;
+}
+
+.clip-edit-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+
+.clip-edit-left {
+  position: sticky;
+  top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.clip-edit-locked-block {
+  pointer-events: none;
+  opacity: 0.55;
+}
+
+.clip-edit-render-row {
+  padding-top: 8px;
+  border-top: 1px solid var(--rule);
+}
+
+.clip-edit-right {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.clip-edit-tabs {
+  display: flex;
+  gap: 24px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.clip-edit-tab {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  padding: 8px 0;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+
+.clip-edit-tab:hover {
+  color: var(--ink);
+}
+
+.clip-edit-tab.is-active {
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+}
+
+.clip-edit-panel {
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .clip-edit-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .clip-edit-left {
+    position: static;
+  }
+}
+
+/* V11a: Editor subtitel */
+.subtitle-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.subtitle-find-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.subtitle-find-label {
+  margin-right: 4px;
+}
+
+.subtitle-find-input {
+  flex: 1 1 140px;
+  min-width: 120px;
+}
+
+.subtitle-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.subtitle-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 0 12px 12px;
+  border-bottom: 1px solid var(--rule);
+  border-left: 3px solid transparent;
+  cursor: pointer;
+}
+
+.subtitle-row.is-active {
+  border-left-color: var(--ink);
+}
+
+.subtitle-row-time {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.subtitle-time-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.subtitle-clock {
+  font-size: 12px;
+  color: var(--ink-muted);
+  margin-right: 2px;
+}
+
+.subtitle-nudge-btn {
+  padding: 2px 6px;
+  font-size: 12px;
+}
+
+.subtitle-here-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.subtitle-edited-tag {
+  font-size: 10px;
+  color: var(--ink-muted);
+}
+
+.subtitle-text-input {
+  width: 100%;
+}
+
+.subtitle-original-text {
+  margin: 0;
+  color: var(--ink-muted);
+}
+
+.subtitle-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+/* V11a: Editor gaya */
+.style-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.style-status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.style-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.style-group-title {
+  margin: 0;
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.style-field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px 16px;
+  align-items: end;
+}
+
+.style-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.style-label {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.style-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.style-color-input {
+  height: 34px;
+  padding: 2px 4px;
+}
+
+.style-template-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}

@@ -15,7 +15,7 @@ M1_LINES = [
                  words=[Word(w="halo", start=0.2, end=0.5), Word(w="semua", start=0.5, end=0.8),
                         Word(w="apa", start=0.8, end=1.0), Word(w="kabar", start=1.0, end=1.4)]),
     SubtitleLine(id=2, start=1.6, end=2.4, text="baik sekali", edited=True,
-                 words=[Word(w="baik", start=1.6, end=1.9), Word(w="sekali", start=1.9, end=2.4)]),
+                 words=[Word(w="baik", start=1.6, end=1.9, approx=True), Word(w="sekali", start=1.9, end=2.4, approx=True)]),
 ]
 
 # Style that mimics the M1 caption presets (shared/caption_presets.json).
@@ -310,3 +310,35 @@ def test_highlight_mode_falls_back_for_translated_source_even_when_words_not_app
     )
     m1 = _m1_line(line, uppercase=False, language_mode="target")
     assert m1.words == []
+
+
+def test_m1_line_edited_with_synced_words_not_marked_edited():
+    line = SubtitleLineV2(
+        id=1,
+        start=0.2,
+        end=1.4,
+        text="halo dunia",
+        edited=True,
+        words=[
+            WordV2(w="halo", start=0.2, end=0.8, approx=False),
+            WordV2(w="dunia", start=0.8, end=1.4, approx=False),
+        ],
+    )
+    m1 = _m1_line(line, uppercase=False, language_mode="target")
+    assert m1.edited is False
+
+
+def test_m1_line_edited_with_stale_words_stays_edited():
+    line = SubtitleLineV2(
+        id=1,
+        start=0.2,
+        end=1.4,
+        text="halo dunia baru",
+        edited=True,
+        words=[
+            WordV2(w="halo", start=0.2, end=0.8, approx=False),
+            WordV2(w="dunia", start=0.8, end=1.4, approx=False),
+        ],
+    )
+    m1 = _m1_line(line, uppercase=False, language_mode="target")
+    assert m1.edited is True

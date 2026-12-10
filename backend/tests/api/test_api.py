@@ -1771,3 +1771,40 @@ def test_project_out_resolution_class(client, engine):
     assert by_id[p_none.id]["source_height"] is None
     assert by_id[p_none.id]["source_resolution_class"] is None
 
+
+def test_get_clip_includes_active_render_job(client, engine):
+    from app.db.tables import Clip, Job, Project
+
+    p = _add(engine, Project(status="ready", last_completed_stage="prepare", duration_sec=30.0))
+    c = _add(
+        engine,
+        Clip(
+            project_id=p.id,
+            origin="ai",
+            rank=1,
+            score=80,
+            status="approved",
+            hook_text="hook",
+            pieces=[{"project_id": p.id, "start": 0.0, "end": 10.0}],
+        ),
+    )
+
+    r_idle = client.get(f"/api/clips/{c.id}")
+    assert r_idle.status_code == 200
+    assert "active_render_job" in r_idle.json()
+    assert r_idle.json()["active_render_job"] is None
+
+    r_patch = client.patch(f"/api/clips/{c.id}", json={"hook_text": "hook baru"})
+    assert r_patch.status_code == 200
+    assert "active_render_job" in r_patch.json()
+    assert r_patch.json()["active_render_job"] is None
+
+    _add(engine, Job(type="render", project_id=p.id, clip_id=c.id, status="queued", progress=0.0))
+    r_queued = client.get(f"/api/clips/{c.id}")
+    assert r_queued.status_code == 200
+    assert r_queued.json()["active_render_job"]["status"] == "queued"
+
+    r_patch_queued = client.patch(f"/api/clips/{c.id}", json={"hook_text": "hook lagi"})
+    assert r_patch_queued.status_code == 200
+    assert r_patch_queued.json()["active_render_job"]["status"] == "queued"
+

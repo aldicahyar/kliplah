@@ -453,4 +453,29 @@ describe("ReadyRenderPage (/siap-render)", () => {
     expect(clipListCalls).toBeGreaterThan(callsBeforePoll);
     vi.useRealTimers();
   });
+
+  it("shows Sunting lanjutan link for idle clips only", async () => {
+    const idleClip = makeClip({ id: "clip-idle", hook_text: "Klip Diam", active_render_job: null });
+    const queuedClip = makeClip({
+      id: "clip-queued",
+      hook_text: "Klip Antre",
+      active_render_job: { id: "job-1", status: "queued", progress: 0 },
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.includes("/api/system/render-queue")) return jsonResponse(makeRenderQueue());
+      if (url.includes("/api/projects")) return jsonResponse([]);
+      if (url.includes("/api/clips")) return jsonResponse(makeClipList([idleClip, queuedClip]));
+      return jsonResponse({}, 404);
+    });
+
+    renderReadyPage();
+    await screen.findByRole("heading", { name: "Klip Diam" });
+
+    const links = screen.getAllByRole("link", { name: "Sunting lanjutan" });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute("href", "/siap-render/clip-idle/sunting");
+  });
 });

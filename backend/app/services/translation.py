@@ -303,7 +303,9 @@ def refresh_clip_subtitles(
                 skipped.append(clip.id)
                 continue
             old_subs = clip.subtitles or []
-            if any(isinstance(line, dict) and line.get("edited") for line in old_subs):
+            if any(isinstance(line, dict) and line.get("edited") for line in old_subs) or "subtitles" in (
+                clip.edited_fields or []
+            ):
                 skipped.append(clip.id)
                 continue
             pieces = clip.pieces or []

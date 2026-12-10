@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppShellLayout } from "./components/AppShell";
 import { ToastProvider } from "./components/Toast";
 import { ProjectsPage } from "./pages/ProjectsPage";
+import { ClipEditPage } from "./pages/ClipEditPage";
 import { ReadyRenderPage } from "./pages/ReadyRenderPage";
 import { RejectedPage } from "./pages/RejectedPage";
 import { RenderedPage } from "./pages/RenderedPage";
@@ -30,6 +31,7 @@ export function AppRoutes() {
         <Route path="/" element={<ProjectsPage />} />
         <Route path="/tinjau" element={<ReviewQueuePage />} />
         <Route path="/siap-render" element={<ReadyRenderPage />} />
+        <Route path="/siap-render/:clipId/sunting" element={<ClipEditPage />} />
         <Route path="/selesai" element={<RenderedPage />} />
         <Route path="/ditolak" element={<RejectedPage />} />
         <Route path="/pengaturan" element={<SettingsPage />} />

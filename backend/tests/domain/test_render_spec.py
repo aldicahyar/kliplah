@@ -38,7 +38,7 @@ M1_LINES = [
         end=2.4,
         text="baik sekali",
         edited=True,
-        words=[Word(w="baik", start=1.6, end=1.9), Word(w="sekali", start=1.9, end=2.4)],
+        words=[Word(w="baik", start=1.6, end=1.9, approx=True), Word(w="sekali", start=1.9, end=2.4, approx=True)],
     ),
 ]
 
@@ -550,4 +550,33 @@ def test_disk_resolver_invalid_state_errors_have_status_409(engine, settings):
         with pytest.raises(AppError) as exc_compose:
             compose_render_spec(corrupt_clip, default_style(), resolver, settings, session=s)
         assert (exc_compose.value.code, exc_compose.value.status) == ("INVALID_STATE", 409)
+
+
+def test_render_spec_highlights_edited_synced_line(tmp_path):
+    settings = Settings(data_dir=str(tmp_path / "data"))
+    clip = _make_clip(
+        id="c_hl_edited",
+        subtitles=[
+            {
+                "id": 0,
+                "start": 0.2,
+                "end": 1.4,
+                "text": "baik sekali",
+                "edited": True,
+                "source": "whisper",
+                "words": [
+                    {"w": "baik", "start": 0.2, "end": 0.8, "approx": False},
+                    {"w": "sekali", "start": 0.8, "end": 1.4, "approx": False},
+                ],
+            }
+        ],
+        style_override={"subtitle": {"mode": "highlight_word", "highlight_color": "#FFE14D"}},
+    )
+    ass_path = tmp_path / "subs.ass"
+    compose_render_spec(clip, default_style(), FakeResolver(), settings, ass_path=ass_path)
+    ass_text = ass_path.read_text(encoding="utf-8")
+    sub_lines = [l for l in ass_text.splitlines() if l.startswith("Dialogue:") and ",Sub," in l]
+    assert len(sub_lines) == 2
+    assert r"\c&H004DE1FF&" in sub_lines[0]
+    assert r"\c&H004DE1FF&" in sub_lines[1]
 

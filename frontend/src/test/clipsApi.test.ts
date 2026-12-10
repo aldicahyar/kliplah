@@ -164,4 +164,17 @@ describe("clips API (V8)", () => {
     expect(materialsPollInterval([makeClipItem({ materials_status: "running" })], 2000)).toBe(2000);
     expect(materialsPollInterval([makeClipItem({ materials_status: "running" })], 3000)).toBe(3000);
   });
+
+  it("replaceClipInLists writes detail cache", () => {
+    const qc = new QueryClient();
+    const updated = {
+      ...makeClipItem({ id: "clip-1", hook_text: "Baru" }),
+      effective_style: { font_family: "Geist" },
+    } as unknown as ClipWithStyleOut;
+
+    replaceClipInLists(qc, updated);
+    const detail = qc.getQueryData<ClipWithStyleOut>(CLIP_KEYS.detail("clip-1"));
+    expect(detail?.hook_text).toBe("Baru");
+    expect(detail?.effective_style).toEqual({ font_family: "Geist" });
+  });
 });

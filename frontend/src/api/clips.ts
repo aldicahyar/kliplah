@@ -2,6 +2,7 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tansta
 import { apiFetch } from "./client";
 import { PROJECT_KEYS } from "./projects";
 import type { components } from "./schema";
+import { SYSTEM_KEYS, type StyleTemplate } from "./system";
 
 export type ClipCrossItem = components["schemas"]["ClipCrossItemOut"];
 export type ClipCrossListResponse = components["schemas"]["ClipCrossListOut"];
@@ -19,6 +20,35 @@ export interface ClipPiece {
   end: number;
   [key: string]: unknown;
 }
+
+export interface SubtitleWord {
+  w: string;
+  start: number;
+  end: number;
+  prob?: number | null;
+  approx?: boolean;
+}
+
+export interface SubtitleLine {
+  id: number;
+  start: number;
+  end: number;
+  text: string;
+  edited?: boolean;
+  source?: "whisper" | "youtube_manual" | "youtube_auto" | "translated";
+  text_original?: string | null;
+  speaker_emoji?: string | null;
+  words?: SubtitleWord[];
+  [key: string]: unknown;
+}
+
+export type ClipPatch = Partial<{
+  subtitles: SubtitleLine[];
+  style_override: Record<string, unknown>;
+  pieces: ClipPiece[];
+  hook_text: string;
+  layout_segments: unknown[];
+}>;
 
 export type ClipCaptionsPatch = Partial<
   Record<PlatformName, Partial<{ title: string; caption: string; hashtags: string[] }>>
@@ -38,6 +68,7 @@ export interface FetchClipsParams {
 export const CLIP_KEYS = {
   all: ["clips"] as const,
   list: (params: FetchClipsParams) => ["clips", "list", params] as const,
+  detail: (id: string) => ["clips", "detail", id] as const,
 };
 
 function buildClipsQueryString(params: FetchClipsParams): string {
@@ -63,6 +94,24 @@ export async function fetchClips(
   signal?: AbortSignal,
 ): Promise<ClipCrossListResponse> {
   return apiFetch<ClipCrossListResponse>(buildClipsQueryString(params), { signal });
+}
+
+export async function fetchClip(clipId: string, signal?: AbortSignal): Promise<ClipWithStyleOut> {
+  return apiFetch<ClipWithStyleOut>(`/api/clips/${clipId}`, { signal });
+}
+
+export async function patchClip(clipId: string, patch: ClipPatch): Promise<ClipWithStyleOut> {
+  return apiFetch<ClipWithStyleOut>(`/api/clips/${clipId}`, {
+    method: "PATCH",
+    body: JSON.stringify(patch),
+  });
+}
+
+export async function saveClipAsTemplate(clipId: string, name: string): Promise<StyleTemplate> {
+  return apiFetch<StyleTemplate>(`/api/clips/${clipId}/save-as-template`, {
+    method: "POST",
+    body: JSON.stringify({ name }),
+  });
 }
 
 export async function readyClip(clipId: string): Promise<ClipOut> {
@@ -160,6 +209,13 @@ export function replaceClipInLists(
   clip: ClipWithStyleOut | ClipOut,
 ): void {
   const computedDuration = piecesDurationSec(clip.pieces);
+  if ("effective_style" in clip) {
+    queryClient.setQueryData<ClipWithStyleOut>(CLIP_KEYS.detail(clip.id), clip);
+  } else {
+    queryClient.setQueryData<ClipWithStyleOut>(CLIP_KEYS.detail(clip.id), (old) =>
+      old ? { ...old, ...clip } : old,
+    );
+  }
   queryClient.setQueriesData<ClipCrossListResponse>(
     { queryKey: ["clips", "list"] },
     (old) => {
@@ -201,6 +257,29 @@ export async function updatePlatformUpload(
   return apiFetch<ClipOut>(`/api/clips/${clipId}/uploads`, {
     method: "PATCH",
     body: JSON.stringify({ platform, uploaded }),
+  });
+}
+
+export function useClip(
+  clipId: string | undefined,
+  options?: { refetchInterval?: number | false },
+) {
+  return useQuery({
+    queryKey: CLIP_KEYS.detail(clipId ?? ""),
+    queryFn: ({ signal }) => fetchClip(clipId!, signal),
+    enabled: Boolean(clipId),
+    refetchInterval: options?.refetchInterval,
+  });
+}
+
+export function useSaveClipAsTemplate() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ clipId, name }: { clipId: string; name: string }) =>
+      saveClipAsTemplate(clipId, name),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: SYSTEM_KEYS.styleTemplates });
+    },
   });
 }
 

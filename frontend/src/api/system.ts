@@ -38,6 +38,7 @@ export const SYSTEM_KEYS = {
   profiles: ["system", "profiles"] as const,
   languages: ["system", "languages"] as const,
   styleTemplates: ["styles"] as const,
+  fonts: ["system", "fonts"] as const,
   renderQueue: ["system", "render-queue"] as const,
   settings: ["system", "settings"] as const,
   aiProviders: ["system", "ai-providers"] as const,
@@ -116,6 +117,26 @@ export function useLanguages() {
     queryKey: SYSTEM_KEYS.languages,
     queryFn: ({ signal }) => apiFetch<LanguagesResponse>("/api/system/languages", { signal }),
     staleTime: 60_000,
+  });
+}
+
+export interface FontOption {
+  family: string;
+  file: string;
+  fallback?: boolean;
+  file_url: string;
+}
+
+export function useFonts() {
+  return useQuery({
+    queryKey: SYSTEM_KEYS.fonts,
+    queryFn: async ({ signal }) => {
+      const res = await apiFetch<{ fonts?: FontOption[] } | FontOption[]>("/api/system/fonts", {
+        signal,
+      });
+      return Array.isArray(res) ? res : (res.fonts ?? []);
+    },
+    staleTime: 5 * 60_000,
   });
 }
 

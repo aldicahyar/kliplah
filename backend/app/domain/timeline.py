@@ -135,3 +135,32 @@ def remap_output_items(
         out.append(new_item)
     out.sort(key=lambda i: i["start"])
     return out
+
+
+def newly_covered_output_spans(old: list[Piece], new: list[Piece]) -> list[tuple[float, float]]:
+    """Output-timeline spans of ``new`` whose source time was not covered by any piece in ``old``."""
+    raw: list[tuple[float, float]] = []
+    for q, qoff in zip(new, _offsets(new)):
+        covered = sorted(
+            (max(q.start, o.start), min(q.end, o.end))
+            for o in old
+            if o.project_id == q.project_id and o.end > q.start + _EPS and o.start < q.end - _EPS
+        )
+        cursor = q.start
+        for cs, ce in covered:
+            if cs > cursor + _EPS:
+                raw.append((_r(qoff + cursor - q.start), _r(qoff + cs - q.start)))
+            cursor = max(cursor, ce)
+        if q.end > cursor + _EPS:
+            raw.append((_r(qoff + cursor - q.start), _r(qoff + q.end - q.start)))
+    if not raw:
+        return []
+    raw.sort()
+    merged: list[tuple[float, float]] = [raw[0]]
+    for s, e in raw[1:]:
+        ms, me = merged[-1]
+        if s <= me + _EPS:
+            merged[-1] = (ms, max(me, e))
+        else:
+            merged.append((s, e))
+    return merged

@@ -369,8 +369,19 @@ class ClipOut(BaseModel):
         return self.materials_pieces is not None and self.materials_pieces != self.pieces
 
 
+class ActiveRenderJobOut(BaseModel):
+    id: str
+    status: str
+    progress: float
+    error_code: str | None = None
+    error_message: str | None = None
+    started_at: datetime | None = None
+    last_progress_at: datetime | None = None
+
+
 class ClipWithStyleOut(ClipOut):
     effective_style: dict[str, Any]
+    active_render_job: ActiveRenderJobOut | None = None
 
 
 class BulkActionOut(BaseModel):
@@ -495,16 +506,6 @@ class PlatformUploadsOut(BaseModel):
     tiktok: PlatformUploadStateOut
     reels: PlatformUploadStateOut
     shorts: PlatformUploadStateOut
-
-
-class ActiveRenderJobOut(BaseModel):
-    id: str
-    status: str
-    progress: float
-    error_code: str | None = None
-    error_message: str | None = None
-    started_at: datetime | None = None
-    last_progress_at: datetime | None = None
 
 
 class ClipCrossItemOut(ClipOut):

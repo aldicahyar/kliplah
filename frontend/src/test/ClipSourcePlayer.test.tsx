@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ClipWithStyleOut } from "../api/clips";
 import { ClipSourcePlayer, type ClipSourcePlayerProps } from "../components/ClipSourcePlayer";
 import { resolveHookOverlayStyle } from "../lib/clipPreview";
 import { PLAYER_PREFS_KEY } from "../lib/playerPrefs";
@@ -186,5 +187,79 @@ describe("ClipSourcePlayer", () => {
     video.currentTime = 12;
     fireEvent.timeUpdate(video);
     expect(screen.getByText("00:02 / 00:20")).toBeInTheDocument();
+  });
+
+  it("uses effectiveStyle for subtitle position when provided", () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { container } = render(
+      <QueryClientProvider client={qc}>
+        <ClipSourcePlayer
+          clipId="clip-1"
+          projectId="proj-1"
+          pieces={[{ project_id: "proj-1", start: 10, end: 30 }]}
+          projectRanges={null}
+          hookText="Hook"
+          hookStyle={{
+            enabled: true,
+            color: "#FFFFFF",
+            outlineColor: "#000000",
+            outlineWidthPx: 2,
+            topPct: 14,
+            durationSec: 3,
+          }}
+          subtitles={[{ id: 0, start: 0, end: 5, text: "Subtitel tengah" }]}
+          effectiveStyle={{
+            font_family: "Geist",
+            subtitle: {
+              enabled: true,
+              mode: "line",
+              size: 96,
+              color: "#FFFFFF",
+              outline_color: "#000000",
+              outline_width: 6,
+              highlight_color: "#FFE14D",
+              uppercase: false,
+              position: { anchor: "top", offset_y: 192 },
+              box: { enabled: false, color: "#000000", opacity: 0.65, padding: 14 },
+            },
+            hook: {
+              enabled: false,
+              duration: 3,
+              size: 84,
+              color: "#FFFFFF",
+              outline_color: "#000000",
+              outline_width: 7,
+              position: { anchor: "top", offset_y: 260 },
+              box: { enabled: false, color: "#000000", opacity: 0.65, padding: 14 },
+            },
+          }}
+          onClose={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+
+    const subEl = container.querySelector(".clip-subtitle-overlay") as HTMLElement;
+    expect(subEl).toBeInTheDocument();
+    expect(subEl.style.top).toBe("10%");
+  });
+  it("layout buttons build segments from the latest clip and are disabled with layoutDisabled", async () => {
+    const saveLayoutVia = vi.fn(async (build: (latest: ClipWithStyleOut) => unknown[] | null) => build(latestClip));
+    const latestClip = {
+      project_id: "proj-a",
+      pieces: [{ project_id: "proj-a", start: 0, end: 7 }],
+      layout_segments: [{ start: 0, end: 7, layout: "face_crop", params: {}, piece_index: 0 }],
+      auto_layout_segments: [],
+    } as unknown as ClipWithStyleOut;
+    const { rerenderWith } = renderPlayer({ saveLayoutVia });
+
+    fireEvent.click(screen.getByRole("button", { name: "Penuh" }));
+    await act(async () => {});
+    expect(saveLayoutVia).toHaveBeenCalledTimes(1);
+    const built = await saveLayoutVia.mock.results[0].value;
+    expect(built).toEqual([{ start: 0, end: 7, layout: "fit_blur", params: {}, piece_index: 0, user_override: true }]);
+
+    rerenderWith({ saveLayoutVia, layoutDisabled: true });
+    expect(screen.getByRole("button", { name: "Penuh" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Wajah" })).toBeDisabled();
   });
 });

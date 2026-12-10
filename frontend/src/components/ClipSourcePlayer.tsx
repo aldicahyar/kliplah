@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../api/client";
 import { LoadingRule } from "./LoadingRule";
-import { useUpdateClipLayout } from "../api/clips";
+import { useUpdateClipLayout, type ClipWithStyleOut } from "../api/clips";
 import { useBurnedSubtitles, useProjectTranscript, useSetSubtitleOffset } from "../api/projects";
 import {
   activeLayoutAt,
   activeSubtitleAt,
+  activeSubtitleLineAt,
   buildHookTextShadow,
   cropObjectPositionPct,
   extractClipSentences,
@@ -14,11 +15,15 @@ import {
   locateOutputTime,
   normalizeClipPieces,
   outputTimeAt,
+  previewStyleFromEffective,
   resolvePiecePlaybackSegments,
   wholeClipLayout,
   type HookOverlayStyle,
+  type PreviewAnchor,
+  type PreviewBoxStyle,
   type SubtitleOverlayStyle,
 } from "../lib/clipPreview";
+import { ensureFontLoaded } from "../lib/fontLoader";
 import {
   PLAYBACK_RATES,
   readPlayerPrefs,
@@ -28,7 +33,7 @@ import {
 
 export interface PlayerCommand {
   seq: number;
-  kind: "toggle" | "seekBy" | "toggleLoop" | "playFrom";
+  kind: "toggle" | "seekBy" | "toggleLoop" | "playFrom" | "seek";
   deltaSec?: number;
   atSec?: number;
 }
@@ -47,10 +52,21 @@ export interface ClipSourcePlayerProps {
   /** V2 P-17: subtitle lines on the clip output timeline. */
   subtitles?: unknown;
   subtitleStyle?: SubtitleOverlayStyle;
+  effectiveStyle?: Record<string, unknown>;
+  fontUrl?: string;
   durationSec?: number;
   playerCommand?: PlayerCommand | null;
   trimSlot?: ReactNode;
-  onClose: () => void;
+  autoPlay?: boolean;
+  onTimeChange?: (outTime: number, isPlaying: boolean) => void;
+  /**
+   * Saves through the page's save queue. The builder runs against the latest server clip when the save is sent,
+   * so a trim queued before the click is taken into account; return null to skip (V11a verification X, Penting 4).
+   */
+  saveLayoutVia?: (build: (latest: ClipWithStyleOut) => unknown[] | null) => Promise<unknown>;
+  /** Disables the whole-clip layout buttons (render queued or running, trim being saved). */
+  layoutDisabled?: boolean;
+  onClose?: () => void;
 }
 
 function formatSecShort(sec: number): string {
@@ -61,6 +77,23 @@ function formatSecShort(sec: number): string {
   const mm = String(m).padStart(2, "0");
   const ss = String(s).padStart(2, "0");
   return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+function anchorPositionStyle(anchor: PreviewAnchor, offsetPct: number): Record<string, string> {
+  if (anchor === "top") return { top: `${offsetPct}%`, bottom: "auto" };
+  if (anchor === "center") return { top: "50%", bottom: "auto", transform: "translateY(-50%)" };
+  return { bottom: `${offsetPct}%`, top: "auto" };
+}
+
+function boxOverlayStyle(box: PreviewBoxStyle): Record<string, string> {
+  const hex = box.color.replace("#", "");
+  const r = Number.parseInt(hex.slice(0, 2), 16) || 0;
+  const g = Number.parseInt(hex.slice(2, 4), 16) || 0;
+  const b = Number.parseInt(hex.slice(4, 6), 16) || 0;
+  return {
+    backgroundColor: `rgba(${r}, ${g}, ${b}, ${box.opacity})`,
+    padding: `${Math.max(2, Math.round(box.padding * 0.35))}px ${Math.max(4, Math.round(box.padding * 0.6))}px`,
+  };
 }
 
 /** Inline 480p source proxy preview player for `/tinjau` with multi-piece & transcript support. */
@@ -75,9 +108,15 @@ export function ClipSourcePlayer({
   autoLayoutSegments,
   subtitles,
   subtitleStyle,
+  effectiveStyle,
+  fontUrl,
   durationSec,
   playerCommand = null,
   trimSlot = null,
+  autoPlay = true,
+  onTimeChange,
+  saveLayoutVia,
+  layoutDisabled = false,
   onClose,
 }: ClipSourcePlayerProps) {
   const normalizedPieces = useMemo(
@@ -90,7 +129,7 @@ export function ClipSourcePlayer({
   );
 
   const [segmentIndex, setSegmentIndex] = useState(0);
-  const [isPlaying, setIsPlaying] = useState(true);
+  const [isPlaying, setIsPlaying] = useState(autoPlay);
   const [isEnded, setIsEnded] = useState(false);
   const [looping, setLooping] = useState(false);
   const [prefs, setPrefs] = useState<PlayerPrefs>(() => readPlayerPrefs());
@@ -98,6 +137,7 @@ export function ClipSourcePlayer({
   const [outTime, setOutTime] = useState(0);
   const [videoAspect, setVideoAspect] = useState(16 / 9);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [layoutSaving, setLayoutSaving] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const blurCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const ctxCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -123,8 +163,25 @@ export function ClipSourcePlayer({
     typeof activeLayout?.params?.zoom === "number" && (activeLayout.params.zoom as number) > 1
       ? (activeLayout.params.zoom as number)
       : 1;
+  const effPreview = useMemo(
+    () => (effectiveStyle ? previewStyleFromEffective(effectiveStyle) : null),
+    [effectiveStyle],
+  );
+  const resolvedHookStyle = effPreview ? effPreview.hook : hookStyle;
+  const resolvedSubStyle = effPreview ? effPreview.subtitle : subtitleStyle;
+
+  useEffect(() => {
+    if (effPreview?.fontFamily && fontUrl) {
+      void ensureFontLoaded(effPreview.fontFamily, fontUrl);
+    }
+  }, [effPreview?.fontFamily, fontUrl]);
+
+  const activeSubLine = useMemo(
+    () => (resolvedSubStyle?.enabled !== false ? activeSubtitleLineAt(subtitles, outTime) : null),
+    [resolvedSubStyle?.enabled, subtitles, outTime],
+  );
   const subtitleText =
-    subtitleStyle?.enabled !== false ? activeSubtitleAt(subtitles, outTime) : null;
+    resolvedSubStyle?.enabled !== false ? (activeSubLine?.text ?? activeSubtitleAt(subtitles, outTime)) : null;
   const totalDuration =
     typeof durationSec === "number" && durationSec > 0
       ? durationSec
@@ -165,15 +222,31 @@ export function ClipSourcePlayer({
     return () => window.cancelAnimationFrame(raf);
   }, [isPlaying, segments, segmentIndex, isCrop]);
 
+  useEffect(() => {
+    onTimeChange?.(outTime, isPlaying);
+  }, [outTime, isPlaying, onTimeChange]);
+
   const applyLayout = async (kind: "full" | "face") => {
     setActionError(null);
+    setLayoutSaving(true);
     try {
-      await layoutMutation.mutateAsync({
-        clipId,
-        layoutSegments: wholeClipLayout(kind, layoutSegments, totalDuration),
-      });
+      if (saveLayoutVia) {
+        await saveLayoutVia((latest) => {
+          const latestPieces = normalizeClipPieces(latest.pieces, latest.project_id ?? "");
+          const latestDuration = latestPieces.reduce((acc, p) => acc + Math.max(0, p.end - p.start), 0);
+          return wholeClipLayout(kind, latest.layout_segments, latestDuration);
+        });
+      } else {
+        const nextSegments = wholeClipLayout(kind, layoutSegments, totalDuration);
+        await layoutMutation.mutateAsync({
+          clipId,
+          layoutSegments: nextSegments,
+        });
+      }
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : "Gagal mengubah tata letak klip.");
+    } finally {
+      setLayoutSaving(false);
     }
   };
 
@@ -187,13 +260,23 @@ export function ClipSourcePlayer({
   const restoreAutoLayout = async () => {
     if (!Array.isArray(autoLayoutSegments) || autoLayoutSegments.length === 0) return;
     setActionError(null);
+    setLayoutSaving(true);
     try {
-      await layoutMutation.mutateAsync({
-        clipId,
-        layoutSegments: autoLayoutSegments,
-      });
+      if (saveLayoutVia) {
+        await saveLayoutVia((latest) => {
+          const auto = latest.auto_layout_segments;
+          return Array.isArray(auto) && auto.length > 0 ? auto : null;
+        });
+      } else {
+        await layoutMutation.mutateAsync({
+          clipId,
+          layoutSegments: autoLayoutSegments,
+        });
+      }
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : "Gagal mengembalikan tata letak otomatis.");
+    } finally {
+      setLayoutSaving(false);
     }
   };
 
@@ -378,7 +461,7 @@ export function ClipSourcePlayer({
     }
   };
 
-  const handlePlayFrom = (atSec: number) => {
+  const handlePlayFrom = (atSec: number, play = true) => {
     const clampedOut = Math.max(0, Math.min(totalDuration, atSec));
     const { index, localTime } = locateOutputTime(segments, clampedOut);
     const targetSeg = segments[index];
@@ -391,9 +474,10 @@ export function ClipSourcePlayer({
       }
       setSegmentIndex(index);
     }
-    shouldAutoPlayRef.current = true;
-    setIsPlaying(true);
-    seekAndPlay(index, true, localTime);
+    const nextPlay = play ? true : isPlaying;
+    shouldAutoPlayRef.current = nextPlay;
+    if (play) setIsPlaying(true);
+    seekAndPlay(index, nextPlay, localTime);
   };
 
   useEffect(() => {
@@ -407,7 +491,9 @@ export function ClipSourcePlayer({
     } else if (playerCommand.kind === "toggleLoop") {
       setLooping((v) => !v);
     } else if (playerCommand.kind === "playFrom") {
-      handlePlayFrom(playerCommand.atSec ?? 0);
+      handlePlayFrom(playerCommand.atSec ?? 0, true);
+    } else if (playerCommand.kind === "seek") {
+      handlePlayFrom(playerCommand.atSec ?? 0, false);
     }
   });
 
@@ -435,9 +521,11 @@ export function ClipSourcePlayer({
             {`Bagian ${segmentIndex + 1}/${segments.length}`}
           </span>
         ) : null}
-        <button type="button" className="link-act is-sub" onClick={onClose}>
-          Tutup pratinjau
-        </button>
+        {onClose ? (
+          <button type="button" className="link-act is-sub" onClick={onClose}>
+            Tutup pratinjau
+          </button>
+        ) : null}
       </div>
 
       <div className="clip-source-stage">
@@ -501,33 +589,57 @@ export function ClipSourcePlayer({
             }}
           />
 
-          {hookVisibleAt(hookStyle, outTime) && hookText.trim() ? (
+          {hookVisibleAt(resolvedHookStyle, outTime) && hookText.trim() ? (
             <div
               className="clip-hook-overlay"
               aria-hidden="true"
               style={{
-                top: `${hookStyle.topPct}%`,
-                color: hookStyle.color,
-                textShadow: buildHookTextShadow(hookStyle.outlineColor, hookStyle.outlineWidthPx),
+                ...(effPreview
+                  ? anchorPositionStyle(effPreview.hook.anchor, effPreview.hook.offsetPct)
+                  : { top: `${resolvedHookStyle.topPct}%` }),
+                ...(effPreview ? { fontSize: `${effPreview.hook.fontPct}cqh`, fontFamily: effPreview.fontFamily } : {}),
+                ...(effPreview?.hook.box.enabled ? boxOverlayStyle(effPreview.hook.box) : {}),
+                color: resolvedHookStyle.color,
+                textShadow: buildHookTextShadow(resolvedHookStyle.outlineColor, resolvedHookStyle.outlineWidthPx),
               }}
             >
               {hookText}
             </div>
           ) : null}
 
-          {subtitleText && subtitleStyle ? (
+          {subtitleText && resolvedSubStyle ? (
             <div
               className="clip-subtitle-overlay"
               data-testid="clip-subtitle-overlay"
               style={{
-                bottom: `${subtitleStyle.bottomPct}%`,
-                color: subtitleStyle.color,
-                fontSize: `${subtitleStyle.fontPct}cqh`,
-                textTransform: subtitleStyle.uppercase ? "uppercase" : undefined,
-                textShadow: buildHookTextShadow(subtitleStyle.outlineColor, subtitleStyle.outlineWidthPx),
+                ...(effPreview
+                  ? anchorPositionStyle(effPreview.subtitle.anchor, effPreview.subtitle.offsetPct)
+                  : { bottom: `${resolvedSubStyle.bottomPct}%` }),
+                ...(effPreview ? { fontFamily: effPreview.fontFamily } : {}),
+                ...(effPreview?.subtitle.box.enabled ? boxOverlayStyle(effPreview.subtitle.box) : {}),
+                color: resolvedSubStyle.color,
+                fontSize: `${resolvedSubStyle.fontPct}cqh`,
+                textTransform: resolvedSubStyle.uppercase ? "uppercase" : undefined,
+                textShadow: buildHookTextShadow(resolvedSubStyle.outlineColor, resolvedSubStyle.outlineWidthPx),
               }}
             >
-              {subtitleText}
+              {effPreview?.subtitle.mode === "highlight_word" &&
+              activeSubLine?.words &&
+              activeSubLine.words.length > 0 &&
+              !activeSubLine.words.some((w) => w.approx)
+                ? activeSubLine.words.map((w, idx) => {
+                    const nextStart = activeSubLine.words![idx + 1]?.start ?? activeSubLine.end;
+                    const isWordActive = outTime >= w.start && outTime < nextStart;
+                    return (
+                      <span
+                        key={`${idx}-${w.w}`}
+                        style={isWordActive ? { color: effPreview.subtitle.highlightColor } : undefined}
+                      >
+                        {idx > 0 ? ` ${w.w}` : w.w}
+                      </span>
+                    );
+                  })
+                : subtitleText}
             </div>
           ) : null}
         </div>
@@ -538,7 +650,7 @@ export function ClipSourcePlayer({
             <button
               type="button"
               className="link-act is-sub"
-              disabled={layoutMutation.isPending}
+              disabled={layoutDisabled || layoutMutation.isPending || layoutSaving}
               onClick={() => void applyLayout("full")}
             >
               Penuh
@@ -546,7 +658,7 @@ export function ClipSourcePlayer({
             <button
               type="button"
               className="link-act is-sub"
-              disabled={layoutMutation.isPending}
+              disabled={layoutDisabled || layoutMutation.isPending || layoutSaving}
               onClick={() => void applyLayout("face")}
             >
               Wajah
@@ -555,7 +667,7 @@ export function ClipSourcePlayer({
               <button
                 type="button"
                 className="link-act is-sub"
-                disabled={layoutMutation.isPending}
+                disabled={layoutDisabled || layoutMutation.isPending || layoutSaving}
                 onClick={() => void restoreAutoLayout()}
               >
                 Kembalikan otomatis
@@ -652,11 +764,11 @@ export function ClipSourcePlayer({
               updatePrefs({ ...prefs, volume: nextVol, muted: nextVol === 0 });
             }}
           />
-          {hookStyle.enabled && hookText.trim() ? (
+          {resolvedHookStyle.enabled && hookText.trim() ? (
             <span className="key-footnote">
-              {hookStyle.durationSec === "full"
+              {resolvedHookStyle.durationSec === "full"
                 ? "Hook tampil sepanjang klip"
-                : `Hook tampil ${hookStyle.durationSec} detik pertama`}
+                : `Hook tampil ${resolvedHookStyle.durationSec} detik pertama`}
             </span>
           ) : null}
         </div>

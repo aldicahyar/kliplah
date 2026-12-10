@@ -1792,6 +1792,7 @@ export interface components {
             effective_style: {
                 [key: string]: unknown;
             };
+            active_render_job?: components["schemas"]["ActiveRenderJobOut"] | null;
             /** Materials Stale */
             readonly materials_stale: boolean;
         };

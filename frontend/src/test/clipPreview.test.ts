@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   extractClipSentences,
   normalizeClipPieces,
+  previewStyleFromEffective,
   resolveHookOverlayStyle,
   resolvePiecePlaybackSegments,
 } from "../lib/clipPreview";
@@ -238,5 +239,39 @@ describe("layout-aware preview helpers", () => {
     expect(locateOutputTime(pb, -3)).toEqual({ index: 0, localTime: 10 });
     expect(locateOutputTime(pb, 99)).toEqual({ index: 1, localTime: 105 });
     expect(locateOutputTime([], 4)).toEqual({ index: 0, localTime: 0 });
+  });
+
+  it("previewStyleFromEffective maps middle anchor, box, and font without 6-35% clamp", () => {
+    const out = previewStyleFromEffective({
+      font_family: "Geist",
+      subtitle: {
+        enabled: true,
+        mode: "highlight_word",
+        size: 96,
+        color: "#FFFFFF",
+        outline_color: "#000000",
+        outline_width: 6,
+        highlight_color: "#FF0000",
+        uppercase: true,
+        position: { anchor: "middle", offset_y: 0 },
+        box: { enabled: true, color: "#111111", opacity: 0.8, padding: 16 },
+      },
+      hook: {
+        enabled: true,
+        duration: 5,
+        size: 96,
+        color: "#FFFF00",
+        outline_color: "#000000",
+        outline_width: 7,
+        position: { anchor: "top", offset_y: 960 },
+        box: { enabled: false, color: "#000000", opacity: 0.65, padding: 14 },
+      },
+    });
+    expect(out.fontFamily).toBe("Geist");
+    expect(out.subtitle.anchor).toBe("center");
+    expect(out.subtitle.highlightColor).toBe("#FF0000");
+    expect(out.subtitle.box).toEqual({ enabled: true, color: "#111111", opacity: 0.8, padding: 16 });
+    expect(out.hook.topPct).toBeCloseTo(50);
+    expect(out.hook.fontPct).toBeCloseTo(5);
   });
 });
