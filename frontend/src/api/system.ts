@@ -1,6 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiFetch } from "./client";
+import { apiFetch, apiUpload } from "./client";
 import type { components } from "./schema";
+
+export interface UploadedAsset {
+  id: string;
+  type: string;
+  url: string;
+}
+
+export function uploadAsset(file: File): Promise<UploadedAsset> {
+  const formData = new FormData();
+  formData.append("file", file);
+  return apiUpload<UploadedAsset>("/api/assets", formData);
+}
 
 export type HealthStatus = components["schemas"]["HealthOut"];
 export type ProfileInfo = components["schemas"]["ProfileItemOut"];

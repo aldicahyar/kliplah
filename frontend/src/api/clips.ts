@@ -48,6 +48,7 @@ export type ClipPatch = Partial<{
   pieces: ClipPiece[];
   hook_text: string;
   layout_segments: unknown[];
+  overlays: unknown[];
 }>;
 
 export type ClipCaptionsPatch = Partial<

@@ -41,6 +41,23 @@ function renderPlayer(overrides: Partial<ClipSourcePlayerProps> = {}) {
   };
 }
 
+function firePointer(
+  el: Element,
+  type: "pointerdown" | "pointermove" | "pointerup" | "pointercancel" | "lostpointercapture",
+  init: { pointerId: number; clientX?: number; clientY?: number },
+) {
+  const ev = new MouseEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    clientX: init.clientX ?? 0,
+    clientY: init.clientY ?? 0,
+  });
+  Object.defineProperty(ev, "pointerId", { value: init.pointerId });
+  act(() => {
+    el.dispatchEvent(ev);
+  });
+}
+
 describe("ClipSourcePlayer", () => {
   beforeEach(() => {
     localStorage.clear();
@@ -261,5 +278,174 @@ describe("ClipSourcePlayer", () => {
     rerenderWith({ saveLayoutVia, layoutDisabled: true });
     expect(screen.getByRole("button", { name: "Penuh" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Wajah" })).toBeDisabled();
+  });
+
+  it("fit_blur applies y and scale", () => {
+    const { container } = renderPlayer({
+      layoutSegments: [{ start: 0, end: 10, layout: "fit_blur", params: { y: -0.2, scale: 1.2 } }],
+    });
+    const video = container.querySelector("video.clip-source-video") as HTMLVideoElement;
+    expect(video.style.transform).toContain("translateY(-20%)");
+    expect(video.style.transform).toContain("scale(1.2)");
+  });
+
+  it("facecam layout shows approximate note", () => {
+    renderPlayer({
+      layoutSegments: [{ start: 0, end: 10, layout: "facecam_gameplay", params: { split: 0.34, game_x: 0.5 } }],
+    });
+    expect(
+      screen.getByText("Pratinjau kira-kira; susunan facecam terlihat setelah render."),
+    ).toBeInTheDocument();
+  });
+
+  it("label visible only within its time", () => {
+    renderPlayer({
+      overlays: [
+        { id: "l1", type: "label", start: 0, end: 3, x: 0.5, y: 0.35, rotation: 0, text: "Tampil awal", style: {} },
+        { id: "l2", type: "label", start: 5, end: 8, x: 0.5, y: 0.5, rotation: 0, text: "Tampil nanti", style: {} },
+      ],
+    });
+    expect(screen.getByText("Tampil awal")).toBeInTheDocument();
+    expect(screen.queryByText("Tampil nanti")).not.toBeInTheDocument();
+  });
+
+  it("fit_solid without params applies default -15% vertical offset matching render", () => {
+    const { container } = renderPlayer({
+      layoutSegments: [{ start: 0, end: 10, layout: "fit_solid", params: {} }],
+    });
+    const video = container.querySelector("video.clip-source-video") as HTMLVideoElement;
+    expect(video.style.transform).toBe("translateY(-15%) scale(1)");
+  });
+
+  it("arrow key moves selected label 1% and shift arrow moves 5% with debounce flag", () => {
+    const onOverlayMove = vi.fn();
+    renderPlayer({
+      overlays: [
+        { id: "l1", type: "label", start: 0, end: 5, x: 0.5, y: 0.35, rotation: 0, text: "Label geser", style: {} },
+      ],
+      selectedOverlayId: "l1",
+      onOverlayMove,
+    });
+    const labelEl = screen.getByRole("button", { name: /Label geser/ });
+    labelEl.focus();
+    fireEvent.keyDown(labelEl, { key: "ArrowRight" });
+    expect(onOverlayMove).toHaveBeenCalledWith("l1", 0.51, 0.35, false, { debounce: true });
+
+    fireEvent.keyDown(labelEl, { key: "ArrowUp", shiftKey: true });
+    expect(onOverlayMove).toHaveBeenCalledWith("l1", 0.5, 0.3, false, { debounce: true });
+  });
+
+  it("click without movement focuses label and does not call onOverlayMove", () => {
+    const onOverlayMove = vi.fn();
+    const { container } = renderPlayer({
+      overlays: [
+        { id: "l1", type: "label", start: 0, end: 5, x: 0.5, y: 0.35, rotation: 0, text: "Label klik", style: {} },
+      ],
+      selectedOverlayId: "l1",
+      onOverlayMove,
+    });
+    const wrap = container.querySelector(".clip-source-video-wrap") as HTMLElement;
+    vi.spyOn(wrap, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 100,
+      height: 200,
+      right: 100,
+      bottom: 200,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    const labelEl = screen.getByRole("button", { name: /Label klik/ });
+    firePointer(labelEl, "pointerdown", { pointerId: 1, clientX: 52, clientY: 72 });
+    expect(document.activeElement).toBe(labelEl);
+    firePointer(labelEl, "pointerup", { pointerId: 1, clientX: 52, clientY: 72 });
+    expect(onOverlayMove).not.toHaveBeenCalled();
+  });
+
+  it("drag uses delta from pointerdown and calls onOverlayMove with final=true once on pointerup", () => {
+    const onOverlayMove = vi.fn();
+    const { container } = renderPlayer({
+      overlays: [
+        { id: "l1", type: "label", start: 0, end: 5, x: 0.5, y: 0.35, rotation: 0, text: "Label seret", style: {} },
+      ],
+      selectedOverlayId: "l1",
+      onOverlayMove,
+    });
+    const wrap = container.querySelector(".clip-source-video-wrap") as HTMLElement;
+    vi.spyOn(wrap, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 100,
+      height: 200,
+      right: 100,
+      bottom: 200,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    const labelEl = screen.getByRole("button", { name: /Label seret/ });
+    firePointer(labelEl, "pointerdown", { pointerId: 1, clientX: 55, clientY: 80 });
+    firePointer(labelEl, "pointermove", { pointerId: 1, clientX: 65, clientY: 100 });
+    firePointer(labelEl, "pointermove", { pointerId: 1, clientX: 75, clientY: 120 });
+    expect(onOverlayMove).toHaveBeenNthCalledWith(1, "l1", 0.6, 0.45, false);
+    expect(onOverlayMove).toHaveBeenNthCalledWith(2, "l1", 0.7, 0.55, false);
+    firePointer(labelEl, "pointerup", { pointerId: 1, clientX: 75, clientY: 120 });
+    expect(onOverlayMove).toHaveBeenCalledTimes(3);
+    expect(onOverlayMove).toHaveBeenNthCalledWith(3, "l1", 0.7, 0.55, true);
+  });
+
+  it("pointercancel and lostpointercapture end drag without calling final=true", () => {
+    const onOverlayMove = vi.fn();
+    const { container } = renderPlayer({
+      overlays: [
+        { id: "l1", type: "label", start: 0, end: 5, x: 0.5, y: 0.35, rotation: 0, text: "Label batal", style: {} },
+      ],
+      selectedOverlayId: "l1",
+      onOverlayMove,
+    });
+    const wrap = container.querySelector(".clip-source-video-wrap") as HTMLElement;
+    vi.spyOn(wrap, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 100,
+      height: 200,
+      right: 100,
+      bottom: 200,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    const labelEl = screen.getByRole("button", { name: /Label batal/ });
+    firePointer(labelEl, "pointerdown", { pointerId: 1, clientX: 50, clientY: 70 });
+    firePointer(labelEl, "pointermove", { pointerId: 1, clientX: 60, clientY: 90 });
+    firePointer(labelEl, "pointercancel", { pointerId: 1 });
+    firePointer(labelEl, "pointerup", { pointerId: 1, clientX: 60, clientY: 90 });
+    expect(onOverlayMove).toHaveBeenCalledTimes(1);
+    expect(onOverlayMove).toHaveBeenCalledWith("l1", 0.6, 0.45, false);
+
+    onOverlayMove.mockClear();
+    firePointer(labelEl, "pointerdown", { pointerId: 2, clientX: 50, clientY: 70 });
+    firePointer(labelEl, "pointermove", { pointerId: 2, clientX: 60, clientY: 90 });
+    firePointer(labelEl, "lostpointercapture", { pointerId: 2 });
+    firePointer(labelEl, "pointerup", { pointerId: 2, clientX: 60, clientY: 90 });
+    expect(onOverlayMove).toHaveBeenCalledTimes(1);
+    expect(onOverlayMove).toHaveBeenCalledWith("l1", 0.6, 0.45, false);
+  });
+
+  it("logo rendered at chosen anchor", () => {
+    renderPlayer({
+      logo: { url: "/api/assets/abc/file", anchor: "bottom-left", size: 160, opacity: 0.6 },
+    });
+    const img = screen.getByRole("img", { name: "Logo klip" }) as HTMLImageElement;
+    expect(img).toHaveAttribute("src", "/api/assets/abc/file");
+    expect(img.style.bottom).toBe("2.5%");
+    expect(img.style.opacity).toBe("0.6");
+  });
+
+  it("no overlays prop keeps old markup", () => {
+    const { container } = renderPlayer();
+    expect(container.querySelector(".clip-label-overlay")).not.toBeInTheDocument();
+    expect(container.querySelector(".clip-logo-overlay")).not.toBeInTheDocument();
   });
 });

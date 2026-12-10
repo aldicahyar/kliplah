@@ -7,7 +7,10 @@ import { useFonts, useRenderQueue } from "../api/system";
 import { ClipSourcePlayer, type PlayerCommand } from "../components/ClipSourcePlayer";
 import { ClipTrimControls } from "../components/ClipTrimControls";
 import { HookEditor } from "../components/HookEditor";
+import { LayoutTimeline } from "../components/LayoutTimeline";
 import { LoadingRule } from "../components/LoadingRule";
+import { LogoEditor } from "../components/LogoEditor";
+import { OverlayEditor } from "../components/OverlayEditor";
 import { StatusNotice } from "../components/StatusNotice";
 import { StyleEditor } from "../components/StyleEditor";
 import { SubtitleEditor } from "../components/SubtitleEditor";
@@ -17,10 +20,11 @@ import {
   resolveSubtitleOverlayStyle,
 } from "../lib/clipPreview";
 import { nudgeBound, type TrimEdge, type TrimStep } from "../lib/clipTrim";
+import { parseOverlays, type Overlay } from "../lib/overlayEdit";
 import { formatRenderEstimate } from "./ReadyRenderPage";
 import { useClipSaveQueue } from "../lib/useClipSaveQueue";
 
-export type EditSection = "subtitel" | "gaya";
+export type EditSection = "subtitel" | "gaya" | "bingkai" | "teks";
 
 export type EffectiveStyle = Record<string, unknown>;
 
@@ -32,6 +36,14 @@ export interface EditTabSlotProps {
   playerPlaying?: boolean;
   seek: (t: number) => void;
   onDraftStyle?: (style: EffectiveStyle | null) => void;
+  onDraftLayout?: (segments: unknown[] | null) => void;
+  onDraftOverlays?: (overlays: unknown[] | null) => void;
+  registerFlush?: (flush: (() => void) | null) => void;
+}
+
+function parseEditSection(raw: string | null): EditSection {
+  if (raw === "gaya" || raw === "bingkai" || raw === "teks") return raw;
+  return "subtitel";
 }
 
 export function ClipEditPage() {
@@ -39,7 +51,7 @@ export function ClipEditPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
 
-  const activeSection: EditSection = searchParams.get("bagian") === "gaya" ? "gaya" : "subtitel";
+  const activeSection: EditSection = parseEditSection(searchParams.get("bagian"));
   const [pollInterval, setPollInterval] = useState<number | false>(false);
 
   const clipQuery = useClip(clipId, { refetchInterval: pollInterval });
@@ -66,13 +78,28 @@ export function ClipEditPage() {
   const [renderError, setRenderError] = useState<string | null>(null);
   const [hookEditing, setHookEditing] = useState(false);
   const [draftStyle, setDraftStyle] = useState<EffectiveStyle | null>(null);
+  const [draftLayoutSegments, setDraftLayoutSegments] = useState<unknown[] | null>(null);
+  const [draftOverlays, setDraftOverlays] = useState<Overlay[] | null>(null);
+  const [selectedOverlayId, setSelectedOverlayId] = useState<string | null>(null);
   const [playerTime, setPlayerTime] = useState(0);
   const [playerPlaying, setPlayerPlaying] = useState(false);
   const [playerCommand, setPlayerCommand] = useState<PlayerCommand | null>(null);
   const cmdSeqRef = useRef(0);
-  const styleFlushRef = useRef<(() => void) | null>(null);
-  const registerStyleFlush = useCallback((flush: (() => void) | null) => {
-    styleFlushRef.current = flush;
+  const flushersRef = useRef<Map<string, () => void>>(new Map());
+  const flushRegistrarsRef = useRef<Map<string, (flush: (() => void) | null) => void>>(new Map());
+  const registerFlushFor = useCallback((key: string) => {
+    let fn = flushRegistrarsRef.current.get(key);
+    if (!fn) {
+      fn = (flush: (() => void) | null) => {
+        if (flush) {
+          flushersRef.current.set(key, flush);
+        } else {
+          flushersRef.current.delete(key);
+        }
+      };
+      flushRegistrarsRef.current.set(key, fn);
+    }
+    return fn;
   }, []);
 
   const handleTimeChange = useCallback((t: number, playing: boolean) => {
@@ -102,6 +129,42 @@ export function ClipEditPage() {
 
   const hookStyle = useMemo(() => resolveHookOverlayStyle(activeStyle, {}), [activeStyle]);
   const subtitleStyle = useMemo(() => resolveSubtitleOverlayStyle(activeStyle, {}), [activeStyle]);
+  const activeOverlays = useMemo(
+    () => draftOverlays ?? parseOverlays(clip?.overlays ?? []),
+    [draftOverlays, clip?.overlays],
+  );
+  const activeLogo = useMemo(() => {
+    const raw = activeStyle.logo;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const obj = raw as Record<string, unknown>;
+    if (obj.enabled === false || typeof obj.asset_id !== "string" || !obj.asset_id) return null;
+    return {
+      url: `/api/assets/${encodeURIComponent(obj.asset_id)}/file`,
+      anchor: typeof obj.anchor === "string" ? obj.anchor : "top-right",
+      size: typeof obj.size === "number" && obj.size > 0 ? obj.size : 160,
+      opacity: typeof obj.opacity === "number" ? obj.opacity : 0.9,
+    };
+  }, [activeStyle.logo]);
+
+  const overlayMoveRef = useRef<
+    ((id: string, x: number, y: number, final: boolean, opts?: { debounce?: boolean }) => void) | null
+  >(null);
+  const registerOverlayMove = useCallback(
+    (
+      fn:
+        | ((id: string, x: number, y: number, final: boolean, opts?: { debounce?: boolean }) => void)
+        | null,
+    ) => {
+      overlayMoveRef.current = fn;
+    },
+    [],
+  );
+  const handleOverlayMove = useCallback(
+    (id: string, x: number, y: number, final: boolean, opts?: { debounce?: boolean }) => {
+      overlayMoveRef.current?.(id, x, y, final, opts);
+    },
+    [],
+  );
 
   if (clipQuery.isLoading) {
     return (
@@ -175,8 +238,10 @@ export function ClipEditPage() {
   const handleRender = async () => {
     if (isLocked) return;
     setRenderError(null);
-    // Render what the user sees: send style changes still in the debounce, then wait for every queued save.
-    styleFlushRef.current?.();
+    // Render what the user sees: send all editor changes still in the debounce, then wait for every queued save.
+    for (const flush of flushersRef.current.values()) {
+      flush();
+    }
     await enqueue(() => null);
     try {
       await renderMutation.mutateAsync(clip.id);
@@ -228,7 +293,7 @@ export function ClipEditPage() {
               projectRanges={project?.ranges}
               hookText={clip.hook_text ?? ""}
               hookStyle={hookStyle}
-              layoutSegments={clip.layout_segments}
+              layoutSegments={draftLayoutSegments ?? clip.layout_segments}
               autoLayoutSegments={clip.auto_layout_segments}
               subtitles={clip.subtitles}
               subtitleStyle={subtitleStyle}
@@ -244,6 +309,10 @@ export function ClipEditPage() {
                 })
               }
               layoutDisabled={isLocked || trimPending}
+              overlays={activeOverlays}
+              selectedOverlayId={activeSection === "teks" ? selectedOverlayId : null}
+              onOverlayMove={activeSection === "teks" ? handleOverlayMove : undefined}
+              logo={activeLogo}
             />
           ) : null}
 
@@ -313,6 +382,24 @@ export function ClipEditPage() {
             >
               Gaya
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeSection === "bingkai"}
+              className={`clip-edit-tab${activeSection === "bingkai" ? " is-active" : ""}`}
+              onClick={() => switchSection("bingkai")}
+            >
+              Bingkai
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeSection === "teks"}
+              className={`clip-edit-tab${activeSection === "teks" ? " is-active" : ""}`}
+              onClick={() => switchSection("teks")}
+            >
+              Teks dan logo
+            </button>
           </div>
 
           <div role="tabpanel" className="clip-edit-panel">
@@ -331,14 +418,56 @@ export function ClipEditPage() {
                   language={project?.source_language ?? transcriptQuery.data?.language ?? null}
                 />
               </div>
-            ) : (
+            ) : activeSection === "gaya" ? (
               <StyleEditor
                 clip={clip}
                 locked={isLocked}
                 enqueue={enqueue}
                 onDraftStyle={setDraftStyle}
-                registerFlush={registerStyleFlush}
+                registerFlush={registerFlushFor("gaya")}
               />
+            ) : activeSection === "bingkai" ? (
+              <div>
+                {trimPending ? (
+                  <p className="key-footnote">Menyimpan batas klip...</p>
+                ) : null}
+                <LayoutTimeline
+                  clip={clip}
+                  locked={isLocked || trimPending}
+                  enqueue={enqueue}
+                  playerTime={playerTime}
+                  playerPlaying={playerPlaying}
+                  seek={seek}
+                  hasFacecam={Boolean(project?.facecam_box)}
+                  onDraftLayout={setDraftLayoutSegments}
+                  registerFlush={registerFlushFor("bingkai")}
+                />
+              </div>
+            ) : (
+              <div className="teks-logo-panel">
+                {trimPending ? (
+                  <p className="key-footnote">Menyimpan batas klip...</p>
+                ) : null}
+                <OverlayEditor
+                  clip={clip}
+                  locked={isLocked || trimPending}
+                  enqueue={enqueue}
+                  playerTime={playerTime}
+                  seek={seek}
+                  selectedId={selectedOverlayId}
+                  onSelectId={setSelectedOverlayId}
+                  onDraftOverlays={setDraftOverlays}
+                  registerFlush={registerFlushFor("label")}
+                  registerMove={registerOverlayMove}
+                />
+                <LogoEditor
+                  clip={clip}
+                  locked={isLocked}
+                  enqueue={enqueue}
+                  onDraftStyle={setDraftStyle}
+                  registerFlush={registerFlushFor("logo")}
+                />
+              </div>
             )}
           </div>
         </div>

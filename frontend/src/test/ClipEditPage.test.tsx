@@ -251,4 +251,112 @@ describe("ClipEditPage (V11a)", () => {
     expect(patchAt).toBeGreaterThan(-1);
     expect(renderAt).toBeGreaterThan(patchAt);
   });
+
+  it("shows Bingkai tab and renders LayoutTimeline when selected", async () => {
+    const user = userEvent.setup();
+    mockDefaultFetch();
+    renderEditPage();
+
+    const bingkaiTab = await screen.findByRole("tab", { name: "Bingkai" });
+    await user.click(bingkaiTab);
+    expect(bingkaiTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("group", { name: "Lajur waktu bingkai" })).toBeInTheDocument();
+  });
+
+  it("Render flushes both pending label and logo changes before POST render", async () => {
+    const user = userEvent.setup();
+    const fetchSpy = mockDefaultFetch({
+      overlays: [
+        {
+          id: "l1",
+          type: "label",
+          start: 1,
+          end: 4,
+          x: 0.5,
+          y: 0.35,
+          rotation: 0,
+          text: "Label",
+          style: {},
+        },
+      ],
+      effective_style: {
+        font_family: "Montserrat ExtraBold",
+        subtitle: {
+          enabled: true,
+          mode: "line",
+          size: 104,
+          color: "#FFFFFF",
+          outline_color: "#000000",
+          outline_width: 8,
+          highlight_color: "#FFE14D",
+          uppercase: false,
+          words_per_line: 4,
+          language_mode: "target",
+          position: { anchor: "bottom", offset_y: 420 },
+          box: { enabled: false, color: "#000000", opacity: 0.65, padding: 14 },
+        },
+        hook: {
+          enabled: true,
+          duration: 3.0,
+          size: 84,
+          color: "#FFFFFF",
+          outline_color: "#000000",
+          outline_width: 7,
+          position: { anchor: "top", offset_y: 260 },
+          box: { enabled: false, color: "#000000", opacity: 0.65, padding: 14 },
+        },
+        background: { type: "blur", color: "#000000" },
+        logo: { enabled: true, asset_id: "a1", anchor: "top-right", size: 160, opacity: 0.9 },
+      },
+    });
+    renderEditPage();
+
+    await user.click(await screen.findByRole("tab", { name: "Teks dan logo" }));
+    fireEvent.change(await screen.findByLabelText("Ukuran label"), { target: { value: "72" } });
+    fireEvent.change(await screen.findByLabelText("Ukuran logo (px)"), { target: { value: "210" } });
+    await user.click(screen.getByRole("button", { name: /Render klip ini/ }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Siap render" })).toBeInTheDocument();
+    });
+
+    const calls = fetchSpy.mock.calls.map(([input, init]) => ({
+      url: typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url,
+      method: (init as RequestInit | undefined)?.method ?? "GET",
+      body: typeof (init as RequestInit | undefined)?.body === "string" ? ((init as RequestInit).body as string) : "",
+    }));
+    const patchCalls = calls
+      .map((c, idx) => ({ ...c, idx }))
+      .filter((c) => c.method === "PATCH" && c.url.endsWith("/api/clips/clip-1"));
+    const renderAt = calls.findIndex((c) => c.url.includes("/api/clips/clip-1/render"));
+    expect(patchCalls.some((c) => c.body.includes('"overlays"') && c.idx < renderAt)).toBe(true);
+    expect(patchCalls.some((c) => c.body.includes('"style_override"') && c.idx < renderAt)).toBe(true);
+  });
+
+  it("renders labels in preview on all tabs while drag/arrow only active on Teks dan logo", async () => {
+    const user = userEvent.setup();
+    mockDefaultFetch({
+      overlays: [
+        {
+          id: "l1",
+          type: "label",
+          start: 0,
+          end: 5,
+          x: 0.5,
+          y: 0.35,
+          rotation: 0,
+          text: "Label selalu tampil",
+          style: {},
+        },
+      ],
+    });
+    renderEditPage();
+    // Default tab is Subtitel: label is visible in preview, but not interactive (no role="button")
+    expect(await screen.findByText("Label selalu tampil")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Label: Label selalu tampil" })).not.toBeInTheDocument();
+
+    // Switch to Teks dan logo: label becomes interactive button
+    await user.click(screen.getByRole("tab", { name: "Teks dan logo" }));
+    expect(await screen.findByRole("button", { name: "Label: Label selalu tampil" })).toBeInTheDocument();
+  });
 });

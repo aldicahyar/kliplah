@@ -24,6 +24,7 @@ import {
   type SubtitleOverlayStyle,
 } from "../lib/clipPreview";
 import { ensureFontLoaded } from "../lib/fontLoader";
+import type { Overlay } from "../lib/overlayEdit";
 import {
   PLAYBACK_RATES,
   readPlayerPrefs,
@@ -66,7 +67,47 @@ export interface ClipSourcePlayerProps {
   saveLayoutVia?: (build: (latest: ClipWithStyleOut) => unknown[] | null) => Promise<unknown>;
   /** Disables the whole-clip layout buttons (render queued or running, trim being saved). */
   layoutDisabled?: boolean;
+  overlays?: Overlay[];
+  selectedOverlayId?: string | null;
+  onOverlayMove?: (
+    id: string,
+    x: number,
+    y: number,
+    final: boolean,
+    opts?: { debounce?: boolean },
+  ) => void;
+  logo?: { url: string; anchor: string; size: number; opacity: number } | null;
   onClose?: () => void;
+}
+
+const LABEL_DEFAULT_SIZE = 56;
+const LABEL_DEFAULT_COLOR = "#FFFFFF";
+const LABEL_DEFAULT_BOX_COLOR = "#000000";
+const LABEL_DEFAULT_BOX_OPACITY = 0.6;
+const LABEL_DEFAULT_BOX_PADDING = 16;
+const LOGO_MARGIN_PX = 48;
+const FACECAM_LAYOUT_SET = new Set(["facecam_gameplay", "gameplay_full", "facecam_full"]);
+
+function clamp01(n: number): number {
+  return Math.round(Math.max(0, Math.min(1, n)) * 10000) / 10000;
+}
+
+function logoAnchorStyle(anchor: string): Record<string, string> {
+  const mx = `${((LOGO_MARGIN_PX / 1080) * 100).toFixed(3)}%`;
+  const my = `${((LOGO_MARGIN_PX / 1920) * 100).toFixed(3)}%`;
+  switch (anchor) {
+    case "top-left":
+      return { top: my, left: mx };
+    case "top-center":
+      return { top: my, left: "50%", transform: "translateX(-50%)" };
+    case "bottom-left":
+      return { bottom: my, left: mx };
+    case "bottom-right":
+      return { bottom: my, right: mx };
+    case "top-right":
+    default:
+      return { top: my, right: mx };
+  }
 }
 
 function formatSecShort(sec: number): string {
@@ -117,6 +158,10 @@ export function ClipSourcePlayer({
   onTimeChange,
   saveLayoutVia,
   layoutDisabled = false,
+  overlays,
+  selectedOverlayId = null,
+  onOverlayMove,
+  logo = null,
   onClose,
 }: ClipSourcePlayerProps) {
   const normalizedPieces = useMemo(
@@ -158,6 +203,41 @@ export function ClipSourcePlayer({
   const activeLayout = activeLayoutAt(layoutSegments, outTime);
   const layoutName = activeLayout?.layout ?? "fit_blur";
   const isCrop = layoutName === "face_crop";
+  const isFitLayout = layoutName === "fit_blur" || layoutName === "fit_solid";
+  const isFacecamLayout = FACECAM_LAYOUT_SET.has(layoutName);
+  const fitY =
+    isFitLayout && typeof activeLayout?.params?.y === "number"
+      ? (activeLayout.params.y as number)
+      : layoutName === "fit_solid"
+        ? -0.15
+        : 0;
+  const fitScale =
+    isFitLayout && typeof activeLayout?.params?.scale === "number"
+      ? (activeLayout.params.scale as number)
+      : 1;
+  const fitTransform =
+    isFitLayout && (fitY !== 0 || fitScale !== 1)
+      ? `translateY(${Math.round(fitY * 1000) / 10}%) scale(${fitScale})`
+      : undefined;
+  const bgRecord = effectiveStyle?.background as Record<string, unknown> | undefined;
+  const solidColor =
+    layoutName === "fit_solid"
+      ? typeof activeLayout?.params?.color === "string"
+        ? (activeLayout.params.color as string)
+        : typeof bgRecord?.color === "string"
+          ? bgRecord.color
+          : undefined
+      : undefined;
+  const videoWrapRef = useRef<HTMLDivElement | null>(null);
+  const dragOverlayRef = useRef<{
+    id: string;
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
+  } | null>(null);
   const cropX = typeof activeLayout?.params?.x === "number" ? (activeLayout.params.x as number) : 0.5;
   const cropZoom =
     typeof activeLayout?.params?.zoom === "number" && (activeLayout.params.zoom as number) > 1
@@ -530,6 +610,7 @@ export function ClipSourcePlayer({
 
       <div className="clip-source-stage">
         <div
+          ref={videoWrapRef}
           className={`clip-source-video-wrap${isCrop ? " is-crop" : " is-fit"}`}
           data-layout={layoutName}
         >
@@ -537,6 +618,7 @@ export function ClipSourcePlayer({
             <canvas
               ref={blurCanvasRef}
               className={`clip-source-backdrop${layoutName === "fit_solid" ? " is-solid" : ""}`}
+              style={solidColor ? { backgroundColor: solidColor } : undefined}
               width={48}
               height={85}
               aria-hidden="true"
@@ -552,7 +634,10 @@ export function ClipSourcePlayer({
                     objectPosition: `${cropObjectPositionPct(cropX, videoAspect)}% 50%`,
                     transform: cropZoom > 1 ? `scale(${cropZoom})` : undefined,
                   }
-                : { objectFit: "contain" }
+                : {
+                    objectFit: "contain",
+                    transform: fitTransform,
+                  }
             }
             src={activeSegment.src}
             preload="metadata"
@@ -642,7 +727,183 @@ export function ClipSourcePlayer({
                 : subtitleText}
             </div>
           ) : null}
+
+          {Array.isArray(overlays)
+            ? overlays
+                .filter(
+                  (o) =>
+                    o.type === "label" &&
+                    outTime >= o.start &&
+                    outTime <= o.end &&
+                    Boolean((o.text ?? "").trim()),
+                )
+                .map((o) => {
+                  const isSelected = o.id === selectedOverlayId;
+                  const lblSize = typeof o.style?.size === "number" ? o.style.size : LABEL_DEFAULT_SIZE;
+                  const lblColor =
+                    typeof o.style?.color === "string" ? o.style.color : LABEL_DEFAULT_COLOR;
+                  const box = o.style?.box;
+                  const boxEnabled = Boolean(box?.enabled);
+                  const boxStyle = boxEnabled
+                    ? boxOverlayStyle({
+                        enabled: true,
+                        color: typeof box?.color === "string" ? box.color : LABEL_DEFAULT_BOX_COLOR,
+                        opacity:
+                          typeof box?.opacity === "number"
+                            ? box.opacity
+                            : LABEL_DEFAULT_BOX_OPACITY,
+                        padding:
+                          typeof box?.padding === "number"
+                            ? box.padding
+                            : LABEL_DEFAULT_BOX_PADDING,
+                      })
+                    : {};
+
+                  const deltaPos = (
+                    drag: NonNullable<typeof dragOverlayRef.current>,
+                    clientX: number,
+                    clientY: number,
+                  ) => {
+                    const rect = videoWrapRef.current?.getBoundingClientRect();
+                    if (!rect || rect.width <= 0 || rect.height <= 0) {
+                      return { x: drag.startX, y: drag.startY };
+                    }
+                    const dx = (clientX - drag.startClientX) / rect.width;
+                    const dy = (clientY - drag.startClientY) / rect.height;
+                    return {
+                      x: clamp01(drag.startX + dx),
+                      y: clamp01(drag.startY + dy),
+                    };
+                  };
+
+                  return (
+                    <div
+                      key={o.id}
+                      role={isSelected ? "button" : undefined}
+                      tabIndex={isSelected ? 0 : undefined}
+                      aria-label={isSelected ? `Label: ${o.text ?? ""}` : undefined}
+                      className={`clip-label-overlay${isSelected ? " is-selected" : ""}`}
+                      style={{
+                        left: `${o.x * 100}%`,
+                        top: `${o.y * 100}%`,
+                        transform: "translate(-50%, -50%)",
+                        fontSize: `${(lblSize / 1920) * 100}cqh`,
+                        color: lblColor,
+                        ...(effPreview ? { fontFamily: effPreview.fontFamily } : {}),
+                        ...boxStyle,
+                      }}
+                      onPointerDown={
+                        isSelected && onOverlayMove
+                          ? (e) => {
+                              e.preventDefault();
+                              e.currentTarget.focus();
+                              dragOverlayRef.current = {
+                                id: o.id,
+                                pointerId: e.pointerId,
+                                startClientX: e.clientX,
+                                startClientY: e.clientY,
+                                startX: o.x,
+                                startY: o.y,
+                                moved: false,
+                              };
+                              try {
+                                e.currentTarget.setPointerCapture(e.pointerId);
+                              } catch {
+                                // ignore in jsdom
+                              }
+                            }
+                          : undefined
+                      }
+                      onPointerMove={
+                        isSelected && onOverlayMove
+                          ? (e) => {
+                              const drag = dragOverlayRef.current;
+                              if (!drag || drag.id !== o.id || drag.pointerId !== e.pointerId) return;
+                              if (e.clientX !== drag.startClientX || e.clientY !== drag.startClientY) {
+                                drag.moved = true;
+                              }
+                              if (!drag.moved) return;
+                              const pos = deltaPos(drag, e.clientX, e.clientY);
+                              onOverlayMove(o.id, pos.x, pos.y, false);
+                            }
+                          : undefined
+                      }
+                      onPointerUp={
+                        isSelected && onOverlayMove
+                          ? (e) => {
+                              const drag = dragOverlayRef.current;
+                              if (!drag || drag.id !== o.id || drag.pointerId !== e.pointerId) return;
+                              dragOverlayRef.current = null;
+                              if (!drag.moved) return;
+                              const pos = deltaPos(drag, e.clientX, e.clientY);
+                              onOverlayMove(o.id, pos.x, pos.y, true);
+                            }
+                          : undefined
+                      }
+                      onPointerCancel={
+                        isSelected && onOverlayMove
+                          ? (e) => {
+                              const drag = dragOverlayRef.current;
+                              if (drag && drag.id === o.id && drag.pointerId === e.pointerId) {
+                                dragOverlayRef.current = null;
+                              }
+                            }
+                          : undefined
+                      }
+                      onLostPointerCapture={
+                        isSelected && onOverlayMove
+                          ? (e) => {
+                              const drag = dragOverlayRef.current;
+                              if (drag && drag.id === o.id && drag.pointerId === e.pointerId) {
+                                dragOverlayRef.current = null;
+                              }
+                            }
+                          : undefined
+                      }
+                      onKeyDown={
+                        isSelected && onOverlayMove
+                          ? (e) => {
+                              const step = e.shiftKey ? 0.05 : 0.01;
+                              let dx = 0;
+                              let dy = 0;
+                              if (e.key === "ArrowLeft") dx = -step;
+                              else if (e.key === "ArrowRight") dx = step;
+                              else if (e.key === "ArrowUp") dy = -step;
+                              else if (e.key === "ArrowDown") dy = step;
+                              else return;
+                              e.preventDefault();
+                              onOverlayMove(o.id, clamp01(o.x + dx), clamp01(o.y + dy), false, {
+                                debounce: true,
+                              });
+                            }
+                          : undefined
+                      }
+                    >
+                      {o.text}
+                    </div>
+                  );
+                })
+            : null}
+
+          {logo && logo.url ? (
+            <img
+              src={logo.url}
+              alt="Logo klip"
+              className="clip-logo-overlay"
+              style={{
+                ...logoAnchorStyle(logo.anchor),
+                width: `${(logo.size / 1080) * 100}%`,
+                opacity: logo.opacity,
+              }}
+            />
+          ) : null}
         </div>
+
+        {isFacecamLayout ? (
+          <p className="key-footnote">
+            Pratinjau kira-kira; susunan facecam terlihat setelah render.
+          </p>
+        ) : null}
 
         <div className="clip-layout-row">
           <span className="key-footnote">{`Tata letak saat ini: ${layoutLabel(layoutName)}`}</span>

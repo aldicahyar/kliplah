@@ -13,6 +13,7 @@ import {
 export interface DropdownOption {
   value: string;
   label: string;
+  disabled?: boolean;
 }
 
 export interface EditorialDropdownProps {
@@ -302,7 +303,7 @@ export function EditorialDropdown({
       event.preventDefault();
       event.stopPropagation();
       const candidate = options[activeIndex];
-      if (candidate) {
+      if (candidate && !candidate.disabled) {
         handleSelectOption(candidate.value);
       }
       return;
@@ -388,11 +389,14 @@ export function EditorialDropdown({
                 type="button"
                 role="option"
                 aria-selected={isSelected}
+                disabled={opt.disabled}
                 tabIndex={-1}
                 style={{ "--item-index": idx } as CSSProperties}
                 className={`ed-dropdown-item${isSelected ? " is-selected" : ""}${isActive ? " is-active" : ""}`}
                 onMouseEnter={() => setActiveIndex(idx)}
-                onClick={() => handleSelectOption(opt.value)}
+                onClick={() => {
+                  if (!opt.disabled) handleSelectOption(opt.value);
+                }}
               >
                 <span>{opt.label}</span>
                 {isSelected ? <span className="ed-dropdown-check">●</span> : null}
