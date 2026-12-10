@@ -74,7 +74,7 @@ export interface ClipSourcePlayerProps {
     x: number,
     y: number,
     final: boolean,
-    opts?: { debounce?: boolean },
+    opts?: { debounce?: boolean; delta?: boolean },
   ) => void;
   logo?: { url: string; anchor: string; size: number; opacity: number } | null;
   onClose?: () => void;
@@ -846,6 +846,9 @@ export function ClipSourcePlayer({
                               const drag = dragOverlayRef.current;
                               if (drag && drag.id === o.id && drag.pointerId === e.pointerId) {
                                 dragOverlayRef.current = null;
+                                if (drag.moved) {
+                                  onOverlayMove(o.id, drag.startX, drag.startY, false);
+                                }
                               }
                             }
                           : undefined
@@ -856,6 +859,9 @@ export function ClipSourcePlayer({
                               const drag = dragOverlayRef.current;
                               if (drag && drag.id === o.id && drag.pointerId === e.pointerId) {
                                 dragOverlayRef.current = null;
+                                if (drag.moved) {
+                                  onOverlayMove(o.id, drag.startX, drag.startY, false);
+                                }
                               }
                             }
                           : undefined
@@ -872,8 +878,9 @@ export function ClipSourcePlayer({
                               else if (e.key === "ArrowDown") dy = step;
                               else return;
                               e.preventDefault();
-                              onOverlayMove(o.id, clamp01(o.x + dx), clamp01(o.y + dy), false, {
+                              onOverlayMove(o.id, dx, dy, false, {
                                 debounce: true,
+                                delta: true,
                               });
                             }
                           : undefined

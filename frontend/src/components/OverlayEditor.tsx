@@ -35,7 +35,7 @@ export interface OverlayEditorProps {
           x: number,
           y: number,
           final: boolean,
-          opts?: { debounce?: boolean },
+          opts?: { debounce?: boolean; delta?: boolean },
         ) => void)
       | null,
   ) => void;
@@ -128,6 +128,7 @@ export function OverlayEditor({
   // Controlled text input state for the selected label (saves on blur)
   const [textDraft, setTextDraft] = useState<string | null>(null);
   const [textError, setTextError] = useState<string | null>(null);
+  const sentTextRef = useRef<{ id: string; raw: string; trimmed: string } | null>(null);
   const [xInputDraft, setXInputDraft] = useState<string | null>(null);
   const [yInputDraft, setYInputDraft] = useState<string | null>(null);
 
@@ -241,11 +242,20 @@ export function OverlayEditor({
     x: number,
     y: number,
     final: boolean,
-    opts?: { debounce?: boolean },
+    opts?: { debounce?: boolean; delta?: boolean },
   ) => {
     if (lockedRef.current) return;
     const existing = draftsRef.current[id]?.patch ?? {};
-    const merged = mergeOverlayPatch(existing, { x, y });
+    let nextX = x;
+    let nextY = y;
+    if (opts?.delta) {
+      const srv = serverOverlays.find((o) => o.id === id);
+      const baseX = typeof existing.x === "number" ? existing.x : (srv?.x ?? 0.5);
+      const baseY = typeof existing.y === "number" ? existing.y : (srv?.y ?? 0.5);
+      nextX = Math.round(clamp(baseX + x, 0, 1) * 10000) / 10000;
+      nextY = Math.round(clamp(baseY + y, 0, 1) * 10000) / 10000;
+    }
+    const merged = mergeOverlayPatch(existing, { x: nextX, y: nextY });
     const nextDrafts = { ...draftsRef.current, [id]: { patch: merged } };
     draftsRef.current = nextDrafts;
     setDrafts(nextDrafts);
@@ -309,17 +319,25 @@ export function OverlayEditor({
 
   // Reset text and X/Y input drafts when switching selection
   useEffect(() => {
+    sentTextRef.current = null;
     setTextDraft(null);
     setTextError(null);
     setXInputDraft(null);
     setYInputDraft(null);
   }, [selectedId]);
 
-  // Drop textDraft once the server holds the matching text
+  // Drop textDraft once the server holds the last committed text
   useEffect(() => {
     if (textDraft === null || !selectedId) return;
     const srv = serverOverlays.find((o) => o.id === selectedId);
-    if (!srv || srv.text === textDraft.trim()) {
+    if (!srv) {
+      sentTextRef.current = null;
+      setTextDraft(null);
+      return;
+    }
+    const sent = sentTextRef.current;
+    if (sent && sent.id === selectedId && srv.text === sent.trimmed && textDraft === sent.raw) {
+      sentTextRef.current = null;
       setTextDraft(null);
     }
   }, [serverOverlays, selectedId, textDraft]);
@@ -330,23 +348,33 @@ export function OverlayEditor({
     const trimmed = rawText.trim();
     if (!trimmed) {
       setTextError("Teks label tidak boleh kosong.");
+      sentTextRef.current = null;
       setTextDraft(null);
       return;
     }
     setTextError(null);
     const serverText = serverOverlays.find((o) => o.id === selectedOverlay.id)?.text ?? "";
     if (trimmed === serverText) {
+      sentTextRef.current = null;
       setTextDraft(null);
       return;
     }
+    sentTextRef.current = { id: selectedOverlay.id, raw: rawText, trimmed };
     applyImmediate(
       (list) => updateOverlay(list, selectedOverlay.id, { text: trimmed }, clipDuration),
       (updated) => {
         if (!updated) {
+          sentTextRef.current = null;
           setTextDraft(null);
           setTextError("Gagal menyimpan teks label.");
         } else {
-          setTextDraft((cur) => (cur === rawText ? null : cur));
+          setTextDraft((cur) => {
+            if (cur === rawText) {
+              sentTextRef.current = null;
+              return null;
+            }
+            return cur;
+          });
         }
       },
     );

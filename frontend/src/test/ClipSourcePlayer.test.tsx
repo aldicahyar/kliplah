@@ -329,10 +329,10 @@ describe("ClipSourcePlayer", () => {
     const labelEl = screen.getByRole("button", { name: /Label geser/ });
     labelEl.focus();
     fireEvent.keyDown(labelEl, { key: "ArrowRight" });
-    expect(onOverlayMove).toHaveBeenCalledWith("l1", 0.51, 0.35, false, { debounce: true });
+    expect(onOverlayMove).toHaveBeenCalledWith("l1", 0.01, 0, false, { debounce: true, delta: true });
 
     fireEvent.keyDown(labelEl, { key: "ArrowUp", shiftKey: true });
-    expect(onOverlayMove).toHaveBeenCalledWith("l1", 0.5, 0.3, false, { debounce: true });
+    expect(onOverlayMove).toHaveBeenCalledWith("l1", 0, -0.05, false, { debounce: true, delta: true });
   });
 
   it("click without movement focuses label and does not call onOverlayMove", () => {
@@ -421,16 +421,18 @@ describe("ClipSourcePlayer", () => {
     firePointer(labelEl, "pointermove", { pointerId: 1, clientX: 60, clientY: 90 });
     firePointer(labelEl, "pointercancel", { pointerId: 1 });
     firePointer(labelEl, "pointerup", { pointerId: 1, clientX: 60, clientY: 90 });
-    expect(onOverlayMove).toHaveBeenCalledTimes(1);
-    expect(onOverlayMove).toHaveBeenCalledWith("l1", 0.6, 0.45, false);
+    expect(onOverlayMove).toHaveBeenCalledTimes(2);
+    expect(onOverlayMove).toHaveBeenNthCalledWith(1, "l1", 0.6, 0.45, false);
+    expect(onOverlayMove).toHaveBeenNthCalledWith(2, "l1", 0.5, 0.35, false);
 
     onOverlayMove.mockClear();
     firePointer(labelEl, "pointerdown", { pointerId: 2, clientX: 50, clientY: 70 });
     firePointer(labelEl, "pointermove", { pointerId: 2, clientX: 60, clientY: 90 });
     firePointer(labelEl, "lostpointercapture", { pointerId: 2 });
     firePointer(labelEl, "pointerup", { pointerId: 2, clientX: 60, clientY: 90 });
-    expect(onOverlayMove).toHaveBeenCalledTimes(1);
-    expect(onOverlayMove).toHaveBeenCalledWith("l1", 0.6, 0.45, false);
+    expect(onOverlayMove).toHaveBeenCalledTimes(2);
+    expect(onOverlayMove).toHaveBeenNthCalledWith(1, "l1", 0.6, 0.45, false);
+    expect(onOverlayMove).toHaveBeenNthCalledWith(2, "l1", 0.5, 0.35, false);
   });
 
   it("logo rendered at chosen anchor", () => {

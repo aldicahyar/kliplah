@@ -4379,6 +4379,7 @@ textarea:focus-visible {
 
 .clip-label-overlay.is-selected {
   pointer-events: auto;
+  touch-action: none;
   cursor: move;
   outline: 1px dashed var(--accent);
   outline-offset: 2px;

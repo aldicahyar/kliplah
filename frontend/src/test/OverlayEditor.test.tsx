@@ -400,4 +400,32 @@ describe("OverlayEditor", () => {
     expect(sentPatch?.overlays?.[0]).toMatchObject({ x: 0.7, y: 0.45, style: { size: 72 } });
     vi.useRealTimers();
   });
+
+  it("typing ' sampai' at end of saved text keeps space and saves full text on blur", async () => {
+    const user = userEvent.setup();
+    const clip = makeClip();
+    let sentPatch = null as ClipPatch | null;
+    const enqueue = vi.fn(async (build: (latest: ClipWithStyleOut) => ClipPatch | null) => {
+      sentPatch = build(clip);
+      return clip;
+    });
+    renderEditor(clip, { enqueue });
+    const input = screen.getByLabelText("Teks label") as HTMLInputElement;
+    await user.type(input, " sampai");
+    expect(input.value).toBe("Tonton terus sampai");
+    expect(enqueue).not.toHaveBeenCalled();
+
+    fireEvent.blur(input);
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(sentPatch?.overlays?.[0]).toMatchObject({ id: "l1", text: "Tonton terus sampai" });
+  });
+
+  it("typing a trailing space at end of saved text does not drop the space", async () => {
+    const user = userEvent.setup();
+    const clip = makeClip();
+    renderEditor(clip);
+    const input = screen.getByLabelText("Teks label") as HTMLInputElement;
+    await user.type(input, " ");
+    expect(input.value).toBe("Tonton terus ");
+  });
 });

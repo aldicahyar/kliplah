@@ -147,12 +147,12 @@ export function ClipEditPage() {
   }, [activeStyle.logo]);
 
   const overlayMoveRef = useRef<
-    ((id: string, x: number, y: number, final: boolean, opts?: { debounce?: boolean }) => void) | null
+    ((id: string, x: number, y: number, final: boolean, opts?: { debounce?: boolean; delta?: boolean }) => void) | null
   >(null);
   const registerOverlayMove = useCallback(
     (
       fn:
-        | ((id: string, x: number, y: number, final: boolean, opts?: { debounce?: boolean }) => void)
+        | ((id: string, x: number, y: number, final: boolean, opts?: { debounce?: boolean; delta?: boolean }) => void)
         | null,
     ) => {
       overlayMoveRef.current = fn;
@@ -160,7 +160,7 @@ export function ClipEditPage() {
     [],
   );
   const handleOverlayMove = useCallback(
-    (id: string, x: number, y: number, final: boolean, opts?: { debounce?: boolean }) => {
+    (id: string, x: number, y: number, final: boolean, opts?: { debounce?: boolean; delta?: boolean }) => {
       overlayMoveRef.current?.(id, x, y, final, opts);
     },
     [],

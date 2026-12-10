@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -76,6 +76,23 @@ function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
     headers: { "Content-Type": "application/json" },
+  });
+}
+
+function firePointer(
+  el: Element,
+  type: "pointerdown" | "pointermove" | "pointerup" | "pointercancel" | "lostpointercapture",
+  init: { pointerId: number; clientX?: number; clientY?: number },
+) {
+  const ev = new MouseEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    clientX: init.clientX ?? 0,
+    clientY: init.clientY ?? 0,
+  });
+  Object.defineProperty(ev, "pointerId", { value: init.pointerId });
+  act(() => {
+    el.dispatchEvent(ev);
   });
 }
 
@@ -358,5 +375,209 @@ describe("ClipEditPage (V11a)", () => {
     // Switch to Teks dan logo: label becomes interactive button
     await user.click(screen.getByRole("tab", { name: "Teks dan logo" }));
     expect(await screen.findByRole("button", { name: "Label: Label selalu tampil" })).toBeInTheDocument();
+  });
+
+  it("5 consecutive ArrowRight keyDown without await sends one PATCH with x=0.55", async () => {
+    const user = userEvent.setup();
+    const fetchSpy = mockDefaultFetch({
+      overlays: [
+        {
+          id: "l1",
+          type: "label",
+          start: 0,
+          end: 5,
+          x: 0.5,
+          y: 0.35,
+          rotation: 0,
+          text: "Label geser",
+          style: {},
+        },
+      ],
+    });
+    renderEditPage();
+
+    await user.click(await screen.findByRole("tab", { name: "Teks dan logo" }));
+    const labelEl = await screen.findByRole("button", { name: "Label: Label geser" });
+    labelEl.focus();
+
+    act(() => {
+      for (let i = 0; i < 5; i += 1) {
+        fireEvent.keyDown(labelEl, { key: "ArrowRight" });
+      }
+    });
+
+    await waitFor(
+      () => {
+        const patches = fetchSpy.mock.calls.filter(([input, init]) => {
+          const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+          return ((init as RequestInit | undefined)?.method ?? "GET") === "PATCH" && url.endsWith("/api/clips/clip-1");
+        });
+        expect(patches).toHaveLength(1);
+      },
+      { timeout: 1500 },
+    );
+
+    const patchCall = fetchSpy.mock.calls.find(([input, init]) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      return ((init as RequestInit | undefined)?.method ?? "GET") === "PATCH" && url.endsWith("/api/clips/clip-1");
+    });
+    const body = JSON.parse((patchCall?.[1] as RequestInit).body as string);
+    expect(body.overlays[0].x).toBe(0.55);
+  });
+
+  it("5 consecutive Shift+ArrowRight keyDown from x=0.85 clamps to 1", async () => {
+    const user = userEvent.setup();
+    const fetchSpy = mockDefaultFetch({
+      overlays: [
+        {
+          id: "l1",
+          type: "label",
+          start: 0,
+          end: 5,
+          x: 0.85,
+          y: 0.35,
+          rotation: 0,
+          text: "Label jepit",
+          style: {},
+        },
+      ],
+    });
+    renderEditPage();
+
+    await user.click(await screen.findByRole("tab", { name: "Teks dan logo" }));
+    const labelEl = await screen.findByRole("button", { name: "Label: Label jepit" });
+    labelEl.focus();
+
+    act(() => {
+      for (let i = 0; i < 5; i += 1) {
+        fireEvent.keyDown(labelEl, { key: "ArrowRight", shiftKey: true });
+      }
+    });
+
+    await waitFor(
+      () => {
+        const patches = fetchSpy.mock.calls.filter(([input, init]) => {
+          const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+          return ((init as RequestInit | undefined)?.method ?? "GET") === "PATCH" && url.endsWith("/api/clips/clip-1");
+        });
+        expect(patches).toHaveLength(1);
+      },
+      { timeout: 1500 },
+    );
+
+    const patchCall = fetchSpy.mock.calls.find(([input, init]) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      return ((init as RequestInit | undefined)?.method ?? "GET") === "PATCH" && url.endsWith("/api/clips/clip-1");
+    });
+    const body = JSON.parse((patchCall?.[1] as RequestInit).body as string);
+    expect(body.overlays[0].x).toBe(1);
+  });
+
+  it("pointercancel reverts preview position and X/Y inputs without sending PATCH", async () => {
+    const user = userEvent.setup();
+    const fetchSpy = mockDefaultFetch({
+      overlays: [
+        {
+          id: "l1",
+          type: "label",
+          start: 0,
+          end: 5,
+          x: 0.5,
+          y: 0.35,
+          rotation: 0,
+          text: "Label batal",
+          style: {},
+        },
+      ],
+    });
+    const { container } = renderEditPage();
+
+    await user.click(await screen.findByRole("tab", { name: "Teks dan logo" }));
+    const labelEl = await screen.findByRole("button", { name: "Label: Label batal" });
+    const wrap = container.querySelector(".clip-source-video-wrap") as HTMLElement;
+    vi.spyOn(wrap, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 100,
+      height: 200,
+      right: 100,
+      bottom: 200,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    firePointer(labelEl, "pointerdown", { pointerId: 1, clientX: 50, clientY: 70 });
+    firePointer(labelEl, "pointermove", { pointerId: 1, clientX: 60, clientY: 90 });
+    firePointer(labelEl, "pointermove", { pointerId: 1, clientX: 70, clientY: 110 });
+    expect(labelEl.style.left).toBe("70%");
+    expect(parseFloat(labelEl.style.top)).toBeCloseTo(55);
+
+    firePointer(labelEl, "pointercancel", { pointerId: 1 });
+
+    expect(labelEl.style.left).toBe("50%");
+    expect(labelEl.style.top).toBe("35%");
+    expect((screen.getByLabelText("Posisi X (%)") as HTMLInputElement).value).toBe("50");
+    expect((screen.getByLabelText("Posisi Y (%)") as HTMLInputElement).value).toBe("35");
+
+    const patches = fetchSpy.mock.calls.filter(([input, init]) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      return ((init as RequestInit | undefined)?.method ?? "GET") === "PATCH" && url.endsWith("/api/clips/clip-1");
+    });
+    expect(patches).toHaveLength(0);
+  });
+
+  it("lostpointercapture without pointerup reverts preview position and X/Y inputs without sending PATCH", async () => {
+    const user = userEvent.setup();
+    const fetchSpy = mockDefaultFetch({
+      overlays: [
+        {
+          id: "l1",
+          type: "label",
+          start: 0,
+          end: 5,
+          x: 0.5,
+          y: 0.35,
+          rotation: 0,
+          text: "Label lepas",
+          style: {},
+        },
+      ],
+    });
+    const { container } = renderEditPage();
+
+    await user.click(await screen.findByRole("tab", { name: "Teks dan logo" }));
+    const labelEl = await screen.findByRole("button", { name: "Label: Label lepas" });
+    const wrap = container.querySelector(".clip-source-video-wrap") as HTMLElement;
+    vi.spyOn(wrap, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 100,
+      height: 200,
+      right: 100,
+      bottom: 200,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    firePointer(labelEl, "pointerdown", { pointerId: 2, clientX: 50, clientY: 70 });
+    firePointer(labelEl, "pointermove", { pointerId: 2, clientX: 60, clientY: 90 });
+    firePointer(labelEl, "pointermove", { pointerId: 2, clientX: 70, clientY: 110 });
+    expect(labelEl.style.left).toBe("70%");
+    expect(parseFloat(labelEl.style.top)).toBeCloseTo(55);
+
+    firePointer(labelEl, "lostpointercapture", { pointerId: 2 });
+
+    expect(labelEl.style.left).toBe("50%");
+    expect(labelEl.style.top).toBe("35%");
+    expect((screen.getByLabelText("Posisi X (%)") as HTMLInputElement).value).toBe("50");
+    expect((screen.getByLabelText("Posisi Y (%)") as HTMLInputElement).value).toBe("35");
+
+    const patches = fetchSpy.mock.calls.filter(([input, init]) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      return ((init as RequestInit | undefined)?.method ?? "GET") === "PATCH" && url.endsWith("/api/clips/clip-1");
+    });
+    expect(patches).toHaveLength(0);
   });
 });
