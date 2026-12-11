@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+import {
+  EDITOR_SHORTCUT_GROUPS,
+  editorKeyAction,
+  isTypingTarget,
+} from "../editor/shortcuts";
+
+function keyEvent(
+  key: string,
+  opts: { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; target?: EventTarget | null } = {},
+): KeyboardEvent {
+  return {
+    key,
+    code: key === " " ? "Space" : key,
+    shiftKey: Boolean(opts.shiftKey),
+    ctrlKey: Boolean(opts.ctrlKey),
+    metaKey: Boolean(opts.metaKey),
+    altKey: Boolean(opts.altKey),
+    target: opts.target ?? null,
+  } as unknown as KeyboardEvent;
+}
+
+describe("editor/shortcuts", () => {
+  it("detects typing targets (input, textarea, select, contenteditable)", () => {
+    const input = document.createElement("input");
+    const textarea = document.createElement("textarea");
+    const select = document.createElement("select");
+    const editable = document.createElement("div");
+    editable.contentEditable = "true";
+    const button = document.createElement("button");
+
+    expect(isTypingTarget(input)).toBe(true);
+    expect(isTypingTarget(textarea)).toBe(true);
+    expect(isTypingTarget(select)).toBe(true);
+    expect(isTypingTarget(editable)).toBe(true);
+    expect(isTypingTarget(button)).toBe(false);
+    expect(isTypingTarget(null)).toBe(false);
+  });
+
+  it("maps basic V13a shortcuts and ignores them when typing", () => {
+    expect(EDITOR_SHORTCUT_GROUPS.length).toBeGreaterThan(0);
+
+    expect(editorKeyAction(keyEvent(" "))).toBe("toggle");
+    expect(editorKeyAction(keyEvent("ArrowLeft"))).toBe("frameBack");
+    expect(editorKeyAction(keyEvent("ArrowRight"))).toBe("frameFwd");
+    expect(editorKeyAction(keyEvent("ArrowLeft", { shiftKey: true }))).toBe("secBack");
+    expect(editorKeyAction(keyEvent("ArrowRight", { shiftKey: true }))).toBe("secFwd");
+    expect(editorKeyAction(keyEvent("Home"))).toBe("home");
+    expect(editorKeyAction(keyEvent("End"))).toBe("end");
+    expect(editorKeyAction(keyEvent("Delete"))).toBe("delete");
+    expect(editorKeyAction(keyEvent("Backspace"))).toBe("delete");
+    expect(editorKeyAction(keyEvent("z", { ctrlKey: true }))).toBe("undo");
+    expect(editorKeyAction(keyEvent("z", { ctrlKey: true, shiftKey: true }))).toBe("redo");
+    expect(editorKeyAction(keyEvent("y", { ctrlKey: true }))).toBe("redo");
+    expect(editorKeyAction(keyEvent("Escape"))).toBe("escape");
+
+    const input = document.createElement("input");
+    expect(editorKeyAction(keyEvent(" ", { target: input }))).toBeNull();
+    expect(editorKeyAction(keyEvent("Delete", { target: input }))).toBeNull();
+    expect(editorKeyAction(keyEvent("z", { ctrlKey: true, target: input }))).toBeNull();
+
+    const button = document.createElement("button");
+    expect(editorKeyAction(keyEvent(" ", { target: button }))).toBeNull();
+  });
+});

@@ -450,4 +450,88 @@ describe("ClipSourcePlayer", () => {
     expect(container.querySelector(".clip-label-overlay")).not.toBeInTheDocument();
     expect(container.querySelector(".clip-logo-overlay")).not.toBeInTheDocument();
   });
+
+  it("sets line-height to ASS size / 1920 * 100 cqh on hook, subtitle, and label for Montserrat and Anton", () => {
+    for (const family of ["Montserrat ExtraBold", "Anton"]) {
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const { container, unmount } = render(
+        <QueryClientProvider client={qc}>
+          <ClipSourcePlayer
+            clipId="clip-1"
+            projectId="proj-1"
+            pieces={[{ project_id: "proj-1", start: 10, end: 30 }]}
+            projectRanges={null}
+            hookText="Hook"
+            hookStyle={{
+              enabled: true,
+              color: "#FFFFFF",
+              outlineColor: "#000000",
+              outlineWidthPx: 2,
+              topPct: 14,
+              durationSec: 3,
+            }}
+            subtitles={[{ id: 0, start: 0, end: 5, text: "Subtitel uji" }]}
+            overlays={[
+              {
+                id: "lbl-1",
+                type: "label",
+                text: "Teks baru",
+                start: 0,
+                end: 3,
+                x: 0.5,
+                y: 0.35,
+                rotation: 0,
+                style: {
+                  size: 52,
+                  color: "#FFFFFF",
+                  box: { enabled: true, color: "#000000", opacity: 0.75, padding: 16 },
+                },
+              },
+            ]}
+            effectiveStyle={{
+              font_family: family,
+              subtitle: {
+                enabled: true,
+                mode: "line",
+                size: 104,
+                color: "#FFFFFF",
+                outline_color: "#000000",
+                outline_width: 6,
+                highlight_color: "#FFE14D",
+                uppercase: false,
+                position: { anchor: "bottom", offset_y: 420 },
+                box: { enabled: false, color: "#000000", opacity: 0.65, padding: 14 },
+              },
+              hook: {
+                enabled: true,
+                duration: 3,
+                size: 96,
+                color: "#FFFFFF",
+                outline_color: "#000000",
+                outline_width: 7,
+                position: { anchor: "top", offset_y: 260 },
+                box: { enabled: false, color: "#000000", opacity: 0.65, padding: 14 },
+              },
+            }}
+            onClose={vi.fn()}
+          />
+        </QueryClientProvider>,
+      );
+
+      const hookEl = container.querySelector(".clip-hook-overlay") as HTMLElement;
+      const subEl = container.querySelector(".clip-subtitle-overlay") as HTMLElement;
+      const lblEl = container.querySelector(".clip-label-overlay") as HTMLElement;
+      const reactStyle = (el: HTMLElement) =>
+        (Object.entries(el).find(([k]) => k.startsWith("__reactProps$"))?.[1] as
+          | { style?: Record<string, string> }
+          | undefined)?.style;
+
+      expect(reactStyle(hookEl)?.lineHeight).toBe(`${(96 / 1920) * 100}cqh`);
+      expect(reactStyle(subEl)?.lineHeight).toBe(`${(104 / 1920) * 100}cqh`);
+      expect(reactStyle(lblEl)?.lineHeight).toBe(`${(52 / 1920) * 100}cqh`);
+      expect(lblEl.style.transform).toContain("translate(-50%, -50%)");
+      expect(lblEl.style.padding).toBe("6px 10px");
+      unmount();
+    }
+  });
 });

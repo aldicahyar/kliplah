@@ -1,0 +1,326 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ClipWithStyleOut } from "../api/clips";
+import type { DocContext, EditAction, EditDoc } from "../editor/doc";
+import { PropertiesPanel } from "../editor/properties/PropertiesPanel";
+import type { Selection } from "../editor/selection";
+
+function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
+  return {
+    id: "clip-1",
+    project_id: "proj-1",
+    kind: "short",
+    origin: "auto",
+    rank: 1,
+    score: 90,
+    llm_score: 90,
+    heatmap_bonus: 0,
+    signal_bonus: 0,
+    category: "insight",
+    reason: "Bagus",
+    pieces: [{ project_id: "proj-1", start: 10, end: 30 }],
+    layout_segments: [],
+    auto_layout_segments: null,
+    style_override: {},
+    style: null,
+    overlays: [],
+    hook_text: "Judul hook",
+    hook_options: ["Judul hook", "Opsi hook kedua"],
+    subtitles: [],
+    captions: {},
+    status: "ready",
+    needs_rerender: false,
+    output_path: null,
+    materials_status: "ready",
+    materials_pieces: [{ project_id: "proj-1", start: 8, end: 32 }],
+    created_at: "2026-12-01T00:00:00Z",
+    updated_at: "2026-12-01T00:00:00Z",
+    effective_style: {},
+    materials_stale: true,
+    ...overrides,
+  };
+}
+
+function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
+  return {
+    pieces: [{ project_id: "proj-1", start: 10, end: 30 }],
+    hook_text: "Judul hook",
+    subtitles: [
+      { id: 1, start: 1.0, end: 4.0, text: "Baris pertama" },
+    ],
+    overlays: [
+      {
+        id: "lbl-1",
+        type: "label",
+        start: 2.0,
+        end: 5.0,
+        x: 0.5,
+        y: 0.35,
+        rotation: 0,
+        text: "Label uji",
+        style: {
+          size: 48,
+          color: "#FFFFFF",
+          box: { enabled: false, color: "#000000", opacity: 0.6, padding: 16 },
+        },
+      },
+      {
+        id: "arr-1",
+        type: "arrow",
+        start: 1.0,
+        end: 3.0,
+        x: 0.2,
+        y: 0.4,
+        rotation: 0,
+        style: { size: 48 },
+      },
+    ],
+    layout_segments: [
+      {
+        start: 0,
+        end: 10,
+        layout: "face_crop",
+        params: { x: 0.5, zoom: 1.2 },
+        piece_index: 0,
+        user_override: true,
+      },
+      {
+        start: 10,
+        end: 20,
+        layout: "stack",
+        params: {},
+        piece_index: 0,
+        user_override: false,
+      },
+    ],
+    style: {
+      hook: {
+        enabled: true,
+        duration: 5,
+        size: 64,
+        color: "#FFFFFF",
+        outline_color: "#000000",
+        position: { anchor: "top", offset_y: 120 },
+        box: { enabled: false, color: "#000000", opacity: 0.6 },
+      },
+      logo: {
+        enabled: true,
+        asset_id: "logo-1",
+        anchor: "top-right",
+        size: 160,
+        opacity: 0.9,
+      },
+    },
+    ...overrides,
+  };
+}
+
+const defaultCtx: DocContext = {
+  duration: 20,
+  language: "id",
+  boundaries: [],
+  hasFacecam: false,
+  autoLayout: null,
+};
+
+function renderProps(
+  selection: Selection,
+  opts: {
+    doc?: EditDoc;
+    ctx?: DocContext;
+    dispatch?: (a: EditAction) => void;
+    preview?: (a: EditAction) => void;
+    commit?: () => void;
+    trim?: (p: ClipWithStyleOut["pieces"]) => Promise<void>;
+    onOpenStyle?: () => void;
+    onSelect?: (s: Selection) => void;
+  } = {},
+) {
+  const dispatch = opts.dispatch ?? vi.fn();
+  const preview = opts.preview ?? vi.fn();
+  const commit = opts.commit ?? vi.fn();
+  const trim = opts.trim ?? vi.fn().mockResolvedValue(undefined);
+  const onOpenStyle = opts.onOpenStyle ?? vi.fn();
+  const onSelect = opts.onSelect ?? vi.fn();
+
+  return {
+    dispatch,
+    preview,
+    commit,
+    trim,
+    onOpenStyle,
+    onSelect,
+    ...render(
+      <PropertiesPanel
+        clip={makeClip()}
+        doc={opts.doc ?? makeDoc()}
+        ctx={opts.ctx ?? defaultCtx}
+        locked={false}
+        trimPending={false}
+        selection={selection}
+        onSelect={onSelect}
+        dispatch={dispatch}
+        preview={preview}
+        commit={commit}
+        trim={trim as never}
+        sentences={[]}
+        sourceDuration={60}
+        onOpenStyle={onOpenStyle}
+      />,
+    ),
+  };
+}
+
+describe("editor/PropertiesPanel", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("Label: edits text, enforces min size 16, reverts empty X/Y to previous value, and nudges start/end by 0.1s", async () => {
+    vi.useFakeTimers();
+    const { dispatch, preview, commit } = renderProps({ kind: "overlay", id: "lbl-1" });
+
+    const xInput = screen.getByLabelText(/Posisi X/i) as HTMLInputElement;
+    fireEvent.change(xInput, { target: { value: "" } });
+    fireEvent.blur(xInput);
+    expect(xInput.value).toBe("50");
+
+    const sizeInput = screen.getByLabelText(/Ukuran teks/i) as HTMLInputElement;
+    fireEvent.change(sizeInput, { target: { value: "2" } });
+    expect(sizeInput.value).toBe("2");
+    fireEvent.change(sizeInput, { target: { value: "24" } });
+    expect(sizeInput.value).toBe("24");
+    expect(preview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "updateOverlay",
+        id: "lbl-1",
+        patch: expect.objectContaining({
+          style: expect.objectContaining({ size: 24 }),
+        }),
+      }),
+    );
+
+    fireEvent.change(sizeInput, { target: { value: "8" } });
+    fireEvent.blur(sizeInput);
+    expect(sizeInput.value).toBe("16");
+    expect(preview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "updateOverlay",
+        id: "lbl-1",
+        patch: expect.objectContaining({
+          style: expect.objectContaining({ size: 16 }),
+        }),
+      }),
+    );
+
+    const rotInput = screen.getByLabelText(/Rotasi/i) as HTMLInputElement;
+    fireEvent.change(rotInput, { target: { value: "-15" } });
+    expect(rotInput.value).toBe("-15");
+    expect(preview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "updateOverlay",
+        id: "lbl-1",
+        patch: { rotation: -15 },
+      }),
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(450);
+    });
+    expect(commit).toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Tambah awal 0,1 detik" }));
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "updateOverlay",
+      id: "lbl-1",
+      patch: { start: 2.1 },
+    });
+  });
+
+  it("Hook: edits hook text, picks hook_options, and toggles full-clip duration", () => {
+    const { dispatch } = renderProps({ kind: "hook" });
+    fireEvent.click(screen.getByRole("button", { name: "Opsi hook kedua" }));
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "setHookText",
+      text: "Opsi hook kedua",
+    });
+
+    fireEvent.click(screen.getByLabelText(/Sepanjang klip/i));
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "setStyle",
+      path: ["hook", "duration"],
+      value: "full",
+    });
+  });
+
+  it("Line: edits subtitle text/time and opens Style category via 'Gaya semua subtitel'", () => {
+    const { dispatch, onOpenStyle } = renderProps({ kind: "line", id: 1 });
+    const textInput = screen.getByLabelText(/Teks subtitel/i);
+    fireEvent.change(textInput, { target: { value: "Baris diubah" } });
+    fireEvent.blur(textInput);
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "updateLine",
+      id: 1,
+      text: "Baris diubah",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Gaya semua subtitel/i }));
+    expect(onOpenStyle).toHaveBeenCalledTimes(1);
+  });
+
+  it("Part: always shows segment layout option (including stack as disabled) and updates LAYOUT_PARAM_RANGES", () => {
+    renderProps({ kind: "part", index: 1 });
+    const select = screen.getByLabelText(/Tata letak bagian/i) as HTMLSelectElement;
+    expect(select.value).toBe("stack");
+    const stackOpt = screen.getByRole("option", { name: /Tumpuk dua sumber/i }) as HTMLOptionElement;
+    expect(stackOpt.disabled).toBe(true);
+
+    const { preview: preview2 } = renderProps({ kind: "part", index: 0 });
+    const zoomInput = screen.getByLabelText(/Zoom/i);
+    fireEvent.change(zoomInput, { target: { value: "2.5" } });
+    expect(preview2).toHaveBeenCalledWith({
+      type: "setPartParam",
+      index: 0,
+      key: "zoom",
+      value: 2.5,
+    });
+  });
+
+  it("Logo: supports 5 anchors, min size 24, and opacity", () => {
+    const { dispatch, preview } = renderProps({ kind: "logo" });
+    const anchorSelect = screen.getByLabelText(/Posisi sudut/i);
+    fireEvent.change(anchorSelect, { target: { value: "bottom-left" } });
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "setLogo",
+      logo: expect.objectContaining({ anchor: "bottom-left" }),
+    });
+
+    const sizeInput = screen.getByLabelText(/Ukuran logo/i) as HTMLInputElement;
+    fireEvent.change(sizeInput, { target: { value: "10" } });
+    fireEvent.blur(sizeInput);
+    expect(sizeInput.value).toBe("24");
+    expect(preview).toHaveBeenCalledWith({
+      type: "setLogo",
+      logo: expect.objectContaining({ size: 24 }),
+    });
+  });
+
+  it("Null selection: shows clip summary, nudge bounds via trim(), and restore original bounds when materials_stale", () => {
+    const { trim } = renderProps(null);
+    expect(screen.getByText(/Ringkasan klip/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Kurangi awal 0,5 detik" }));
+    expect(trim).toHaveBeenCalledWith([{ project_id: "proj-1", start: 10.5, end: 30 }]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Kembalikan" }));
+    expect(trim).toHaveBeenCalledWith([{ project_id: "proj-1", start: 8, end: 32 }]);
+  });
+
+  it("Other overlay (arrow/emoji): shows display times and Hapus button", () => {
+    const { dispatch, onSelect } = renderProps({ kind: "overlay", id: "arr-1" });
+    expect(screen.getByRole("heading", { name: "Panah" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Hapus/i }));
+    expect(dispatch).toHaveBeenCalledWith({ type: "removeOverlay", id: "arr-1" });
+    expect(onSelect).toHaveBeenCalledWith(null);
+  });
+});

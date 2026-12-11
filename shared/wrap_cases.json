@@ -1,0 +1,93 @@
+[
+  {
+    "name": "latin_basic_96",
+    "text": "Bazar Jakarta 2: lebih masif dan brutal",
+    "hook_size": 96,
+    "expected_max_width": 18,
+    "expected": "Bazar Jakarta 2:\nlebih masif dan\nbrutal"
+  },
+  {
+    "name": "latin_hook_size_72",
+    "text": "Bazar Jakarta 2: lebih masif dan brutal",
+    "hook_size": 72,
+    "expected_max_width": 18,
+    "expected": "Bazar Jakarta 2:\nlebih masif dan\nbrutal"
+  },
+  {
+    "name": "latin_hook_size_120",
+    "text": "Bazar Jakarta 2: lebih masif dan brutal",
+    "hook_size": 120,
+    "expected_max_width": 14,
+    "expected": "Bazar Jakarta\n2: lebih masif\ndan brutal"
+  },
+  {
+    "name": "long_word_split",
+    "text": "Supercalifragilisticexpialidocious mantap",
+    "hook_size": 96,
+    "expected_max_width": 18,
+    "expected": "Supercalifragilist\nicexpialidocious\nmantap"
+  },
+  {
+    "name": "emoji_wide_units",
+    "text": "🔥 Panas 🔥 sekali hari ini",
+    "hook_size": 96,
+    "expected_max_width": 18,
+    "expected": "🔥 Panas 🔥 sekali\nhari ini"
+  },
+  {
+    "name": "emoji_zwj_sequence",
+    "text": "Keluarga 👨‍👩‍👧‍👦 bahagia selalu",
+    "hook_size": 96,
+    "expected_max_width": 18,
+    "expected": "Keluarga 👨‍👩‍👧‍👦\nbahagia selalu"
+  },
+  {
+    "name": "emoji_variation_selector",
+    "text": "Waktu ⏰️ berjalan cepat sekali",
+    "hook_size": 96,
+    "expected_max_width": 18,
+    "expected": "Waktu ⏰️ berjalan\ncepat sekali"
+  },
+  {
+    "name": "cjk_japanese_hard_split",
+    "text": "東京スカイツリーの夜景がとても綺麗です",
+    "hook_size": 96,
+    "expected_max_width": 18,
+    "expected": "東京スカイツリーの\n夜景がとても綺麗で\nす"
+  },
+  {
+    "name": "cjk_korean_with_spaces",
+    "text": "한국어 테스트 문장입니다 아주 길어요",
+    "hook_size": 120,
+    "expected_max_width": 14,
+    "expected": "한국어 테스트\n문장입니다\n아주 길어요"
+  },
+  {
+    "name": "combining_marks_diacritics",
+    "text": "Cafe\u0301 ini sangat ramai sekali",
+    "hook_size": 96,
+    "expected_max_width": 18,
+    "expected": "Cafe\u0301 ini sangat\nramai sekali"
+  },
+  {
+    "name": "combining_marks_long_word",
+    "text": "a\u0301b\u0301c\u0301d\u0301e\u0301f\u0301g\u0301h\u0301i\u0301j\u0301k\u0301l\u0301m\u0301n\u0301o\u0301p\u0301q\u0301r\u0301s\u0301t\u0301",
+    "hook_size": 96,
+    "expected_max_width": 18,
+    "expected": "a\u0301b\u0301c\u0301d\u0301e\u0301f\u0301g\u0301h\u0301i\u0301j\u0301k\u0301l\u0301m\u0301n\u0301o\u0301p\u0301q\u0301r\u0301\ns\u0301t\u0301"
+  },
+  {
+    "name": "empty_and_whitespace",
+    "text": "   satu   dua   ",
+    "hook_size": 96,
+    "expected_max_width": 18,
+    "expected": "satu dua"
+  },
+  {
+    "name": "size_120_cjk",
+    "text": "中文测试长句子换行效果",
+    "hook_size": 120,
+    "expected_max_width": 14,
+    "expected": "中文测试长句子\n换行效果"
+  }
+]

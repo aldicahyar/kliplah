@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  assLineHeightCqh,
+  assSizeToCqh,
+  DEFAULT_ASS_EM_SCALE,
   extractClipSentences,
   normalizeClipPieces,
   previewStyleFromEffective,
+  resolveAssEmScale,
   resolveHookOverlayStyle,
   resolvePiecePlaybackSegments,
 } from "../lib/clipPreview";
@@ -272,6 +276,48 @@ describe("layout-aware preview helpers", () => {
     expect(out.subtitle.highlightColor).toBe("#FF0000");
     expect(out.subtitle.box).toEqual({ enabled: true, color: "#111111", opacity: 0.8, padding: 16 });
     expect(out.hook.topPct).toBeCloseTo(50);
-    expect(out.hook.fontPct).toBeCloseTo(5);
+    expect(out.hook.fontPct).toBeCloseTo(3.2);
+  });
+
+  it("resolveAssEmScale and assSizeToCqh scale by font ass_em_scale and fall back to 0.640", () => {
+    const fonts = [
+      { family: "Poppins Black", ass_em_scale: 0.568 },
+      { family: "Montserrat ExtraBold", ass_em_scale: 0.64 },
+    ];
+    expect(resolveAssEmScale("Poppins Black", fonts)).toBe(0.568);
+    expect(resolveAssEmScale("Unknown Font", fonts)).toBe(DEFAULT_ASS_EM_SCALE);
+    expect(assSizeToCqh(100, 0.568)).toBeCloseTo((100 * 0.568 / 1920) * 100, 5);
+
+    const out = previewStyleFromEffective(
+      { font_family: "Poppins Black", hook: { size: 96 }, subtitle: { size: 104 } },
+      fonts,
+    );
+    expect(out.emScale).toBe(0.568);
+    expect(out.hook.fontPct).toBeCloseTo((96 * 0.568 / 1920) * 100, 5);
+    expect(out.subtitle.fontPct).toBeCloseTo((104 * 0.568 / 1920) * 100, 5);
+  });
+
+  it("assLineHeightCqh equals ASS size / 1920 * 100 regardless of font ass_em_scale", () => {
+    const fonts = [
+      { family: "Montserrat ExtraBold", ass_em_scale: 0.64 },
+      { family: "Anton", ass_em_scale: 0.577 },
+    ];
+    expect(assLineHeightCqh(96)).toBeCloseTo((96 / 1920) * 100, 5);
+    expect(assLineHeightCqh(104)).toBeCloseTo((104 / 1920) * 100, 5);
+    expect(assLineHeightCqh(52)).toBeCloseTo((52 / 1920) * 100, 5);
+
+    const mont = previewStyleFromEffective(
+      { font_family: "Montserrat ExtraBold", hook: { size: 96 }, subtitle: { size: 104 } },
+      fonts,
+    );
+    const anton = previewStyleFromEffective(
+      { font_family: "Anton", hook: { size: 96 }, subtitle: { size: 104 } },
+      fonts,
+    );
+    expect(mont.hook.lineHeightPct).toBeCloseTo((96 / 1920) * 100, 5);
+    expect(mont.subtitle.lineHeightPct).toBeCloseTo((104 / 1920) * 100, 5);
+    expect(anton.hook.lineHeightPct).toBeCloseTo((96 / 1920) * 100, 5);
+    expect(anton.subtitle.lineHeightPct).toBeCloseTo((104 / 1920) * 100, 5);
+    expect(anton.hook.lineHeightPct).toBeCloseTo(anton.hook.fontPct / anton.emScale, 5);
   });
 });

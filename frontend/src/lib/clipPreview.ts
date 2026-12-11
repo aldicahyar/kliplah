@@ -395,6 +395,8 @@ export interface EffectiveHookPreviewStyle extends HookOverlayStyle {
   anchor: PreviewAnchor;
   offsetPct: number;
   fontPct: number;
+  lineHeightPct: number;
+  assSize: number;
   box: PreviewBoxStyle;
 }
 
@@ -403,13 +405,51 @@ export interface EffectiveSubtitlePreviewStyle extends SubtitleOverlayStyle {
   highlightColor: string;
   anchor: PreviewAnchor;
   offsetPct: number;
+  lineHeightPct: number;
   box: PreviewBoxStyle;
+}
+
+export interface FontScaleEntry {
+  family: string;
+  ass_em_scale?: number | null;
 }
 
 export interface EffectivePreviewStyle {
   fontFamily: string;
+  emScale: number;
   hook: EffectiveHookPreviewStyle;
   subtitle: EffectiveSubtitlePreviewStyle;
+}
+
+export const DEFAULT_ASS_EM_SCALE = 0.64;
+export const OUTPUT_W = 1080;
+export const SUBTITLE_MARGIN_PCT = (60 / OUTPUT_W) * 100;
+export const SUBTITLE_WIDTH_PCT = ((OUTPUT_W - 60 - 60) / OUTPUT_W) * 100;
+
+export function resolveAssEmScale(
+  fontFamily: string | null | undefined,
+  fonts?: ReadonlyArray<FontScaleEntry>,
+): number {
+  if (fontFamily && Array.isArray(fonts)) {
+    const match = fonts.find((f) => f.family === fontFamily);
+    if (
+      match &&
+      typeof match.ass_em_scale === "number" &&
+      Number.isFinite(match.ass_em_scale) &&
+      match.ass_em_scale > 0
+    ) {
+      return match.ass_em_scale;
+    }
+  }
+  return DEFAULT_ASS_EM_SCALE;
+}
+
+export function assSizeToCqh(assSize: number, emScale: number): number {
+  return ((assSize * emScale) / OUTPUT_H) * 100;
+}
+
+export function assLineHeightCqh(assSize: number): number {
+  return (assSize / OUTPUT_H) * 100;
 }
 
 export interface SubtitleWordLike {
@@ -441,12 +481,21 @@ function readBox(raw: unknown): PreviewBoxStyle {
 
 export function previewStyleFromEffective(
   style: Record<string, unknown> | null | undefined,
+  fonts?: ReadonlyArray<FontScaleEntry>,
 ): EffectivePreviewStyle {
   const root = style ?? {};
+  const fontObj = (root.font as Record<string, unknown> | undefined) ?? {};
   const sub = (root.subtitle as Record<string, unknown> | undefined) ?? {};
   const hk = (root.hook as Record<string, unknown> | undefined) ?? {};
   const subPos = (sub.position as Record<string, unknown> | undefined) ?? {};
   const hkPos = (hk.position as Record<string, unknown> | undefined) ?? {};
+
+  const fontFamily = isStr(root.font_family)
+    ? root.font_family
+    : isStr(fontObj.family)
+      ? fontObj.family
+      : "Montserrat ExtraBold";
+  const emScale = resolveAssEmScale(fontFamily, fonts);
 
   const hkAnchor = asAnchor(hkPos.anchor, "top");
   const hkOffsetY = isNum(hkPos.offset_y) ? hkPos.offset_y : 260;
@@ -463,7 +512,8 @@ export function previewStyleFromEffective(
   const subOutline = isNum(sub.outline_width) ? sub.outline_width : 8;
 
   return {
-    fontFamily: isStr(root.font_family) ? root.font_family : "Montserrat ExtraBold",
+    fontFamily,
+    emScale,
     hook: {
       enabled: isBool(hk.enabled) ? hk.enabled : true,
       color: isStr(hk.color) ? hk.color : "#FFFFFF",
@@ -473,7 +523,9 @@ export function previewStyleFromEffective(
       durationSec: hkDur,
       anchor: hkAnchor,
       offsetPct: hkOffsetPct,
-      fontPct: (hkSize / OUTPUT_H) * 100,
+      fontPct: assSizeToCqh(hkSize, emScale),
+      lineHeightPct: assLineHeightCqh(hkSize),
+      assSize: hkSize,
       box: readBox(hk.box),
     },
     subtitle: {
@@ -485,7 +537,8 @@ export function previewStyleFromEffective(
       highlightColor: isStr(sub.highlight_color) ? sub.highlight_color : "#FFE14D",
       uppercase: isBool(sub.uppercase) ? sub.uppercase : false,
       bottomPct: subAnchor === "bottom" ? subOffsetPct : subAnchor === "center" ? 50 : 100 - subOffsetPct,
-      fontPct: (subSize / OUTPUT_H) * 100,
+      fontPct: assSizeToCqh(subSize, emScale),
+      lineHeightPct: assLineHeightCqh(subSize),
       anchor: subAnchor,
       offsetPct: subOffsetPct,
       box: readBox(sub.box),
