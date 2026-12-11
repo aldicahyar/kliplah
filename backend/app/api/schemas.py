@@ -470,6 +470,7 @@ class FontItemOut(BaseModel):
     scripts: list[str]
     fallback: bool
     file_url: str
+    ass_em_scale: float
 
 
 class FontsOut(BaseModel):

@@ -1,0 +1,115 @@
+export type EditorKey =
+  | "toggle"
+  | "frameBack"
+  | "frameFwd"
+  | "secBack"
+  | "secFwd"
+  | "home"
+  | "end"
+  | "delete"
+  | "undo"
+  | "redo"
+  | "escape";
+
+export interface ShortcutEntry {
+  keys: string;
+  label: string;
+}
+
+export interface ShortcutGroup {
+  title: string;
+  items: ShortcutEntry[];
+}
+
+export const EDITOR_SHORTCUT_GROUPS: ShortcutGroup[] = [
+  {
+    title: "Pemutaran & navigasi",
+    items: [
+      { keys: "Spasi", label: "Putar atau jeda" },
+      { keys: "J / K / L", label: "Mundur 1 detik / jeda / maju 1 detik" },
+      { keys: "Panah kiri / kanan", label: "Mundur / maju 1 bingkai (atau geser unsur terpilih)" },
+      { keys: "Shift + panah kiri / kanan", label: "Mundur / maju 1 detik" },
+      { keys: "Home / End", label: "Ke awal / akhir klip" },
+    ],
+  },
+  {
+    title: "Suntingan & riwayat",
+    items: [
+      { keys: "S atau Ctrl+B", label: "Potong di playhead" },
+      { keys: "Q / W", label: "Pangkas awal / akhir unsur ke playhead" },
+      { keys: "Delete / Backspace", label: "Hapus unsur terpilih" },
+      { keys: "Ctrl+D", label: "Duplikat label terpilih" },
+      { keys: "Ctrl+Z", label: "Urungkan" },
+      { keys: "Ctrl+Shift+Z / Ctrl+Y", label: "Ulangi" },
+    ],
+  },
+  {
+    title: "Tampilan",
+    items: [
+      { keys: "N", label: "Magnet nyala/mati" },
+      { keys: "Ctrl + = / Ctrl + -", label: "Zoom lajur waktu" },
+      { keys: "Esc", label: "Batalkan pilihan / batal mengetik" },
+      { keys: "?", label: "Buka / tutup daftar pintasan" },
+    ],
+  },
+];
+
+export function isTypingTarget(el: EventTarget | null): boolean {
+  if (!el || typeof el !== "object") return false;
+  const node = el as { tagName?: string; isContentEditable?: boolean; contentEditable?: string };
+  const tag = (node.tagName ?? "").toUpperCase();
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (node.isContentEditable) return true;
+  if (node.contentEditable === "true" || node.contentEditable === "") return true;
+  return false;
+}
+
+const INTERACTIVE_ROLES = new Set([
+  "button",
+  "slider",
+  "separator",
+  "checkbox",
+  "tab",
+  "menuitem",
+]);
+
+function isInteractiveControl(el: EventTarget | null): boolean {
+  if (!el || typeof el !== "object") return false;
+  const node = el as { tagName?: string; getAttribute?: (name: string) => string | null };
+  const tag = (node.tagName ?? "").toUpperCase();
+  if (tag === "BUTTON" || tag === "A" || tag === "SUMMARY") return true;
+  const role = node.getAttribute?.("role")?.toLowerCase();
+  return Boolean(role && INTERACTIVE_ROLES.has(role));
+}
+
+export function editorKeyAction(e: KeyboardEvent): EditorKey | null {
+  if (isTypingTarget(e.target)) return null;
+
+  const mod = e.ctrlKey || e.metaKey;
+  const key = e.key;
+
+  if (mod && !e.altKey) {
+    const lower = key.toLowerCase();
+    if (lower === "z") {
+      return e.shiftKey ? "redo" : "undo";
+    }
+    if (lower === "y") {
+      return "redo";
+    }
+    return null;
+  }
+
+  if (e.altKey) return null;
+
+  if (key === " " || e.code === "Space") {
+    return isInteractiveControl(e.target) ? null : "toggle";
+  }
+  if (key === "ArrowLeft") return e.shiftKey ? "secBack" : "frameBack";
+  if (key === "ArrowRight") return e.shiftKey ? "secFwd" : "frameFwd";
+  if (key === "Home") return "home";
+  if (key === "End") return "end";
+  if (key === "Delete" || key === "Backspace") return "delete";
+  if (key === "Escape") return "escape";
+
+  return null;
+}

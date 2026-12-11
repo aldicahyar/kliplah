@@ -27,11 +27,11 @@ const defaultQueryClient = createAppQueryClient();
 export function AppRoutes() {
   return (
     <Routes>
+      <Route path="/siap-render/:clipId/sunting" element={<ClipEditPage />} />
       <Route element={<AppShellLayout />}>
         <Route path="/" element={<ProjectsPage />} />
         <Route path="/tinjau" element={<ReviewQueuePage />} />
         <Route path="/siap-render" element={<ReadyRenderPage />} />
-        <Route path="/siap-render/:clipId/sunting" element={<ClipEditPage />} />
         <Route path="/selesai" element={<RenderedPage />} />
         <Route path="/ditolak" element={<RejectedPage />} />
         <Route path="/pengaturan" element={<SettingsPage />} />

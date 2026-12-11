@@ -1883,6 +1883,8 @@ export interface components {
             fallback: boolean;
             /** File Url */
             file_url: string;
+            /** Ass Em Scale */
+            ass_em_scale: number;
         } & {
             [key: string]: unknown;
         };

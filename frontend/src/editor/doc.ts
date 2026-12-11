@@ -1,0 +1,523 @@
+import type { ClipPatch, ClipPiece, ClipWithStyleOut, SubtitleLine } from "../api/clips";
+import { wholeClipLayout } from "../lib/clipPreview";
+import {
+  LAYOUT_PARAM_RANGES,
+  mergeSegmentWithNext,
+  moveBoundary,
+  parseLayoutSegments,
+  setSegmentLayout,
+  setSegmentParam,
+  splitSegmentAt,
+  canSplitAt,
+  type EditableLayout,
+  type Layout,
+  type LayoutSegment,
+} from "../lib/layoutEdit";
+import {
+  MIN_OVERLAY_SEC,
+  newLabel,
+  parseOverlays,
+  removeOverlay,
+  updateOverlay,
+  type Overlay,
+  type OverlayStyle,
+} from "../lib/overlayEdit";
+import {
+  isNoSpaceLanguage,
+  mergeWithNext,
+  removeLine,
+  replaceAll,
+  setLineTime,
+  splitLine,
+  tokenizeSubtitle,
+} from "../lib/subtitleEdit";
+
+export interface TextPreset {
+  id: string;
+  name: string;
+  style: OverlayStyle;
+}
+
+export interface EditDoc {
+  pieces: ClipPiece[];
+  hook_text: string;
+  subtitles: SubtitleLine[];
+  overlays: Overlay[];
+  layout_segments: LayoutSegment[];
+  style: Record<string, unknown>;
+}
+
+export interface DocContext {
+  duration: number;
+  language: string | null;
+  boundaries: number[];
+  hasFacecam: boolean;
+  autoLayout: LayoutSegment[] | null;
+}
+
+export type EditAction =
+  | { type: "setHookText"; text: string }
+  | { type: "setStyle"; path: string[]; value: unknown }
+  | { type: "replaceStyle"; style: Record<string, unknown> }
+  | { type: "updateLine"; id: number; text?: string; start?: number; end?: number }
+  | { type: "splitLine"; id: number; cursor: number }
+  | { type: "splitLineAt"; id: number; t: number }
+  | { type: "mergeLine"; id: number }
+  | { type: "removeLine"; id: number }
+  | { type: "replaceAllText"; find: string; replace: string }
+  | { type: "addLabel"; t: number; preset: TextPreset; x?: number; y?: number; id?: string }
+  | { type: "updateOverlay"; id: string; patch: Partial<Overlay> }
+  | { type: "removeOverlay"; id: string }
+  | { type: "duplicateOverlay"; id: string; newId?: string }
+  | { type: "splitOverlayAt"; id: string; t: number; newId?: string }
+  | { type: "splitPartAt"; t: number }
+  | { type: "mergePart"; index: number }
+  | { type: "moveBoundary"; index: number; t: number }
+  | { type: "setPartLayout"; index: number; layout: Layout }
+  | { type: "setPartParam"; index: number; key: string; value: unknown }
+  | { type: "setPartTimes"; index: number; start: number; end: number }
+  | { type: "wholeClipLayout"; kind: "full" | "face" }
+  | { type: "restoreAutoLayout" }
+  | { type: "setLogo"; logo: Record<string, unknown> | null }
+  | { type: "replaceDoc"; doc: EditDoc };
+
+function r3(n: number): number {
+  return Math.round(n * 1000) / 1000;
+}
+
+function clamp01(n: number): number {
+  return Math.round(Math.max(0, Math.min(1, n)) * 10000) / 10000;
+}
+
+function makeOverlayId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `lbl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function deepClone<T>(value: T): T {
+  if (typeof structuredClone === "function") {
+    return structuredClone(value);
+  }
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== typeof b || a === null || b === null) return false;
+  if (typeof a !== "object") return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) {
+      if (!deepEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  const objA = a as Record<string, unknown>;
+  const objB = b as Record<string, unknown>;
+  const keysA = Object.keys(objA).filter((k) => objA[k] !== undefined);
+  const keysB = Object.keys(objB).filter((k) => objB[k] !== undefined);
+  if (keysA.length !== keysB.length) return false;
+  for (const key of keysA) {
+    if (!Object.prototype.hasOwnProperty.call(objB, key)) return false;
+    if (!deepEqual(objA[key], objB[key])) return false;
+  }
+  return true;
+}
+
+function setAtPath(
+  obj: Record<string, unknown>,
+  path: string[],
+  value: unknown,
+): Record<string, unknown> {
+  if (path.length === 0) return obj;
+  const [head, ...rest] = path;
+  if (rest.length === 0) {
+    if (deepEqual(obj[head], value)) return obj;
+    return { ...obj, [head]: value };
+  }
+  const currentChild = obj[head];
+  const childObj =
+    currentChild && typeof currentChild === "object" && !Array.isArray(currentChild)
+      ? (currentChild as Record<string, unknown>)
+      : {};
+  const nextChild = setAtPath(childObj, rest, value);
+  if (nextChild === currentChild) return obj;
+  return { ...obj, [head]: nextChild };
+}
+
+function cursorBeforeToken(text: string, tokenIndex: number, language: string | null): number {
+  if (tokenIndex <= 0) return 0;
+  if (isNoSpaceLanguage(language)) {
+    let seen = 0;
+    for (let i = 0; i < text.length; i += 1) {
+      if (!/\s/.test(text[i])) {
+        if (seen === tokenIndex) return i;
+        seen += 1;
+      }
+    }
+    return text.length;
+  }
+  const re = /\S+/g;
+  let count = 0;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(text)) !== null) {
+    if (count === tokenIndex) return match.index;
+    count += 1;
+  }
+  return text.length;
+}
+
+function splitLineAtTime(
+  lines: SubtitleLine[],
+  id: number,
+  t: number,
+  nextId: number,
+  language: string | null,
+): SubtitleLine[] {
+  const line = lines.find((l) => l.id === id);
+  if (!line) return lines;
+  const tokens = tokenizeSubtitle(line.text, language);
+  if (tokens.length < 2) return lines;
+
+  const words = line.words ?? [];
+  const wordsValid =
+    words.length > 0 && words.length === tokens.length && !words.some((w) => w.approx);
+
+  let splitTokenIdx = 1;
+  if (wordsValid) {
+    let bestDist = Infinity;
+    for (let i = 1; i < words.length; i += 1) {
+      const dist = Math.abs(words[i].start - t);
+      if (dist < bestDist) {
+        bestDist = dist;
+        splitTokenIdx = i;
+      }
+    }
+  } else {
+    const span = Math.max(0.001, line.end - line.start);
+    const ratio = Math.max(0, Math.min(1, (t - line.start) / span));
+    splitTokenIdx = Math.max(1, Math.min(tokens.length - 1, Math.round(ratio * tokens.length)));
+  }
+
+  const cursor = cursorBeforeToken(line.text, splitTokenIdx, language);
+  return splitLine(lines, id, cursor, nextId, language);
+}
+
+export function docFromClip(clip: ClipWithStyleOut): EditDoc {
+  const pieces: ClipPiece[] = (clip.pieces ?? []).map((raw) => {
+    const rec = raw as Record<string, unknown>;
+    const start =
+      typeof rec.start === "number"
+        ? rec.start
+        : typeof rec.start_sec === "number"
+          ? rec.start_sec
+          : 0;
+    const end =
+      typeof rec.end === "number"
+        ? rec.end
+        : typeof rec.end_sec === "number"
+          ? rec.end_sec
+          : 0;
+    const project_id =
+      typeof rec.project_id === "string" && rec.project_id
+        ? rec.project_id
+        : (clip.project_id ?? "");
+    return { ...rec, project_id, start, end };
+  });
+
+  const subtitles: SubtitleLine[] = (clip.subtitles ?? []).map((raw) => {
+    const line = raw as unknown as SubtitleLine;
+    return {
+      ...line,
+      words: Array.isArray(line.words) ? line.words.map((w) => ({ ...w })) : undefined,
+    };
+  });
+
+  return {
+    pieces,
+    hook_text: clip.hook_text ?? "",
+    subtitles,
+    overlays: parseOverlays(clip.overlays ?? []),
+    layout_segments: parseLayoutSegments(clip.layout_segments ?? []),
+    style: deepClone(clip.effective_style ?? {}),
+  };
+}
+
+export function reduceDoc(doc: EditDoc, action: EditAction, ctx: DocContext): EditDoc {
+  switch (action.type) {
+    case "setHookText": {
+      if (action.text === doc.hook_text) return doc;
+      return { ...doc, hook_text: action.text };
+    }
+    case "setStyle": {
+      const nextStyle = setAtPath(doc.style, action.path, action.value);
+      if (nextStyle === doc.style) return doc;
+      return { ...doc, style: nextStyle };
+    }
+    case "replaceStyle": {
+      if (deepEqual(doc.style, action.style)) return doc;
+      return { ...doc, style: deepClone(action.style) };
+    }
+    case "updateLine": {
+      const idx = doc.subtitles.findIndex((l) => l.id === action.id);
+      if (idx === -1) return doc;
+      if (
+        action.start !== undefined &&
+        action.end !== undefined &&
+        action.start >= action.end
+      ) {
+        return doc;
+      }
+      if (action.text !== undefined && action.text.trim() === "") {
+        return doc;
+      }
+      let nextLines = doc.subtitles;
+      if (action.start !== undefined) {
+        nextLines = setLineTime(nextLines, action.id, "start", action.start, ctx.duration);
+      }
+      if (action.end !== undefined) {
+        nextLines = setLineTime(nextLines, action.id, "end", action.end, ctx.duration);
+      }
+      if (action.text !== undefined && action.text !== nextLines[idx].text) {
+        nextLines = nextLines.map((l, i) =>
+          i === idx ? { ...l, text: action.text!, edited: true } : l,
+        );
+      }
+      if (deepEqual(nextLines[idx], doc.subtitles[idx])) return doc;
+      return { ...doc, subtitles: nextLines };
+    }
+    case "splitLine": {
+      const nextId = doc.subtitles.reduce((m, l) => Math.max(m, l.id), 0) + 1;
+      const nextLines = splitLine(
+        doc.subtitles,
+        action.id,
+        action.cursor,
+        nextId,
+        ctx.language,
+      );
+      if (nextLines === doc.subtitles) return doc;
+      return { ...doc, subtitles: nextLines };
+    }
+    case "splitLineAt": {
+      const nextId = doc.subtitles.reduce((m, l) => Math.max(m, l.id), 0) + 1;
+      const nextLines = splitLineAtTime(
+        doc.subtitles,
+        action.id,
+        action.t,
+        nextId,
+        ctx.language,
+      );
+      if (nextLines === doc.subtitles) return doc;
+      return { ...doc, subtitles: nextLines };
+    }
+    case "mergeLine": {
+      const nextLines = mergeWithNext(doc.subtitles, action.id, ctx.language);
+      if (nextLines === doc.subtitles) return doc;
+      return { ...doc, subtitles: nextLines };
+    }
+    case "removeLine": {
+      if (!doc.subtitles.some((l) => l.id === action.id)) return doc;
+      const { lines } = removeLine(doc.subtitles, action.id);
+      return { ...doc, subtitles: lines };
+    }
+    case "replaceAllText": {
+      const { lines, changed } = replaceAll(doc.subtitles, action.find, action.replace);
+      if (changed === 0) return doc;
+      return { ...doc, subtitles: lines };
+    }
+    case "addLabel": {
+      const base = newLabel(action.t, ctx.duration);
+      const label: Overlay = {
+        ...base,
+        ...(action.id ? { id: action.id } : {}),
+        x: action.x !== undefined ? clamp01(action.x) : base.x,
+        y: action.y !== undefined ? clamp01(action.y) : base.y,
+        style: deepClone(action.preset.style),
+      };
+      return { ...doc, overlays: [...doc.overlays, label] };
+    }
+    case "updateOverlay": {
+      const idx = doc.overlays.findIndex((o) => o.id === action.id);
+      if (idx === -1) return doc;
+      const nextOverlays = updateOverlay(
+        doc.overlays,
+        action.id,
+        action.patch,
+        ctx.duration,
+      );
+      if (deepEqual(nextOverlays[idx], doc.overlays[idx])) return doc;
+      return { ...doc, overlays: nextOverlays };
+    }
+    case "removeOverlay": {
+      const { overlays, removed } = removeOverlay(doc.overlays, action.id);
+      if (!removed) return doc;
+      return { ...doc, overlays };
+    }
+    case "duplicateOverlay": {
+      const idx = doc.overlays.findIndex((o) => o.id === action.id);
+      if (idx === -1) return doc;
+      const copy: Overlay = {
+        ...deepClone(doc.overlays[idx]),
+        id: action.newId ?? makeOverlayId(),
+      };
+      const nextOverlays = [
+        ...doc.overlays.slice(0, idx + 1),
+        copy,
+        ...doc.overlays.slice(idx + 1),
+      ];
+      return { ...doc, overlays: nextOverlays };
+    }
+    case "splitOverlayAt": {
+      const idx = doc.overlays.findIndex((o) => o.id === action.id);
+      if (idx === -1) return doc;
+      const item = doc.overlays[idx];
+      const splitT = r3(action.t);
+      if (splitT - item.start < MIN_OVERLAY_SEC || item.end - splitT < MIN_OVERLAY_SEC) {
+        return doc;
+      }
+      const left: Overlay = { ...item, end: splitT };
+      const right: Overlay = {
+        ...deepClone(item),
+        id: action.newId ?? makeOverlayId(),
+        start: splitT,
+      };
+      const nextOverlays = [
+        ...doc.overlays.slice(0, idx),
+        left,
+        right,
+        ...doc.overlays.slice(idx + 1),
+      ];
+      return { ...doc, overlays: nextOverlays };
+    }
+    case "splitPartAt": {
+      if (!canSplitAt(doc.layout_segments, action.t, ctx.boundaries)) return doc;
+      const nextSegs = splitSegmentAt(doc.layout_segments, action.t);
+      if (nextSegs === doc.layout_segments) return doc;
+      return { ...doc, layout_segments: nextSegs };
+    }
+    case "mergePart": {
+      const nextSegs = mergeSegmentWithNext(doc.layout_segments, action.index);
+      if (nextSegs === doc.layout_segments) return doc;
+      return { ...doc, layout_segments: nextSegs };
+    }
+    case "moveBoundary": {
+      const nextSegs = moveBoundary(
+        doc.layout_segments,
+        action.index,
+        action.t,
+        ctx.boundaries,
+      );
+      if (nextSegs === doc.layout_segments) return doc;
+      return { ...doc, layout_segments: nextSegs };
+    }
+    case "setPartLayout": {
+      if (action.layout === "stack") return doc;
+      if (!(action.layout in LAYOUT_PARAM_RANGES)) return doc;
+      const seg = doc.layout_segments[action.index];
+      if (!seg || seg.layout === action.layout) return doc;
+      const updated = setSegmentLayout(seg, action.layout as EditableLayout);
+      const nextSegs = doc.layout_segments.map((s, i) =>
+        i === action.index ? updated : s,
+      );
+      return { ...doc, layout_segments: nextSegs };
+    }
+    case "setPartParam": {
+      const seg = doc.layout_segments[action.index];
+      if (!seg) return doc;
+      const ranges = LAYOUT_PARAM_RANGES[seg.layout];
+      const isKnown =
+        (ranges && Object.prototype.hasOwnProperty.call(ranges, action.key)) ||
+        (seg.layout === "fit_solid" && action.key === "color");
+      if (!isKnown) return doc;
+      const updated = setSegmentParam(seg, action.key, action.value);
+      if (deepEqual(updated.params, seg.params)) return doc;
+      const nextSegs = doc.layout_segments.map((s, i) =>
+        i === action.index ? updated : s,
+      );
+      return { ...doc, layout_segments: nextSegs };
+    }
+    case "setPartTimes": {
+      const seg = doc.layout_segments[action.index];
+      if (!seg) return doc;
+      let nextSegs = doc.layout_segments;
+      if (action.start !== seg.start && action.index > 0) {
+        nextSegs = moveBoundary(nextSegs, action.index - 1, action.start, ctx.boundaries);
+      }
+      if (action.end !== seg.end && action.index < nextSegs.length - 1) {
+        nextSegs = moveBoundary(nextSegs, action.index, action.end, ctx.boundaries);
+      }
+      if (nextSegs === doc.layout_segments) return doc;
+      return { ...doc, layout_segments: nextSegs };
+    }
+    case "wholeClipLayout": {
+      const nextSegs = wholeClipLayout(
+        action.kind,
+        doc.layout_segments,
+        ctx.duration,
+      ) as LayoutSegment[];
+      if (deepEqual(nextSegs, doc.layout_segments)) return doc;
+      return { ...doc, layout_segments: nextSegs };
+    }
+    case "restoreAutoLayout": {
+      if (!ctx.autoLayout || ctx.autoLayout.length === 0) return doc;
+      const nextSegs = parseLayoutSegments(ctx.autoLayout);
+      if (deepEqual(nextSegs, doc.layout_segments)) return doc;
+      return { ...doc, layout_segments: nextSegs };
+    }
+    case "setLogo": {
+      const logoValue = action.logo ? deepClone(action.logo) : null;
+      const nextStyle = setAtPath(doc.style, ["logo"], logoValue);
+      if (nextStyle === doc.style) return doc;
+      return { ...doc, style: nextStyle };
+    }
+    case "replaceDoc": {
+      return action.doc;
+    }
+  }
+}
+
+export function diffDocToPatch(base: EditDoc, doc: EditDoc): ClipPatch | null {
+  const patch: ClipPatch = {};
+  let hasChanges = false;
+
+  const piecesChanged = !deepEqual(base.pieces, doc.pieces);
+  if (piecesChanged) {
+    patch.pieces = doc.pieces;
+    patch.subtitles = doc.subtitles;
+    patch.overlays = doc.overlays;
+    patch.layout_segments = doc.layout_segments;
+    hasChanges = true;
+  } else {
+    if (!deepEqual(base.subtitles, doc.subtitles)) {
+      patch.subtitles = doc.subtitles;
+      hasChanges = true;
+    }
+    if (!deepEqual(base.overlays, doc.overlays)) {
+      patch.overlays = doc.overlays;
+      hasChanges = true;
+    }
+    if (!deepEqual(base.layout_segments, doc.layout_segments)) {
+      patch.layout_segments = doc.layout_segments;
+      hasChanges = true;
+    }
+  }
+
+  if (base.hook_text !== doc.hook_text) {
+    patch.hook_text = doc.hook_text;
+    hasChanges = true;
+  }
+
+  if (!deepEqual(base.style, doc.style)) {
+    patch.style_override = doc.style;
+    hasChanges = true;
+  }
+
+  return hasChanges ? patch : null;
+}
+
+export function isSnapshotPatch(patch: ClipPatch): boolean {
+  return Array.isArray(patch.pieces);
+}

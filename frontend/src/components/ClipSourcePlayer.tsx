@@ -3,20 +3,22 @@ import { ApiError } from "../api/client";
 import { LoadingRule } from "./LoadingRule";
 import { useUpdateClipLayout, type ClipWithStyleOut } from "../api/clips";
 import { useBurnedSubtitles, useProjectTranscript, useSetSubtitleOffset } from "../api/projects";
+import { useFonts } from "../api/system";
 import {
   activeLayoutAt,
   activeSubtitleAt,
   activeSubtitleLineAt,
+  assLineHeightCqh,
+  assSizeToCqh,
   buildHookTextShadow,
   cropObjectPositionPct,
+  DEFAULT_ASS_EM_SCALE,
   extractClipSentences,
   hookVisibleAt,
   layoutLabel,
-  locateOutputTime,
   normalizeClipPieces,
-  outputTimeAt,
   previewStyleFromEffective,
-  resolvePiecePlaybackSegments,
+  SUBTITLE_MARGIN_PCT,
   wholeClipLayout,
   type HookOverlayStyle,
   type PreviewAnchor,
@@ -25,12 +27,9 @@ import {
 } from "../lib/clipPreview";
 import { ensureFontLoaded } from "../lib/fontLoader";
 import type { Overlay } from "../lib/overlayEdit";
-import {
-  PLAYBACK_RATES,
-  readPlayerPrefs,
-  writePlayerPrefs,
-  type PlayerPrefs,
-} from "../lib/playerPrefs";
+import { PLAYBACK_RATES } from "../lib/playerPrefs";
+import { useClipPlayback } from "../lib/useClipPlayback";
+import { hookMaxWidth, wrapText } from "../lib/wrapText";
 
 export interface PlayerCommand {
   seq: number;
@@ -168,38 +167,52 @@ export function ClipSourcePlayer({
     () => normalizeClipPieces(pieces, projectId),
     [pieces, projectId],
   );
-  const segments = useMemo(
-    () => resolvePiecePlaybackSegments(normalizedPieces, projectRanges),
-    [normalizedPieces, projectRanges],
-  );
 
-  const [segmentIndex, setSegmentIndex] = useState(0);
-  const [isPlaying, setIsPlaying] = useState(autoPlay);
-  const [isEnded, setIsEnded] = useState(false);
-  const [looping, setLooping] = useState(false);
-  const [prefs, setPrefs] = useState<PlayerPrefs>(() => readPlayerPrefs());
-  const [mediaError, setMediaError] = useState<string | null>(null);
-  const [outTime, setOutTime] = useState(0);
-  const [videoAspect, setVideoAspect] = useState(16 / 9);
+  const playback = useClipPlayback({
+    clipId,
+    projectId,
+    pieces,
+    projectRanges,
+    durationSec,
+    autoPlay,
+    onTimeChange,
+  });
+
+  const {
+    videoRef,
+    blurCanvasRef,
+    segments,
+    activeSegment,
+    segmentIndex,
+    outTime,
+    duration: totalDuration,
+    playing: isPlaying,
+    isEnded,
+    looping,
+    setLooping,
+    videoAspect,
+    mediaError,
+    prefs,
+    updatePrefs,
+    toggle: handleTogglePlayPause,
+    seek: handleSeekTo,
+    seekBy: handleSeekBy,
+    replay: handleReplay,
+    videoProps,
+  } = playback;
+
   const [actionError, setActionError] = useState<string | null>(null);
   const [layoutSaving, setLayoutSaving] = useState(false);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const blurCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const ctxCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
   const layoutMutation = useUpdateClipLayout();
   const offsetMutation = useSetSubtitleOffset();
   const burnedQuery = useBurnedSubtitles(projectId, true);
   const playButtonRef = useRef<HTMLButtonElement | null>(null);
-  const shouldAutoPlayRef = useRef(true);
-  const pendingSeekTimeRef = useRef<number | null>(null);
   const prevCommandSeqRef = useRef<number | null>(playerCommand?.seq ?? null);
 
   useEffect(() => {
     playButtonRef.current?.focus({ preventScroll: true });
   }, [clipId]);
 
-  const activeSegment = segments[segmentIndex] ?? segments[0] ?? null;
   const activeLayout = activeLayoutAt(layoutSegments, outTime);
   const layoutName = activeLayout?.layout ?? "fit_blur";
   const isCrop = layoutName === "face_crop";
@@ -243,9 +256,10 @@ export function ClipSourcePlayer({
     typeof activeLayout?.params?.zoom === "number" && (activeLayout.params.zoom as number) > 1
       ? (activeLayout.params.zoom as number)
       : 1;
+  const fontsQuery = useFonts();
   const effPreview = useMemo(
-    () => (effectiveStyle ? previewStyleFromEffective(effectiveStyle) : null),
-    [effectiveStyle],
+    () => (effectiveStyle ? previewStyleFromEffective(effectiveStyle, fontsQuery.data) : null),
+    [effectiveStyle, fontsQuery.data],
   );
   const resolvedHookStyle = effPreview ? effPreview.hook : hookStyle;
   const resolvedSubStyle = effPreview ? effPreview.subtitle : subtitleStyle;
@@ -262,49 +276,6 @@ export function ClipSourcePlayer({
   );
   const subtitleText =
     resolvedSubStyle?.enabled !== false ? (activeSubLine?.text ?? activeSubtitleAt(subtitles, outTime)) : null;
-  const totalDuration =
-    typeof durationSec === "number" && durationSec > 0
-      ? durationSec
-      : segments.reduce((sum, s) => sum + Math.max(0, s.localEnd - s.localStart), 0);
-
-  // Follow the player closely while playing, so subtitles and layout switches line up with speech.
-  useEffect(() => {
-    if (!isPlaying || typeof window === "undefined" || typeof window.requestAnimationFrame !== "function") {
-      return undefined;
-    }
-    let raf = 0;
-    const tick = () => {
-      const video = videoRef.current;
-      if (video) {
-        setOutTime(outputTimeAt(segments, segmentIndex, video.currentTime));
-        boundaryRef.current(); // Minor: stop or switch piece on time, not up to ~250 ms late on the next timeupdate
-        const canvas = blurCanvasRef.current;
-        if (canvas && ctxCanvasRef.current !== canvas) {
-          ctxCanvasRef.current = canvas; // ask for the context once per canvas (jsdom has none)
-          try {
-            ctxRef.current = canvas.getContext("2d");
-          } catch {
-            ctxRef.current = null;
-          }
-        }
-        const ctx = canvas && !isCrop ? ctxRef.current : null;
-        if (canvas && ctx && video.readyState >= 2) {
-          try {
-            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-          } catch {
-            // a frame that cannot be drawn yet: keep the previous background
-          }
-        }
-      }
-      raf = window.requestAnimationFrame(tick);
-    };
-    raf = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(raf);
-  }, [isPlaying, segments, segmentIndex, isCrop]);
-
-  useEffect(() => {
-    onTimeChange?.(outTime, isPlaying);
-  }, [outTime, isPlaying, onTimeChange]);
 
   const applyLayout = async (kind: "full" | "face") => {
     setActionError(null);
@@ -376,191 +347,6 @@ export function ClipSourcePlayer({
   );
 
   useEffect(() => {
-    setSegmentIndex(0);
-    setIsEnded(false);
-    setLooping(false);
-    setOutTime(0);
-    setMediaError(null);
-    pendingSeekTimeRef.current = null;
-    shouldAutoPlayRef.current = true;
-    setIsPlaying(true);
-  }, [clipId]);
-
-  const applyPrefsToVideo = (video: HTMLVideoElement | null, nextPrefs: PlayerPrefs) => {
-    if (!video) return;
-    try {
-      video.volume = nextPrefs.volume;
-      video.muted = nextPrefs.muted;
-      video.playbackRate = nextPrefs.rate;
-    } catch {
-      // Ignore media property errors in jsdom
-    }
-  };
-
-  useEffect(() => {
-    applyPrefsToVideo(videoRef.current, prefs);
-  }, [prefs]);
-
-  const updatePrefs = (nextPrefs: PlayerPrefs) => {
-    setPrefs(nextPrefs);
-    writePlayerPrefs(nextPrefs);
-  };
-
-  const seekAndPlay = (targetIndex: number, autoPlay: boolean, targetLocalTime?: number) => {
-    const seg = segments[targetIndex];
-    const video = videoRef.current;
-    if (!seg || !video) return;
-    const localTime = targetLocalTime ?? seg.localStart;
-    shouldAutoPlayRef.current = autoPlay;
-    setIsEnded(false);
-    setMediaError(null);
-    if (video.getAttribute("src") === seg.src) {
-      pendingSeekTimeRef.current = null;
-      try {
-        video.currentTime = localTime;
-      } catch {
-        // Ignore seek errors on unbuffered fake elements in tests
-      }
-      if (autoPlay) {
-        setIsPlaying(true);
-        void video.play?.()?.catch(() => {});
-      }
-    } else {
-      pendingSeekTimeRef.current = localTime;
-    }
-  };
-
-  // End of the current piece: go to the next piece, loop back to start, or stop.
-  const checkBoundary = () => {
-    const video = videoRef.current;
-    if (!video || !activeSegment || video.currentTime < activeSegment.localEnd - 0.05) return;
-    if (segmentIndex < segments.length - 1) {
-      const nextIdx = segmentIndex + 1;
-      if (segments[nextIdx].src !== activeSegment.src) {
-        video.pause();
-      }
-      setSegmentIndex(nextIdx);
-      seekAndPlay(nextIdx, true);
-    } else if (looping && segments.length > 0) {
-      const first = segments[0];
-      if (first.src !== activeSegment.src) {
-        video.pause();
-      }
-      setOutTime(0);
-      setSegmentIndex(0);
-      seekAndPlay(0, true, first.localStart);
-    } else if (!video.paused || isPlaying) {
-      video.pause();
-      shouldAutoPlayRef.current = false;
-      setIsPlaying(false);
-      setIsEnded(true);
-    }
-  };
-  const boundaryRef = useRef(checkBoundary);
-  boundaryRef.current = checkBoundary;
-
-  const handleSeekBy = (deltaSec: number) => {
-    if (segments.length === 0) return;
-    const video = videoRef.current;
-    const currentOut = video ? outputTimeAt(segments, segmentIndex, video.currentTime) : outTime;
-    const targetOut = currentOut + deltaSec;
-    if (targetOut >= totalDuration && totalDuration > 0) {
-      if (looping) {
-        const first = segments[0];
-        if (video && first.src !== activeSegment?.src) {
-          video.pause();
-        }
-        setOutTime(0);
-        setIsEnded(false);
-        setSegmentIndex(0);
-        seekAndPlay(0, isPlaying, first.localStart);
-      } else {
-        const lastIdx = segments.length - 1;
-        const last = segments[lastIdx];
-        if (video && last.src !== activeSegment?.src) {
-          video.pause();
-        }
-        setOutTime(totalDuration);
-        setSegmentIndex(lastIdx);
-        seekAndPlay(lastIdx, false, last.localEnd);
-        video?.pause();
-        shouldAutoPlayRef.current = false;
-        setIsPlaying(false);
-        setIsEnded(true);
-      }
-      return;
-    }
-
-    const clampedOut = Math.max(0, targetOut);
-    const { index, localTime } = locateOutputTime(segments, clampedOut);
-    const targetSeg = segments[index];
-    if (!targetSeg) return;
-    setIsEnded(false);
-    setOutTime(clampedOut);
-    if (index !== segmentIndex) {
-      if (video && targetSeg.src !== activeSegment?.src) {
-        video.pause();
-      }
-      setSegmentIndex(index);
-    }
-    seekAndPlay(index, isPlaying, localTime);
-  };
-
-  const handleReplay = () => {
-    setIsEnded(false);
-    setSegmentIndex(0);
-    shouldAutoPlayRef.current = true;
-    setIsPlaying(true);
-    const video = videoRef.current;
-    const first = segments[0];
-    if (video && first) {
-      try {
-        video.currentTime = first.localStart;
-      } catch {
-        // Ignore seek errors on unbuffered elements
-      }
-      void video.play?.()?.catch(() => {});
-    }
-  };
-
-  const handleTogglePlayPause = () => {
-    if (isEnded) {
-      handleReplay();
-      return;
-    }
-    const video = videoRef.current;
-    if (!video) return;
-    if (isPlaying) {
-      shouldAutoPlayRef.current = false;
-      video.pause();
-      setIsPlaying(false);
-    } else {
-      shouldAutoPlayRef.current = true;
-      setIsPlaying(true);
-      void video.play?.()?.catch(() => {});
-    }
-  };
-
-  const handlePlayFrom = (atSec: number, play = true) => {
-    const clampedOut = Math.max(0, Math.min(totalDuration, atSec));
-    const { index, localTime } = locateOutputTime(segments, clampedOut);
-    const targetSeg = segments[index];
-    if (!targetSeg) return;
-    setIsEnded(false);
-    setOutTime(clampedOut);
-    if (index !== segmentIndex) {
-      if (videoRef.current && targetSeg.src !== activeSegment?.src) {
-        videoRef.current.pause();
-      }
-      setSegmentIndex(index);
-    }
-    const nextPlay = play ? true : isPlaying;
-    shouldAutoPlayRef.current = nextPlay;
-    if (play) setIsPlaying(true);
-    seekAndPlay(index, nextPlay, localTime);
-  };
-
-  useEffect(() => {
     if (!playerCommand) return;
     if (playerCommand.seq === prevCommandSeqRef.current) return;
     prevCommandSeqRef.current = playerCommand.seq;
@@ -571,9 +357,9 @@ export function ClipSourcePlayer({
     } else if (playerCommand.kind === "toggleLoop") {
       setLooping((v) => !v);
     } else if (playerCommand.kind === "playFrom") {
-      handlePlayFrom(playerCommand.atSec ?? 0, true);
+      handleSeekTo(playerCommand.atSec ?? 0, true);
     } else if (playerCommand.kind === "seek") {
-      handlePlayFrom(playerCommand.atSec ?? 0, false);
+      handleSeekTo(playerCommand.atSec ?? 0, false);
     }
   });
 
@@ -639,39 +425,9 @@ export function ClipSourcePlayer({
                     transform: fitTransform,
                   }
             }
-            src={activeSegment.src}
             preload="metadata"
             playsInline
-            onLoadedMetadata={() => {
-              const video = videoRef.current;
-              if (!video) return;
-              if (video.videoWidth > 0 && video.videoHeight > 0) {
-                setVideoAspect(video.videoWidth / video.videoHeight);
-              }
-              applyPrefsToVideo(video, prefs);
-              const targetTime = pendingSeekTimeRef.current ?? activeSegment.localStart;
-              pendingSeekTimeRef.current = null;
-              try {
-                video.currentTime = targetTime;
-              } catch {
-                // Ignore seek before metadata ready
-              }
-              setOutTime(outputTimeAt(segments, segmentIndex, targetTime));
-              if (shouldAutoPlayRef.current) {
-                setIsPlaying(true);
-                void video.play?.()?.catch(() => {});
-              }
-            }}
-            onTimeUpdate={() => {
-              const video = videoRef.current;
-              if (!video) return;
-              setOutTime(outputTimeAt(segments, segmentIndex, video.currentTime));
-              checkBoundary();
-            }}
-            onError={() => {
-              setMediaError("Video proxy sumber belum tersedia untuk project ini.");
-              setIsPlaying(false);
-            }}
+            {...videoProps}
           />
 
           {hookVisibleAt(resolvedHookStyle, outTime) && hookText.trim() ? (
@@ -682,13 +438,21 @@ export function ClipSourcePlayer({
                 ...(effPreview
                   ? anchorPositionStyle(effPreview.hook.anchor, effPreview.hook.offsetPct)
                   : { top: `${resolvedHookStyle.topPct}%` }),
-                ...(effPreview ? { fontSize: `${effPreview.hook.fontPct}cqh`, fontFamily: effPreview.fontFamily } : {}),
+                ...(effPreview
+                  ? {
+                      fontSize: `${effPreview.hook.fontPct}cqh`,
+                      lineHeight: `${effPreview.hook.lineHeightPct}cqh`,
+                      fontFamily: effPreview.fontFamily,
+                      whiteSpace: "pre-line",
+                      maxWidth: "none",
+                    }
+                  : {}),
                 ...(effPreview?.hook.box.enabled ? boxOverlayStyle(effPreview.hook.box) : {}),
                 color: resolvedHookStyle.color,
                 textShadow: buildHookTextShadow(resolvedHookStyle.outlineColor, resolvedHookStyle.outlineWidthPx),
               }}
             >
-              {hookText}
+              {effPreview ? wrapText(hookText, hookMaxWidth(effPreview.hook.assSize)) : hookText}
             </div>
           ) : null}
 
@@ -700,10 +464,14 @@ export function ClipSourcePlayer({
                 ...(effPreview
                   ? anchorPositionStyle(effPreview.subtitle.anchor, effPreview.subtitle.offsetPct)
                   : { bottom: `${resolvedSubStyle.bottomPct}%` }),
+                left: `${SUBTITLE_MARGIN_PCT}%`,
+                right: `${SUBTITLE_MARGIN_PCT}%`,
+                textWrap: "balance",
                 ...(effPreview ? { fontFamily: effPreview.fontFamily } : {}),
                 ...(effPreview?.subtitle.box.enabled ? boxOverlayStyle(effPreview.subtitle.box) : {}),
                 color: resolvedSubStyle.color,
                 fontSize: `${resolvedSubStyle.fontPct}cqh`,
+                lineHeight: `${effPreview ? effPreview.subtitle.lineHeightPct : resolvedSubStyle.fontPct}cqh`,
                 textTransform: resolvedSubStyle.uppercase ? "uppercase" : undefined,
                 textShadow: buildHookTextShadow(resolvedSubStyle.outlineColor, resolvedSubStyle.outlineWidthPx),
               }}
@@ -787,7 +555,8 @@ export function ClipSourcePlayer({
                         left: `${o.x * 100}%`,
                         top: `${o.y * 100}%`,
                         transform: "translate(-50%, -50%)",
-                        fontSize: `${(lblSize / 1920) * 100}cqh`,
+                        fontSize: `${assSizeToCqh(lblSize, effPreview?.emScale ?? DEFAULT_ASS_EM_SCALE)}cqh`,
+                        lineHeight: `${assLineHeightCqh(lblSize)}cqh`,
                         color: lblColor,
                         ...(effPreview ? { fontFamily: effPreview.fontFamily } : {}),
                         ...boxStyle,

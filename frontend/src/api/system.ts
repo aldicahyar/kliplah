@@ -137,6 +137,7 @@ export interface FontOption {
   file: string;
   fallback?: boolean;
   file_url: string;
+  ass_em_scale?: number;
 }
 
 export function useFonts() {

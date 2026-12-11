@@ -1,0 +1,419 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ClipPiece, type ClipWithStyleOut, useClip } from "../api/clips";
+import { normalizeClipPieces } from "../lib/clipPreview";
+import { clipDurationSec } from "../lib/clipTrim";
+import { parseLayoutSegments, pieceBoundaries } from "../lib/layoutEdit";
+import { useClipSaveQueue } from "../lib/useClipSaveQueue";
+import {
+  diffDocToPatch,
+  docFromClip,
+  reduceDoc,
+  type DocContext,
+  type EditAction,
+  type EditDoc,
+} from "./doc";
+import {
+  emptyHistory,
+  pushHistory,
+  redoHistory,
+  undoHistory,
+  type History,
+} from "./history";
+
+export const AUTOSAVE_MS = 800;
+
+export type SaveState = "saved" | "saving" | "error";
+
+export interface UseEditorDocResult {
+  clip: ClipWithStyleOut | undefined;
+  isLoading: boolean;
+  isError: boolean;
+  doc: EditDoc | null;
+  ctx: DocContext;
+  locked: boolean;
+  trimPending: boolean;
+  saveState: SaveState;
+  saveError: string | null;
+  notice: string | null;
+  canUndo: boolean;
+  canRedo: boolean;
+  dispatch: (action: EditAction) => void;
+  preview: (action: EditAction) => void;
+  commit: () => void;
+  cancel: () => void;
+  undo: () => void;
+  redo: () => void;
+  trim: (pieces: ClipPiece[]) => Promise<void>;
+  flushNow: () => Promise<boolean>;
+  retry: () => void;
+  revertToSaved: () => void;
+  isDirty: boolean;
+}
+
+function isClipLocked(clip: ClipWithStyleOut | undefined): boolean {
+  if (!clip) return false;
+  if (clip.status === "rendering") return true;
+  const jobStatus = clip.active_render_job?.status;
+  return jobStatus === "queued" || jobStatus === "running";
+}
+
+function piecesEqual(a: ClipPiece[], b: ClipPiece[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (
+      a[i].project_id !== b[i].project_id ||
+      a[i].start !== b[i].start ||
+      a[i].end !== b[i].end
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function useEditorDoc(
+  clipId: string,
+  ctxExtra: { language: string | null; hasFacecam: boolean },
+): UseEditorDocResult {
+  const [pollLocked, setPollLocked] = useState(false);
+  const clipQuery = useClip(clipId, {
+    refetchInterval: pollLocked ? 3000 : false,
+  });
+  const clip = clipQuery.data;
+  const locked = isClipLocked(clip);
+
+  useEffect(() => {
+    setPollLocked(locked);
+  }, [locked]);
+
+  const { enqueue, pending, trimPending, error: saveError } = useClipSaveQueue(clipId);
+
+  const [docState, setDocState] = useState<EditDoc | null>(null);
+  const [baseDocState, setBaseDocState] = useState<EditDoc | null>(null);
+  const [historyState, setHistoryState] = useState<History>(() => emptyHistory());
+  const [pendingDebounce, setPendingDebounce] = useState(false);
+  const [trimLock, setTrimLock] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const initializedClipIdRef = useRef<string | null>(null);
+  const prevLockedRef = useRef(false);
+  const baseDocRef = useRef<EditDoc | null>(null);
+  const docRef = useRef<EditDoc | null>(null);
+  const historyRef = useRef<History>(emptyHistory());
+  const gestureStartDocRef = useRef<EditDoc | null>(null);
+  const commitVersionRef = useRef(0);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lockedRef = useRef(locked);
+  const trimPendingRef = useRef(trimPending);
+
+  lockedRef.current = locked;
+  trimPendingRef.current = trimPending || trimLock;
+
+  const ctx = useMemo<DocContext>(() => {
+    const pieces = docState?.pieces ?? clip?.pieces ?? [];
+    const projectId = clip?.project_id ?? "";
+    const normalized = normalizeClipPieces(pieces, projectId);
+    const duration = clipDurationSec(normalized);
+    const boundaries = pieceBoundaries(normalized);
+    const autoLayout = clip?.auto_layout_segments
+      ? parseLayoutSegments(clip.auto_layout_segments)
+      : null;
+    return {
+      duration,
+      language: ctxExtra.language,
+      boundaries,
+      hasFacecam: ctxExtra.hasFacecam,
+      autoLayout,
+    };
+  }, [
+    docState?.pieces,
+    clip?.pieces,
+    clip?.project_id,
+    clip?.auto_layout_segments,
+    ctxExtra.language,
+    ctxExtra.hasFacecam,
+  ]);
+
+  const ctxRef = useRef<DocContext>(ctx);
+  ctxRef.current = ctx;
+
+  // Sync incoming clip data from React Query
+  useEffect(() => {
+    if (!clip) return;
+    const nextBaseDoc = docFromClip(clip);
+    baseDocRef.current = nextBaseDoc;
+    setBaseDocState(nextBaseDoc);
+
+    const nowLocked = isClipLocked(clip);
+    const isFirstForClip = initializedClipIdRef.current !== clip.id;
+    const lockJustEnded = prevLockedRef.current && !nowLocked;
+
+    if (isFirstForClip || lockJustEnded) {
+      initializedClipIdRef.current = clip.id;
+      docRef.current = nextBaseDoc;
+      historyRef.current = emptyHistory();
+      gestureStartDocRef.current = null;
+      setDocState(nextBaseDoc);
+      setHistoryState(historyRef.current);
+      setNotice(null);
+    }
+    prevLockedRef.current = nowLocked;
+  }, [clip]);
+
+  const enqueueSave = useCallback(async (): Promise<boolean> => {
+    if (lockedRef.current) return false;
+    let sentVersion = commitVersionRef.current;
+    let hadPatch = false;
+    const updated = await enqueue((latest) => {
+      const base = baseDocRef.current ?? docFromClip(latest);
+      const current = docRef.current;
+      if (!current) return null;
+      const patch = diffDocToPatch(base, current);
+      if (!patch) return null;
+      hadPatch = true;
+      sentVersion = commitVersionRef.current;
+      return patch;
+    });
+    if (updated) {
+      const nextBaseDoc = docFromClip(updated);
+      baseDocRef.current = nextBaseDoc;
+      setBaseDocState(nextBaseDoc);
+      if (
+        gestureStartDocRef.current === null &&
+        commitVersionRef.current === sentVersion
+      ) {
+        docRef.current = nextBaseDoc;
+        setDocState(nextBaseDoc);
+      }
+      return true;
+    }
+    return !hadPatch;
+  }, [enqueue]);
+
+  const clearDebounce = useCallback(() => {
+    if (debounceTimerRef.current !== null) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    setPendingDebounce(false);
+  }, []);
+
+  const scheduleAutosave = useCallback(() => {
+    if (
+      baseDocRef.current &&
+      docRef.current &&
+      diffDocToPatch(baseDocRef.current, docRef.current) === null
+    ) {
+      clearDebounce();
+      return;
+    }
+    if (debounceTimerRef.current !== null) {
+      clearTimeout(debounceTimerRef.current);
+    }
+    setPendingDebounce(true);
+    debounceTimerRef.current = setTimeout(() => {
+      debounceTimerRef.current = null;
+      setPendingDebounce(false);
+      void enqueueSave();
+    }, AUTOSAVE_MS);
+  }, [clearDebounce, enqueueSave]);
+
+  // Flush pending debounced edit on unmount
+  useEffect(() => {
+    return () => {
+      if (debounceTimerRef.current !== null) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+        if (!lockedRef.current) {
+          void enqueueSave();
+        }
+      }
+    };
+  }, [enqueueSave]);
+
+  const preview = useCallback((action: EditAction) => {
+    if (lockedRef.current || trimPendingRef.current) return;
+    const current = docRef.current;
+    if (!current) return;
+    if (gestureStartDocRef.current === null) {
+      gestureStartDocRef.current = current;
+    }
+    const next = reduceDoc(current, action, ctxRef.current);
+    if (next !== current) {
+      docRef.current = next;
+      setDocState(next);
+    }
+  }, []);
+
+  const cancel = useCallback(() => {
+    if (gestureStartDocRef.current !== null) {
+      docRef.current = gestureStartDocRef.current;
+      gestureStartDocRef.current = null;
+      setDocState(docRef.current);
+    }
+  }, []);
+
+  const commit = useCallback(() => {
+    if (lockedRef.current || trimPendingRef.current) return;
+    const before = gestureStartDocRef.current;
+    gestureStartDocRef.current = null;
+    if (before === null || before === docRef.current) return;
+    historyRef.current = pushHistory(historyRef.current, before);
+    commitVersionRef.current += 1;
+    setHistoryState(historyRef.current);
+    setNotice(null);
+    scheduleAutosave();
+  }, [scheduleAutosave]);
+
+  const dispatch = useCallback(
+    (action: EditAction) => {
+      if (lockedRef.current || trimPendingRef.current) return;
+      const current = docRef.current;
+      if (!current) return;
+      const before = gestureStartDocRef.current ?? current;
+      gestureStartDocRef.current = null;
+      const next = reduceDoc(current, action, ctxRef.current);
+      if (next === before) return;
+      docRef.current = next;
+      historyRef.current = pushHistory(historyRef.current, before);
+      commitVersionRef.current += 1;
+      setDocState(next);
+      setHistoryState(historyRef.current);
+      setNotice(null);
+      scheduleAutosave();
+    },
+    [scheduleAutosave],
+  );
+
+  const applyHistoryStep = useCallback(
+    (res: { history: History; doc: EditDoc } | null, isUndo: boolean) => {
+      if (!res) return;
+      gestureStartDocRef.current = null;
+      historyRef.current = res.history;
+      docRef.current = res.doc;
+      commitVersionRef.current += 1;
+      setHistoryState(res.history);
+      setDocState(res.doc);
+
+      const base = baseDocRef.current;
+      if (base && !piecesEqual(base.pieces, res.doc.pieces)) {
+        clearDebounce();
+        if (isUndo) {
+          setNotice("Pangkas diurungkan. Beberapa baris subtitel kini bertanda disunting.");
+        }
+        void enqueueSave();
+      } else {
+        setNotice(null);
+        scheduleAutosave();
+      }
+    },
+    [clearDebounce, enqueueSave, scheduleAutosave],
+  );
+
+  const undo = useCallback(() => {
+    if (lockedRef.current || trimPendingRef.current || !docRef.current) return;
+    applyHistoryStep(undoHistory(historyRef.current, docRef.current), true);
+  }, [applyHistoryStep]);
+
+  const redo = useCallback(() => {
+    if (lockedRef.current || trimPendingRef.current || !docRef.current) return;
+    applyHistoryStep(redoHistory(historyRef.current, docRef.current), false);
+  }, [applyHistoryStep]);
+
+  const trim = useCallback(
+    async (pieces: ClipPiece[]): Promise<void> => {
+      if (lockedRef.current || trimPendingRef.current || !docRef.current) return;
+      trimPendingRef.current = true;
+      setTrimLock(true);
+      try {
+        clearDebounce();
+        if (baseDocRef.current && diffDocToPatch(baseDocRef.current, docRef.current)) {
+          const flushOk = await enqueueSave();
+          if (!flushOk) return;
+        }
+        const beforeDoc = docRef.current;
+        if (!beforeDoc) return;
+        const updated = await enqueue(() => ({ pieces }), { kind: "trim" });
+        if (updated) {
+          const nextDoc = docFromClip(updated);
+          historyRef.current = pushHistory(historyRef.current, beforeDoc);
+          baseDocRef.current = nextDoc;
+          docRef.current = nextDoc;
+          commitVersionRef.current += 1;
+          setHistoryState(historyRef.current);
+          setBaseDocState(nextDoc);
+          setDocState(nextDoc);
+          setNotice(null);
+        }
+      } finally {
+        setTrimLock(false);
+      }
+    },
+    [clearDebounce, enqueue, enqueueSave],
+  );
+
+  const flushNow = useCallback(async (): Promise<boolean> => {
+    if (lockedRef.current) return false;
+    clearDebounce();
+    return enqueueSave();
+  }, [clearDebounce, enqueueSave]);
+
+  const retry = useCallback(() => {
+    if (lockedRef.current) return;
+    clearDebounce();
+    void enqueueSave();
+  }, [clearDebounce, enqueueSave]);
+
+  const revertToSaved = useCallback(() => {
+    if (!baseDocRef.current) return;
+    dispatch({ type: "replaceDoc", doc: baseDocRef.current });
+  }, [dispatch]);
+
+  const isDirty = useMemo(() => {
+    if (!docState || !baseDocState) return false;
+    return diffDocToPatch(baseDocState, docState) !== null;
+  }, [docState, baseDocState]);
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [isDirty]);
+
+  const visibleSaveError = saveError && isDirty ? saveError : null;
+  const saveState: SaveState = visibleSaveError
+    ? "error"
+    : pending || pendingDebounce
+      ? "saving"
+      : "saved";
+
+  return {
+    clip,
+    isLoading: clipQuery.isLoading,
+    isError: clipQuery.isError,
+    doc: docState,
+    ctx,
+    locked,
+    trimPending: trimPending || trimLock,
+    saveState,
+    saveError: visibleSaveError,
+    notice,
+    canUndo: historyState.past.length > 0,
+    canRedo: historyState.future.length > 0,
+    dispatch,
+    preview,
+    commit,
+    cancel,
+    undo,
+    redo,
+    trim,
+    flushNow,
+    retry,
+    revertToSaved,
+    isDirty,
+  };
+}
