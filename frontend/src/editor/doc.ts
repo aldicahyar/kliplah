@@ -60,6 +60,7 @@ export type EditAction =
   | { type: "setStyle"; path: string[]; value: unknown }
   | { type: "replaceStyle"; style: Record<string, unknown> }
   | { type: "updateLine"; id: number; text?: string; start?: number; end?: number }
+  | { type: "moveLine"; id: number; start: number }
   | { type: "splitLine"; id: number; cursor: number }
   | { type: "splitLineAt"; id: number; t: number }
   | { type: "mergeLine"; id: number }
@@ -68,7 +69,7 @@ export type EditAction =
   | { type: "addLabel"; t: number; preset: TextPreset; x?: number; y?: number; id?: string }
   | { type: "updateOverlay"; id: string; patch: Partial<Overlay> }
   | { type: "removeOverlay"; id: string }
-  | { type: "duplicateOverlay"; id: string; newId?: string }
+  | { type: "duplicateOverlay"; id: string; newId?: string; start?: number }
   | { type: "splitOverlayAt"; id: string; t: number; newId?: string }
   | { type: "splitPartAt"; t: number }
   | { type: "mergePart"; index: number }
@@ -289,6 +290,38 @@ export function reduceDoc(doc: EditDoc, action: EditAction, ctx: DocContext): Ed
       if (deepEqual(nextLines[idx], doc.subtitles[idx])) return doc;
       return { ...doc, subtitles: nextLines };
     }
+    case "moveLine": {
+      const idx = doc.subtitles.findIndex((l) => l.id === action.id);
+      if (idx === -1) return doc;
+      const line = doc.subtitles[idx];
+      const len = r3(line.end - line.start);
+      const minBound = idx > 0 ? doc.subtitles[idx - 1].end : 0;
+      const maxBound =
+        idx < doc.subtitles.length - 1
+          ? doc.subtitles[idx + 1].start
+          : Math.max(0, ctx.duration);
+      const maxStart = r3(maxBound - len);
+      if (maxStart < minBound) return doc;
+      const nextStart = r3(Math.max(minBound, Math.min(action.start, maxStart)));
+      const nextEnd = r3(nextStart + len);
+      const delta = r3(nextStart - line.start);
+      if (delta === 0 && nextEnd === line.end) return doc;
+      const nextWords = line.words?.map((w) => ({
+        ...w,
+        start: r3(w.start + delta),
+        end: r3(w.end + delta),
+      }));
+      const nextLine: SubtitleLine = {
+        ...line,
+        start: nextStart,
+        end: nextEnd,
+        ...(nextWords !== undefined ? { words: nextWords } : {}),
+      };
+      return {
+        ...doc,
+        subtitles: doc.subtitles.map((l, i) => (i === idx ? nextLine : l)),
+      };
+    }
     case "splitLine": {
       const nextId = doc.subtitles.reduce((m, l) => Math.max(m, l.id), 0) + 1;
       const nextLines = splitLine(
@@ -359,9 +392,20 @@ export function reduceDoc(doc: EditDoc, action: EditAction, ctx: DocContext): Ed
     case "duplicateOverlay": {
       const idx = doc.overlays.findIndex((o) => o.id === action.id);
       if (idx === -1) return doc;
+      const orig = doc.overlays[idx];
+      let nextStart = orig.start;
+      let nextEnd = orig.end;
+      if (action.start !== undefined) {
+        const len = Math.max(MIN_OVERLAY_SEC, r3(orig.end - orig.start));
+        const maxStart = Math.max(0, r3(ctx.duration - len));
+        nextStart = r3(Math.max(0, Math.min(action.start, maxStart)));
+        nextEnd = r3(Math.min(ctx.duration, nextStart + len));
+      }
       const copy: Overlay = {
-        ...deepClone(doc.overlays[idx]),
+        ...deepClone(orig),
         id: action.newId ?? makeOverlayId(),
+        start: nextStart,
+        end: nextEnd,
       };
       const nextOverlays = [
         ...doc.overlays.slice(0, idx + 1),

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DocContext, EditDoc } from "../editor/doc";
 import type { Selection } from "../editor/selection";
@@ -269,7 +269,869 @@ describe("editor/EditorTimeline", () => {
 
     vi.unstubAllGlobals();
   });
+
+  it("Minor 10: stacks overlapping blocks in Teks lane into separate rows and sets --rows", () => {
+    const doc = makeDoc();
+    doc.overlays = [
+      {
+        id: "lbl-overlap",
+        type: "label",
+        start: 0,
+        end: 3,
+        x: 0.5,
+        y: 0.35,
+        rotation: 0,
+        text: "Label tumpang",
+        style: {},
+      },
+    ];
+    const onSelect = vi.fn();
+    const { container } = render(
+      <EditorTimeline
+        doc={doc}
+        ctx={defaultCtx}
+        view={defaultView}
+        onView={vi.fn()}
+        playerTime={1}
+        playing={false}
+        seek={vi.fn()}
+        selection={null}
+        onSelect={onSelect}
+        mode="lengkap"
+        onMode={vi.fn()}
+      />,
+    );
+
+    const hookBlk = container.querySelector('[data-lane="teks"][data-kind="hook"]') as HTMLElement;
+    const lblBlk = container.querySelector('[data-lane="teks"][data-id="lbl-overlap"]') as HTMLElement;
+    expect(hookBlk).toHaveAttribute("data-row", "0");
+    expect(lblBlk).toHaveAttribute("data-row", "1");
+
+    const teksTrack = container.querySelector('.editor-timeline-track[data-lane="teks"]') as HTMLElement;
+    expect(teksTrack.style.getPropertyValue("--rows")).toBe("2");
+
+    fireEvent.click(hookBlk);
+    expect(onSelect).toHaveBeenCalledWith({ kind: "hook" });
+    fireEvent.click(lblBlk);
+    expect(onSelect).toHaveBeenCalledWith({ kind: "overlay", id: "lbl-overlap" });
+  });
+
+  it("drags overlay body, subtitle edges/body, part boundary, and hook end with rAF and snap", () => {
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      cb(0);
+      return 1;
+    });
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+
+    const preview = vi.fn();
+    const commit = vi.fn();
+    const cancel = vi.fn();
+    const doc = makeDoc();
+    // Add 2 segments in piece 0 so boundary 0 is draggable
+    doc.layout_segments = [
+      { start: 0, end: 5, layout: "fit_blur", params: { y: 0, scale: 1 }, piece_index: 0, user_override: true },
+      { start: 5, end: 10, layout: "face_crop", params: { x: 0.5, zoom: 1 }, piece_index: 0, user_override: true },
+      { start: 10, end: 20, layout: "fit_blur", params: { y: 0, scale: 1 }, piece_index: 1, user_override: true },
+    ];
+
+    const { container, rerender } = render(
+      <EditorTimeline
+        doc={doc}
+        ctx={defaultCtx}
+        view={defaultView}
+        onView={vi.fn()}
+        playerTime={2}
+        playing={false}
+        seek={vi.fn()}
+        selection={null}
+        onSelect={vi.fn()}
+        mode="lengkap"
+        onMode={vi.fn()}
+        preview={preview}
+        commit={commit}
+        cancel={cancel}
+        snapEnabled={true}
+        onSnapEnabled={vi.fn()}
+      />,
+    );
+
+    // 1. Drag label body +40px (+1s at 40 px/s) -> start 7->8, end 10->11
+    const lbl = container.querySelector('[data-lane="teks"][data-id="lbl-1"]') as HTMLElement;
+    mockRect(lbl, 280, 120);
+    expect(lbl.querySelector('[data-zone="start"]')).not.toBeNull();
+    expect(lbl.querySelector('[data-zone="end"]')).not.toBeNull();
+
+    fireEvent(lbl, new MouseEvent("pointerdown", { bubbles: true, clientX: 340 }));
+    fireEvent(lbl, new MouseEvent("pointermove", { bubbles: true, clientX: 380 }));
+    expect(lbl).toHaveAttribute("data-dragging", "true");
+    expect(preview).toHaveBeenLastCalledWith({
+      type: "updateOverlay",
+      id: "lbl-1",
+      patch: { start: 8, end: 11 },
+    });
+    fireEvent(lbl, new MouseEvent("pointerup", { bubbles: true, clientX: 380 }));
+    expect(commit).toHaveBeenCalledTimes(1);
+
+    // 2. Subtitle right handle, left handle, body
+    const sub1 = container.querySelector('[data-lane="subtitel"][data-id="1"]') as HTMLElement;
+    mockRect(sub1, 20, 100);
+    const sub1End = sub1.querySelector('[data-zone="end"]') as HTMLElement;
+    fireEvent(sub1End, new MouseEvent("pointerdown", { bubbles: true, clientX: 118 }));
+    fireEvent(sub1End, new MouseEvent("pointermove", { bubbles: true, clientX: 138 }));
+    expect(preview).toHaveBeenLastCalledWith({ type: "updateLine", id: 1, end: 3.5 });
+    fireEvent(sub1End, new MouseEvent("pointerup", { bubbles: true, clientX: 138 }));
+
+    const sub1Start = sub1.querySelector('[data-zone="start"]') as HTMLElement;
+    fireEvent(sub1Start, new MouseEvent("pointerdown", { bubbles: true, clientX: 22 }));
+    fireEvent(sub1Start, new MouseEvent("pointermove", { bubbles: true, clientX: 42 }));
+    expect(preview).toHaveBeenLastCalledWith({ type: "updateLine", id: 1, start: 1 });
+    fireEvent(sub1Start, new MouseEvent("pointerup", { bubbles: true, clientX: 42 }));
+
+    fireEvent(sub1, new MouseEvent("pointerdown", { bubbles: true, clientX: 70 }));
+    fireEvent(sub1, new MouseEvent("pointermove", { bubbles: true, clientX: 90 }));
+    expect(preview).toHaveBeenLastCalledWith({ type: "moveLine", id: 1, start: 1 });
+    fireEvent(sub1, new MouseEvent("pointerup", { bubbles: true, clientX: 90 }));
+
+    // 3. Part boundary: seg 0 end handle drags boundary 0; seg 1 end (seam) has no end handle
+    const part0 = container.querySelector('[data-lane="bingkai"][data-id="0"]') as HTMLElement;
+    const part1 = container.querySelector('[data-lane="bingkai"][data-id="1"]') as HTMLElement;
+    expect(part1.querySelector('[data-zone="end"]')).toBeNull();
+    mockRect(part0, 0, 200);
+    const part0End = part0.querySelector('[data-zone="end"]') as HTMLElement;
+    fireEvent(part0End, new MouseEvent("pointerdown", { bubbles: true, clientX: 198 }));
+    fireEvent(part0End, new MouseEvent("pointermove", { bubbles: true, clientX: 238 }));
+    expect(preview).toHaveBeenLastCalledWith({ type: "moveBoundary", index: 0, t: 6 });
+    fireEvent(part0End, new MouseEvent("pointerup", { bubbles: true, clientX: 238 }));
+
+    // 4. Hook right handle
+    const hook = container.querySelector('[data-lane="teks"][data-kind="hook"]') as HTMLElement;
+    mockRect(hook, 0, 120);
+    const hookEnd = hook.querySelector('[data-zone="end"]') as HTMLElement;
+    fireEvent(hookEnd, new MouseEvent("pointerdown", { bubbles: true, clientX: 118 }));
+    fireEvent(hookEnd, new MouseEvent("pointermove", { bubbles: true, clientX: 158 }));
+    expect(preview).toHaveBeenLastCalledWith({ type: "setStyle", path: ["hook", "duration"], value: 4 });
+    fireEvent(hookEnd, new MouseEvent("pointerup", { bubbles: true, clientX: 158 }));
+
+    // 5. Snap line appears when snapping, hidden with altKey or snapEnabled=false
+    // Sub-1 is 0.5..3.0, playhead is at 2.0. Move lbl-1 (7..10) to 2.1 (clientX: 340 -> 340 - 4.9*40 = 144, within 8px of 140)
+    fireEvent(lbl, new MouseEvent("pointerdown", { bubbles: true, clientX: 340 }));
+    fireEvent(lbl, new MouseEvent("pointermove", { bubbles: true, clientX: 144 }));
+    expect(container.querySelector(".editor-timeline-snapline")).not.toBeNull();
+    // Alt disables snap
+    fireEvent(lbl, new MouseEvent("pointermove", { bubbles: true, clientX: 144, altKey: true }));
+    expect(container.querySelector(".editor-timeline-snapline")).toBeNull();
+    fireEvent(lbl, new MouseEvent("pointerup", { bubbles: true, clientX: 144, altKey: true }));
+
+    // snapEnabled=false never snaps
+    rerender(
+      <EditorTimeline
+        doc={doc}
+        ctx={defaultCtx}
+        view={defaultView}
+        onView={vi.fn()}
+        playerTime={2}
+        playing={false}
+        seek={vi.fn()}
+        selection={null}
+        onSelect={vi.fn()}
+        mode="lengkap"
+        onMode={vi.fn()}
+        preview={preview}
+        commit={commit}
+        cancel={cancel}
+        snapEnabled={false}
+        onSnapEnabled={vi.fn()}
+      />,
+    );
+    fireEvent(lbl, new MouseEvent("pointerdown", { bubbles: true, clientX: 340 }));
+    fireEvent(lbl, new MouseEvent("pointermove", { bubbles: true, clientX: 144 }));
+    expect(container.querySelector(".editor-timeline-snapline")).toBeNull();
+    fireEvent(lbl, new MouseEvent("pointerup", { bubbles: true, clientX: 144 }));
+
+    vi.unstubAllGlobals();
+  });
+
+  it("Review Focus 1, 4, 5, 9: cancel on pointercancel/Esc, <3px click-only, noop returns cancel, locked ignores drag", () => {
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      cb(0);
+      return 1;
+    });
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+
+    const preview = vi.fn();
+    const commit = vi.fn();
+    const cancel = vi.fn();
+    const onSelect = vi.fn();
+    const doc = makeDoc();
+
+    const { container, rerender } = render(
+      <EditorTimeline
+        doc={doc}
+        ctx={defaultCtx}
+        view={defaultView}
+        onView={vi.fn()}
+        playerTime={2}
+        playing={false}
+        seek={vi.fn()}
+        selection={null}
+        onSelect={onSelect}
+        mode="lengkap"
+        onMode={vi.fn()}
+        preview={preview}
+        commit={commit}
+        cancel={cancel}
+        snapEnabled={false}
+      />,
+    );
+
+    const lbl = container.querySelector('[data-lane="teks"][data-id="lbl-1"]') as HTMLElement;
+    mockRect(lbl, 280, 120);
+
+    // <3px move: only selects, no preview/commit
+    fireEvent(lbl, new MouseEvent("pointerdown", { bubbles: true, clientX: 340 }));
+    fireEvent(lbl, new MouseEvent("pointermove", { bubbles: true, clientX: 342 }));
+    fireEvent(lbl, new MouseEvent("pointerup", { bubbles: true, clientX: 342 }));
+    expect(preview).not.toHaveBeenCalled();
+    expect(commit).not.toHaveBeenCalled();
+    expect(onSelect).toHaveBeenCalledWith({ kind: "overlay", id: "lbl-1" });
+
+    // pointercancel reverts without commit and without clearing selection
+    onSelect.mockClear();
+    fireEvent(lbl, new MouseEvent("pointerdown", { bubbles: true, clientX: 340 }));
+    fireEvent(lbl, new MouseEvent("pointermove", { bubbles: true, clientX: 380 }));
+    fireEvent(lbl, new MouseEvent("pointercancel", { bubbles: true }));
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(commit).not.toHaveBeenCalled();
+    expect(onSelect).not.toHaveBeenCalledWith(null);
+
+    // Esc during drag cancels and stops propagation
+    cancel.mockClear();
+    fireEvent(lbl, new MouseEvent("pointerdown", { bubbles: true, clientX: 340 }));
+    fireEvent(lbl, new MouseEvent("pointermove", { bubbles: true, clientX: 380 }));
+    const esc = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    const bubbleSpy = vi.fn();
+    window.addEventListener("keydown", bubbleSpy);
+    window.dispatchEvent(esc);
+    window.removeEventListener("keydown", bubbleSpy);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(commit).not.toHaveBeenCalled();
+    expect(bubbleSpy).not.toHaveBeenCalled();
+
+    // Drag right then back to start -> last preview restores start, pointerup calls cancel() not commit()
+    preview.mockClear();
+    cancel.mockClear();
+    fireEvent(lbl, new MouseEvent("pointerdown", { bubbles: true, clientX: 340 }));
+    fireEvent(lbl, new MouseEvent("pointermove", { bubbles: true, clientX: 380 }));
+    fireEvent(lbl, new MouseEvent("pointermove", { bubbles: true, clientX: 340 }));
+    expect(preview).toHaveBeenLastCalledWith({
+      type: "updateOverlay",
+      id: "lbl-1",
+      patch: { start: 7, end: 10 },
+    });
+    fireEvent(lbl, new MouseEvent("pointerup", { bubbles: true, clientX: 340 }));
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(commit).not.toHaveBeenCalled();
+
+    // Locked ignores drag
+    preview.mockClear();
+    rerender(
+      <EditorTimeline
+        doc={doc}
+        ctx={defaultCtx}
+        view={defaultView}
+        onView={vi.fn()}
+        playerTime={2}
+        playing={false}
+        seek={vi.fn()}
+        selection={null}
+        onSelect={onSelect}
+        mode="lengkap"
+        onMode={vi.fn()}
+        locked={true}
+        preview={preview}
+        commit={commit}
+        cancel={cancel}
+      />,
+    );
+    fireEvent(lbl, new MouseEvent("pointerdown", { bubbles: true, clientX: 340 }));
+    fireEvent(lbl, new MouseEvent("pointermove", { bubbles: true, clientX: 380 }));
+    expect(preview).not.toHaveBeenCalled();
+
+    vi.unstubAllGlobals();
+  });
+
+  it("Task 5: renders source areas per sourceContext, trims Video end with snap, and cancels on Esc", async () => {
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      cb(0);
+      return 1;
+    });
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+
+    const doc = makeDoc();
+    doc.pieces = [{ project_id: "p1", start: 20, end: 30 }];
+    const ctx10: DocContext = {
+      duration: 10,
+      language: "id",
+      boundaries: [],
+      hasFacecam: false,
+      autoLayout: null,
+    };
+    const trim = vi.fn().mockResolvedValue({ status: "ok" });
+    const seek = vi.fn();
+
+    const { container, rerender } = render(
+      <EditorTimeline
+        doc={doc}
+        ctx={ctx10}
+        view={{ pxPerSec: 40, scrollLeft: 0, width: 800 }}
+        onView={vi.fn()}
+        playerTime={2}
+        playing={false}
+        seek={seek}
+        selection={null}
+        onSelect={vi.fn()}
+        mode="lengkap"
+        onMode={vi.fn()}
+        trim={trim}
+        sourceDuration={100}
+        projectRanges={null}
+        projectId="p1"
+        sentences={[{ i: 0, start: 18, end: 32.1, text: "Kalimat" }]}
+        snapEnabled={true}
+      />,
+    );
+
+    // 15s lead and 15s trail at 40 px/s = 600px each
+    const leadArea = container.querySelector(".editor-timeline-source-area.is-lead") as HTMLElement;
+    const trailArea = container.querySelector(".editor-timeline-source-area.is-trail") as HTMLElement;
+    expect(leadArea).not.toBeNull();
+    expect(leadArea.style.width).toBe("600px");
+    expect(trailArea).not.toBeNull();
+    expect(trailArea.style.width).toBe("600px");
+
+    // Drag Video end +80px (+2s) -> snaps to 32.1 (within 8px of 32.0 at 40 px/s)
+    const piece0 = container.querySelector('[data-lane="video"][data-id="0"]') as HTMLElement;
+    mockRect(piece0, 600, 400);
+    const endHandle = piece0.querySelector('[data-zone="end"]') as HTMLElement;
+    expect(endHandle).not.toBeNull();
+
+    fireEvent(endHandle, new MouseEvent("pointerdown", { bubbles: true, clientX: 998 }));
+    fireEvent(endHandle, new MouseEvent("pointermove", { bubbles: true, clientX: 1078 }));
+    expect(container.querySelector(".editor-timeline-trim-ghost")).not.toBeNull();
+    fireEvent(endHandle, new MouseEvent("pointerup", { bubbles: true, clientX: 1078 }));
+
+    expect(trim).toHaveBeenCalledTimes(1);
+    expect(trim).toHaveBeenCalledWith([{ project_id: "p1", start: 20, end: 32.1 }]);
+
+    // Esc cancels trim without calling trim
+    trim.mockClear();
+    fireEvent(endHandle, new MouseEvent("pointerdown", { bubbles: true, clientX: 998 }));
+    fireEvent(endHandle, new MouseEvent("pointermove", { bubbles: true, clientX: 1078 }));
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(trim).not.toHaveBeenCalled();
+    expect(container.querySelector(".editor-timeline-trim-ghost")).toBeNull();
+
+    // projectRanges undefined -> no source area, cannot extend past 30
+    rerender(
+      <EditorTimeline
+        doc={doc}
+        ctx={ctx10}
+        view={{ pxPerSec: 40, scrollLeft: 0, width: 800 }}
+        onView={vi.fn()}
+        playerTime={2}
+        playing={false}
+        seek={seek}
+        selection={null}
+        onSelect={vi.fn()}
+        mode="lengkap"
+        onMode={vi.fn()}
+        trim={trim}
+        sourceDuration={100}
+        projectRanges={undefined}
+        projectId="p1"
+        snapEnabled={false}
+      />,
+    );
+    expect(container.querySelector(".editor-timeline-source-area")).toBeNull();
+    fireEvent(endHandle, new MouseEvent("pointerdown", { bubbles: true, clientX: 398 }));
+    fireEvent(endHandle, new MouseEvent("pointermove", { bubbles: true, clientX: 478 }));
+    fireEvent(endHandle, new MouseEvent("pointerup", { bubbles: true, clientX: 478 }));
+    // Clamped to 30 -> same as original -> trim not called
+    expect(trim).not.toHaveBeenCalled();
+
+    // Locked / trimPending ignores video trim
+    rerender(
+      <EditorTimeline
+        doc={doc}
+        ctx={ctx10}
+        view={{ pxPerSec: 40, scrollLeft: 0, width: 800 }}
+        onView={vi.fn()}
+        playerTime={2}
+        playing={false}
+        seek={seek}
+        selection={null}
+        onSelect={vi.fn()}
+        mode="lengkap"
+        onMode={vi.fn()}
+        locked={true}
+        trim={trim}
+        sourceDuration={100}
+        projectRanges={[[18, 32]]}
+        projectId="p1"
+      />,
+    );
+    fireEvent(endHandle, new MouseEvent("pointerdown", { bubbles: true, clientX: 478 }));
+    fireEvent(endHandle, new MouseEvent("pointermove", { bubbles: true, clientX: 400 }));
+    fireEvent(endHandle, new MouseEvent("pointerup", { bubbles: true, clientX: 400 }));
+    expect(trim).not.toHaveBeenCalled();
+
+    vi.unstubAllGlobals();
+  });
+
+  it("Task 6: toolbar Potong/Magnet and BlockMenu (contextmenu, Shift+F10, arrow nav, Enter, Esc, Hapus)", () => {
+    const dispatch = vi.fn();
+    const onSelect = vi.fn();
+    const onSnapEnabled = vi.fn();
+    const doc = makeDoc();
+
+    const { container } = render(
+      <EditorTimeline
+        doc={doc}
+        ctx={defaultCtx}
+        view={defaultView}
+        onView={vi.fn()}
+        playerTime={8.5}
+        playing={false}
+        seek={vi.fn()}
+        selection={{ kind: "overlay", id: "lbl-1" }}
+        onSelect={onSelect}
+        mode="lengkap"
+        onMode={vi.fn()}
+        dispatch={dispatch}
+        snapEnabled={true}
+        onSnapEnabled={onSnapEnabled}
+      />,
+    );
+
+    // Toolbar Magnet (N) and Potong (S)
+    const magnetBtn = screen.getByRole("button", { name: /Magnet/i });
+    expect(magnetBtn).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(magnetBtn);
+    expect(onSnapEnabled).toHaveBeenCalledWith(false);
+
+    const potongBtn = screen.getByRole("button", { name: "Potong (S)" });
+    fireEvent.click(potongBtn);
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "splitOverlayAt", id: "lbl-1", t: 8.5 }),
+    );
+
+    // Right click opens exactly one menu
+    const lbl = container.querySelector('[data-lane="teks"][data-id="lbl-1"]') as HTMLElement;
+    fireEvent.contextMenu(lbl, { clientX: 120, clientY: 80 });
+    expect(screen.getAllByRole("menu")).toHaveLength(1);
+    expect(screen.getByRole("menuitem", { name: "Potong di playhead" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Duplikat" })).toBeInTheDocument();
+    const hapusItem = screen.getByRole("menuitem", { name: "Hapus" });
+
+    // Arrow navigation + Enter on Hapus
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "ArrowDown" });
+    fireEvent.keyDown(hapusItem, { key: "Enter" });
+    expect(dispatch).toHaveBeenCalledWith({ type: "removeOverlay", id: "lbl-1" });
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    // Shift+F10 on focused block opens exactly one menu and prevents default, Esc closes and restores focus
+    lbl.focus();
+    const shiftF10 = new KeyboardEvent("keydown", {
+      key: "F10",
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      lbl.dispatchEvent(shiftF10);
+    });
+    expect(shiftF10.defaultPrevented).toBe(true);
+    expect(screen.getAllByRole("menu")).toHaveLength(1);
+
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(lbl);
+  });
+
+  it("Task 7: Alt+Arrow / Alt+Shift+Arrow nudges focused block via preview, commits after 400ms and on unmount", () => {
+    vi.useFakeTimers();
+    const preview = vi.fn();
+    const commit = vi.fn();
+    const doc = makeDoc();
+    doc.layout_segments = [
+      { start: 0, end: 5, layout: "fit_blur", params: { y: 0, scale: 1 }, piece_index: 0, user_override: true },
+      { start: 5, end: 10, layout: "face_crop", params: { x: 0.5, zoom: 1 }, piece_index: 0, user_override: true },
+      { start: 10, end: 20, layout: "fit_blur", params: { y: 0, scale: 1 }, piece_index: 1, user_override: true },
+    ];
+
+    const { container, unmount } = render(
+      <EditorTimeline
+        doc={doc}
+        ctx={defaultCtx}
+        view={defaultView}
+        onView={vi.fn()}
+        playerTime={2}
+        playing={false}
+        seek={vi.fn()}
+        selection={null}
+        onSelect={vi.fn()}
+        mode="lengkap"
+        onMode={vi.fn()}
+        preview={preview}
+        commit={commit}
+      />,
+    );
+
+    const lbl = container.querySelector('[data-lane="teks"][data-id="lbl-1"]') as HTMLElement;
+    lbl.focus();
+    fireEvent.keyDown(lbl, { key: "ArrowRight", altKey: true });
+    expect(preview).toHaveBeenCalledWith({
+      type: "updateOverlay",
+      id: "lbl-1",
+      patch: { start: 7.1, end: 10.1 },
+    });
+    expect(commit).not.toHaveBeenCalled();
+
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(commit).toHaveBeenCalledTimes(1);
+
+    // Alt+Shift+ArrowRight on hook changes duration
+    const hook = container.querySelector('[data-lane="teks"][data-kind="hook"]') as HTMLElement;
+    hook.focus();
+    fireEvent.keyDown(hook, { key: "ArrowRight", altKey: true }); // Alt alone on hook -> no-op
+    expect(preview).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(hook, { key: "ArrowRight", altKey: true, shiftKey: true });
+    expect(preview).toHaveBeenLastCalledWith({
+      type: "setStyle",
+      path: ["hook", "duration"],
+      value: 3.1,
+    });
+
+    // Unmount while 400ms timer pending -> calls commit in cleanup
+    unmount();
+    expect(commit).toHaveBeenCalledTimes(2);
+
+    vi.useRealTimers();
+  });
+
+  it("Penting 1: keeps scrollLeft when save returns new pieces array with same bounds, and preserves left-edge time on zoom", () => {
+    const doc = makeDoc();
+    doc.pieces = [{ project_id: "p1", start: 20, end: 30 }];
+    const ctx10: DocContext = {
+      duration: 10,
+      language: "id",
+      boundaries: [],
+      hasFacecam: false,
+      autoLayout: null,
+    };
+    const onView = vi.fn();
+    const { container, rerender } = render(
+      <EditorTimeline
+        doc={doc}
+        ctx={ctx10}
+        view={{ pxPerSec: 80, scrollLeft: 0, width: 800 }}
+        onView={onView}
+        playerTime={2}
+        playing={false}
+        seek={vi.fn()}
+        selection={null}
+        onSelect={vi.fn()}
+        mode="lengkap"
+        onMode={vi.fn()}
+        sourceDuration={100}
+        projectRanges={null}
+        projectId="p1"
+      />,
+    );
+
+    const scrollEl = container.querySelector(".editor-timeline-scroll") as HTMLDivElement;
+    // Initial mount sets scrollLeft = leadPx (15s * 80 = 1200)
+    expect(scrollEl.scrollLeft).toBe(1200);
+
+    // User scrolls to t = 5s (1200 + 5 * 80 = 1600)
+    scrollEl.scrollLeft = 1600;
+    fireEvent.scroll(scrollEl);
+    onView.mockClear();
+
+    // Save response returns new doc with new pieces array reference but identical start/end
+    const savedDoc: EditDoc = {
+      ...doc,
+      pieces: [{ project_id: "p1", start: 20, end: 30 }],
+    };
+    rerender(
+      <EditorTimeline
+        doc={savedDoc}
+        ctx={ctx10}
+        view={{ pxPerSec: 80, scrollLeft: 1600, width: 800 }}
+        onView={onView}
+        playerTime={2}
+        playing={false}
+        seek={vi.fn()}
+        selection={null}
+        onSelect={vi.fn()}
+        mode="lengkap"
+        onMode={vi.fn()}
+        sourceDuration={100}
+        projectRanges={null}
+        projectId="p1"
+      />,
+    );
+    expect(scrollEl.scrollLeft).toBe(1600);
+
+    // Zoom in (+ button: 80 * 1.25 = 100 px/s). Left-edge time was 5s -> new scrollLeft = 15*100 + 5*100 = 2000
+    fireEvent.click(screen.getByRole("button", { name: "Perbesar zoom" }));
+    expect(onView).toHaveBeenCalledWith(
+      expect.objectContaining({ pxPerSec: 100, scrollLeft: 2000 }),
+    );
+    expect(scrollEl.scrollLeft).toBe(2000);
+  });
+
+  it("Penting 2: narrow 12px block moves when dragged in middle and trims start in left third", () => {
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      cb(0);
+      return 1;
+    });
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+
+    const preview = vi.fn();
+    const commit = vi.fn();
+    const doc = makeDoc();
+    doc.subtitles = [{ id: 1, start: 2.0, end: 2.6, text: "Pendek" }];
+    // At 20 px/s, 0.6s = 12px wide at left=40px
+    const { container } = render(
+      <EditorTimeline
+        doc={doc}
+        ctx={defaultCtx}
+        view={{ pxPerSec: 20, scrollLeft: 0, width: 800 }}
+        onView={vi.fn()}
+        playerTime={1}
+        playing={false}
+        seek={vi.fn()}
+        selection={null}
+        onSelect={vi.fn()}
+        mode="lengkap"
+        onMode={vi.fn()}
+        preview={preview}
+        commit={commit}
+        snapEnabled={false}
+      />,
+    );
+
+    const sub = container.querySelector('[data-lane="subtitel"][data-id="1"]') as HTMLElement;
+    mockRect(sub, 40, 12);
+    // No 6px handle spans rendered under 18px
+    expect(sub.querySelector('[data-zone="start"]')).toBeNull();
+    expect(sub.querySelector('[data-zone="end"]')).toBeNull();
+
+    // Middle (offset 6px of 12px) -> moveLine
+    fireEvent(sub, new MouseEvent("pointerdown", { bubbles: true, clientX: 46 }));
+    fireEvent(sub, new MouseEvent("pointermove", { bubbles: true, clientX: 66 }));
+    expect(preview).toHaveBeenLastCalledWith({ type: "moveLine", id: 1, start: 3 });
+    fireEvent(sub, new MouseEvent("pointerup", { bubbles: true, clientX: 66 }));
+
+    // Left third (offset 2px of 12px) -> updateLine start
+    fireEvent(sub, new MouseEvent("pointerdown", { bubbles: true, clientX: 42 }));
+    fireEvent(sub, new MouseEvent("pointermove", { bubbles: true, clientX: 32 }));
+    expect(preview).toHaveBeenLastCalledWith({ type: "updateLine", id: 1, start: 1.5 });
+    fireEvent(sub, new MouseEvent("pointerup", { bubbles: true, clientX: 32 }));
+
+    vi.unstubAllGlobals();
+  });
+
+  it("Penting 3 & Minor 4, 5: Shift+F10 on part -> ArrowRight into submenu -> Enter dispatches setPartLayout; Delete stops propagation; menu clamps to viewport", () => {
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      cb(0);
+      return 1;
+    });
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+
+    const dispatch = vi.fn();
+    const doc = makeDoc();
+    const { container } = render(
+      <EditorTimeline
+        doc={doc}
+        ctx={defaultCtx}
+        view={defaultView}
+        onView={vi.fn()}
+        playerTime={2}
+        playing={false}
+        seek={vi.fn()}
+        selection={null}
+        onSelect={vi.fn()}
+        mode="lengkap"
+        onMode={vi.fn()}
+        dispatch={dispatch}
+      />,
+    );
+
+    const part0 = container.querySelector('[data-lane="bingkai"][data-id="0"]') as HTMLElement;
+    part0.focus();
+    act(() => {
+      part0.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true }),
+      );
+    });
+
+    const menu = screen.getByRole("menu", { name: "Aksi blok" });
+    // Navigate down to "Ganti tata letak"
+    const layoutBtn = screen.getByRole("menuitem", { name: "Ganti tata letak" });
+    layoutBtn.focus();
+
+    // Minor 4: Delete keydown inside menu does not bubble to window
+    const winKeySpy = vi.fn();
+    window.addEventListener("keydown", winKeySpy);
+    fireEvent.keyDown(layoutBtn, { key: "Delete" });
+    expect(winKeySpy).not.toHaveBeenCalled();
+    window.removeEventListener("keydown", winKeySpy);
+
+    // Penting 3: ArrowRight moves focus into submenu first item
+    fireEvent.keyDown(layoutBtn, { key: "ArrowRight" });
+    const subFirst = screen.getByRole("menuitem", { name: "Wajah" });
+    expect(document.activeElement).toBe(subFirst);
+
+    // Enter selects layout
+    fireEvent.keyDown(subFirst, { key: "Enter" });
+    expect(dispatch).toHaveBeenCalledWith({ type: "setPartLayout", index: 0, layout: "face_crop" });
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    // Minor 5: menu clamps to viewport when opened near bottom-right
+    const protoRect = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("editor-block-menu")) {
+        return { left: 950, top: 750, width: 200, height: 150, right: 1150, bottom: 900, x: 950, y: 750, toJSON: () => {} };
+      }
+      return protoRect.call(this);
+    });
+    Object.defineProperty(window, "innerWidth", { value: 1000, configurable: true });
+    Object.defineProperty(window, "innerHeight", { value: 800, configurable: true });
+
+    fireEvent.contextMenu(part0, { clientX: 950, clientY: 750 });
+    const clampedMenu = screen.getByRole("menu", { name: "Aksi blok" });
+    expect(parseFloat(clampedMenu.style.left)).toBeLessThanOrEqual(1000 - 200);
+    expect(parseFloat(clampedMenu.style.top)).toBeLessThanOrEqual(800 - 150);
+
+    fireEvent.keyDown(menu, { key: "Escape" });
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("Minor 1: finishDrag flushes pending rAF frame before deciding commit vs cancel", () => {
+    const rafQueue: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    });
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+
+    const preview = vi.fn();
+    const commit = vi.fn();
+    const cancel = vi.fn();
+    const doc = makeDoc();
+
+    const { container } = render(
+      <EditorTimeline
+        doc={doc}
+        ctx={defaultCtx}
+        view={defaultView}
+        onView={vi.fn()}
+        playerTime={2}
+        playing={false}
+        seek={vi.fn()}
+        selection={null}
+        onSelect={vi.fn()}
+        mode="lengkap"
+        onMode={vi.fn()}
+        preview={preview}
+        commit={commit}
+        cancel={cancel}
+        snapEnabled={false}
+      />,
+    );
+
+    const lbl = container.querySelector('[data-lane="teks"][data-id="lbl-1"]') as HTMLElement;
+    mockRect(lbl, 280, 120);
+
+    // Drag +40px (+1s), flush that rAF, then move back to start and release WITHOUT flushing rAF
+    fireEvent(lbl, new MouseEvent("pointerdown", { bubbles: true, clientX: 340 }));
+    fireEvent(lbl, new MouseEvent("pointermove", { bubbles: true, clientX: 380 }));
+    act(() => {
+      rafQueue.shift()?.(16);
+    });
+    expect(preview).toHaveBeenLastCalledWith({
+      type: "updateOverlay",
+      id: "lbl-1",
+      patch: { start: 8, end: 11 },
+    });
+
+    fireEvent(lbl, new MouseEvent("pointermove", { bubbles: true, clientX: 340 }));
+    // Release before rAF runs -> finishDrag must flush the pending rAF and call cancel(), not commit()
+    fireEvent(lbl, new MouseEvent("pointerup", { bubbles: true, clientX: 340 }));
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(commit).not.toHaveBeenCalled();
+
+    vi.unstubAllGlobals();
+  });
+
+  it("Minor 2: pointerdown on block commits pending 400ms keyboard timer before starting drag", () => {
+    vi.useFakeTimers();
+    const preview = vi.fn();
+    const commit = vi.fn();
+    const doc = makeDoc();
+
+    const { container } = render(
+      <EditorTimeline
+        doc={doc}
+        ctx={defaultCtx}
+        view={defaultView}
+        onView={vi.fn()}
+        playerTime={2}
+        playing={false}
+        seek={vi.fn()}
+        selection={null}
+        onSelect={vi.fn()}
+        mode="lengkap"
+        onMode={vi.fn()}
+        preview={preview}
+        commit={commit}
+      />,
+    );
+
+    const lbl = container.querySelector('[data-lane="teks"][data-id="lbl-1"]') as HTMLElement;
+    mockRect(lbl, 280, 120);
+    lbl.focus();
+    fireEvent.keyDown(lbl, { key: "ArrowRight", altKey: true });
+    expect(commit).not.toHaveBeenCalled();
+
+    // Start pointer drag immediately (before 400ms) -> commits keyboard nudge first
+    fireEvent(lbl, new MouseEvent("pointerdown", { bubbles: true, clientX: 340 }));
+    expect(commit).toHaveBeenCalledTimes(1);
+    fireEvent(lbl, new MouseEvent("pointerup", { bubbles: true, clientX: 340 }));
+
+    vi.useRealTimers();
+  });
 });
+
+function mockRect(el: HTMLElement, left: number, width: number) {
+  vi.spyOn(el, "getBoundingClientRect").mockReturnValue({
+    left,
+    top: 0,
+    width,
+    height: 20,
+    right: left + width,
+    bottom: 20,
+    x: left,
+    y: 0,
+    toJSON: () => {},
+  });
+}
 
 function actResize(cb: ResizeObserverCallback | null, width: number) {
   if (!cb) return;

@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+import type { SubtitleLine } from "../../api/clips";
 import { activeLineId, countMatches, formatClock } from "../../lib/subtitleEdit";
-import type { EditAction, EditDoc } from "../doc";
+import type { EditAction } from "../doc";
 import type { Selection } from "../selection";
 
 export interface SubtitleScriptProps {
-  doc: EditDoc;
+  subtitles: SubtitleLine[];
   locked: boolean;
   playerTime: number;
   playerPlaying?: boolean;
@@ -14,8 +15,8 @@ export interface SubtitleScriptProps {
   dispatch: (action: EditAction) => void;
 }
 
-export function SubtitleScript({
-  doc,
+export const SubtitleScript = memo(function SubtitleScript({
+  subtitles,
   locked,
   playerTime,
   playerPlaying = false,
@@ -34,7 +35,7 @@ export function SubtitleScript({
   const rowRefs = useRef<Record<number, HTMLLIElement | null>>({});
   const skipBlurRef = useRef<number | null>(null);
 
-  const lines = doc.subtitles;
+  const lines = subtitles;
   const activeId = useMemo(() => activeLineId(lines, playerTime), [lines, playerTime]);
   const matchCount = useMemo(() => countMatches(lines, findText), [lines, findText]);
 
@@ -264,4 +265,4 @@ export function SubtitleScript({
       </ul>
     </div>
   );
-}
+});

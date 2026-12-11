@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import type { ClipPiece } from "../api/clips";
 import { useRenderClip } from "../api/clips";
 import { ApiError } from "../api/client";
 import { useProjectDetail, useProjectTranscript } from "../api/projects";
@@ -22,8 +23,15 @@ import {
 } from "./shortcuts";
 import { EditorStage } from "./stage/EditorStage";
 import {
+  duplicateCommand,
+  splitCommand,
+  trimEdgeCommand,
+} from "./timelineCommands";
+import {
   EditorTimeline,
   readTimelineMode,
+  readTimelineSnap,
+  TIMELINE_SNAP_KEY,
   type TimelineMode,
 } from "./timeline/EditorTimeline";
 import { clampZoom, type TimelineView } from "./timelineMath";
@@ -138,6 +146,15 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
 
   const [timelineHeight, setTimelineHeight] = useState(DEFAULT_TIMELINE_H);
   const [timelineMode, setTimelineMode] = useState<TimelineMode>(() => readTimelineMode());
+  const [snapEnabled, setSnapEnabled] = useState<boolean>(() => readTimelineSnap());
+  const handleSnapEnabled = useCallback((next: boolean) => {
+    setSnapEnabled(next);
+    try {
+      localStorage.setItem(TIMELINE_SNAP_KEY, next ? "1" : "0");
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
   const [timelineView, setTimelineView] = useState<TimelineView>({
     pxPerSec: 40,
     scrollLeft: 0,
@@ -147,6 +164,42 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
   const [propsDrawerOpen, setPropsDrawerOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [renderError, setRenderError] = useState<string | null>(null);
+  const [trimError, setTrimError] = useState<string | null>(null);
+
+  const projectStyle = useMemo(
+    () => (projectQuery.data?.project?.style ?? {}) as Record<string, unknown>,
+    [projectQuery.data?.project?.style],
+  );
+  const sentences = useMemo(
+    () => transcriptQuery.data?.sentences ?? [],
+    [transcriptQuery.data?.sentences],
+  );
+  const handleLibraryCategory = useCallback(
+    (cat: EditorCategory) => {
+      setCategory(cat);
+      if (isNarrow) setLibraryDrawerOpen(true);
+    },
+    [isNarrow, searchParams],
+  );
+  const handleToggleSafeArea = useCallback(() => setSafeArea((v) => !v), []);
+  const handleOpenStyle = useCallback(() => {
+    setCategory("gaya");
+    if (isNarrow) setLibraryDrawerOpen(true);
+  }, [isNarrow, searchParams]);
+
+  const handleTimelineTrim = useCallback(async (pieces: ClipPiece[]) => {
+    setTrimError(null);
+    const res = await editor.trim(pieces);
+    if (res.status === "failed") {
+      const msg = res.message.trim();
+      setTrimError(
+        msg.startsWith("Gagal memangkas klip")
+          ? `${msg.replace(/\.$/, "")}. Batas klip tidak berubah.`
+          : `Gagal memangkas klip: ${msg}. Batas klip tidak berubah.`,
+      );
+    }
+    return res;
+  }, [editor]);
 
   useEffect(() => {
     if (editor.ctx.duration > 0) {
@@ -233,6 +286,64 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
         case "redo":
           editor.redo();
           break;
+        case "split": {
+          if (locked || trimPending || !doc) break;
+          const newId =
+            typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+              ? crypto.randomUUID()
+              : `lbl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+          const act = splitCommand(selection, doc, editor.ctx, playback.outTime, newId);
+          if (act) editor.dispatch(act);
+          break;
+        }
+        case "trimStart":
+        case "trimEnd": {
+          if (locked || trimPending || !doc || !clip) break;
+          const edge = action === "trimStart" ? "start" : "end";
+          const res = trimEdgeCommand(
+            edge,
+            selection,
+            doc,
+            editor.ctx,
+            playback.outTime,
+            clip.project_id ?? "",
+          );
+          if (!res) break;
+          if ("action" in res) {
+            editor.dispatch(res.action);
+          } else {
+            void handleTimelineTrim(res.pieces);
+          }
+          break;
+        }
+        case "duplicate": {
+          if (locked || trimPending || !doc) break;
+          const newId =
+            typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+              ? crypto.randomUUID()
+              : `lbl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+          const act = duplicateCommand(selection, doc, editor.ctx, newId);
+          if (act) {
+            editor.dispatch(act);
+            setSelection({ kind: "overlay", id: newId });
+          }
+          break;
+        }
+        case "magnet":
+          handleSnapEnabled(!snapEnabled);
+          break;
+        case "zoomIn":
+          setTimelineView((v) => ({
+            ...v,
+            pxPerSec: clampZoom(v.pxPerSec * 1.25, editor.ctx.duration, v.width),
+          }));
+          break;
+        case "zoomOut":
+          setTimelineView((v) => ({
+            ...v,
+            pxPerSec: clampZoom(v.pxPerSec * 0.8, editor.ctx.duration, v.width),
+          }));
+          break;
         case "escape":
           if (shortcutsOpen) {
             setShortcutsOpen(false);
@@ -244,7 +355,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [playback, locked, trimPending, selection, editor, shortcutsOpen]);
+  }, [playback, locked, trimPending, selection, editor, shortcutsOpen, doc, clip, snapEnabled]);
 
   const singleEstimateLabel = useMemo(
     () => formatRenderEstimate(1, renderQueueQuery.data),
@@ -417,6 +528,12 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
         </div>
       ) : null}
 
+      {trimError ? (
+        <div className="editor-banner is-error" role="alert">
+          {trimError}
+        </div>
+      ) : null}
+
       <div className="editor-workspace">
         <aside
           className={`editor-library${isNarrow ? " is-drawer" : ""}${
@@ -426,10 +543,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
         >
           <EditorLibrary
             category={category}
-            onCategory={(cat) => {
-              setCategory(cat);
-              if (isNarrow) setLibraryDrawerOpen(true);
-            }}
+            onCategory={handleLibraryCategory}
             clipId={clip.id}
             doc={doc}
             ctx={editor.ctx}
@@ -442,7 +556,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             dispatch={editor.dispatch}
             preview={editor.preview}
             commit={editor.commit}
-            projectStyle={(projectQuery.data?.project?.style ?? {}) as Record<string, unknown>}
+            projectStyle={projectStyle}
           />
         </aside>
 
@@ -464,7 +578,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             selection={selection}
             onSelect={setSelection}
             safeArea={safeArea}
-            onToggleSafeArea={() => setSafeArea((v) => !v)}
+            onToggleSafeArea={handleToggleSafeArea}
           />
         </main>
 
@@ -486,7 +600,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             preview={editor.preview}
             commit={editor.commit}
             trim={editor.trim}
-            sentences={transcriptQuery.data?.sentences ?? []}
+            sentences={sentences}
             sourceDuration={
               projectQuery.data?.project?.duration_sec ??
               transcriptQuery.data?.duration ??
@@ -494,10 +608,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             }
             projectMinSec={projectQuery.data?.project?.min_clip_sec ?? null}
             projectMaxSec={projectQuery.data?.project?.max_clip_sec ?? null}
-            onOpenStyle={() => {
-              setCategory("gaya");
-              if (isNarrow) setLibraryDrawerOpen(true);
-            }}
+            onOpenStyle={handleOpenStyle}
           />
         </aside>
       </div>
@@ -534,6 +645,23 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             onSelect={setSelection}
             mode={timelineMode}
             onMode={setTimelineMode}
+            locked={locked || trimPending}
+            trimPending={trimPending}
+            preview={editor.preview}
+            commit={editor.commit}
+            cancel={editor.cancel}
+            dispatch={editor.dispatch}
+            trim={handleTimelineTrim}
+            sentences={sentences}
+            sourceDuration={
+              projectQuery.data?.project?.duration_sec ??
+              transcriptQuery.data?.duration ??
+              null
+            }
+            projectRanges={projectRanges}
+            projectId={clip.project_id ?? ""}
+            snapEnabled={snapEnabled}
+            onSnapEnabled={handleSnapEnabled}
           />
         </section>
       </div>

@@ -1,7 +1,9 @@
+import { memo } from "react";
 import type { ClipPiece, ClipWithStyleOut } from "../../api/clips";
 import type { TranscriptSentence } from "../../lib/clipPreview";
 import type { DocContext, EditAction, EditDoc } from "../doc";
 import type { Selection } from "../selection";
+import type { TrimResult } from "../useEditorDoc";
 import { ClipProps } from "./ClipProps";
 import { HookProps } from "./HookProps";
 import { LabelProps } from "./LabelProps";
@@ -21,7 +23,7 @@ export interface PropertiesPanelProps {
   dispatch: (a: EditAction) => void;
   preview: (a: EditAction) => void;
   commit: () => void;
-  trim: (pieces: ClipPiece[]) => Promise<void>;
+  trim: (pieces: ClipPiece[]) => Promise<TrimResult>;
   sentences: TranscriptSentence[];
   sourceDuration: number | null;
   projectMinSec?: number | null;
@@ -29,7 +31,7 @@ export interface PropertiesPanelProps {
   onOpenStyle: () => void;
 }
 
-export function PropertiesPanel({
+export const PropertiesPanel = memo(function PropertiesPanel({
   clip,
   doc,
   ctx,
@@ -145,4 +147,4 @@ export function PropertiesPanel({
       onOpenStyle={onOpenStyle}
     />
   );
-}
+});

@@ -62,4 +62,31 @@ describe("editor/shortcuts", () => {
     const button = document.createElement("button");
     expect(editorKeyAction(keyEvent(" ", { target: button }))).toBeNull();
   });
+
+  it("maps V13b shortcuts (S/Ctrl+B, Q/W, Ctrl+D, N, Ctrl+=/Ctrl+-), supports Caps Lock, and ignores Shift/Alt/typing", () => {
+    expect(editorKeyAction(keyEvent("s"))).toBe("split");
+    expect(editorKeyAction(keyEvent("S"))).toBe("split");
+    expect(editorKeyAction(keyEvent("b", { ctrlKey: true }))).toBe("split");
+    expect(editorKeyAction(keyEvent("q"))).toBe("trimStart");
+    expect(editorKeyAction(keyEvent("w"))).toBe("trimEnd");
+    expect(editorKeyAction(keyEvent("d", { ctrlKey: true }))).toBe("duplicate");
+    expect(editorKeyAction(keyEvent("n"))).toBe("magnet");
+    expect(editorKeyAction(keyEvent("=", { ctrlKey: true }))).toBe("zoomIn");
+    expect(editorKeyAction(keyEvent("+", { ctrlKey: true }))).toBe("zoomIn");
+    expect(editorKeyAction(keyEvent("-", { ctrlKey: true }))).toBe("zoomOut");
+
+    // Shift+S, Alt+S ignored
+    expect(editorKeyAction(keyEvent("S", { shiftKey: true }))).toBeNull();
+    expect(editorKeyAction(keyEvent("s", { altKey: true }))).toBeNull();
+
+    // Typing target ignored
+    const input = document.createElement("input");
+    expect(editorKeyAction(keyEvent("s", { target: input }))).toBeNull();
+    expect(editorKeyAction(keyEvent("d", { ctrlKey: true, target: input }))).toBeNull();
+    expect(editorKeyAction(keyEvent("=", { ctrlKey: true, target: input }))).toBeNull();
+
+    const editable = document.createElement("div");
+    editable.contentEditable = "true";
+    expect(editorKeyAction(keyEvent("q", { target: editable }))).toBeNull();
+  });
 });

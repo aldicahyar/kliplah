@@ -366,4 +366,70 @@ describe("editor/doc", () => {
     expect(patch!.overlays).toEqual(trimmed.overlays);
     expect(patch!.layout_segments).toEqual(trimmed.layout_segments);
   });
+
+  it("moveLine shifts line with fixed duration, shifts words, and clamps to neighbor gaps", () => {
+    const doc = docFromClip(makeClip());
+    // Line 1 is [0.5, 3.0] (len 2.5), Line 2 is [4.0, 7.0]
+    const moved = reduceDoc(doc, { type: "moveLine", id: 1, start: 1.0 }, defaultCtx);
+    expect(moved.subtitles[0].start).toBe(1.0);
+    expect(moved.subtitles[0].end).toBe(3.5);
+    expect(moved.subtitles[0].words?.map((w) => [w.start, w.end])).toEqual([
+      [1.0, 1.5],
+      [1.6, 2.1],
+      [2.2, 2.7],
+      [2.8, 3.5],
+    ]);
+
+    // Move +5s stops at next line start (4.0) minus length (2.5) = 1.5
+    const clampedRight = reduceDoc(doc, { type: "moveLine", id: 1, start: 5.5 }, defaultCtx);
+    expect(clampedRight.subtitles[0].start).toBe(1.5);
+    expect(clampedRight.subtitles[0].end).toBe(4.0);
+
+    // Move past 0 stops at 0
+    const clampedLeft = reduceDoc(doc, { type: "moveLine", id: 1, start: -2 }, defaultCtx);
+    expect(clampedLeft.subtitles[0].start).toBe(0);
+    expect(clampedLeft.subtitles[0].end).toBe(2.5);
+
+    // Unknown id or no-op returns same reference
+    expect(reduceDoc(doc, { type: "moveLine", id: 999, start: 1 }, defaultCtx)).toBe(doc);
+    expect(reduceDoc(doc, { type: "moveLine", id: 1, start: 0.5 }, defaultCtx)).toBe(doc);
+  });
+
+  it("documents updateLine {start, end} does not preserve duration on short lines", () => {
+    const doc = docFromClip(
+      makeClip({
+        subtitles: [{ id: 1, start: 1.0, end: 1.5, text: "Pendek" }],
+      }),
+    );
+    // Moving 0.5s line by +1s via updateLine clamps start to old end - 0.2 = 1.3, then sets end to 2.5
+    const next = reduceDoc(doc, { type: "updateLine", id: 1, start: 2.0, end: 2.5 }, defaultCtx);
+    expect(next.subtitles[0].start).toBe(1.3);
+    expect(next.subtitles[0].end).toBe(2.5);
+  });
+
+  it("duplicateOverlay with start places copy at start with fixed duration clamped to clip end", () => {
+    const doc = reduceDoc(
+      docFromClip(makeClip()),
+      { type: "addLabel", t: 2, preset: samplePreset, id: "lbl-orig" },
+      defaultCtx,
+    );
+    // orig is [2, 5] (len 3), duration is 20
+    const dupAt = reduceDoc(
+      doc,
+      { type: "duplicateOverlay", id: "lbl-orig", newId: "lbl-copy", start: 5 },
+      defaultCtx,
+    );
+    expect(dupAt.overlays).toHaveLength(2);
+    expect(dupAt.overlays[1].id).toBe("lbl-copy");
+    expect(dupAt.overlays[1].start).toBe(5);
+    expect(dupAt.overlays[1].end).toBe(8);
+
+    const dupClamped = reduceDoc(
+      doc,
+      { type: "duplicateOverlay", id: "lbl-orig", newId: "lbl-end", start: 19 },
+      defaultCtx,
+    );
+    expect(dupClamped.overlays[1].start).toBe(17);
+    expect(dupClamped.overlays[1].end).toBe(20);
+  });
 });

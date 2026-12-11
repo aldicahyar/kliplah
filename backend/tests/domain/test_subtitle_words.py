@@ -134,3 +134,118 @@ def test_new_line_without_old_is_edited():
     }
     out = sync_line_words(line, old=None, language="id")
     assert out["edited"] is True
+
+
+def test_moved_line_same_text_keeps_valid_sent_words():
+    old = {
+        "id": 0,
+        "start": 0.0,
+        "end": 1.5,
+        "text": "satu dua tiga",
+        "edited": False,
+        "words": [_w("satu", 0.0, 0.4), _w("dua", 0.5, 0.9), _w("tiga", 1.0, 1.5)],
+    }
+    line = {
+        "id": 0,
+        "start": 1.0,
+        "end": 2.5,
+        "text": "satu dua tiga",
+        "edited": False,
+        "words": [_w("satu", 1.0, 1.4), _w("dua", 1.5, 1.9), _w("tiga", 2.0, 2.5)],
+    }
+    out = sync_line_words(line, old=old, language="id")
+    assert [(w["w"], w["start"], w["end"], w["approx"]) for w in out["words"]] == [
+        ("satu", 1.0, 1.4, False),
+        ("dua", 1.5, 1.9, False),
+        ("tiga", 2.0, 2.5, False),
+    ]
+    assert out["edited"] is False
+
+
+def test_moved_line_invalid_sent_words_falls_back_to_old_behavior():
+    old = {
+        "id": 0,
+        "start": 0.0,
+        "end": 1.5,
+        "text": "satu dua",
+        "edited": False,
+        "words": [_w("satu", 0.0, 0.7), _w("dua", 0.8, 1.5)],
+    }
+    # Invalid sent words (approx=True, or out of range, or wrong count)
+    line_approx = {
+        "id": 0,
+        "start": 0.2,
+        "end": 1.5,
+        "text": "satu dua",
+        "edited": False,
+        "words": [_w("satu", 0.2, 0.7, approx=True), _w("dua", 0.8, 1.5, approx=True)],
+    }
+    out_approx = sync_line_words(line_approx, old=old, language="id")
+    assert [(w["start"], w["end"], w["approx"]) for w in out_approx["words"]] == [
+        (0.2, 0.7, False),
+        (0.8, 1.5, False),
+    ]
+
+    # Same text and same time still uses old words
+    line_same = {
+        "id": 0,
+        "start": 0.0,
+        "end": 1.5,
+        "text": "satu dua",
+        "edited": False,
+        "words": [_w("satu", 0.1, 0.5), _w("dua", 0.6, 1.4)],
+    }
+    out_same = sync_line_words(line_same, old=old, language="id")
+    assert [(w["start"], w["end"]) for w in out_same["words"]] == [(0.0, 0.7), (0.8, 1.5)]
+
+
+def test_moved_line_rejects_wrong_count_out_of_range_and_approx_differently_from_sent():
+    old = {
+        "id": 0,
+        "start": 0.0,
+        "end": 2.0,
+        "text": "satu dua",
+        "edited": False,
+        "words": [_w("satu", 0.0, 0.8), _w("dua", 0.9, 2.0)],
+    }
+    # 1. Wrong word count -> falls back to clamping old words (2 words, not 1)
+    line_count = {
+        "id": 0,
+        "start": 0.0,
+        "end": 1.5,
+        "text": "satu dua",
+        "edited": False,
+        "words": [_w("satu", 0.0, 1.5)],
+    }
+    out_count = sync_line_words(line_count, old=old, language="id")
+    assert len(out_count["words"]) == 2
+    assert [(w["start"], w["end"]) for w in out_count["words"]] == [(0.0, 0.8), (0.9, 1.5)]
+
+    # 2. Out-of-range sent words -> falls back to clamping old words (end <= 1.5)
+    line_oor = {
+        "id": 0,
+        "start": 0.0,
+        "end": 1.5,
+        "text": "satu dua",
+        "edited": False,
+        "words": [_w("satu", 0.0, 0.6), _w("dua", 0.7, 2.5)],
+    }
+    out_oor = sync_line_words(line_oor, old=old, language="id")
+    assert out_oor["words"] != line_oor["words"]
+    assert [(w["start"], w["end"]) for w in out_oor["words"]] == [(0.0, 0.8), (0.9, 1.5)]
+
+    # 3. approx=True in sent words -> falls back to old words (different timings and approx=False)
+    line_approx = {
+        "id": 0,
+        "start": 0.0,
+        "end": 1.5,
+        "text": "satu dua",
+        "edited": False,
+        "words": [_w("satu", 0.0, 0.5, approx=True), _w("dua", 0.5, 1.5, approx=True)],
+    }
+    out_approx = sync_line_words(line_approx, old=old, language="id")
+    assert out_approx["words"] != line_approx["words"]
+    assert [(w["start"], w["end"], w["approx"]) for w in out_approx["words"]] == [
+        (0.0, 0.8, False),
+        (0.9, 1.5, False),
+    ]

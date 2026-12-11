@@ -98,6 +98,19 @@ def sync_line_words(line: dict, old: dict | None, language: str | None = None) -
         if _r(float(old["start"])) == line_start and _r(float(old["end"])) == line_end:
             out["words"] = copy.deepcopy(old.get("words") or [])
             return out
+        sent_words = out.get("words") or []
+        if _valid_sent_words(sent_words, len(tokens), line_start, line_end):
+            out["words"] = [
+                {
+                    **copy.deepcopy(w),
+                    "w": tok,
+                    "start": _r(max(line_start, float(w["start"]))),
+                    "end": _r(min(line_end, float(w["end"]))),
+                    "approx": False,
+                }
+                for w, tok in zip(sent_words, tokens)
+            ]
+            return out
         source_words = old.get("words") or out.get("words") or []
         clamped = _clamp_words(source_words, None, line_start, line_end)
         out["words"] = clamped if clamped else _spread_approx(tokens, line_start, line_end)

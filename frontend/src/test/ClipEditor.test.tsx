@@ -383,4 +383,461 @@ describe("editor/ClipEditor", () => {
       ),
     ).toBe(true);
   });
+
+  it("Task 4: dragging a label in timeline produces one history entry and one PATCH {overlays} after 800ms", async () => {
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      cb(0);
+      return 1;
+    });
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+
+    const clipWithLabel = makeClip({
+      overlays: [
+        {
+          id: "lbl-1",
+          type: "label",
+          start: 2,
+          end: 5,
+          x: 0.5,
+          y: 0.35,
+          rotation: 0,
+          text: "Label uji",
+          style: {},
+        },
+      ],
+    });
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.includes("/api/clips/clip-1") && init?.method === "PATCH") {
+        const body = JSON.parse(String(init.body));
+        return jsonResponse({ ...clipWithLabel, ...body });
+      }
+      if (url.includes("/api/clips/clip-1")) {
+        return jsonResponse(clipWithLabel);
+      }
+      if (url.includes("/api/projects/proj-1/transcript")) {
+        return jsonResponse({ language: "id", duration: 60, sentences: [] });
+      }
+      if (url.includes("/api/projects/proj-1")) {
+        return jsonResponse({
+          project: { id: "proj-1", title: "P", source_language: "id", facecam_box: null, style: {} },
+          active_job: null,
+          ranges: [],
+        });
+      }
+      return jsonResponse({});
+    });
+
+    const { container } = renderAtEdit();
+    await screen.findByText(/Klip #2/);
+
+    const lbl = container.querySelector('[data-lane="teks"][data-id="lbl-1"]') as HTMLElement;
+    expect(lbl).not.toBeNull();
+    vi.spyOn(lbl, "getBoundingClientRect").mockReturnValue({
+      left: 80,
+      top: 0,
+      width: 120,
+      height: 20,
+      right: 200,
+      bottom: 20,
+      x: 80,
+      y: 0,
+      toJSON: () => {},
+    });
+
+    // view.pxPerSec defaults to 53.33 (fit 800px / 15s) -> move 54px right (~1s)
+    fireEvent(lbl, new MouseEvent("pointerdown", { bubbles: true, clientX: 140 }));
+    fireEvent(lbl, new MouseEvent("pointermove", { bubbles: true, clientX: 160 }));
+    fireEvent(lbl, new MouseEvent("pointermove", { bubbles: true, clientX: 194 }));
+    fireEvent(lbl, new MouseEvent("pointerup", { bubbles: true, clientX: 194 }));
+
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 900));
+    });
+
+    const patches = fetchMock.mock.calls.filter(
+      (c) => String(c[0]).includes("/api/clips/clip-1") && c[1]?.method === "PATCH",
+    );
+    expect(patches).toHaveLength(1);
+    const patchBody = JSON.parse(String(patches[0][1]?.body));
+    expect(Object.keys(patchBody)).toEqual(["overlays"]);
+    expect(patchBody.overlays[0].start).toBeGreaterThan(2);
+
+    // Undo restores original [2, 5] in one step
+    fireEvent.click(screen.getByRole("button", { name: "Urungkan" }));
+    const restored = container.querySelector('[data-lane="teks"][data-id="lbl-1"]') as HTMLElement;
+    expect(restored.getAttribute("aria-label")).toContain("00:02,00 sampai 00:05,00");
+  });
+
+  it("Task 5: dragging Video end sends one {pieces} PATCH, and 422 failure shows error banner and keeps old bounds", async () => {
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      cb(0);
+      return 1;
+    });
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+
+    const baseClip = makeClip({
+      pieces: [{ project_id: "proj-1", start: 10, end: 25 }],
+    });
+    let failTrim = false;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.includes("/api/clips/clip-1") && init?.method === "PATCH") {
+        if (failTrim) {
+          return jsonResponse(
+            { error: { code: "INVALID", message: "Potongan melewati batas unduhan" } },
+            422,
+          );
+        }
+        const body = JSON.parse(String(init.body));
+        return jsonResponse({ ...baseClip, pieces: body.pieces });
+      }
+      if (url.includes("/api/clips/clip-1")) {
+        return jsonResponse(baseClip);
+      }
+      if (url.includes("/api/projects/proj-1/transcript")) {
+        return jsonResponse({ language: "id", duration: 60, sentences: [] });
+      }
+      if (url.includes("/api/projects/proj-1")) {
+        return jsonResponse({
+          project: { id: "proj-1", title: "P", source_language: "id", duration_sec: 60, facecam_box: null, style: {} },
+          active_job: null,
+          ranges: [{ start: 5, end: 40 }],
+        });
+      }
+      return jsonResponse({});
+    });
+
+    const { container } = renderAtEdit();
+    await screen.findByText(/Klip #2/);
+
+    const piece0 = container.querySelector('[data-lane="video"][data-id="0"]') as HTMLElement;
+    const endHandle = piece0.querySelector('[data-zone="end"]') as HTMLElement;
+    vi.spyOn(piece0, "getBoundingClientRect").mockReturnValue({
+      left: 266,
+      top: 0,
+      width: 800,
+      height: 20,
+      right: 1066,
+      bottom: 20,
+      x: 266,
+      y: 0,
+      toJSON: () => {},
+    });
+
+    // Success trim: +106px (~2s at 53.33 px/s)
+    fireEvent(endHandle, new MouseEvent("pointerdown", { bubbles: true, clientX: 1064 }));
+    fireEvent(endHandle, new MouseEvent("pointermove", { bubbles: true, clientX: 1170 }));
+    await act(async () => {
+      fireEvent(endHandle, new MouseEvent("pointerup", { bubbles: true, clientX: 1170 }));
+    });
+
+    const patches = fetchMock.mock.calls.filter(
+      (c) => String(c[0]).includes("/api/clips/clip-1") && c[1]?.method === "PATCH",
+    );
+    expect(patches).toHaveLength(1);
+    const body = JSON.parse(String(patches[0][1]?.body));
+    expect(Object.keys(body)).toEqual(["pieces"]);
+    expect(body.pieces[0].end).toBeGreaterThan(25);
+
+    // Failed 422 trim: shows error banner and keeps old bounds
+    failTrim = true;
+    const piece0After = container.querySelector('[data-lane="video"][data-id="0"]') as HTMLElement;
+    const endHandleAfter = piece0After.querySelector('[data-zone="end"]') as HTMLElement;
+    fireEvent(endHandleAfter, new MouseEvent("pointerdown", { bubbles: true, clientX: 1064 }));
+    fireEvent(endHandleAfter, new MouseEvent("pointermove", { bubbles: true, clientX: 964 }));
+    await act(async () => {
+      fireEvent(endHandleAfter, new MouseEvent("pointerup", { bubbles: true, clientX: 964 }));
+    });
+
+    expect(
+      await screen.findByText(
+        "Gagal memangkas klip: Potongan melewati batas unduhan. Batas klip tidak berubah.",
+      ),
+    ).toBeInTheDocument();
+    expect(container.querySelector(".editor-timeline-trim-ghost")).toBeNull();
+    const videoBlock = container.querySelector('[data-lane="video"][data-id="0"]') as HTMLElement;
+    expect(videoBlock.getAttribute("aria-label")).toContain("00:00,00 sampai 00:16,99");
+  });
+
+  it("Penting 4: trim error banner shows new backend message even when a prior saveError existed", async () => {
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      cb(0);
+      return 1;
+    });
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+
+    const baseClip = makeClip({
+      pieces: [{ project_id: "proj-1", start: 10, end: 25 }],
+    });
+    let patchCount = 0;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.includes("/api/clips/clip-1") && init?.method === "PATCH") {
+        patchCount += 1;
+        if (patchCount === 1) {
+          return jsonResponse({ error: { code: "ERR", message: "Galat simpan lama" } }, 422);
+        }
+        if (patchCount === 2) {
+          // Flush retry succeeds so trim proceeds
+          return jsonResponse({ ...baseClip, hook_text: "Diubah" });
+        }
+        return jsonResponse({ error: { code: "ERR", message: "Galat pangkas baru" } }, 422);
+      }
+      if (url.includes("/api/clips/clip-1")) {
+        return jsonResponse(baseClip);
+      }
+      if (url.includes("/api/projects/proj-1/transcript")) {
+        return jsonResponse({ language: "id", duration: 60, sentences: [] });
+      }
+      if (url.includes("/api/projects/proj-1")) {
+        return jsonResponse({
+          project: { id: "proj-1", title: "P", source_language: "id", duration_sec: 60, facecam_box: null, style: {} },
+          active_job: null,
+          ranges: [{ start: 5, end: 40 }],
+        });
+      }
+      return jsonResponse({});
+    });
+
+    const { container } = renderAtEdit();
+    await screen.findByText(/Klip #2/);
+
+    // Trigger a prior save error (delete line 1 -> autosave -> 422 "Galat simpan lama")
+    fireEvent.click(screen.getByRole("button", { name: /Subtitel: Halo dunia/i }));
+    fireEvent.keyDown(window, { key: "Delete" });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 900));
+    });
+    expect(await screen.findByText("Galat simpan lama")).toBeInTheDocument();
+
+    // Now drag Video end to trim -> flush succeeds, trim fails with "Galat pangkas baru"
+    const piece0 = container.querySelector('[data-lane="video"][data-id="0"]') as HTMLElement;
+    const endHandle = piece0.querySelector('[data-zone="end"]') as HTMLElement;
+    vi.spyOn(piece0, "getBoundingClientRect").mockReturnValue({
+      left: 266,
+      top: 0,
+      width: 800,
+      height: 20,
+      right: 1066,
+      bottom: 20,
+      x: 266,
+      y: 0,
+      toJSON: () => {},
+    });
+    fireEvent(endHandle, new MouseEvent("pointerdown", { bubbles: true, clientX: 1064 }));
+    fireEvent(endHandle, new MouseEvent("pointermove", { bubbles: true, clientX: 1170 }));
+    await act(async () => {
+      fireEvent(endHandle, new MouseEvent("pointerup", { bubbles: true, clientX: 1170 }));
+    });
+
+    expect(
+      await screen.findByText("Gagal memangkas klip: Galat pangkas baru. Batas klip tidak berubah."),
+    ).toBeInTheDocument();
+  });
+
+  it("Task 6: handles S/Ctrl+B, Q/W, Ctrl+D, N, Ctrl+= with preventDefault and respects locked", async () => {
+    const clipWithLabel = makeClip({
+      overlays: [
+        {
+          id: "lbl-1",
+          type: "label",
+          start: 2,
+          end: 6,
+          x: 0.5,
+          y: 0.35,
+          rotation: 0,
+          text: "Label uji",
+          style: {},
+        },
+      ],
+    });
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.includes("/api/clips/clip-1") && init?.method === "PATCH") {
+        const body = JSON.parse(String(init.body));
+        return jsonResponse({ ...clipWithLabel, ...body });
+      }
+      if (url.includes("/api/clips/clip-1")) {
+        return jsonResponse(clipWithLabel);
+      }
+      if (url.includes("/api/projects/proj-1/transcript")) {
+        return jsonResponse({ language: "id", duration: 60, sentences: [] });
+      }
+      if (url.includes("/api/projects/proj-1")) {
+        return jsonResponse({
+          project: { id: "proj-1", title: "P", source_language: "id", duration_sec: 60, facecam_box: null, style: {} },
+          active_job: null,
+          ranges: [],
+        });
+      }
+      return jsonResponse({});
+    });
+
+    const { container } = renderAtEdit();
+    await screen.findByText(/Klip #2/);
+
+    // Move playhead to 4s via ruler click
+    const ruler = container.querySelector(".editor-timeline-ruler") as HTMLElement;
+    vi.spyOn(ruler, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 800,
+      height: 24,
+      right: 800,
+      bottom: 24,
+      x: 0,
+      y: 0,
+      toJSON: () => {},
+    });
+    // pxPerSec at 800w / 15s = 53.33 -> 4s = 213.3px
+    fireEvent(ruler, new MouseEvent("pointerdown", { bubbles: true, clientX: 213.3 }));
+
+    // Select label and press S -> splits label at 4s (2 labels)
+    fireEvent.click(container.querySelector('[data-lane="teks"][data-id="lbl-1"]') as HTMLElement);
+    const sEvt = new KeyboardEvent("keydown", { key: "s", bubbles: true, cancelable: true });
+    act(() => {
+      window.dispatchEvent(sEvt);
+    });
+    expect(sEvt.defaultPrevented).toBe(true);
+    expect(container.querySelectorAll('[data-lane="teks"][data-kind="overlay"]')).toHaveLength(2);
+
+    // Ctrl+D duplicates selected label and selects the copy
+    const dEvt = new KeyboardEvent("keydown", { key: "d", ctrlKey: true, bubbles: true, cancelable: true });
+    act(() => {
+      window.dispatchEvent(dEvt);
+    });
+    expect(dEvt.defaultPrevented).toBe(true);
+    expect(container.querySelectorAll('[data-lane="teks"][data-kind="overlay"]')).toHaveLength(3);
+
+    // N toggles magnet and writes localStorage
+    const nEvt = new KeyboardEvent("keydown", { key: "n", bubbles: true, cancelable: true });
+    act(() => {
+      window.dispatchEvent(nEvt);
+    });
+    expect(nEvt.defaultPrevented).toBe(true);
+    expect(localStorage.getItem("kliplah:editor-snap")).toBe("0");
+
+    // Ctrl+= zooms in
+    const zoomInput = screen.getByRole("slider", { name: "Zoom lajur waktu" }) as HTMLInputElement;
+    const beforeZoom = Number(zoomInput.value);
+    const zoomEvt = new KeyboardEvent("keydown", { key: "=", ctrlKey: true, bubbles: true, cancelable: true });
+    act(() => {
+      window.dispatchEvent(zoomEvt);
+    });
+    expect(zoomEvt.defaultPrevented).toBe(true);
+    expect(Number(zoomInput.value)).toBeGreaterThan(beforeZoom);
+
+    // W on Video sends one {pieces} PATCH
+    fireEvent.click(container.querySelector('[data-lane="video"][data-id="0"]') as HTMLElement);
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "w", bubbles: true, cancelable: true }));
+    });
+    const patches = fetchMock.mock.calls.filter(
+      (c) => String(c[0]).includes("/api/clips/clip-1") && c[1]?.method === "PATCH",
+    );
+    expect(patches.length).toBeGreaterThanOrEqual(1);
+    const lastPatch = patches[patches.length - 1];
+    expect(Object.keys(JSON.parse(String(lastPatch[1]?.body)))).toEqual(["pieces"]);
+  });
+
+  it("Task 7: Alt+Arrow sequence within 400ms commits once and sends one PATCH; Alt+Arrow preventsDefault and does not seek", async () => {
+    const clipWithLabel = makeClip({
+      overlays: [
+        {
+          id: "lbl-1",
+          type: "label",
+          start: 2,
+          end: 6,
+          x: 0.5,
+          y: 0.35,
+          rotation: 0,
+          text: "Label uji",
+          style: {},
+        },
+      ],
+    });
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.includes("/api/clips/clip-1") && init?.method === "PATCH") {
+        const body = JSON.parse(String(init.body));
+        return jsonResponse({ ...clipWithLabel, ...body });
+      }
+      if (url.includes("/api/clips/clip-1")) {
+        return jsonResponse(clipWithLabel);
+      }
+      if (url.includes("/api/projects/proj-1/transcript")) {
+        return jsonResponse({ language: "id", duration: 60, sentences: [] });
+      }
+      if (url.includes("/api/projects/proj-1")) {
+        return jsonResponse({
+          project: { id: "proj-1", title: "P", source_language: "id", duration_sec: 60, facecam_box: null, style: {} },
+          active_job: null,
+          ranges: [],
+        });
+      }
+      return jsonResponse({});
+    });
+
+    const { container } = renderAtEdit();
+    await screen.findByText(/Klip #2/);
+
+    const lbl = container.querySelector('[data-lane="teks"][data-id="lbl-1"]') as HTMLElement;
+    lbl.focus();
+
+    const ev1 = new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, bubbles: true, cancelable: true });
+    const ev2 = new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, bubbles: true, cancelable: true });
+    act(() => {
+      lbl.dispatchEvent(ev1);
+      lbl.dispatchEvent(ev2);
+    });
+    expect(ev1.defaultPrevented).toBe(true);
+    expect(ev2.defaultPrevented).toBe(true);
+
+    // Wait 400ms commit + 800ms autosave
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 1350));
+    });
+
+    const patches = fetchMock.mock.calls.filter(
+      (c) => String(c[0]).includes("/api/clips/clip-1") && c[1]?.method === "PATCH",
+    );
+    expect(patches).toHaveLength(1);
+    const body = JSON.parse(String(patches[0][1]?.body));
+    expect(body.overlays[0].start).toBe(2.2);
+    expect(body.overlays[0].end).toBe(6.2);
+
+    // Undo reverts both 0.1s nudges in one step
+    fireEvent.click(screen.getByRole("button", { name: "Urungkan" }));
+    const restored = container.querySelector('[data-lane="teks"][data-id="lbl-1"]') as HTMLElement;
+    expect(restored.getAttribute("aria-label")).toContain("00:02,00 sampai 00:06,00");
+  });
+
+  it("Minor 3: EditorLibrary uses updated onCategory after viewport becomes narrow so clicking category opens drawer", async () => {
+    let listener: ((e: MediaQueryListEvent) => void) | null = null;
+    const mql = {
+      matches: false,
+      media: "(max-width: 960px)",
+      addEventListener: (_: string, cb: (e: MediaQueryListEvent) => void) => {
+        listener = cb;
+      },
+      removeEventListener: vi.fn(),
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    };
+    vi.stubGlobal("matchMedia", vi.fn(() => mql));
+
+    const { container } = renderAtEdit();
+    await screen.findByText(/Klip #2/);
+    expect(container.querySelector(".editor-library.is-drawer")).toBeNull();
+
+    // Viewport narrows
+    act(() => {
+      listener?.({ matches: true } as MediaQueryListEvent);
+    });
+    const lib = container.querySelector(".editor-library") as HTMLElement;
+    expect(lib.classList.contains("is-drawer")).toBe(true);
+    expect(lib.classList.contains("is-open")).toBe(false);
+
+    // Click category "Subtitel" -> must open drawer
+    fireEvent.click(screen.getByRole("button", { name: "Subtitel" }));
+    expect(lib.classList.contains("is-open")).toBe(true);
+  });
 });

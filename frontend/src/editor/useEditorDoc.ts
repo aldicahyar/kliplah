@@ -24,6 +24,10 @@ export const AUTOSAVE_MS = 800;
 
 export type SaveState = "saved" | "saving" | "error";
 
+export type TrimResult =
+  | { status: "ok" | "skipped" }
+  | { status: "failed"; message: string };
+
 export interface UseEditorDocResult {
   clip: ClipWithStyleOut | undefined;
   isLoading: boolean;
@@ -43,7 +47,7 @@ export interface UseEditorDocResult {
   cancel: () => void;
   undo: () => void;
   redo: () => void;
-  trim: (pieces: ClipPiece[]) => Promise<void>;
+  trim: (pieces: ClipPiece[]) => Promise<TrimResult>;
   flushNow: () => Promise<boolean>;
   retry: () => void;
   revertToSaved: () => void;
@@ -93,6 +97,7 @@ export function useEditorDoc(
   const [historyState, setHistoryState] = useState<History>(() => emptyHistory());
   const [pendingDebounce, setPendingDebounce] = useState(false);
   const [trimLock, setTrimLock] = useState(false);
+  const [trimCheckTick, setTrimCheckTick] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
 
   const initializedClipIdRef = useRef<string | null>(null);
@@ -105,9 +110,36 @@ export function useEditorDoc(
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lockedRef = useRef(locked);
   const trimPendingRef = useRef(trimPending);
+  const trimWaiterRef = useRef<((msg: string) => void) | null>(null);
 
   lockedRef.current = locked;
   trimPendingRef.current = trimPending || trimLock;
+
+  useEffect(() => {
+    if (!pending && trimWaiterRef.current) {
+      const resolve = trimWaiterRef.current;
+      trimWaiterRef.current = null;
+      resolve(saveError || "Gagal memangkas klip.");
+    }
+  }, [pending, saveError, trimCheckTick]);
+
+  useEffect(() => {
+    return () => {
+      if (trimWaiterRef.current) {
+        trimWaiterRef.current("Gagal memangkas klip.");
+        trimWaiterRef.current = null;
+      }
+    };
+  }, []);
+
+  const readLatestSaveError = useCallback(
+    () =>
+      new Promise<string>((resolve) => {
+        trimWaiterRef.current = resolve;
+        setTrimCheckTick((n) => n + 1);
+      }),
+    [],
+  );
 
   const ctx = useMemo<DocContext>(() => {
     const pieces = docState?.pieces ?? clip?.pieces ?? [];
@@ -166,7 +198,7 @@ export function useEditorDoc(
     let hadPatch = false;
     const updated = await enqueue((latest) => {
       const base = baseDocRef.current ?? docFromClip(latest);
-      const current = docRef.current;
+      const current = gestureStartDocRef.current ?? docRef.current;
       if (!current) return null;
       const patch = diffDocToPatch(base, current);
       if (!patch) return null;
@@ -321,18 +353,28 @@ export function useEditorDoc(
   }, [applyHistoryStep]);
 
   const trim = useCallback(
-    async (pieces: ClipPiece[]): Promise<void> => {
-      if (lockedRef.current || trimPendingRef.current || !docRef.current) return;
+    async (pieces: ClipPiece[]): Promise<TrimResult> => {
+      if (lockedRef.current || trimPendingRef.current || !docRef.current) {
+        return { status: "skipped" };
+      }
+      if (baseDocRef.current && piecesEqual(baseDocRef.current.pieces, pieces)) {
+        return { status: "skipped" };
+      }
       trimPendingRef.current = true;
       setTrimLock(true);
       try {
         clearDebounce();
         if (baseDocRef.current && diffDocToPatch(baseDocRef.current, docRef.current)) {
           const flushOk = await enqueueSave();
-          if (!flushOk) return;
+          if (!flushOk) {
+            return {
+              status: "failed",
+              message: await readLatestSaveError(),
+            };
+          }
         }
         const beforeDoc = docRef.current;
-        if (!beforeDoc) return;
+        if (!beforeDoc) return { status: "skipped" };
         const updated = await enqueue(() => ({ pieces }), { kind: "trim" });
         if (updated) {
           const nextDoc = docFromClip(updated);
@@ -344,12 +386,18 @@ export function useEditorDoc(
           setBaseDocState(nextDoc);
           setDocState(nextDoc);
           setNotice(null);
+          return { status: "ok" };
         }
+        return {
+          status: "failed",
+          message: await readLatestSaveError(),
+        };
       } finally {
+        trimPendingRef.current = false;
         setTrimLock(false);
       }
     },
-    [clearDebounce, enqueue, enqueueSave],
+    [clearDebounce, enqueue, enqueueSave, readLatestSaveError],
   );
 
   const flushNow = useCallback(async (): Promise<boolean> => {

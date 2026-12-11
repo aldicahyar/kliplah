@@ -5,6 +5,7 @@ import { normalizeClipPieces, type TranscriptSentence } from "../../lib/clipPrev
 import { nudgeBound, toPatchPieces, type TrimEdge, type TrimStep } from "../../lib/clipTrim";
 import { formatClock } from "../../lib/subtitleEdit";
 import type { DocContext, EditDoc } from "../doc";
+import type { TrimResult } from "../useEditorDoc";
 
 export interface ClipPropsView {
   clip: ClipWithStyleOut;
@@ -16,7 +17,7 @@ export interface ClipPropsView {
   sourceDuration: number | null;
   projectMinSec?: number | null;
   projectMaxSec?: number | null;
-  trim: (pieces: ClipPiece[]) => Promise<void>;
+  trim: (pieces: ClipPiece[]) => Promise<TrimResult>;
   onOpenStyle: () => void;
 }
 
@@ -44,9 +45,16 @@ export function ClipProps({
     });
     if (!next) return;
     setTrimError(null);
-    void trim(toPatchPieces(doc.pieces, next) as ClipPiece[]).catch((err: unknown) => {
-      setTrimError(err instanceof Error ? err.message : "Gagal memangkas klip.");
-    });
+    void trim(toPatchPieces(doc.pieces, next) as ClipPiece[]).then(
+      (res) => {
+        if (res?.status === "failed") {
+          setTrimError(res.message);
+        }
+      },
+      (err: unknown) => {
+        setTrimError(err instanceof Error ? err.message : "Gagal memangkas klip.");
+      },
+    );
   };
 
   const canReset =
@@ -59,9 +67,16 @@ export function ClipProps({
     const orig = normalizeClipPieces(clip.materials_pieces, projectId);
     if (orig.length === 0) return;
     setTrimError(null);
-    void trim(toPatchPieces(clip.materials_pieces, orig) as ClipPiece[]).catch((err: unknown) => {
-      setTrimError(err instanceof Error ? err.message : "Gagal mengembalikan batas asli.");
-    });
+    void trim(toPatchPieces(clip.materials_pieces, orig) as ClipPiece[]).then(
+      (res) => {
+        if (res?.status === "failed") {
+          setTrimError(res.message);
+        }
+      },
+      (err: unknown) => {
+        setTrimError(err instanceof Error ? err.message : "Gagal mengembalikan batas asli.");
+      },
+    );
   };
 
   return (

@@ -6,7 +6,7 @@ export type TrimStep = "sentence+" | "sentence-" | "fine+" | "fine-";
 
 const SENTENCE_TOLERANCE = 0.05;
 const FINE_STEP_SEC = 0.5;
-const MIN_PIECE_SEC = 1.0;
+export const MIN_PIECE_SEC = 1.0;
 const EPS = 1e-6;
 
 function roundTenth(value: number): number {

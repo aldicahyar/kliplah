@@ -9,7 +9,14 @@ export type EditorKey =
   | "delete"
   | "undo"
   | "redo"
-  | "escape";
+  | "escape"
+  | "split"
+  | "trimStart"
+  | "trimEnd"
+  | "duplicate"
+  | "magnet"
+  | "zoomIn"
+  | "zoomOut";
 
 export interface ShortcutEntry {
   keys: string;
@@ -96,10 +103,30 @@ export function editorKeyAction(e: KeyboardEvent): EditorKey | null {
     if (lower === "y") {
       return "redo";
     }
+    if (lower === "b") {
+      return "split";
+    }
+    if (lower === "d") {
+      return "duplicate";
+    }
+    if (key === "=" || key === "+" || e.code === "Equal" || e.code === "NumpadAdd") {
+      return "zoomIn";
+    }
+    if (key === "-" || e.code === "Minus" || e.code === "NumpadSubtract") {
+      return "zoomOut";
+    }
     return null;
   }
 
   if (e.altKey) return null;
+
+  if (!e.shiftKey) {
+    const lower = key.toLowerCase();
+    if (lower === "s") return "split";
+    if (lower === "q") return "trimStart";
+    if (lower === "w") return "trimEnd";
+    if (lower === "n") return "magnet";
+  }
 
   if (key === " " || e.code === "Space") {
     return isInteractiveControl(e.target) ? null : "toggle";

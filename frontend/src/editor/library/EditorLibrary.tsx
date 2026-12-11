@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { DocContext, EditAction, EditDoc } from "../doc";
 import type { Selection } from "../selection";
 import { LayoutLibrary } from "./LayoutLibrary";
@@ -41,7 +42,40 @@ export interface EditorLibraryProps {
   projectStyle: Record<string, unknown>;
 }
 
-export function EditorLibrary({
+function libraryPropsEqual(prev: EditorLibraryProps, next: EditorLibraryProps): boolean {
+  if (
+    prev.category !== next.category ||
+    prev.onCategory !== next.onCategory ||
+    prev.clipId !== next.clipId ||
+    prev.locked !== next.locked ||
+    prev.playerTime !== next.playerTime ||
+    prev.playerPlaying !== next.playerPlaying ||
+    prev.selection !== next.selection ||
+    prev.onSelect !== next.onSelect ||
+    prev.seek !== next.seek ||
+    prev.dispatch !== next.dispatch ||
+    prev.preview !== next.preview ||
+    prev.commit !== next.commit ||
+    prev.projectStyle !== next.projectStyle ||
+    prev.ctx !== next.ctx
+  ) {
+    return false;
+  }
+  switch (next.category) {
+    case "teks":
+      return true;
+    case "subtitel":
+      return prev.doc.subtitles === next.doc.subtitles;
+    case "logo":
+      return prev.doc.style === next.doc.style;
+    case "bingkai":
+      return prev.doc.layout_segments === next.doc.layout_segments;
+    case "gaya":
+      return prev.doc.style === next.doc.style && prev.doc.hook_text === next.doc.hook_text;
+  }
+}
+
+export const EditorLibrary = memo(function EditorLibrary({
   category,
   onCategory,
   clipId,
@@ -87,7 +121,7 @@ export function EditorLibrary({
           />
         ) : category === "subtitel" ? (
           <SubtitleScript
-            doc={doc}
+            subtitles={doc.subtitles}
             locked={locked}
             playerTime={playerTime}
             playerPlaying={playerPlaying}
@@ -121,4 +155,4 @@ export function EditorLibrary({
       </div>
     </div>
   );
-}
+}, libraryPropsEqual);

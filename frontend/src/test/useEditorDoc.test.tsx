@@ -1,8 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, renderHook } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClipWithStyleOut } from "../api/clips";
+import { docFromClip } from "../editor/doc";
+import { ClipProps } from "../editor/properties/ClipProps";
 import { useEditorDoc } from "../editor/useEditorDoc";
 
 function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
@@ -187,7 +189,7 @@ describe("editor/useEditorDoc", () => {
       await vi.advanceTimersByTimeAsync(10);
     });
 
-    let trimPromise!: Promise<void>;
+    let trimPromise!: Promise<unknown>;
     act(() => {
       trimPromise = result.current.trim([{ project_id: "proj-1", start: 12, end: 28 }]);
     });
@@ -548,7 +550,7 @@ describe("editor/useEditorDoc", () => {
       result.current.dispatch({ type: "setHookText", text: "Tertunda" });
     });
 
-    let trimPromise!: Promise<void>;
+    let trimPromise!: Promise<unknown>;
     act(() => {
       trimPromise = result.current.trim([{ project_id: "proj-1", start: 12, end: 28 }]);
     });
@@ -591,9 +593,7 @@ describe("editor/useEditorDoc", () => {
     act(() => {
       result.current.dispatch({ type: "setHookText", text: "Akan gagal" });
     });
-    await act(async () => {
-      await result.current.trim([{ project_id: "proj-1", start: 14, end: 26 }]);
-    });
+    await result.current.trim([{ project_id: "proj-1", start: 14, end: 26 }]);
 
     expect(result.current.saveState).toBe("error");
     expect(result.current.doc?.pieces).toEqual([{ project_id: "proj-1", start: 12, end: 28 }]);
@@ -667,5 +667,132 @@ describe("editor/useEditorDoc", () => {
       await vi.advanceTimersByTimeAsync(850);
     });
     expect(result.current.doc?.subtitles[0].id).toBe(55);
+  });
+
+  it("Review Focus 8: autosave debounce during open gesture sends only committed edits, and cancel reverts cleanly", async () => {
+    const initial = makeClip();
+    const afterA = makeClip({ hook_text: "Suntingan A" });
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+      if (init?.method === "PATCH") return jsonResponse(afterA);
+      return jsonResponse(initial);
+    });
+
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(
+      () => useEditorDoc("clip-1", { language: "id", hasFacecam: false }),
+      { wrapper },
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+
+    act(() => {
+      result.current.dispatch({ type: "setHookText", text: "Suntingan A" });
+    });
+    act(() => {
+      result.current.preview({ type: "setHookText", text: "Gesture B sementara" });
+    });
+    expect(result.current.doc?.hook_text).toBe("Gesture B sementara");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(850);
+    });
+    const patches = fetchMock.mock.calls.filter((c) => c[1]?.method === "PATCH");
+    expect(patches).toHaveLength(1);
+    expect(JSON.parse(String(patches[0][1]?.body))).toEqual({ hook_text: "Suntingan A" });
+    expect(result.current.doc?.hook_text).toBe("Gesture B sementara");
+
+    act(() => {
+      result.current.cancel();
+    });
+    expect(result.current.doc?.hook_text).toBe("Suntingan A");
+    expect(fetchMock.mock.calls.filter((c) => c[1]?.method === "PATCH")).toHaveLength(1);
+  });
+
+  it("trim returns ok, failed with backend message (doc unchanged), or skipped when locked", async () => {
+    vi.useRealTimers();
+    const initial = makeClip();
+    const trimmed = makeClip({ pieces: [{ project_id: "proj-1", start: 12, end: 28 }] });
+    let patchMode: "ok" | "fail" = "ok";
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+      if (init?.method === "PATCH") {
+        if (patchMode === "fail") {
+          return jsonResponse({ error: { code: "INVALID", message: "Potongan di luar rentang unduhan" } }, 422);
+        }
+        return jsonResponse(trimmed);
+      }
+      return jsonResponse(initial);
+    });
+
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(
+      () => useEditorDoc("clip-1", { language: "id", hasFacecam: false }),
+      { wrapper },
+    );
+    await vi.waitFor(() => {
+      expect(result.current.doc).not.toBeNull();
+    });
+
+    // Same pieces -> skipped
+    let res = await result.current.trim([{ project_id: "proj-1", start: 10, end: 30 }]);
+    expect(res).toEqual({ status: "skipped" });
+
+    // Failed 422 -> failed with backend message, doc unchanged
+    patchMode = "fail";
+    res = await result.current.trim([{ project_id: "proj-1", start: 11, end: 29 }]);
+    expect(res).toEqual({ status: "failed", message: "Potongan di luar rentang unduhan" });
+    expect(result.current.doc?.pieces).toEqual([{ project_id: "proj-1", start: 10, end: 30 }]);
+
+    // Success -> ok
+    patchMode = "ok";
+    await act(async () => {
+      res = await result.current.trim([{ project_id: "proj-1", start: 12, end: 28 }]);
+    });
+    expect(res).toEqual({ status: "ok" });
+    expect(result.current.doc?.pieces).toEqual([{ project_id: "proj-1", start: 12, end: 28 }]);
+  });
+
+  it("trim returns skipped without PATCH when clip is locked", async () => {
+    const lockedClip = makeClip({ status: "rendering" });
+    fetchMock.mockImplementation(() => jsonResponse(lockedClip));
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(
+      () => useEditorDoc("clip-1", { language: "id", hasFacecam: false }),
+      { wrapper },
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    const res = await result.current.trim([{ project_id: "proj-1", start: 12, end: 28 }]);
+    expect(res).toEqual({ status: "skipped" });
+    expect(fetchMock.mock.calls.filter((c) => c[1]?.method === "PATCH")).toHaveLength(0);
+  });
+
+  it("ClipProps displays trimError when trim returns failed", async () => {
+    const clip = makeClip();
+    const trimMock = vi.fn().mockResolvedValue({
+      status: "failed",
+      message: "Durasi minimal 1 detik",
+    });
+    render(
+      <ClipProps
+        clip={clip}
+        doc={docFromClip(clip)}
+        ctx={{ duration: 20, language: "id", boundaries: [], hasFacecam: false, autoLayout: null }}
+        locked={false}
+        trimPending={false}
+        sentences={[]}
+        sourceDuration={60}
+        trim={trimMock}
+        onOpenStyle={vi.fn()}
+      />,
+    );
+
+    const plusBtn = screen.getByRole("button", { name: "Tambah awal 0,5 detik" });
+    await act(async () => {
+      fireEvent.click(plusBtn);
+    });
+    expect(trimMock).toHaveBeenCalled();
+    expect(screen.getByText("Durasi minimal 1 detik")).toBeInTheDocument();
   });
 });
