@@ -225,9 +225,17 @@ export function HookProps({
         <select
           value={typeof pos.anchor === "string" ? pos.anchor : "top"}
           disabled={locked}
-          onChange={(e) =>
-            dispatch({ type: "setStyle", path: ["hook", "position", "anchor"], value: e.target.value })
-          }
+          onChange={(e) => {
+            const nextAnchor = e.target.value;
+            const min = nextAnchor === "middle" ? -900 : 0;
+            const max = nextAnchor === "middle" ? 900 : 800;
+            const clampedOffset = Math.max(min, Math.min(max, Math.round(offsetY)));
+            dispatch({
+              type: "setStyle",
+              path: ["hook", "position"],
+              value: { anchor: nextAnchor, offset_y: clampedOffset },
+            });
+          }}
         >
           <option value="top">Atas</option>
           <option value="middle">Tengah</option>
@@ -239,8 +247,8 @@ export function HookProps({
         <span>Jarak tepi (px)</span>
         <input
           type="number"
-          min={0}
-          max={800}
+          min={pos.anchor === "middle" ? -900 : 0}
+          max={pos.anchor === "middle" ? 900 : 800}
           value={offsetDraft}
           disabled={locked}
           onChange={(e) => {
@@ -249,17 +257,21 @@ export function HookProps({
             if (raw.trim() === "" || raw === "-") return;
             const num = Number(raw);
             if (Number.isFinite(num)) {
-              previewStyle(["hook", "position", "offset_y"], Math.max(0, Math.min(800, num)));
+              const min = pos.anchor === "middle" ? -900 : 0;
+              const max = pos.anchor === "middle" ? 900 : 800;
+              previewStyle(["hook", "position", "offset_y"], Math.max(min, Math.min(max, num)));
             }
           }}
           onBlur={() => {
+            const min = pos.anchor === "middle" ? -900 : 0;
+            const max = pos.anchor === "middle" ? 900 : 800;
             const num = Number(offsetDraft);
             if (offsetDraft.trim() === "" || offsetDraft === "-" || !Number.isFinite(num)) {
               setOffsetDraft(String(offsetY));
               flushCommit();
               return;
             }
-            const clamped = Math.max(0, Math.min(800, Math.round(num)));
+            const clamped = Math.max(min, Math.min(max, Math.round(num)));
             setOffsetDraft(String(clamped));
             if (clamped !== offsetY) previewStyle(["hook", "position", "offset_y"], clamped);
             flushCommit();

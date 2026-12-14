@@ -163,6 +163,18 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
   const [libraryDrawerOpen, setLibraryDrawerOpen] = useState(false);
   const [propsDrawerOpen, setPropsDrawerOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const shortcutsBtnRef = useRef<HTMLButtonElement>(null);
+  const shortcutsPanelRef = useRef<HTMLDivElement>(null);
+  const wasShortcutsOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (shortcutsOpen) {
+      shortcutsPanelRef.current?.focus();
+    } else if (wasShortcutsOpenRef.current) {
+      shortcutsBtnRef.current?.focus();
+    }
+    wasShortcutsOpenRef.current = shortcutsOpen;
+  }, [shortcutsOpen]);
   const [renderError, setRenderError] = useState<string | null>(null);
   const [trimError, setTrimError] = useState<string | null>(null);
 
@@ -250,6 +262,9 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
       switch (action) {
         case "toggle":
           playback.toggle();
+          break;
+        case "pause":
+          playback.pause();
           break;
         case "frameBack":
           playback.stepFrame(-1);
@@ -488,6 +503,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             Ulangi
           </button>
           <button
+            ref={shortcutsBtnRef}
             type="button"
             className="editor-btn"
             aria-expanded={shortcutsOpen}
@@ -579,6 +595,12 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             onSelect={setSelection}
             safeArea={safeArea}
             onToggleSafeArea={handleToggleSafeArea}
+            dispatch={editor.dispatch}
+            preview={editor.preview}
+            commit={editor.commit}
+            cancel={editor.cancel}
+            locked={locked}
+            trimPending={trimPending}
           />
         </main>
 
@@ -667,7 +689,13 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
       </div>
 
       {shortcutsOpen ? (
-        <div className="editor-shortcuts-panel" role="dialog" aria-label="Daftar pintasan">
+        <div
+          ref={shortcutsPanelRef}
+          tabIndex={-1}
+          className="editor-shortcuts-panel"
+          role="dialog"
+          aria-label="Daftar pintasan"
+        >
           <div className="editor-shortcuts-head">
             <strong>Pintasan keyboard</strong>
             <button type="button" className="editor-btn" onClick={() => setShortcutsOpen(false)}>

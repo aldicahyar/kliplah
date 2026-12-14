@@ -1,4 +1,5 @@
 import type { EditAction } from "../doc";
+import { nextOverlayId } from "../ids";
 import type { Selection } from "../selection";
 import { TEXT_PRESETS } from "../textPresets";
 
@@ -7,13 +8,6 @@ export interface TextLibraryProps {
   playerTime: number;
   dispatch: (action: EditAction) => void;
   onSelect: (sel: Selection) => void;
-}
-
-function nextOverlayId(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return `lbl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 export function TextLibrary({
@@ -32,6 +26,11 @@ export function TextLibrary({
             type="button"
             className="editor-preset-btn"
             disabled={locked}
+            draggable={!locked}
+            onDragStart={(e) => {
+              if (locked) return;
+              e.dataTransfer?.setData("application/x-kliplah-preset", preset.id);
+            }}
             onClick={() => {
               const id = nextOverlayId();
               dispatch({ type: "addLabel", t: playerTime, preset, id });

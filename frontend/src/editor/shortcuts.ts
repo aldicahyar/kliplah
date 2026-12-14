@@ -1,5 +1,6 @@
 export type EditorKey =
   | "toggle"
+  | "pause"
   | "frameBack"
   | "frameFwd"
   | "secBack"
@@ -126,6 +127,9 @@ export function editorKeyAction(e: KeyboardEvent): EditorKey | null {
     if (lower === "q") return "trimStart";
     if (lower === "w") return "trimEnd";
     if (lower === "n") return "magnet";
+    if (lower === "j") return "secBack";
+    if (lower === "k") return "pause";
+    if (lower === "l") return "secFwd";
   }
 
   if (key === " " || e.code === "Space") {

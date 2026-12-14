@@ -840,4 +840,226 @@ describe("editor/ClipEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Subtitel" }));
     expect(lib.classList.contains("is-open")).toBe(true);
   });
+
+  it("V13c Task 2: rapid arrow nudges on focused stage label produce 1 history entry and 1 PATCH", async () => {
+    const clipWithLabel = makeClip({
+      overlays: [
+        {
+          id: "lbl-1",
+          type: "label",
+          start: 0,
+          end: 5,
+          x: 0.5,
+          y: 0.35,
+          rotation: 0,
+          text: "Catatan",
+          style: { size: 56, color: "#FFFFFF" },
+        },
+      ],
+    });
+    const fetchMock = vi.mocked(globalThis.fetch);
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes("/api/clips/clip-1") && init?.method === "PATCH") {
+        const body = JSON.parse(String(init.body));
+        return jsonResponse({ ...clipWithLabel, ...body });
+      }
+      if (url.includes("/api/clips/clip-1")) {
+        return jsonResponse(clipWithLabel);
+      }
+      if (url.includes("/api/projects/proj-1/transcript")) {
+        return jsonResponse({ language: "id", duration: 60, sentences: [] });
+      }
+      if (url.includes("/api/projects/proj-1")) {
+        return jsonResponse({
+          project: { id: "proj-1", title: "P", source_language: "id", duration_sec: 60, facecam_box: null, style: {} },
+          active_job: null,
+          ranges: [],
+        });
+      }
+      return jsonResponse({});
+    });
+
+    const { container } = renderAtEdit();
+    await screen.findByText(/Klip #2/);
+
+    const timelineLbl = container.querySelector('[data-lane="teks"][data-id="lbl-1"]') as HTMLElement;
+    fireEvent.click(timelineLbl);
+    const stageLbl = container.querySelector('.editor-stage-canvas [data-stage-key="overlay:lbl-1"]') as HTMLElement;
+    expect(stageLbl).not.toBeNull();
+    stageLbl.focus();
+
+    act(() => {
+      stageLbl.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+      stageLbl.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+    });
+
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 1350));
+    });
+
+    const patches = fetchMock.mock.calls.filter(
+      (c) => String(c[0]).includes("/api/clips/clip-1") && c[1]?.method === "PATCH",
+    );
+    expect(patches).toHaveLength(1);
+    const body = JSON.parse(String(patches[0][1]?.body));
+    expect(body.overlays[0].x).toBe(0.52);
+
+    // ArrowRight outside stage advances playhead by 1 frame (00:00,00 -> 00:00,03)
+    expect(screen.getByText("00:00,00 / 00:15,00")).toBeInTheDocument();
+    document.body.focus();
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+    });
+    expect(stageLbl.style.left).toBe("52%");
+    expect(screen.getByText("00:00,03 / 00:15,00")).toBeInTheDocument();
+  });
+
+  it("V13c Task 3: typing Space/Delete/S/Q/W/J/K/L inside inline stage textarea does not trigger editor shortcuts", async () => {
+    const pauseSpy = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    const clipWithLabel = makeClip({
+      overlays: [
+        {
+          id: "lbl-1",
+          type: "label",
+          start: 0,
+          end: 5,
+          x: 0.5,
+          y: 0.35,
+          rotation: 0,
+          text: "Catatan",
+          style: { size: 56, color: "#FFFFFF" },
+        },
+      ],
+    });
+    const fetchMock = vi.mocked(globalThis.fetch);
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/api/clips/clip-1")) return jsonResponse(clipWithLabel);
+      if (url.includes("/api/projects/proj-1/transcript")) {
+        return jsonResponse({ language: "id", duration: 60, sentences: [] });
+      }
+      if (url.includes("/api/projects/proj-1")) {
+        return jsonResponse({
+          project: { id: "proj-1", title: "P", source_language: "id", duration_sec: 60, facecam_box: null, style: {} },
+          active_job: null,
+          ranges: [],
+        });
+      }
+      return jsonResponse({});
+    });
+
+    const { container } = renderAtEdit();
+    await screen.findByText(/Klip #2/);
+
+    const stageLbl = container.querySelector('.editor-stage-canvas [data-stage-key="overlay:lbl-1"]') as HTMLElement;
+    fireEvent.doubleClick(stageLbl);
+    const ta = container.querySelector("textarea.editor-stage-inline-input") as HTMLTextAreaElement;
+    expect(ta).not.toBeNull();
+
+    // Typing Delete/Space/S/Q/W/J/K/L inside textarea must NOT delete, seek, or pause
+    for (const key of [" ", "Delete", "s", "q", "w", "j", "k", "l"]) {
+      const ev = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      ta.dispatchEvent(ev);
+      expect(ev.defaultPrevented).toBe(false);
+    }
+    fireEvent.change(ta, { target: { value: "Catatan jkl" } });
+    expect(ta.value).toBe("Catatan jkl");
+    expect(pauseSpy).not.toHaveBeenCalled();
+    expect(screen.getByText("00:00,00 / 00:15,00")).toBeInTheDocument();
+    expect(container.querySelector('[data-stage-key="overlay:lbl-1"]')).not.toBeNull();
+    pauseSpy.mockRestore();
+  });
+
+  it("V13c Task 5: J/K/L playback shortcuts, ? opens shortcut panel with focus, Esc closes & restores focus without clearing selection", async () => {
+    const pauseSpy = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    const { container } = renderAtEdit();
+    await screen.findByText(/Klip #2/);
+
+    // Select a subtitle block so we can verify Esc closes panel without clearing selection
+    const subBlock = container.querySelector('[data-lane="subtitel"][data-id="1"]') as HTMLElement;
+    fireEvent.click(subBlock);
+    expect(subBlock.getAttribute("aria-pressed")).toBe("true");
+
+    // L seeks forward 1s (00:00,00 -> 00:01,00), K calls pause, J seeks back 1s (00:01,00 -> 00:00,00)
+    const evL = new KeyboardEvent("keydown", { key: "l", bubbles: true, cancelable: true });
+    act(() => { window.dispatchEvent(evL); });
+    expect(evL.defaultPrevented).toBe(true);
+    expect(screen.getByText("00:01,00 / 00:15,00")).toBeInTheDocument();
+
+    const evK = new KeyboardEvent("keydown", { key: "k", bubbles: true, cancelable: true });
+    act(() => { window.dispatchEvent(evK); });
+    expect(evK.defaultPrevented).toBe(true);
+    expect(pauseSpy).toHaveBeenCalledTimes(1);
+
+    const evJ = new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true });
+    act(() => { window.dispatchEvent(evJ); });
+    expect(evJ.defaultPrevented).toBe(true);
+    expect(screen.getByText("00:00,00 / 00:15,00")).toBeInTheDocument();
+    pauseSpy.mockRestore();
+
+    // ? opens shortcut panel and moves focus to panel
+    const shortcutBtn = screen.getByRole("button", { name: "Pintasan (?)" });
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "?", shiftKey: true, bubbles: true, cancelable: true }));
+    });
+    const panel = screen.getByRole("dialog", { name: "Daftar pintasan" });
+    expect(document.activeElement).toBe(panel);
+    expect(panel.textContent).toContain("J / K / L");
+
+    // Esc closes panel, returns focus to Pintasan (?) button, and preserves selection
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    expect(screen.queryByRole("dialog", { name: "Daftar pintasan" })).toBeNull();
+    expect(document.activeElement).toBe(shortcutBtn);
+    expect(subBlock.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("Minor 5: focused stage element that is NOT selected lets ArrowRight move playhead without nudging element", async () => {
+    const clipWithLabel = makeClip({
+      overlays: [
+        {
+          id: "lbl-1",
+          type: "label",
+          start: 0,
+          end: 5,
+          x: 0.5,
+          y: 0.35,
+          rotation: 0,
+          text: "Catatan",
+          style: { size: 56, color: "#FFFFFF" },
+        },
+      ],
+    });
+    const fetchMock = vi.mocked(globalThis.fetch);
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/api/clips/clip-1")) return jsonResponse(clipWithLabel);
+      if (url.includes("/api/projects/proj-1/transcript")) {
+        return jsonResponse({ language: "id", duration: 60, sentences: [] });
+      }
+      if (url.includes("/api/projects/proj-1")) {
+        return jsonResponse({
+          project: { id: "proj-1", title: "P", source_language: "id", duration_sec: 60, facecam_box: null, style: {} },
+          active_job: null,
+          ranges: [],
+        });
+      }
+      return jsonResponse({});
+    });
+
+    const { container } = renderAtEdit();
+    await screen.findByText(/Klip #2/);
+
+    const stageLbl = container.querySelector('.editor-stage-canvas [data-stage-key="overlay:lbl-1"]') as HTMLElement;
+    stageLbl.focus(); // Focused via Tab, selection is still null
+
+    expect(screen.getByText("00:00,00 / 00:15,00")).toBeInTheDocument();
+    act(() => {
+      stageLbl.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+    });
+    expect(stageLbl.style.left).toBe("50%");
+    expect(screen.getByText("00:00,03 / 00:15,00")).toBeInTheDocument();
+  });
 });

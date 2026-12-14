@@ -89,4 +89,22 @@ describe("editor/shortcuts", () => {
     editable.contentEditable = "true";
     expect(editorKeyAction(keyEvent("q", { target: editable }))).toBeNull();
   });
+
+  it("maps V13c J/K/L shortcuts without modifiers and ignores when typing or with modifiers", () => {
+    expect(editorKeyAction(keyEvent("j"))).toBe("secBack");
+    expect(editorKeyAction(keyEvent("J"))).toBe("secBack");
+    expect(editorKeyAction(keyEvent("k"))).toBe("pause");
+    expect(editorKeyAction(keyEvent("K"))).toBe("pause");
+    expect(editorKeyAction(keyEvent("l"))).toBe("secFwd");
+    expect(editorKeyAction(keyEvent("L"))).toBe("secFwd");
+
+    expect(editorKeyAction(keyEvent("j", { ctrlKey: true }))).toBeNull();
+    expect(editorKeyAction(keyEvent("k", { altKey: true }))).toBeNull();
+    expect(editorKeyAction(keyEvent("l", { shiftKey: true }))).toBeNull();
+
+    const textarea = document.createElement("textarea");
+    expect(editorKeyAction(keyEvent("j", { target: textarea }))).toBeNull();
+    expect(editorKeyAction(keyEvent("k", { target: textarea }))).toBeNull();
+    expect(editorKeyAction(keyEvent("l", { target: textarea }))).toBeNull();
+  });
 });

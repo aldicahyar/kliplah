@@ -329,4 +329,13 @@ describe("editor/EditorLibrary", () => {
       replace: "bumi",
     });
   });
+
+  it("V13c Task 4: TextLibrary preset buttons are draggable and write preset id to dataTransfer", () => {
+    renderLibrary("teks");
+    const btn = screen.getByRole("button", { name: new RegExp(TEXT_PRESETS[0].name, "i") });
+    expect(btn).toHaveAttribute("draggable", "true");
+    const setData = vi.fn();
+    fireEvent.dragStart(btn, { dataTransfer: { setData } });
+    expect(setData).toHaveBeenCalledWith("application/x-kliplah-preset", TEXT_PRESETS[0].id);
+  });
 });

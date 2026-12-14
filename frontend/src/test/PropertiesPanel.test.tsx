@@ -253,6 +253,24 @@ describe("editor/PropertiesPanel", () => {
     });
   });
 
+  it("Minor 6: HookProps clamps negative middle offset_y to 0..800 when switching anchor to top", () => {
+    const doc = makeDoc({
+      style: {
+        font: { family: "Poppins" },
+        hook: { enabled: true, size: 64, position: { anchor: "middle", offset_y: -300 } },
+        subtitle: { enabled: true, size: 56 },
+      },
+    });
+    const { dispatch } = renderProps({ kind: "hook" }, { doc });
+    const anchorSelect = screen.getByLabelText(/Posisi vertikal/i);
+    fireEvent.change(anchorSelect, { target: { value: "top" } });
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "setStyle",
+      path: ["hook", "position"],
+      value: { anchor: "top", offset_y: 0 },
+    });
+  });
+
   it("Line: edits subtitle text/time and opens Style category via 'Gaya semua subtitel'", () => {
     const { dispatch, onOpenStyle } = renderProps({ kind: "line", id: 1 });
     const textInput = screen.getByLabelText(/Teks subtitel/i);
