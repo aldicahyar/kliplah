@@ -38,6 +38,15 @@ import {
   type Guide,
   type StageElementKind,
 } from "../stageGeometry";
+import {
+  IconPause,
+  IconPlay,
+  IconStepBack,
+  IconStepForward,
+  IconToStart,
+} from "../icons";
+import { RenderPreviewLayer } from "./RenderPreviewLayer";
+import { useRenderPreview } from "./useRenderPreview";
 
 export const SAFE_AREA = {
   topPct: 8,
@@ -46,6 +55,9 @@ export const SAFE_AREA = {
 } as const;
 
 export interface EditorStageProps {
+  clipId?: string;
+  docRevision?: number;
+  flushNow?: () => Promise<boolean>;
   doc: EditDoc;
   ctx: DocContext;
   playback: UseClipPlaybackResult;
@@ -168,6 +180,9 @@ function StageHandles({
 }
 
 export function EditorStage({
+  clipId = "",
+  docRevision = 0,
+  flushNow,
   doc,
   playback,
   fontUrl,
@@ -208,8 +223,21 @@ export function EditorStage({
   >(null);
   const [editDraft, setEditDraft] = useState("");
   const [editError, setEditError] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
   const editingRef = useRef(editing);
   editingRef.current = editing;
+
+  const noopFlush = useCallback(async () => true, []);
+  const renderPreview = useRenderPreview({
+    clipId,
+    docRevision,
+    locked,
+    flushNow: flushNow ?? noopFlush,
+    outTime,
+    playing,
+    blocked: editing !== null || dragging || trimPending,
+  });
+  const previewVisible = renderPreview.view.visible;
 
   useEffect(() => {
     if (editing && inlineRef.current) {
@@ -537,6 +565,7 @@ export function EditorStage({
       if (!session.moved) {
         if (Math.hypot(lastX - startClientX, lastY - startClientY) < DRAG_THRESHOLD_PX) return;
         session.moved = true;
+        setDragging(true);
       }
       if (session.rafId === null) {
         let syncRan = false;
@@ -562,6 +591,7 @@ export function EditorStage({
       }
       session.cleanup();
       dragRef.current = null;
+      setDragging(false);
       setActiveGuides([]);
       onDone?.();
 
@@ -680,6 +710,7 @@ export function EditorStage({
   };
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    renderPreview.hide();
     if (e.button !== 0) return;
     const targetEl = e.target as HTMLElement | null;
     if (targetEl?.closest("[data-handle]")) return;
@@ -1014,6 +1045,8 @@ export function EditorStage({
           className={`clip-source-video-wrap editor-stage-canvas${isCrop ? " is-crop" : " is-fit"}`}
           data-layout={layoutName}
           onPointerDown={handleCanvasPointerDown}
+          onPointerMove={renderPreview.onPointerMove}
+          onPointerLeave={renderPreview.onPointerLeave}
           onDragOver={(e) => {
             if (locked || trimPending) return;
             if (e.dataTransfer?.types?.includes("application/x-kliplah-preset")) {
@@ -1083,7 +1116,7 @@ export function EditorStage({
               aria-label={`Hook: ${doc.hook_text}`}
               data-stage-key="hook"
               className={`clip-hook-overlay editor-stage-el${
-                selection?.kind === "hook" ? " is-selected" : ""
+                selection?.kind === "hook" && !previewVisible ? " is-selected" : ""
               }`}
               style={{
                 ...anchorPositionStyle(effPreview.hook.anchor, effPreview.hook.offsetPct),
@@ -1108,7 +1141,7 @@ export function EditorStage({
               {editing?.kind === "hook"
                 ? renderInlineTextarea()
                 : wrapText(doc.hook_text, hookMaxWidth(effPreview.hook.assSize))}
-              {selection?.kind === "hook" && editing?.kind !== "hook" ? (
+              {selection?.kind === "hook" && editing?.kind !== "hook" && !previewVisible ? (
                 <StageHandles
                   onHandlePointerDown={(e, m) => handleHandlePointerDown(e, m, "hook")}
                 />
@@ -1123,7 +1156,10 @@ export function EditorStage({
               aria-label={`Subtitel: ${subtitleText}`}
               data-stage-key={currentLineId !== null ? `subtitle:${currentLineId}` : "subtitle:0"}
               className={`clip-subtitle-overlay editor-stage-el${
-                selection?.kind === "line" && currentLineId !== null && selection.id === currentLineId
+                selection?.kind === "line" &&
+                currentLineId !== null &&
+                selection.id === currentLineId &&
+                !previewVisible
                   ? " is-selected"
                   : ""
               }`}
@@ -1168,7 +1204,8 @@ export function EditorStage({
               {selection?.kind === "line" &&
               currentLineId !== null &&
               selection.id === currentLineId &&
-              editing?.kind !== "subtitle" ? (
+              editing?.kind !== "subtitle" &&
+              !previewVisible ? (
                 <StageHandles
                   onHandlePointerDown={(e, m) =>
                     handleHandlePointerDown(e, m, `subtitle:${currentLineId}`)
@@ -1211,7 +1248,7 @@ export function EditorStage({
                   aria-label={`Label: ${o.text ?? ""}`}
                   data-stage-key={stageKey}
                   className={`clip-label-overlay editor-stage-el${
-                    isSelected ? " is-selected" : ""
+                    isSelected && !previewVisible ? " is-selected" : ""
                   }`}
                   style={{
                     left: `${o.x * 100}%`,
@@ -1232,7 +1269,9 @@ export function EditorStage({
                   {editing?.kind === "label" && editing.id === o.id
                     ? renderInlineTextarea()
                     : o.text}
-                  {isSelected && !(editing?.kind === "label" && editing.id === o.id) ? (
+                  {isSelected &&
+                  !(editing?.kind === "label" && editing.id === o.id) &&
+                  !previewVisible ? (
                     <StageHandles
                       withRotate
                       onHandlePointerDown={(e, m) => handleHandlePointerDown(e, m, stageKey)}
@@ -1253,7 +1292,7 @@ export function EditorStage({
                 aria-label={o.type === "arrow" ? "Panah" : "Emoji"}
                 data-stage-key={stageKey}
                 className={`editor-stage-placeholder-overlay editor-stage-el${
-                  isSelected ? " is-selected" : ""
+                  isSelected && !previewVisible ? " is-selected" : ""
                 }`}
                 style={{
                   left: `${o.x * 100}%`,
@@ -1265,7 +1304,7 @@ export function EditorStage({
                 onKeyDown={(e) => handleElementKeyDown(e, stageKey)}
               >
                 {o.type === "arrow" ? "Panah" : "Emoji"}
-                {isSelected ? (
+                {isSelected && !previewVisible ? (
                   <StageHandles
                     onHandlePointerDown={(e, m) => handleHandlePointerDown(e, m, stageKey)}
                   />
@@ -1281,7 +1320,7 @@ export function EditorStage({
               aria-label="Logo"
               data-stage-key="logo"
               className={`editor-stage-logo editor-stage-el${
-                selection?.kind === "logo" ? " is-selected" : ""
+                selection?.kind === "logo" && !previewVisible ? " is-selected" : ""
               }`}
               style={{
                 ...logoAnchorStyle(logoObj.anchor),
@@ -1296,7 +1335,7 @@ export function EditorStage({
                 style={{ opacity: logoObj.opacity }}
                 draggable={false}
               />
-              {selection?.kind === "logo" ? (
+              {selection?.kind === "logo" && !previewVisible ? (
                 <StageHandles
                   onHandlePointerDown={(e, m) => handleHandlePointerDown(e, m, "logo")}
                 />
@@ -1357,6 +1396,8 @@ export function EditorStage({
               }}
             />
           ) : null}
+
+          <RenderPreviewLayer view={renderPreview.view} />
         </div>
       </div>
 
@@ -1364,31 +1405,39 @@ export function EditorStage({
         <div className="editor-stage-transport">
           <button
             type="button"
-            className="editor-btn"
+            className="editor-btn editor-icon-btn"
+            aria-label="Ke awal"
+            title="Ke awal"
             onClick={() => playback.seek(0)}
           >
-            Ke awal
+            <IconToStart />
           </button>
           <button
             type="button"
-            className="editor-btn"
+            className="editor-btn editor-icon-btn"
+            aria-label="Mundur 1 bingkai"
+            title="Mundur 1 bingkai"
             onClick={() => playback.stepFrame(-1)}
           >
-            Mundur 1 bingkai
+            <IconStepBack />
           </button>
           <button
             type="button"
-            className="editor-btn is-active"
+            className="editor-btn editor-icon-btn is-active"
+            aria-label={playing ? "Jeda" : "Putar"}
+            title={playing ? "Jeda" : "Putar"}
             onClick={() => playback.toggle()}
           >
-            {playing ? "Jeda" : "Putar"}
+            {playing ? <IconPause /> : <IconPlay />}
           </button>
           <button
             type="button"
-            className="editor-btn"
+            className="editor-btn editor-icon-btn"
+            aria-label="Maju 1 bingkai"
+            title="Maju 1 bingkai"
             onClick={() => playback.stepFrame(1)}
           >
-            Maju 1 bingkai
+            <IconStepForward />
           </button>
           <span className="tabular editor-stage-clock">
             {`${formatClock(outTime)} / ${formatClock(duration)}`}

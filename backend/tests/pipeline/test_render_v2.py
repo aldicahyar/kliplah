@@ -8,11 +8,12 @@ from pathlib import Path
 import pytest
 
 from app.core.errors import AppError
-from app.pipeline.render import RenderError
+from app.pipeline.render import RenderError, finalize_preview_output
 from app.pipeline.render_v2 import (
     LogoInput,
     PieceInput,
     PngOverlay,
+    PreviewWindow,
     RenderSpec,
     SecondaryInput,
     SegmentSpec,
@@ -549,3 +550,377 @@ def test_logo_anchors_and_full_opacity_omits_colorchannelmixer(anchor: str, expe
     fc = _fc(build_render_command_v2(spec, Path("o.partial.mp4")))
     assert "colorchannelmixer" not in fc
     assert f"overlay={expected_xy}:enable='between(t,0,4)'" in fc
+
+
+def test_window_none_is_byte_identical():
+    s1 = RenderSpec(
+        pieces=[PieceInput(Path("s.mp4"), 100.0, 160.0, 1920, 1080, True)],
+        secondaries=[],
+        segments=[
+            SegmentSpec(0.0, 30.0, 0, "face_crop", {"x": 0.3, "zoom": 1.0}),
+            SegmentSpec(30.0, 60.0, 0, "fit_blur", {}),
+        ],
+        ass_path=Path("subs.ass"),
+        fonts_dir=Path("fonts"),
+        png_overlays=[],
+        logo=None,
+    )
+    s2 = RenderSpec(
+        pieces=[
+            PieceInput(Path("p0.mp4"), 10.0, 14.0, 1920, 1080, True),
+            PieceInput(Path("p1.mp4"), 20.0, 25.0, 1280, 720, True),
+            PieceInput(Path("p2.mp4"), 30.0, 33.0, 1920, 1080, True),
+        ],
+        secondaries=[],
+        segments=[
+            SegmentSpec(0.0, 2.0, 0, "face_crop", {"x": 0.3}),
+            SegmentSpec(2.0, 4.0, 0, "fit_blur", {}),
+            SegmentSpec(4.0, 9.0, 1, "face_crop", {"x": 0.5}),
+            SegmentSpec(9.0, 12.0, 2, "fit_solid", {"color": "#112233"}),
+        ],
+        ass_path=None,
+        fonts_dir=Path("fonts"),
+        png_overlays=[],
+        logo=None,
+    )
+    s3 = RenderSpec(
+        pieces=[PieceInput(Path("s.mp4"), 0.0, 8.0, 1920, 1080, True)],
+        secondaries=[],
+        segments=[SegmentSpec(0.0, 8.0, 0, "face_crop", {"x": 0.5})],
+        ass_path=Path("subs.ass"),
+        fonts_dir=Path("fonts"),
+        png_overlays=[
+            PngOverlay(Path("emoji1.png"), x=0.5, y=0.25, size=160, start=1.0, end=3.5, rotation=0.0),
+            PngOverlay(Path("emoji2.png"), x=0.2, y=0.75, size=120, start=4.0, end=6.0, rotation=15.0),
+        ],
+        logo=LogoInput(Path("logo.png"), anchor="top-right", size=140, opacity=0.8),
+    )
+
+    snap1 = [
+        "ffmpeg", "-hide_banner", "-y", "-ss", "100", "-to", "160", "-i", "s.mp4",
+        "-filter_complex",
+        "[0:v]trim=start=0:end=30,setpts=PTS-STARTPTS[vin0];[vin0]crop=608:1080:272:0,scale=1080:1920[vraw0];[vraw0]fps=30,setsar=1[v0];"
+        "[0:a]atrim=start=0:end=30,asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[a0];"
+        "[0:v]trim=start=30:end=60,setpts=PTS-STARTPTS[vin1];[vin1]split[bg1][fg1];[bg1]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=20:2[bgb1];[fg1]scale=1080:-2[fgs1];[bgb1][fgs1]overlay=(W-w)/2:(H-h)/2[vraw1];[vraw1]fps=30,setsar=1[v1];"
+        "[0:a]atrim=start=30:end=60,asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[a1];"
+        "[v0][a0][v1][a1]concat=n=2:v=1:a=1[vc][ac];"
+        "[vc]ass=filename=subs.ass:fontsdir=fonts[vo];"
+        "[ac]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[ao]",
+        "-map", "[vo]", "-map", "[ao]",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart",
+        "-progress", "pipe:1", "-nostats", "out.partial.mp4",
+    ]
+    snap2 = [
+        "ffmpeg", "-hide_banner", "-y",
+        "-ss", "10", "-to", "14", "-i", "p0.mp4",
+        "-ss", "20", "-to", "25", "-i", "p1.mp4",
+        "-ss", "30", "-to", "33", "-i", "p2.mp4",
+        "-filter_complex",
+        "[0:v]trim=start=0:end=2,setpts=PTS-STARTPTS[vin0];[vin0]crop=608:1080:272:0,scale=1080:1920[vraw0];[vraw0]fps=30,setsar=1[v0];"
+        "[0:a]atrim=start=0:end=2,asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[a0];"
+        "[0:v]trim=start=2:end=4,setpts=PTS-STARTPTS[vin1];[vin1]split[bg1][fg1];[bg1]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=20:2[bgb1];[fg1]scale=1080:-2[fgs1];[bgb1][fgs1]overlay=(W-w)/2:(H-h)/2[vraw1];[vraw1]fps=30,setsar=1[v1];"
+        "[0:a]atrim=start=2:end=4,asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,afade=t=out:st=1.97:d=0.03[a1];"
+        "[1:v]trim=start=0:end=5,setpts=PTS-STARTPTS[vin2];[vin2]crop=404:720:438:0,scale=1080:1920[vraw2];[vraw2]fps=30,setsar=1[v2];"
+        "[1:a]atrim=start=0:end=5,asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,afade=t=in:st=0:d=0.03,afade=t=out:st=4.97:d=0.03[a2];"
+        "[2:v]trim=start=0:end=3,setpts=PTS-STARTPTS,fps=30,setsar=1[vin3];[vin3]scale=1080:-2,setsar=1[fgs3];color=c=#112233:s=1080x1920:r=30[bg3];[bg3][fgs3]overlay=(W-w)/2:(H-h)/2-288:shortest=1[vraw3];[vraw3]fps=30,setsar=1[v3];"
+        "[2:a]atrim=start=0:end=3,asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,afade=t=in:st=0:d=0.03[a3];"
+        "[v0][a0][v1][a1][v2][a2][v3][a3]concat=n=4:v=1:a=1[vc][ac];"
+        "[ac]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[ao]",
+        "-map", "[vc]", "-map", "[ao]",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart",
+        "-progress", "pipe:1", "-nostats", "out.partial.mp4",
+    ]
+    snap3 = [
+        "ffmpeg", "-hide_banner", "-y",
+        "-ss", "0", "-to", "8", "-i", "s.mp4",
+        "-loop", "1", "-t", "8", "-i", "logo.png",
+        "-loop", "1", "-t", "8", "-i", "emoji1.png",
+        "-loop", "1", "-t", "8", "-i", "emoji2.png",
+        "-filter_complex",
+        "[0:v]trim=start=0:end=8,setpts=PTS-STARTPTS[vin0];[vin0]crop=608:1080:656:0,scale=1080:1920[vraw0];[vraw0]fps=30,setsar=1[v0];"
+        "[0:a]atrim=start=0:end=8,asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[a0];"
+        "[v0][a0]concat=n=1:v=1:a=1[vc][ac];"
+        "[1:v]scale=140:-1,format=rgba,colorchannelmixer=aa=0.8[logo];"
+        "[vc][logo]overlay=W-w-48:48:enable='between(t,0,8)'[vl];"
+        "[2:v]scale=160:-1,format=rgba[ov0];"
+        "[vl][ov0]overlay=x=540-w/2:y=480-h/2:enable='between(t,1,3.5)'[vov0];"
+        "[3:v]scale=120:-1,format=rgba,rotate=0.261799:c=none:ow='rotw(0.261799)':oh='roth(0.261799)'[ov1];"
+        "[vov0][ov1]overlay=x=216-w/2:y=1440-h/2:enable='between(t,4,6)'[vov1];"
+        "[vov1]ass=filename=subs.ass:fontsdir=fonts[vo];"
+        "[ac]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[ao]",
+        "-map", "[vo]", "-map", "[ao]",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart",
+        "-progress", "pipe:1", "-nostats", "out.partial.mp4",
+    ]
+
+    for spec, snap in ((s1, snap1), (s2, snap2), (s3, snap3)):
+        out = Path("out.partial.mp4")
+        c_default = build_render_command_v2(spec, out)
+        c_none = build_render_command_v2(spec, out, window=None)
+        assert c_default == snap
+        assert c_none == snap
+
+
+def test_window_command_structure():
+    spec = RenderSpec(
+        pieces=[PieceInput(Path("s.mp4"), 10.0, 30.0, 1920, 1080, True)],
+        segments=[SegmentSpec(0.0, 20.0, 0, "face_crop", {"x": 0.5})],
+        ass_path=Path("preview/abcd.ass"),
+        fonts_dir=Path("fonts"),
+        png_overlays=[PngOverlay(Path("e.png"), x=0.5, y=0.5, size=100, start=4.0, end=7.0)],
+    )
+    cmd = build_render_command_v2(spec, Path("preview/abcd.partial.mp4"), window=PreviewWindow(3.0, 11.0))
+    ins = _inputs(cmd)
+    assert ins[0] == (["-ss", "13", "-to", "21"], "s.mp4")
+
+    fc = _fc(cmd)
+    assert "setpts=PTS+3/TB" in fc
+    assert fc.index("setpts=PTS+3/TB") < fc.index("overlay=")
+    assert fc.index("overlay=") < fc.index("ass=filename=")
+    assert "scale=540:960" in fc
+    assert fc.index("ass=filename=") < fc.index("scale=540:960")
+    assert "loudnorm" not in fc
+    assert "-an" in cmd
+    assert "-c:a" not in cmd
+    assert cmd[cmd.index("-preset") + 1] == "ultrafast"
+    assert cmd[cmd.index("-crf") + 1] == "30"
+
+
+def test_window_spanning_two_pieces():
+    spec = RenderSpec(
+        pieces=[
+            PieceInput(Path("p0.mp4"), 10.0, 16.0, 1920, 1080, True),
+            PieceInput(Path("p1.mp4"), 20.0, 26.0, 1920, 1080, True),
+        ],
+        segments=[
+            SegmentSpec(0.0, 6.0, 0, "fit_blur"),
+            SegmentSpec(6.0, 12.0, 1, "face_crop", {"x": 0.5}),
+        ],
+    )
+    cmd = build_render_command_v2(spec, Path("p.partial.mp4"), window=PreviewWindow(4.0, 12.0))
+    ins = _inputs(cmd)
+    assert ins == [
+        (["-ss", "14", "-to", "16"], "p0.mp4"),
+        (["-ss", "20", "-to", "26"], "p1.mp4"),
+    ]
+    fc = _fc(cmd)
+    assert "concat=n=2:v=1:a=0" in fc
+    assert "[0:v]trim=start=0:end=2,setpts=PTS-STARTPTS" in fc
+    assert "[1:v]trim=start=0:end=6,setpts=PTS-STARTPTS" in fc
+
+
+def test_window_mid_stack_segment_offsets_secondary():
+    spec = RenderSpec(
+        pieces=[PieceInput(Path("main.mp4"), 0.0, 10.0, 1920, 1080, True)],
+        secondaries=[SecondaryInput(Path("sec.mp4"), 50.0, 1280, 720)],
+        segments=[
+            SegmentSpec(0.0, 2.0, 0, "fit_blur"),
+            SegmentSpec(2.0, 10.0, 0, "stack", {"split": 0.5}, secondary_index=0),
+        ],
+    )
+    cmd = build_render_command_v2(spec, Path("p.partial.mp4"), window=PreviewWindow(5.0, 10.0))
+    ins = _inputs(cmd)
+    assert ins == [
+        (["-ss", "5", "-to", "10"], "main.mp4"),
+        (["-ss", "53", "-t", "5"], "sec.mp4"),
+    ]
+    fc = _fc(cmd)
+    assert "concat=n=1:v=1:a=0" in fc
+    assert "tpad=stop_mode=clone:stop_duration=5,trim=duration=5" in fc
+
+
+def test_window_drops_pieces_outside():
+    spec = RenderSpec(
+        pieces=[
+            PieceInput(Path("p0.mp4"), 0.0, 4.0, 1920, 1080, True),
+            PieceInput(Path("p1.mp4"), 10.0, 14.0, 1920, 1080, True),
+            PieceInput(Path("p2.mp4"), 20.0, 24.0, 1920, 1080, True),
+        ],
+        segments=[
+            SegmentSpec(0.0, 4.0, 0, "fit_blur"),
+            SegmentSpec(4.0, 8.0, 1, "face_crop", {"x": 0.4}),
+            SegmentSpec(8.0, 12.0, 2, "fit_blur"),
+        ],
+    )
+    cmd = build_render_command_v2(spec, Path("p.partial.mp4"), window=PreviewWindow(4.5, 7.5))
+    ins = _inputs(cmd)
+    assert ins == [(["-ss", "10.5", "-to", "13.5"], "p1.mp4")]
+    fc = _fc(cmd)
+    assert "[0:v]trim=start=0:end=3" in fc
+    assert "[1:v]" not in fc
+    assert "concat=n=1:v=1:a=0" in fc
+
+
+def _extract_rgb_frame(video_path: Path, at_sec: float, *, scale_540: bool = False) -> bytes:
+    cmd = ["ffmpeg", "-v", "error", "-ss", str(at_sec), "-i", str(video_path), "-frames:v", "1"]
+    if scale_540:
+        cmd.extend(["-vf", "scale=540:960"])
+    cmd.extend(["-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+    out = subprocess.run(cmd, capture_output=True, check=True, timeout=30)
+    assert len(out.stdout) == 540 * 960 * 3
+    return out.stdout
+
+
+def _avg_rgb_in_box(rgb: bytes, x0: int, y0: int, w: int, h: int) -> tuple[float, float, float]:
+    sr = sg = sb = count = 0
+    for y in range(y0, y0 + h):
+        row = y * 540 * 3
+        for x in range(x0, x0 + w):
+            idx = row + x * 3
+            sr += rgb[idx]
+            sg += rgb[idx + 1]
+            sb += rgb[idx + 2]
+            count += 1
+    return sr / count, sg / count, sb / count
+
+
+@pytest.mark.slow
+def test_window_timing_matches_full_render_real_ffmpeg(synthetic_video: Path, tmp_path: Path):
+    # 12s synthetic clip: red PNG overlay at top (0-2s) + green ASS drawing box at bottom (0-2s)
+    red_png = _write_png(tmp_path / "red.png", 200, 200, (255, 0, 0, 255))
+    ass_path = tmp_path / "hook.ass"
+    ass_path.write_text(
+        "\n".join([
+            "[Script Info]",
+            "ScriptType: v4.00+",
+            "PlayResX: 1080",
+            "PlayResY: 1920",
+            "",
+            "[V4+ Styles]",
+            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, "
+            "Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, "
+            "MarginL, MarginR, MarginV, Encoding",
+            "Style: Default,Arial,48,&H0000FF00,&H0000FF00,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1",
+            "",
+            "[Events]",
+            "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+            r"Dialogue: 1,0:00:00.00,0:00:02.00,Default,,0,0,0,,{\an7\pos(440,1200)\c&H00FF00&\bord0\shad0\p1}m 0 0 l 200 0 200 200 0 200{\p0}",
+            "",
+        ]),
+        encoding="utf-8",
+    )
+
+    spec = RenderSpec(
+        pieces=[PieceInput(synthetic_video, 0.0, 12.0, 1280, 720, True)],
+        segments=[SegmentSpec(0.0, 12.0, 0, "fit_blur")],
+        ass_path=ass_path,
+        fonts_dir=tmp_path,
+        png_overlays=[PngOverlay(red_png, x=0.5, y=0.25, size=200, start=0.0, end=2.0)],
+    )
+
+    from app.pipeline.render_v2 import run_ffmpeg
+
+    full_final = render_clip_v2(spec, tmp_path / "full")
+
+    # Window 3-11: hook (0-2s) must NOT appear at 0.5s into window (clip t=3.5s)
+    p_late_partial = tmp_path / "late.partial.mp4"
+    p_late_final = tmp_path / "late.mp4"
+    run_ffmpeg(build_render_command_v2(spec, p_late_partial, window=PreviewWindow(3.0, 11.0)))
+    finalize_preview_output(p_late_partial, p_late_final, 8.0)
+    late_rgb = _extract_rgb_frame(p_late_final, 0.5)
+    # Red overlay center at 540x960: (270, 240) size 100x100 -> sample inner (240..300, 210..270)
+    # Green ASS box at 540x960: x=220..320, y=600..700 -> sample inner (240..300, 620..680)
+    lr, lg, lb = _avg_rgb_in_box(late_rgb, 240, 210, 60, 60)
+    assert not (lr > 200 and lg < 60 and lb < 60), f"Unexpected red overlay in late window: {(lr, lg, lb)}"
+    gr, gg, gb = _avg_rgb_in_box(late_rgb, 240, 620, 60, 60)
+    assert not (gg > 200 and gr < 60 and gb < 60), f"Unexpected green ASS box in late window: {(gr, gg, gb)}"
+
+    # Window 0-8: frame at 1.0s must show both red overlay & green ASS box, and match downscaled full render
+    p_early_partial = tmp_path / "early.partial.mp4"
+    p_early_final = tmp_path / "early.mp4"
+    run_ffmpeg(build_render_command_v2(spec, p_early_partial, window=PreviewWindow(0.0, 8.0)))
+    finalize_preview_output(p_early_partial, p_early_final, 8.0)
+
+    early_rgb = _extract_rgb_frame(p_early_final, 1.0)
+    er, eg, eb = _avg_rgb_in_box(early_rgb, 240, 210, 60, 60)
+    assert er > 200 and eg < 50 and eb < 50, f"Missing red overlay in early window: {(er, eg, eb)}"
+    egr, egg, egb = _avg_rgb_in_box(early_rgb, 240, 620, 60, 60)
+    assert egg > 200 and egr < 50 and egb < 50, f"Missing green ASS box in early window: {(egr, egg, egb)}"
+
+    full_rgb_540 = _extract_rgb_frame(full_final, 1.0, scale_540=True)
+    # Threshold: 12.0 / 255 mean absolute channel difference across 540x960 frame (ultrafast crf 30 vs veryfast crf 20)
+    mean_diff = sum(abs(a - b) for a, b in zip(early_rgb, full_rgb_540)) / len(early_rgb)
+    assert mean_diff < 12.0, f"Frame mismatch vs full render: mean_diff={mean_diff:.2f}"
+
+
+def test_finalize_preview_output_rejects_audio_and_bad_duration(monkeypatch, tmp_path: Path):
+    partial = tmp_path / "p.partial.mp4"
+    final = tmp_path / "p.mp4"
+
+    # Rejects when audio stream is present
+    partial.write_bytes(b"x")
+    monkeypatch.setattr(
+        "app.pipeline.render._probe",
+        lambda _p: {"streams": [{"codec_type": "video"}, {"codec_type": "audio"}], "format": {"duration": "8.0"}},
+    )
+    with pytest.raises(RenderError) as exc_audio:
+        finalize_preview_output(partial, final, 8.0)
+    assert exc_audio.value.code == "RENDER_FAILED"
+    assert not partial.exists() and not final.exists()
+
+    # Rejects when duration is outside +/- 0.2s
+    partial.write_bytes(b"x")
+    monkeypatch.setattr(
+        "app.pipeline.render._probe",
+        lambda _p: {"streams": [{"codec_type": "video"}], "format": {"duration": "7.7"}},
+    )
+    with pytest.raises(RenderError):
+        finalize_preview_output(partial, final, 8.0)
+    assert not partial.exists()
+
+    # Accepts video-only within +/- 0.2s
+    partial.write_bytes(b"ok")
+    monkeypatch.setattr(
+        "app.pipeline.render._probe",
+        lambda _p: {"streams": [{"codec_type": "video"}], "format": {"duration": "8.15"}},
+    )
+    finalize_preview_output(partial, final, 8.0)
+    assert not partial.exists() and final.read_bytes() == b"ok"
+
+
+def test_layout_filter_fast_blur_flag():
+    from app.pipeline.layout_filters import SegmentGeometry, _fit_blur_body, layout_filter
+
+    geo = SegmentGeometry(layout="fit_blur", params={"y": 0.0, "scale": 1.0}, src_w=1920, src_h=1080)
+    default_chain = layout_filter(geo, "vin", "vout")
+    explicit_false = layout_filter(geo, "vin", "vout", fast_blur=False)
+    assert default_chain == explicit_false
+    assert "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=20:2[bgb0]" in default_chain
+
+    fast_chain = layout_filter(geo, "vin", "vout", fast_blur=True)
+    assert "scale=270:480:force_original_aspect_ratio=increase,crop=270:480,boxblur=5:2,scale=1080:1920[bgb0]" in fast_chain
+    assert "boxblur=20:2" not in fast_chain
+    assert "[fg0]scale=1080:-2[fgs0]" in fast_chain
+    assert "[bgb0][fgs0]overlay=(W-w)/2:(H-h)/2[vout]" in fast_chain
+
+    face_geo = SegmentGeometry(
+        layout="facecam_full",
+        params={},
+        src_w=1920,
+        src_h=1080,
+        facecam_box={"x": 0.1, "y": 0.1, "w": 0.3, "h": 0.4},
+    )
+    face_fast = layout_filter(face_geo, "vin", "vout", fast_blur=True)
+    assert "scale=270:480:force_original_aspect_ratio=increase,crop=270:480,boxblur=5:2,scale=1080:1920,setsar=1[bgb0]" in face_fast
+    assert _fit_blur_body("x") == _fit_blur_body("x", fast_blur=False)
+
+
+def test_preview_fit_blur_uses_fast_blur_while_full_render_keeps_full_blur():
+    spec = RenderSpec(
+        pieces=[PieceInput(Path("s.mp4"), 0.0, 12.0, 1920, 1080, True)],
+        segments=[SegmentSpec(0.0, 12.0, 0, "fit_blur", {})],
+        ass_path=Path("subs.ass"),
+        fonts_dir=Path("fonts"),
+    )
+    preview_fc = _fc(build_render_command_v2(spec, Path("p.partial.mp4"), window=PreviewWindow(0.0, 8.0)))
+    assert "scale=270:480" in preview_fc
+    assert "boxblur=5:2" in preview_fc
+    assert "boxblur=20:2" not in preview_fc
+
+    full_fc = _fc(build_render_command_v2(spec, Path("full.partial.mp4")))
+    assert "boxblur=20:2" in full_fc
+    assert "scale=270:480" not in full_fc
+

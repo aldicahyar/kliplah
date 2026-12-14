@@ -191,6 +191,39 @@ export async function regenerateMaterials(clipId: string): Promise<ClipWithStyle
   });
 }
 
+export type ClipPreview = {
+  state: "running" | "ready" | "failed" | "cancelled";
+  key: string;
+  window_start: number;
+  window_end: number;
+  url?: string;
+  progress?: number;
+  message?: string | null;
+};
+
+export async function requestClipPreview(
+  clipId: string,
+  at: number,
+  signal?: AbortSignal,
+): Promise<ClipPreview> {
+  return apiFetch<ClipPreview>(`/api/clips/${clipId}/preview`, {
+    method: "POST",
+    body: JSON.stringify({ at }),
+    ...(signal ? { signal } : {}),
+  });
+}
+
+export async function getClipPreviewStatus(
+  clipId: string,
+  key: string,
+  signal?: AbortSignal,
+): Promise<Pick<ClipPreview, "state" | "progress" | "message">> {
+  return apiFetch<Pick<ClipPreview, "state" | "progress" | "message">>(
+    `/api/clips/${clipId}/preview/${key}`,
+    signal ? { signal } : undefined,
+  );
+}
+
 function piecesDurationSec(pieces: { [key: string]: unknown }[]): number | null {
   if (!Array.isArray(pieces) || pieces.length === 0) return null;
   let total = 0;

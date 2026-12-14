@@ -19,7 +19,18 @@ from app.pipeline.render import (
 TARGET_FPS = 30
 AUDIO_RATE = 48000
 JOIN_FADE_SEC = 0.03
+PREVIEW_W, PREVIEW_H = 540, 960
 LOGO_MARGIN_PX = 48
+
+
+@dataclass(frozen=True)
+class PreviewWindow:
+    """Clip-timeline sub-window ``[start, end)`` (seconds) for fast preview rendering."""
+
+    start: float
+    end: float
+
+
 LOGO_ANCHORS: dict[str, str] = {
     "top-left": f"{LOGO_MARGIN_PX}:{LOGO_MARGIN_PX}",
     "top-right": f"W-w-{LOGO_MARGIN_PX}:{LOGO_MARGIN_PX}",
@@ -256,11 +267,15 @@ def _segment_video_filters(
     local_end: float,
     sec: SecondaryInput | None,
     sec_input_idx: int | None,
+    *,
+    piece_input_idx: int | None = None,
+    fast_blur: bool = False,
 ) -> list[str]:
     filters: list[str] = []
+    v_in_idx = seg.piece_index if piece_input_idx is None else piece_input_idx
     pre_fps = f",fps={TARGET_FPS},setsar=1" if seg.layout in ("stack", "fit_solid") else ""
     filters.append(
-        f"[{seg.piece_index}:v]"
+        f"[{v_in_idx}:v]"
         f"trim=start={_fmt(local_start)}:end={_fmt(local_end)},"
         f"setpts=PTS-STARTPTS{pre_fps}[vin{seg_idx}]"
     )
@@ -294,6 +309,7 @@ def _segment_video_filters(
             secondary_label=sec_label,
             secondary_size=sec_size,
             uid=str(seg_idx),
+            fast_blur=fast_blur,
         )
     )
     filters.append(f"[vraw{seg_idx}]fps={TARGET_FPS},setsar=1[v{seg_idx}]")
@@ -306,15 +322,19 @@ def _overlay_filters(
     logo_idx: int | None,
     overlay_start_idx: int,
     total_dur_s: str,
+    *,
+    pts_shift_s: str | None = None,
 ) -> tuple[list[str], str]:
     parts: list[str] = []
+    shift = f",setpts=PTS+{pts_shift_s}/TB" if pts_shift_s is not None else ""
+    shortest = ":shortest=1" if pts_shift_s is not None else ""
     if spec.logo is not None and logo_idx is not None:
         logo_chain = f"[{logo_idx}:v]scale={spec.logo.size}:-1,format=rgba"
         if spec.logo.opacity < 1.0:
             logo_chain += f",colorchannelmixer=aa={_fmt(spec.logo.opacity)}"
-        parts.append(f"{logo_chain}[logo]")
+        parts.append(f"{logo_chain}{shift}[logo]")
         pos = LOGO_ANCHORS[spec.logo.anchor]
-        parts.append(f"[{cur_v}][logo]overlay={pos}:enable='between(t,0,{total_dur_s})'[vl]")
+        parts.append(f"[{cur_v}][logo]overlay={pos}:enable='between(t,0,{total_dur_s})'{shortest}[vl]")
         cur_v = "vl"
 
     for ov_i, ov in enumerate(spec.png_overlays):
@@ -323,21 +343,158 @@ def _overlay_filters(
         if ov.rotation != 0.0:
             rad = _fmt(math.radians(ov.rotation), 6)
             ov_chain += f",rotate={rad}:c=none:ow='rotw({rad})':oh='roth({rad})'"
-        parts.append(f"{ov_chain}[ov{ov_i}]")
+        parts.append(f"{ov_chain}{shift}[ov{ov_i}]")
         cx, cy = round(ov.x * OUT_W), round(ov.y * OUT_H)
         next_v = f"vov{ov_i}"
         parts.append(
             f"[{cur_v}][ov{ov_i}]overlay=x={cx}-w/2:y={cy}-h/2:"
-            f"enable='between(t,{_fmt(ov.start)},{_fmt(ov.end)})'[{next_v}]"
+            f"enable='between(t,{_fmt(ov.start)},{_fmt(ov.end)})'{shortest}[{next_v}]"
         )
         cur_v = next_v
 
     return parts, cur_v
 
 
-def build_render_command_v2(spec: RenderSpec, out_partial: Path) -> list[str]:
+def _build_preview_command_v2(
+    spec: RenderSpec,
+    out_partial: Path,
+    offsets: list[float],
+    segments: list[SegmentSpec],
+    window: PreviewWindow,
+) -> list[str]:
+    w_start = _r(_validate_finite(window.start, "window.start"))
+    w_end = _r(_validate_finite(window.end, "window.end"))
+    total_dur = spec.duration
+    if w_start < 0 or w_end <= w_start or w_start >= total_dur or w_end > total_dur + 0.002:
+        raise AppError("VALIDATION", "Rentang waktu jendela pratinjau tidak valid.", status=422)
+    w_end = min(total_dur, w_end)
+    win_dur = _r(w_end - w_start)
+    if win_dur <= 0:
+        raise AppError("VALIDATION", "Durasi jendela pratinjau harus lebih besar dari nol.", status=422)
+
+    cmd: list[str] = ["ffmpeg", "-hide_banner", "-y"]
+    piece_map: dict[int, tuple[int, float, float]] = {}
+    kept_pieces = 0
+    for piece_idx, piece in enumerate(spec.pieces):
+        p_clip_start = offsets[piece_idx]
+        p_clip_end = _r(p_clip_start + (piece.end - piece.start))
+        inter_start = max(w_start, p_clip_start)
+        inter_end = min(w_end, p_clip_end)
+        if _r(inter_end - inter_start) <= 0:
+            continue
+        in_start = _r(piece.start + (inter_start - p_clip_start))
+        in_end = _r(piece.start + (inter_end - p_clip_start))
+        cmd.extend(["-ss", _fmt(in_start), "-to", _fmt(in_end), "-i", str(piece.path)])
+        piece_map[piece_idx] = (kept_pieces, inter_start, _r(in_end - in_start))
+        kept_pieces += 1
+
+    win_segments: list[tuple[SegmentSpec, int, float, float, float]] = []
+    for seg in segments:
+        seg_inter_start = max(w_start, seg.start)
+        seg_inter_end = min(w_end, seg.end)
+        if _r(seg_inter_end - seg_inter_start) <= 0:
+            continue
+        mapped = piece_map.get(seg.piece_index)
+        if mapped is None:
+            continue
+        in_idx, p_inter_start, p_in_dur = mapped
+        local_start = max(0.0, _r(seg_inter_start - p_inter_start))
+        local_end = min(p_in_dur, _r(seg_inter_end - p_inter_start))
+        if _r(local_end - local_start) <= 0:
+            continue
+        win_segments.append((seg, in_idx, local_start, local_end, seg_inter_start))
+
+    if not win_segments:
+        raise AppError("VALIDATION", "Tidak ada segmen di dalam jendela pratinjau.", status=422)
+
+    next_idx = kept_pieces
+    sec_input_by_seg: dict[int, int] = {}
+    for w_idx, (seg, _in_idx, local_start, local_end, seg_inter_start) in enumerate(win_segments):
+        if seg.secondary_index is not None:
+            sec = spec.secondaries[seg.secondary_index]
+            sec_offset = max(0.0, _r(seg_inter_start - seg.start))
+            sec_ss = _r(sec.start + sec_offset)
+            sec_dur_s = _fmt(local_end - local_start)
+            cmd.extend(["-ss", _fmt(sec_ss), "-t", sec_dur_s, "-i", str(sec.path)])
+            sec_input_by_seg[w_idx] = next_idx
+            next_idx += 1
+
+    img_loop_dur_s = _fmt(win_dur + 0.5)
+    logo_idx: int | None = None
+    if spec.logo is not None:
+        cmd.extend(["-loop", "1", "-t", img_loop_dur_s, "-i", str(spec.logo.path)])
+        logo_idx = next_idx
+        next_idx += 1
+
+    overlay_start_idx = next_idx
+    for ov in spec.png_overlays:
+        cmd.extend(["-loop", "1", "-t", img_loop_dur_s, "-i", str(ov.path)])
+        next_idx += 1
+
+    parts: list[str] = []
+    v_labels: list[str] = []
+    for w_idx, (seg, in_idx, local_start, local_end, _seg_inter_start) in enumerate(win_segments):
+        piece = spec.pieces[seg.piece_index]
+        sec = spec.secondaries[seg.secondary_index] if seg.secondary_index is not None else None
+        parts.extend(
+            _segment_video_filters(
+                w_idx,
+                seg,
+                piece,
+                local_start,
+                local_end,
+                sec,
+                sec_input_by_seg.get(w_idx),
+                piece_input_idx=in_idx,
+                fast_blur=True,
+            )
+        )
+        v_labels.append(f"[v{w_idx}]")
+
+    parts.append(f"{''.join(v_labels)}concat=n={len(win_segments)}:v=1:a=0[vc]")
+    w_start_s = _fmt(w_start)
+    parts.append(f"[vc]setpts=PTS+{w_start_s}/TB[vw]")
+    ov_parts, cur_v = _overlay_filters(
+        spec,
+        "vw",
+        logo_idx,
+        overlay_start_idx,
+        _fmt(total_dur),
+        pts_shift_s=w_start_s,
+    )
+    parts.extend(ov_parts)
+
+    if spec.ass_path is not None:
+        parts.append(
+            f"[{cur_v}]ass=filename={escape_filter_path(spec.ass_path)}:"
+            f"fontsdir={escape_filter_path(spec.fonts_dir)}[vo]"
+        )
+        v_out = "vo"
+    else:
+        v_out = cur_v
+
+    parts.append(f"[{v_out}]setpts=PTS-STARTPTS,scale={PREVIEW_W}:{PREVIEW_H}[vp]")
+
+    cmd.extend([
+        "-filter_complex", ";".join(parts),
+        "-map", "[vp]", "-an",
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30", "-pix_fmt", "yuv420p",
+        "-movflags", "+faststart",
+        "-progress", "pipe:1", "-nostats", str(out_partial),
+    ])
+    return cmd
+
+
+def build_render_command_v2(
+    spec: RenderSpec,
+    out_partial: Path,
+    *,
+    window: PreviewWindow | None = None,
+) -> list[str]:
     """Build the complete v2 ``ffmpeg`` CLI command for ``spec`` writing to ``out_partial``."""
     offsets, segments = _validate_spec(spec)
+    if window is not None:
+        return _build_preview_command_v2(spec, out_partial, offsets, segments, window)
     total_dur = spec.duration
     total_dur_s = _fmt(total_dur)
 

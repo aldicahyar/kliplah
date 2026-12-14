@@ -121,6 +121,25 @@ def finalize_output(partial: Path, final: Path, expected_duration: float) -> Non
     os.replace(partial, final)
 
 
+def finalize_preview_output(partial: Path, final: Path, expected_duration: float) -> None:
+    """Validate a video-only preview output within +/-0.2 s and atomically replace ``final``."""
+    info = _probe(partial) if partial.exists() else {}
+    types = {s.get("codec_type") for s in info.get("streams", [])}
+    raw_dur = (info.get("format") or {}).get("duration", -1)
+    try:
+        dur = float(raw_dur)
+    except (TypeError, ValueError):
+        dur = -1.0
+    if "video" not in types or "audio" in types or abs(dur - expected_duration) > 0.2:
+        partial.unlink(missing_ok=True)
+        raise RenderError(
+            "RENDER_FAILED",
+            f"Hasil pratinjau tidak valid (stream {sorted(t for t in types if t)}, "
+            f"durasi {dur:.1f} s, harusnya {expected_duration:.1f} s).",
+        )
+    os.replace(partial, final)
+
+
 def _captions_text(clip: ClipPlan) -> str:
     out = []
     for name, cap in (("TIKTOK", clip.materials.tiktok), ("INSTAGRAM REELS", clip.materials.reels),

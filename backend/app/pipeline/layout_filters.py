@@ -8,6 +8,7 @@ from app.domain.layouts import FACECAM_LAYOUTS, validate_layout_params
 from app.pipeline.reframe import crop_x_px
 
 OUT_W, OUT_H = 1080, 1920
+PREVIEW_BLUR_W, PREVIEW_BLUR_H = 270, 480
 _HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
@@ -89,24 +90,49 @@ def _overlay_y_expr(y_ratio: float) -> str:
     return f"(H-h)/2+{y_px}" if y_px > 0 else f"(H-h)/2{y_px}"
 
 
-def _fit_blur_body(uid: str, *, y: float = 0.0, scale: float = 1.0, normalize_sar: bool = False) -> str:
+def _fit_blur_body(
+    uid: str,
+    *,
+    y: float = 0.0,
+    scale: float = 1.0,
+    normalize_sar: bool = False,
+    fast_blur: bool = False,
+) -> str:
     fg_w = _even(OUT_W * scale)
     sar = ",setsar=1" if normalize_sar else ""
     y_expr = _overlay_y_expr(y)
+    if fast_blur:
+        bg_chain = (
+            f"scale={PREVIEW_BLUR_W}:{PREVIEW_BLUR_H}:force_original_aspect_ratio=increase,"
+            f"crop={PREVIEW_BLUR_W}:{PREVIEW_BLUR_H},boxblur=5:2,scale={OUT_W}:{OUT_H}{sar}"
+        )
+    else:
+        bg_chain = (
+            f"scale={OUT_W}:{OUT_H}:force_original_aspect_ratio=increase,"
+            f"crop={OUT_W}:{OUT_H},boxblur=20:2{sar}"
+        )
     return (
         f"split[bg{uid}][fg{uid}];"
-        f"[bg{uid}]scale={OUT_W}:{OUT_H}:force_original_aspect_ratio=increase,crop={OUT_W}:{OUT_H},boxblur=20:2{sar}[bgb{uid}];"
+        f"[bg{uid}]{bg_chain}[bgb{uid}];"
         f"[fg{uid}]scale={fg_w}:-2{sar}[fgs{uid}];"
         f"[bgb{uid}][fgs{uid}]overlay=(W-w)/2:{y_expr}"
     )
 
 
-def _crop_9_16_body(src_w: int, src_h: int, x: float, zoom: float, uid: str) -> str:
+def _crop_9_16_body(
+    src_w: int,
+    src_h: int,
+    x: float,
+    zoom: float,
+    uid: str,
+    *,
+    fast_blur: bool = False,
+) -> str:
     max_w, max_h = _max_even(src_w), _max_even(src_h)
     cw = _even(src_h * 9 / 16 / zoom)
     ch = src_h if zoom == 1.0 and src_h % 2 == 0 else min(_even(src_h / zoom), max_h)
     if cw > max_w or ch > max_h:
-        return _fit_blur_body(uid)
+        return _fit_blur_body(uid, fast_blur=fast_blur)
     if zoom == 1.0 and src_h % 2 == 0:
         cx = crop_x_px(x, src_w, src_h)
         return f"crop={cw}:{src_h}:{cx}:0,scale={OUT_W}:{OUT_H}"
@@ -218,6 +244,7 @@ def layout_filter(
     secondary_label: str | None = None,
     secondary_size: tuple[int, int] | None = None,
     uid: str = "0",
+    fast_blur: bool = False,
 ) -> str:
     """Build a complete ``[in]...[out]`` ffmpeg filtergraph chain for ``geo``."""
     in_name = _clean_label(in_label, "in_label")
@@ -230,17 +257,20 @@ def layout_filter(
         _validate_facecam_box(geo.facecam_box)
 
     if geo.layout in ("face_crop", "gameplay_full"):
-        body = _crop_9_16_body(geo.src_w, geo.src_h, params["x"], params["zoom"], tag)
+        body = _crop_9_16_body(geo.src_w, geo.src_h, params["x"], params["zoom"], tag, fast_blur=fast_blur)
         return f"[{in_name}]{body}[{out_name}]"
     if geo.layout == "fit_blur":
-        return f"[{in_name}]{_fit_blur_body(tag, y=params['y'], scale=params['scale'])}[{out_name}]"
+        return f"[{in_name}]{_fit_blur_body(tag, y=params['y'], scale=params['scale'], fast_blur=fast_blur)}[{out_name}]"
     if geo.layout == "fit_solid":
         return _fit_solid_chain(in_name, out_name, params, geo.background, tag)
     if geo.layout == "facecam_gameplay":
         return _facecam_gameplay_chain(in_name, out_name, geo, params, tag)
     if geo.layout == "facecam_full":
         bw, bh, bx, by = _box_px(geo.facecam_box, geo.src_w, geo.src_h)
-        return f"[{in_name}]crop={bw}:{bh}:{bx}:{by},{_fit_blur_body(tag, normalize_sar=True)}[{out_name}]"
+        return (
+            f"[{in_name}]crop={bw}:{bh}:{bx}:{by},"
+            f"{_fit_blur_body(tag, normalize_sar=True, fast_blur=fast_blur)}[{out_name}]"
+        )
     if geo.layout == "stack":
         return _stack_chain(in_name, out_name, geo, params, secondary_label, secondary_size, tag)
 

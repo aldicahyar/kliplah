@@ -578,6 +578,9 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
 
         <main className="editor-stage" aria-label="Pratinjau klip">
           <EditorStage
+            clipId={clip.id}
+            docRevision={editor.docRevision}
+            flushNow={flushNow}
             doc={doc}
             ctx={editor.ctx}
             playback={playback}

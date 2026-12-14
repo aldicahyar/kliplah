@@ -222,7 +222,8 @@ describe("editor/EditorStage", () => {
 
   it("wires transport controls (start, -1 frame, play/pause, +1 frame) and formats time mm:ss,cc / mm:ss,cc", () => {
     const playback = makePlayback({ outTime: 2.5, duration: 15, playing: false });
-    render(
+    const onToggleSafeArea = vi.fn();
+    const { rerender } = render(
       <EditorStage
         doc={makeDoc()}
         ctx={defaultCtx}
@@ -230,11 +231,28 @@ describe("editor/EditorStage", () => {
         selection={null}
         onSelect={vi.fn()}
         safeArea={false}
-        onToggleSafeArea={vi.fn()}
+        onToggleSafeArea={onToggleSafeArea}
       />,
     );
 
     expect(screen.getByText("00:02,50 / 00:15,00")).toBeInTheDocument();
+
+    for (const label of ["Ke awal", "Mundur 1 bingkai", "Putar", "Maju 1 bingkai"]) {
+      const btn = screen.getByRole("button", { name: label });
+      expect(btn).toHaveClass("editor-icon-btn");
+      expect(btn).toHaveAttribute("title", label);
+      expect(btn.textContent?.trim()).toBe("");
+      const svg = btn.querySelector("svg");
+      expect(svg).not.toBeNull();
+      expect(svg).toHaveAttribute("aria-hidden", "true");
+    }
+
+    const playBtn = screen.getByRole("button", { name: "Putar" });
+    expect(playBtn).not.toHaveAttribute("aria-pressed");
+
+    const safeAreaBtn = screen.getByRole("button", { name: "Area aman" });
+    expect(safeAreaBtn.textContent?.trim()).toBe("Area aman");
+    expect(safeAreaBtn.querySelector("svg")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Ke awal" }));
     expect(playback.seek).toHaveBeenCalledWith(0);
@@ -242,11 +260,29 @@ describe("editor/EditorStage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Mundur 1 bingkai" }));
     expect(playback.stepFrame).toHaveBeenCalledWith(-1);
 
-    fireEvent.click(screen.getByRole("button", { name: "Putar" }));
+    fireEvent.click(playBtn);
     expect(playback.toggle).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole("button", { name: "Maju 1 bingkai" }));
     expect(playback.stepFrame).toHaveBeenCalledWith(1);
+
+    rerender(
+      <EditorStage
+        doc={makeDoc()}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 2.5, duration: 15, playing: true })}
+        selection={null}
+        onSelect={vi.fn()}
+        safeArea={false}
+        onToggleSafeArea={onToggleSafeArea}
+      />,
+    );
+
+    const pauseBtn = screen.getByRole("button", { name: "Jeda" });
+    expect(pauseBtn).toHaveAttribute("title", "Jeda");
+    expect(pauseBtn.textContent?.trim()).toBe("");
+    expect(pauseBtn).not.toHaveAttribute("aria-pressed");
+    expect(pauseBtn.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   });
 
   it("renders safe area guide lines using SAFE_AREA constants when toggled on", () => {
@@ -1295,6 +1331,87 @@ describe("editor/EditorStage", () => {
     expect(preview).not.toHaveBeenCalled();
     vi.advanceTimersByTime(500);
     expect(commit).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it("Task 5: pointerdown while preview visible still selects element underneath and hides selection handles during preview", async () => {
+    vi.useFakeTimers();
+    const playSpy = vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          state: "ready",
+          key: "0123456789abcdef",
+          window_start: 0,
+          window_end: 8,
+          url: "/api/clips/clip-1/preview/0123456789abcdef/video",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const onSelect = vi.fn();
+    const { container } = render(
+      <EditorStage
+        clipId="clip-1"
+        docRevision={1}
+        flushNow={vi.fn().mockResolvedValue(true)}
+        doc={makeDoc()}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 2.5 })}
+        selection={{ kind: "hook" }}
+        onSelect={onSelect}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+      />,
+    );
+
+    // Before preview: selection handles and outline are visible
+    expect(container.querySelectorAll("[data-handle='resize']").length).toBe(4);
+    expect(container.querySelectorAll(".editor-stage-el.is-selected").length).toBe(1);
+
+    const canvas = container.querySelector(".editor-stage-canvas") as HTMLElement;
+    const lbl = container.querySelector(".clip-label-overlay") as HTMLElement;
+    const mockRect = (el: Element | null, left: number, top: number, width: number, height: number) => {
+      if (!el) return;
+      Object.defineProperty(el, "getBoundingClientRect", {
+        configurable: true,
+        value: () => ({ left, top, right: left + width, bottom: top + height, width, height }),
+      });
+    };
+    mockRect(canvas, 0, 0, 360, 640);
+    mockRect(lbl, 120, 200, 120, 48);
+
+    // Hover mouse 700ms on canvas -> preview video appears & handles + selection outline hide
+    const moveEv = new MouseEvent("pointermove", { bubbles: true, clientX: 180, clientY: 224 });
+    Object.defineProperty(moveEv, "pointerType", { value: "mouse", configurable: true });
+    act(() => {
+      canvas.dispatchEvent(moveEv);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(700);
+    });
+
+    const previewWrap = container.querySelector(".editor-render-preview") as HTMLElement | null;
+    expect(previewWrap).not.toBeNull();
+    const videoEl = previewWrap?.querySelector("video") as HTMLVideoElement | null;
+    expect(videoEl).not.toBeNull();
+    expect(videoEl?.muted).toBe(true);
+    expect(videoEl?.playsInline).toBe(true);
+    expect(videoEl?.getAttribute("src")).toBe("/api/clips/clip-1/preview/0123456789abcdef/video");
+    expect(container.querySelector(".editor-render-preview-badge")?.textContent).toBe("Hasil render");
+    expect(container.querySelectorAll("[data-handle='resize']").length).toBe(0);
+    expect(container.querySelectorAll(".editor-stage-el.is-selected").length).toBe(0);
+
+    // pointerdown while preview is visible hides preview AND selects label underneath via V13c hitStack
+    fireEvent(canvas, new MouseEvent("pointerdown", { bubbles: true, clientX: 180, clientY: 224, button: 0 }));
+    fireEvent(window, new MouseEvent("pointerup", { bubbles: true, clientX: 180, clientY: 224 }));
+    expect(container.querySelector(".editor-render-preview")).toBeNull();
+    expect(onSelect).toHaveBeenCalledWith({ kind: "overlay", id: "lbl-1" });
+
+    playSpy.mockRestore();
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 });

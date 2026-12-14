@@ -1,9 +1,11 @@
 """Clip routes: get/patch (with `effective_style`), status actions, bulk, files and save-as-template."""
+import math
+import re
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, Query, Response
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import Engine
 
 from app.api.deps import dump, file_or_404, get_engine_dep, get_settings_dep
@@ -13,6 +15,8 @@ from app.api.schemas import (
     BulkClipsIn,
     ClipCrossListOut,
     ClipOut,
+    ClipPreviewOut,
+    ClipPreviewStatusOut,
     ClipWithStyleOut,
     PlatformUploadPatchIn,
     RejectBelowIn,
@@ -20,17 +24,38 @@ from app.api.schemas import (
     StyleTemplateOut,
 )
 from app.core.config import Settings
+from app.core.errors import AppError
 from app.db.engine import session_scope
 from app.db.tables import Clip
 from app.domain.style import effective_style
-from app.services import clips, styles
+from app.services import clips, preview, styles
 from app.services._common import domain_errors
 
 router = APIRouter(prefix="/clips", tags=["clips"], responses=ERROR_RESPONSES)
 
+_PREVIEW_KEY_RE = re.compile(r"^[0-9a-f]{16}$")
+
 
 class TemplateName(BaseModel):
     name: str
+
+
+class PreviewIn(BaseModel):
+    at: float = Field(ge=0.0)
+
+    @field_validator("at", mode="before")
+    @classmethod
+    def _reject_bool_at(cls, value: Any) -> Any:
+        if isinstance(value, bool):
+            raise ValueError("at must not be boolean")
+        return value
+
+    @field_validator("at")
+    @classmethod
+    def _require_finite_at(cls, value: float) -> float:
+        if not math.isfinite(value):
+            raise ValueError("at must be finite")
+        return value
 
 
 def _with_style(engine: Engine, clip: Clip) -> dict:
@@ -172,3 +197,69 @@ def captions(clip_id: str, engine: Engine = Depends(get_engine_dep)):
     clip = clips.get_clip(engine, clip_id)
     path = Path(clip.output_path).parent / "captions.txt" if clip.output_path else None
     return file_or_404(path, "caption", media_type="text/plain; charset=utf-8")
+
+
+# ---------- render preview (V14) ----------
+
+def _validate_preview_key(key: str) -> str:
+    if not _PREVIEW_KEY_RE.fullmatch(key):
+        raise AppError("NOT_FOUND", "Pratinjau tidak ditemukan.", status=404)
+    return key
+
+
+@router.post("/{clip_id}/preview", response_model=ClipPreviewOut, response_model_exclude_none=True)
+def request_preview(
+    clip_id: str,
+    body: PreviewIn,
+    response: Response,
+    engine: Engine = Depends(get_engine_dep),
+    settings: Settings = Depends(get_settings_dep),
+) -> dict:
+    st = preview.RUNNER.request(engine, settings, clip_id, body.at)
+    if st.state == "ready":
+        response.status_code = 200
+        return {
+            "state": "ready",
+            "key": st.key,
+            "window_start": st.window.start,
+            "window_end": st.window.end,
+            "url": f"/api/clips/{clip_id}/preview/{st.key}/video",
+        }
+    response.status_code = 202
+    return {
+        "state": "running",
+        "key": st.key,
+        "window_start": st.window.start,
+        "window_end": st.window.end,
+        "progress": st.progress,
+    }
+
+
+@router.get("/{clip_id}/preview/{key}", response_model=ClipPreviewStatusOut)
+def preview_status(
+    clip_id: str,
+    key: str,
+    engine: Engine = Depends(get_engine_dep),
+    settings: Settings = Depends(get_settings_dep),
+) -> dict:
+    _validate_preview_key(key)
+    clip = clips.get_clip(engine, clip_id)
+    st = preview.RUNNER.status(clip_id, key)
+    if st is not None:
+        return {"state": st.state, "progress": st.progress, "message": st.message}
+    if (preview.preview_dir(clip, settings) / f"{key}.mp4").is_file():
+        return {"state": "ready", "progress": 1.0, "message": None}
+    raise AppError("NOT_FOUND", "Pratinjau tidak ditemukan.", status=404)
+
+
+@router.get("/{clip_id}/preview/{key}/video")
+def preview_video(
+    clip_id: str,
+    key: str,
+    engine: Engine = Depends(get_engine_dep),
+    settings: Settings = Depends(get_settings_dep),
+):
+    _validate_preview_key(key)
+    clip = clips.get_clip(engine, clip_id)
+    path = preview.preview_dir(clip, settings) / f"{key}.mp4"
+    return file_or_404(path, "video pratinjau", media_type="video/mp4")

@@ -4,13 +4,17 @@ import {
   CLIP_KEYS,
   type ClipCrossItem,
   type ClipCrossListResponse,
+  type ClipPreview,
   type ClipWithStyleOut,
+  getClipPreviewStatus,
   materialsPollInterval,
   regenerateMaterials,
   replaceClipInLists,
+  requestClipPreview,
   updateClipCaptions,
   updateClipPieces,
 } from "../api/clips";
+import { ApiError } from "../api/client";
 
 function makeClipItem(overrides: Partial<ClipCrossItem> = {}): ClipCrossItem {
   return {
@@ -176,5 +180,66 @@ describe("clips API (V8)", () => {
     const detail = qc.getQueryData<ClipWithStyleOut>(CLIP_KEYS.detail("clip-1"));
     expect(detail?.hook_text).toBe("Baru");
     expect(detail?.effective_style).toEqual({ font_family: "Geist" });
+  });
+
+  it("requestClipPreview posts { at }, returns ClipPreview, and throws ApiError with server message on 409", async () => {
+    const readyPayload: ClipPreview = {
+      state: "ready",
+      key: "0123456789abcdef",
+      window_start: 2,
+      window_end: 10,
+      url: "/api/clips/clip-1/preview/0123456789abcdef/video",
+    };
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(readyPayload), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error: { code: "PREVIEW_UNAVAILABLE", message: "Video sumber sudah dihapus." },
+          }),
+          {
+            status: 409,
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
+      );
+
+    const res = await requestClipPreview("clip-1", 2.5);
+    expect(res).toEqual(readyPayload);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/clips/clip-1/preview");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({ at: 2.5 });
+
+    await expect(requestClipPreview("clip-1", 2.5)).rejects.toSatisfy((err: unknown) => {
+      return (
+        err instanceof ApiError &&
+        err.status === 409 &&
+        err.message === "Video sumber sudah dihapus."
+      );
+    });
+  });
+
+  it("getClipPreviewStatus gets status { state, progress, message }", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({ state: "running", progress: 0.4, message: undefined }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        },
+      ),
+    );
+
+    const res = await getClipPreviewStatus("clip-1", "abcdef0123456789");
+    expect(res).toEqual({ state: "running", progress: 0.4 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/clips/clip-1/preview/abcdef0123456789");
   });
 });

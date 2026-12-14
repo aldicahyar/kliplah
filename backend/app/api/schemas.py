@@ -384,6 +384,22 @@ class ClipWithStyleOut(ClipOut):
     active_render_job: ActiveRenderJobOut | None = None
 
 
+class ClipPreviewOut(BaseModel):
+    state: Literal["running", "ready", "failed", "cancelled"]
+    key: str
+    window_start: float
+    window_end: float
+    url: str | None = None
+    progress: float | None = None
+    message: str | None = None
+
+
+class ClipPreviewStatusOut(BaseModel):
+    state: Literal["running", "ready", "failed", "cancelled"]
+    progress: float
+    message: str | None = None
+
+
 class BulkActionOut(BaseModel):
     ok: list[str]
     errors: dict[str, str]

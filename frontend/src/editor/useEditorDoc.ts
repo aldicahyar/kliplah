@@ -33,6 +33,7 @@ export interface UseEditorDocResult {
   isLoading: boolean;
   isError: boolean;
   doc: EditDoc | null;
+  docRevision: number;
   ctx: DocContext;
   locked: boolean;
   trimPending: boolean;
@@ -93,6 +94,7 @@ export function useEditorDoc(
   const { enqueue, pending, trimPending, error: saveError } = useClipSaveQueue(clipId);
 
   const [docState, setDocState] = useState<EditDoc | null>(null);
+  const [docRevision, setDocRevision] = useState(0);
   const [baseDocState, setBaseDocState] = useState<EditDoc | null>(null);
   const [historyState, setHistoryState] = useState<History>(() => emptyHistory());
   const [pendingDebounce, setPendingDebounce] = useState(false);
@@ -186,6 +188,7 @@ export function useEditorDoc(
       historyRef.current = emptyHistory();
       gestureStartDocRef.current = null;
       setDocState(nextBaseDoc);
+      setDocRevision((r) => r + 1);
       setHistoryState(historyRef.current);
       setNotice(null);
     }
@@ -292,6 +295,7 @@ export function useEditorDoc(
     if (before === null || before === docRef.current) return;
     historyRef.current = pushHistory(historyRef.current, before);
     commitVersionRef.current += 1;
+    setDocRevision((r) => r + 1);
     setHistoryState(historyRef.current);
     setNotice(null);
     scheduleAutosave();
@@ -310,6 +314,7 @@ export function useEditorDoc(
       historyRef.current = pushHistory(historyRef.current, before);
       commitVersionRef.current += 1;
       setDocState(next);
+      setDocRevision((r) => r + 1);
       setHistoryState(historyRef.current);
       setNotice(null);
       scheduleAutosave();
@@ -326,6 +331,7 @@ export function useEditorDoc(
       commitVersionRef.current += 1;
       setHistoryState(res.history);
       setDocState(res.doc);
+      setDocRevision((r) => r + 1);
 
       const base = baseDocRef.current;
       if (base && !piecesEqual(base.pieces, res.doc.pieces)) {
@@ -385,6 +391,7 @@ export function useEditorDoc(
           setHistoryState(historyRef.current);
           setBaseDocState(nextDoc);
           setDocState(nextDoc);
+          setDocRevision((r) => r + 1);
           setNotice(null);
           return { status: "ok" };
         }
@@ -444,6 +451,7 @@ export function useEditorDoc(
     isLoading: clipQuery.isLoading,
     isError: clipQuery.isError,
     doc: docState,
+    docRevision,
     ctx,
     locked,
     trimPending: trimPending || trimLock,

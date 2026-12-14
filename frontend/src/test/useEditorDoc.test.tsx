@@ -795,4 +795,92 @@ describe("editor/useEditorDoc", () => {
     expect(trimMock).toHaveBeenCalled();
     expect(screen.getByText("Durasi minimal 1 detik")).toBeInTheDocument();
   });
+
+  it("V14 Task 4: docRevision increments on dispatch, commit, undo, redo, and server reload, but not on preview+cancel", async () => {
+    const initial = makeClip();
+    const lockedClip = makeClip({ status: "rendering" });
+    const reloadedClip = makeClip({ status: "rendered", hook_text: "Hasil render ulang" });
+    let mode: "initial" | "locked" | "reloaded" = "initial";
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+      if (init?.method === "PATCH") return jsonResponse(initial);
+      if (mode === "locked") return jsonResponse(lockedClip);
+      if (mode === "reloaded") return jsonResponse(reloadedClip);
+      return jsonResponse(initial);
+    });
+
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(
+      () => useEditorDoc("clip-1", { language: "id", hasFacecam: false }),
+      { wrapper },
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+
+    const r0 = result.current.docRevision;
+    expect(typeof r0).toBe("number");
+
+    // preview + cancel must NOT bump docRevision
+    act(() => {
+      result.current.preview({ type: "setHookText", text: "Sementara" });
+    });
+    expect(result.current.docRevision).toBe(r0);
+    act(() => {
+      result.current.cancel();
+    });
+    expect(result.current.docRevision).toBe(r0);
+
+    // dispatch bumps
+    act(() => {
+      result.current.dispatch({ type: "setHookText", text: "Satu" });
+    });
+    const r1 = result.current.docRevision;
+    expect(r1).toBeGreaterThan(r0);
+
+    // preview + commit bumps
+    act(() => {
+      result.current.preview({ type: "setHookText", text: "Dua" });
+    });
+    expect(result.current.docRevision).toBe(r1);
+    act(() => {
+      result.current.commit();
+    });
+    const r2 = result.current.docRevision;
+    expect(r2).toBeGreaterThan(r1);
+
+    // undo & redo bump
+    act(() => {
+      result.current.undo();
+    });
+    const r3 = result.current.docRevision;
+    expect(r3).toBeGreaterThan(r2);
+
+    act(() => {
+      result.current.redo();
+    });
+    const r4 = result.current.docRevision;
+    expect(r4).toBeGreaterThan(r3);
+
+    // Server reload (lock ended) bumps docRevision
+    mode = "locked";
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    const { wrapper: wrapper2, queryClient: qc2 } = createWrapper();
+    const { result: res2 } = renderHook(
+      () => useEditorDoc("clip-1", { language: "id", hasFacecam: false }),
+      { wrapper: wrapper2 },
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    const lockedRev = res2.current.docRevision;
+    mode = "reloaded";
+    await act(async () => {
+      await qc2.invalidateQueries({ queryKey: ["clips", "detail", "clip-1"] });
+      await vi.advanceTimersByTimeAsync(3100);
+    });
+    expect(res2.current.doc?.hook_text).toBe("Hasil render ulang");
+    expect(res2.current.docRevision).toBeGreaterThan(lockedRev);
+  });
 });
