@@ -6,9 +6,19 @@ which only knows ``face_crop`` (M1 ``track``) and ``fit_blur`` (M1 ``wide``/``ge
 import copy
 import math
 import re
-from typing import Annotated, Literal, get_args
+from typing import Annotated, Any, Literal, get_args
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, StrictStr, ValidationError
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StrictStr,
+    ValidationError,
+    model_serializer,
+    model_validator,
+)
 
 from app.core.errors import AppError
 from app.core.models import ReframeSegment
@@ -121,6 +131,42 @@ def validate_layout_params(layout: str, params: dict) -> dict:
         ) from exc
 
 
+FilterInt = Annotated[int, Field(ge=-100, le=100)]
+
+
+class SegmentColor(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["none", "custom"]
+    brightness: FilterInt | None = None
+    contrast: FilterInt | None = None
+    saturation: FilterInt | None = None
+    temperature: FilterInt | None = None
+
+    @model_validator(mode="after")
+    def _check_mode_fields(self) -> "SegmentColor":
+        vals = (self.brightness, self.contrast, self.saturation, self.temperature)
+        if self.mode == "none":
+            if any(v is not None for v in vals):
+                raise ValueError("Mode 'none' tidak boleh memiliki nilai filter.")
+        else:
+            if any(v is None for v in vals):
+                raise ValueError("Mode 'custom' wajib mengisi seluruh nilai filter.")
+        return self
+
+    @model_serializer(mode="plain")
+    def _serialize(self) -> dict[str, Any]:
+        if self.mode == "none":
+            return {"mode": "none"}
+        return {
+            "mode": "custom",
+            "brightness": self.brightness,
+            "contrast": self.contrast,
+            "saturation": self.saturation,
+            "temperature": self.temperature,
+        }
+
+
 class LayoutSegment(BaseModel):
     start: float
     end: float
@@ -128,6 +174,14 @@ class LayoutSegment(BaseModel):
     params: dict = {}
     piece_index: int = 0
     user_override: bool = False
+    color: SegmentColor | None = None
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: Any) -> dict[str, Any]:
+        data = handler(self)
+        if data.get("color") is None:
+            data.pop("color", None)
+        return data
 
 
 def from_reframe_segments(segs: list[ReframeSegment]) -> list[LayoutSegment]:

@@ -1415,3 +1415,294 @@ describe("editor/EditorStage", () => {
     vi.useRealTimers();
   });
 });
+
+describe("EditorStage V15b color filter", () => {
+  it("filtered segment applies svg filter to video and blur canvas", async () => {
+    const { colorMatrix } = await import("../editor/colorFilter");
+    const warm = { brightness: 5, contrast: 0, saturation: 10, temperature: 40 };
+    const doc = makeDoc({
+      style: {
+        ...makeDoc().style,
+        color_filter: warm,
+      },
+      layout_segments: [
+        { start: 0, end: 10, layout: "fit_blur", params: { y: 0, scale: 1 }, piece_index: 0, user_override: false },
+      ],
+    });
+    const { container } = render(
+      <EditorStage
+        doc={doc}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 2.0 })}
+        selection={null}
+        onSelect={vi.fn()}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+      />,
+    );
+    const filterEl = container.querySelector("svg filter");
+    expect(filterEl).not.toBeNull();
+    expect(filterEl?.getAttribute("color-interpolation-filters")).toBe("sRGB");
+    const matrixEl = filterEl?.querySelector("feColorMatrix");
+    expect(matrixEl?.getAttribute("type")).toBe("matrix");
+    expect(matrixEl?.getAttribute("values")).toBe(colorMatrix(warm).join(" "));
+
+    const filterId = filterEl?.getAttribute("id");
+    expect(filterId).toBeTruthy();
+    const video = container.querySelector("video") as HTMLVideoElement;
+    const canvas = container.querySelector("canvas.clip-source-backdrop") as HTMLCanvasElement;
+    expect(video.style.filter).toContain(`url(#${filterId})`);
+    expect(canvas.style.filter).toContain(`url(#${filterId})`);
+  });
+
+  it("neutral segment has no filter attribute", () => {
+    const warm = { brightness: 5, contrast: 0, saturation: 10, temperature: 40 };
+    const doc = makeDoc({
+      style: {
+        ...makeDoc().style,
+        color_filter: warm,
+      },
+      layout_segments: [
+        { start: 0, end: 5, layout: "fit_blur", params: {}, piece_index: 0, user_override: false },
+        {
+          start: 5,
+          end: 10,
+          layout: "fit_blur",
+          params: {},
+          piece_index: 0,
+          user_override: false,
+          color: { mode: "none" },
+        },
+      ],
+    });
+    const { container, rerender } = render(
+      <EditorStage
+        doc={doc}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 2.0 })}
+        selection={null}
+        onSelect={vi.fn()}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+      />,
+    );
+    expect((container.querySelector("video") as HTMLVideoElement).style.filter).toContain("url(#");
+
+    rerender(
+      <EditorStage
+        doc={doc}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 7.0 })}
+        selection={null}
+        onSelect={vi.fn()}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+      />,
+    );
+    const video = container.querySelector("video") as HTMLVideoElement;
+    const canvas = container.querySelector("canvas.clip-source-backdrop") as HTMLCanvasElement;
+    expect(video.style.filter).toBe("");
+    expect(canvas.style.filter).toBe("");
+    expect(container.querySelector("svg filter")).toBeNull();
+  });
+
+  it("fit_solid backdrop is not filtered", () => {
+    const doc = makeDoc({
+      style: {
+        ...makeDoc().style,
+        color_filter: { brightness: 15, contrast: 5, saturation: 10, temperature: 0 },
+      },
+      layout_segments: [
+        {
+          start: 0,
+          end: 10,
+          layout: "fit_solid",
+          params: { y: -0.15, scale: 1, color: "#112233" },
+          piece_index: 0,
+          user_override: true,
+        },
+      ],
+    });
+    const { container } = render(
+      <EditorStage
+        doc={doc}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 1.0 })}
+        selection={null}
+        onSelect={vi.fn()}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+      />,
+    );
+    const video = container.querySelector("video") as HTMLVideoElement;
+    const backdrop = container.querySelector("canvas.clip-source-backdrop") as HTMLCanvasElement;
+    expect(video.style.filter).toContain("url(#");
+    expect(backdrop.style.filter).toBe("");
+    expect(backdrop.classList.contains("is-solid")).toBe(true);
+  });
+
+  it("text overlays and render preview layer are not filtered", async () => {
+    vi.useFakeTimers();
+    const playSpy = vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            state: "ready",
+            key: "0123456789abcdef",
+            window_start: 0,
+            window_end: 8,
+            url: "/api/clips/clip-1/preview/0123456789abcdef/video",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      ),
+    );
+    const doc = makeDoc({
+      style: {
+        ...makeDoc().style,
+        color_filter: { brightness: 5, contrast: 0, saturation: 10, temperature: 40 },
+      },
+    });
+    const { container } = render(
+      <EditorStage
+        clipId="clip-1"
+        docRevision={1}
+        flushNow={vi.fn().mockResolvedValue(true)}
+        doc={doc}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 2.5 })}
+        selection={null}
+        onSelect={vi.fn()}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+      />,
+    );
+    const hook = container.querySelector(".clip-hook-overlay") as HTMLElement;
+    const sub = container.querySelector(".clip-subtitle-overlay") as HTMLElement;
+    const lbl = container.querySelector(".clip-label-overlay") as HTMLElement;
+    const logo = container.querySelector(".editor-stage-logo") as HTMLElement;
+    expect((container.querySelector("video") as HTMLVideoElement).style.filter).toContain("url(#");
+    expect(hook.style.filter).toBe("");
+    expect(sub.style.filter).toBe("");
+    expect(lbl.style.filter).toBe("");
+    expect(logo.style.filter).toBe("");
+
+    const canvas = container.querySelector(".editor-stage-canvas") as HTMLElement;
+    const moveEv = new MouseEvent("pointermove", { bubbles: true, clientX: 50, clientY: 50 });
+    Object.defineProperty(moveEv, "pointerType", { value: "mouse", configurable: true });
+    act(() => {
+      canvas.dispatchEvent(moveEv);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(700);
+    });
+    const previewVideo = container.querySelector(".editor-render-preview video") as HTMLVideoElement;
+    expect(previewVideo).not.toBeNull();
+    expect(previewVideo.style.filter).toBe("");
+
+    playSpy.mockRestore();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("showOriginal removes the filter", () => {
+    const doc = makeDoc({
+      style: {
+        ...makeDoc().style,
+        color_filter: { brightness: 5, contrast: 0, saturation: 10, temperature: 40 },
+      },
+    });
+    const { container, rerender } = render(
+      <EditorStage
+        doc={doc}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 1.0 })}
+        selection={null}
+        onSelect={vi.fn()}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+        showOriginal={false}
+      />,
+    );
+    expect((container.querySelector("video") as HTMLVideoElement).style.filter).toContain("url(#");
+
+    rerender(
+      <EditorStage
+        doc={doc}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 1.0 })}
+        selection={null}
+        onSelect={vi.fn()}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+        showOriginal={true}
+      />,
+    );
+    expect((container.querySelector("video") as HTMLVideoElement).style.filter).toBe("");
+    expect((container.querySelector("canvas.clip-source-backdrop") as HTMLCanvasElement).style.filter).toBe("");
+  });
+
+  it("filter id is unique per stage instance", () => {
+    const doc = makeDoc({
+      style: {
+        ...makeDoc().style,
+        color_filter: { brightness: 5, contrast: 0, saturation: 10, temperature: 40 },
+      },
+    });
+    const { container } = render(
+      <>
+        <EditorStage
+          doc={doc}
+          ctx={defaultCtx}
+          playback={makePlayback({ outTime: 1.0 })}
+          selection={null}
+          onSelect={vi.fn()}
+          safeArea={false}
+          onToggleSafeArea={vi.fn()}
+        />
+        <EditorStage
+          doc={doc}
+          ctx={defaultCtx}
+          playback={makePlayback({ outTime: 1.0 })}
+          selection={null}
+          onSelect={vi.fn()}
+          safeArea={false}
+          onToggleSafeArea={vi.fn()}
+        />
+      </>,
+    );
+    const filters = container.querySelectorAll("svg filter");
+    expect(filters).toHaveLength(2);
+    const id1 = filters[0].getAttribute("id");
+    const id2 = filters[1].getAttribute("id");
+    expect(id1).toBeTruthy();
+    expect(id2).toBeTruthy();
+    expect(id1).not.toBe(id2);
+  });
+
+  it("reset to project style keeps project filter on stage", () => {
+    const doc = makeDoc({ style: {} });
+    const projectStyle = {
+      color_filter: { brightness: 5, contrast: 0, saturation: 10, temperature: 40 },
+    };
+    const { container } = render(
+      <EditorStage
+        doc={doc}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 1.0 })}
+        projectStyle={projectStyle}
+        selection={null}
+        onSelect={vi.fn()}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+      />,
+    );
+    const filterEl = container.querySelector("svg filter");
+    expect(filterEl).not.toBeNull();
+    expect((container.querySelector("video") as HTMLVideoElement).style.filter).toBe(
+      `url(#${filterEl?.getAttribute("id")})`,
+    );
+  });
+});

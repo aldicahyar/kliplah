@@ -1,3 +1,8 @@
+import {
+  NEUTRAL,
+  type ColorValues,
+  type SegmentColor,
+} from "./colorFilter";
 import type {
   CaptionAnimation,
   ClipPatch,
@@ -84,6 +89,9 @@ export type EditAction =
   | { type: "setPartLayout"; index: number; layout: Layout }
   | { type: "setPartParam"; index: number; key: string; value: unknown }
   | { type: "setPartTimes"; index: number; start: number; end: number }
+  | { type: "setClipColor"; values: ColorValues }
+  | { type: "setPartColor"; index: number; color: SegmentColor }
+  | { type: "applyPartColorToClip"; index: number }
   | { type: "wholeClipLayout"; kind: "full" | "face" }
   | { type: "restoreAutoLayout" }
   | { type: "setLogo"; logo: Record<string, unknown> | null }
@@ -530,9 +538,73 @@ export function reduceDoc(doc: EditDoc, action: EditAction, ctx: DocContext): Ed
     }
     case "restoreAutoLayout": {
       if (!ctx.autoLayout || ctx.autoLayout.length === 0) return doc;
-      const nextSegs = parseLayoutSegments(ctx.autoLayout);
+      const nextSegs = parseLayoutSegments(ctx.autoLayout).map((s) => {
+        if (!("color" in s)) return s;
+        const copy = { ...s };
+        delete copy.color;
+        return copy;
+      });
       if (deepEqual(nextSegs, doc.layout_segments)) return doc;
       return { ...doc, layout_segments: nextSegs };
+    }
+    case "setClipColor": {
+      const nextValues: ColorValues = {
+        brightness: action.values.brightness,
+        contrast: action.values.contrast,
+        saturation: action.values.saturation,
+        temperature: action.values.temperature,
+      };
+      const nextStyle = setAtPath(doc.style, ["color_filter"], nextValues);
+      if (nextStyle === doc.style) return doc;
+      return { ...doc, style: nextStyle };
+    }
+    case "setPartColor": {
+      const seg = doc.layout_segments[action.index];
+      if (!seg) return doc;
+      let nextSeg: LayoutSegment;
+      if (action.color === null) {
+        if (!("color" in seg) || seg.color == null) return doc;
+        nextSeg = { ...seg };
+        delete nextSeg.color;
+      } else {
+        const nextColor: SegmentColor =
+          action.color.mode === "none"
+            ? { mode: "none" }
+            : {
+                mode: "custom",
+                brightness: action.color.brightness,
+                contrast: action.color.contrast,
+                saturation: action.color.saturation,
+                temperature: action.color.temperature,
+              };
+        if (deepEqual(seg.color, nextColor)) return doc;
+        nextSeg = { ...seg, color: nextColor };
+      }
+      const nextSegs = doc.layout_segments.map((s, i) =>
+        i === action.index ? nextSeg : s,
+      );
+      return { ...doc, layout_segments: nextSegs };
+    }
+    case "applyPartColorToClip": {
+      const seg = doc.layout_segments[action.index];
+      if (!seg || !seg.color) return doc;
+      const nextValues: ColorValues =
+        seg.color.mode === "none"
+          ? { ...NEUTRAL }
+          : {
+              brightness: seg.color.brightness,
+              contrast: seg.color.contrast,
+              saturation: seg.color.saturation,
+              temperature: seg.color.temperature,
+            };
+      const nextStyle = setAtPath(doc.style, ["color_filter"], nextValues);
+      const nextSegs = doc.layout_segments.map((s) => {
+        if (!("color" in s)) return s;
+        const copy = { ...s };
+        delete copy.color;
+        return copy;
+      });
+      return { ...doc, style: nextStyle, layout_segments: nextSegs };
     }
     case "setLogo": {
       const logoValue = action.logo ? deepClone(action.logo) : null;

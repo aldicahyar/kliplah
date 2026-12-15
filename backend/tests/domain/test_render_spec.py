@@ -580,3 +580,47 @@ def test_render_spec_highlights_edited_synced_line(tmp_path):
     assert r"\c&H004DE1FF&" in sub_lines[0]
     assert r"\c&H004DE1FF&" in sub_lines[1]
 
+
+def test_compose_resolves_follow_none_custom(tmp_path):
+    settings = Settings(data_dir=str(tmp_path / "data"))
+    warm = {"brightness": 5, "contrast": 0, "saturation": 10, "temperature": 40}
+    bw = {"brightness": 0, "contrast": 15, "saturation": -100, "temperature": 0}
+    clip = _make_clip(
+        id="c_color_resolve",
+        pieces=[
+            {"project_id": "p1", "start": 0.0, "end": 10.0},
+            {"project_id": "p1", "start": 20.0, "end": 30.0},
+        ],
+        layout_segments=[
+            {"start": 0.0, "end": 6.0, "layout": "fit_blur"},
+            {"start": 6.0, "end": 14.0, "layout": "fit_blur", "color": {"mode": "none"}},
+            {"start": 14.0, "end": 18.0, "layout": "fit_blur", "color": {"mode": "custom", **bw}},
+            {
+                "start": 18.0,
+                "end": 20.0,
+                "layout": "fit_blur",
+                "color": {"mode": "custom", "brightness": 0, "contrast": 0, "saturation": 0, "temperature": 0},
+            },
+        ],
+        style_override={"color_filter": warm},
+    )
+    spec = compose_render_spec(clip, default_style(), FakeResolver(), settings, ass_path=tmp_path / "subs.ass")
+    # Piece boundary at 10.0 splits segment [6..14] (none) into [6..10] and [10..14]
+    assert [(s.start, s.end, s.color) for s in spec.segments] == [
+        (0.0, 6.0, warm),
+        (6.0, 10.0, None),
+        (10.0, 14.0, None),
+        (14.0, 18.0, bw),
+        (18.0, 20.0, None),
+    ]
+
+    neutral_clip = _make_clip(
+        id="c_color_neutral",
+        pieces=[{"project_id": "p1", "start": 0.0, "end": 10.0}],
+        layout_segments=[{"start": 0.0, "end": 10.0, "layout": "fit_blur"}],
+    )
+    neutral_spec = compose_render_spec(
+        neutral_clip, default_style(), FakeResolver(), settings, ass_path=tmp_path / "subs_n.ass"
+    )
+    assert [s.color for s in neutral_spec.segments] == [None]
+

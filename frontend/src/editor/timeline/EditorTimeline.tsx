@@ -108,6 +108,7 @@ interface TimelineBlock {
   selection: Selection;
   row?: number;
   hasAnimation?: boolean;
+  colorLabel?: "Filter sendiri" | "Tanpa filter";
 }
 
 const LANE_LABELS: Record<LaneId, string> = {
@@ -201,6 +202,13 @@ const TimelineBlockItem = memo(function TimelineBlockItem({
           className="editor-timeline-anim-dot"
           aria-label="Animasi sendiri"
           title="Animasi sendiri"
+        />
+      ) : null}
+      {blk.colorLabel ? (
+        <span
+          className="editor-timeline-anim-dot"
+          aria-label={blk.colorLabel}
+          title={blk.colorLabel}
         />
       ) : null}
       {canEnd && showHandles ? (
@@ -506,6 +514,12 @@ export const EditorTimeline = memo(function EditorTimeline({
     () =>
       doc.layout_segments.map((seg, index) => {
         const name = LAYOUT_LABELS[seg.layout] ?? seg.layout;
+        const colorLabel =
+          seg.color?.mode === "custom"
+            ? "Filter sendiri"
+            : seg.color?.mode === "none"
+              ? "Tanpa filter"
+              : undefined;
         return {
           lane: "bingkai",
           kind: "part",
@@ -514,8 +528,9 @@ export const EditorTimeline = memo(function EditorTimeline({
           start: seg.start,
           end: seg.end,
           label: name,
-          accessibleName: `Bingkai: ${name}, ${formatClock(seg.start)} sampai ${formatClock(seg.end)}`,
+          accessibleName: `Bingkai: ${name}, ${formatClock(seg.start)} sampai ${formatClock(seg.end)}${colorLabel ? `, ${colorLabel}` : ""}`,
           selection: { kind: "part", index },
+          colorLabel,
         };
       }),
     [doc.layout_segments],

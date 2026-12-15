@@ -1,0 +1,5464 @@
+{
+  "cases": [
+    {
+      "name": "black__neutral",
+      "yuv_in": [
+        16,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        16,
+        128,
+        128
+      ],
+      "rgb_in": [
+        0,
+        0,
+        0
+      ],
+      "rgb_out": [
+        0,
+        0,
+        0
+      ],
+      "clipped": false
+    },
+    {
+      "name": "black__brightness_-100",
+      "yuv_in": [
+        16,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": -100,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        16,
+        128,
+        128
+      ],
+      "rgb_in": [
+        0,
+        0,
+        0
+      ],
+      "rgb_out": [
+        0,
+        0,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "black__brightness_-50",
+      "yuv_in": [
+        16,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": -50,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        16,
+        128,
+        128
+      ],
+      "rgb_in": [
+        0,
+        0,
+        0
+      ],
+      "rgb_out": [
+        0,
+        0,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "black__brightness_50",
+      "yuv_in": [
+        16,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 50,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        32,
+        128,
+        128
+      ],
+      "rgb_in": [
+        0,
+        0,
+        0
+      ],
+      "rgb_out": [
+        19,
+        19,
+        19
+      ],
+      "clipped": false
+    },
+    {
+      "name": "black__brightness_100",
+      "yuv_in": [
+        16,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 100,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        49,
+        128,
+        128
+      ],
+      "rgb_in": [
+        0,
+        0,
+        0
+      ],
+      "rgb_out": [
+        38,
+        38,
+        38
+      ],
+      "clipped": false
+    },
+    {
+      "name": "black__contrast_-100",
+      "yuv_in": [
+        16,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": -100,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        71,
+        128,
+        128
+      ],
+      "rgb_in": [
+        0,
+        0,
+        0
+      ],
+      "rgb_out": [
+        64,
+        64,
+        64
+      ],
+      "clipped": false
+    },
+    {
+      "name": "black__contrast_-50",
+      "yuv_in": [
+        16,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": -50,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        43,
+        128,
+        128
+      ],
+      "rgb_in": [
+        0,
+        0,
+        0
+      ],
+      "rgb_out": [
+        32,
+        32,
+        32
+      ],
+      "clipped": false
+    },
+    {
+      "name": "black__contrast_50",
+      "yuv_in": [
+        16,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 50,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        16,
+        128,
+        128
+      ],
+      "rgb_in": [
+        0,
+        0,
+        0
+      ],
+      "rgb_out": [
+        0,
+        0,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "black__contrast_100",
+      "yuv_in": [
+        16,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 100,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        16,
+        128,
+        128
+      ],
+      "rgb_in": [
+        0,
+        0,
+        0
+      ],
+      "rgb_out": [
+        0,
+        0,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "black__saturation_-100",
+      "yuv_in": [
+        16,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": -100,
+        "temperature": 0
+      },
+      "yuv_out": [
+        16,
+        128,
+        128
+      ],
+      "rgb_in": [
+        0,
+        0,
+        0
+      ],
+      "rgb_out": [
+        0,
+        0,
+        0
+      ],
+      "clipped": false
+    },
+    {
+      "name": "black__saturation_-50",
+      "yuv_in": [
+        16,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": -50,
+        "temperature": 0
+      },
+      "yuv_out": [
+        16,
+        128,
+        128
+      ],
+      "rgb_in": [
+        0,
+        0,
+        0
+      ],
+      "rgb_out": [
+        0,
+        0,
+        0
+      ],
+      "clipped": false
+    },
+    {
+      "name": "black__saturation_50",
+      "yuv_in": [
+        16,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 50,
+        "temperature": 0
+      },
+      "yuv_out": [
+        16,
+        128,
+        128
+      ],
+      "rgb_in": [
+        0,
+        0,
+        0
+      ],
+      "rgb_out": [
+        0,
+        0,
+        0
+      ],
+      "clipped": false
+    },
+    {
+      "name": "black__saturation_100",
+      "yuv_in": [
+        16,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "temperature": 0
+      },
+      "yuv_out": [
+        16,
+        128,
+        128
+      ],
+      "rgb_in": [
+        0,
+        0,
+        0
+      ],
+      "rgb_out": [
+        0,
+        0,
+        0
+      ],
+      "clipped": false
+    },
+    {
+      "name": "black__temperature_-100",
+      "yuv_in": [
+        16,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": -100
+      },
+      "yuv_out": [
+        16,
+        141,
+        115
+      ],
+      "rgb_in": [
+        0,
+        0,
+        0
+      ],
+      "rgb_out": [
+        0,
+        4,
+        28
+      ],
+      "clipped": true
+    },
+    {
+      "name": "black__temperature_-50",
+      "yuv_in": [
+        16,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": -50
+      },
+      "yuv_out": [
+        16,
+        135,
+        121
+      ],
+      "rgb_in": [
+        0,
+        0,
+        0
+      ],
+      "rgb_out": [
+        0,
+        2,
+        14
+      ],
+      "clipped": true
+    },
+    {
+      "name": "black__temperature_50",
+      "yuv_in": [
+        16,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 50
+      },
+      "yuv_out": [
+        16,
+        121,
+        135
+      ],
+      "rgb_in": [
+        0,
+        0,
+        0
+      ],
+      "rgb_out": [
+        12,
+        0,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "black__temperature_100",
+      "yuv_in": [
+        16,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 100
+      },
+      "yuv_out": [
+        16,
+        115,
+        141
+      ],
+      "rgb_in": [
+        0,
+        0,
+        0
+      ],
+      "rgb_out": [
+        24,
+        0,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "black__preset_asli",
+      "yuv_in": [
+        16,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        16,
+        128,
+        128
+      ],
+      "rgb_in": [
+        0,
+        0,
+        0
+      ],
+      "rgb_out": [
+        0,
+        0,
+        0
+      ],
+      "clipped": false
+    },
+    {
+      "name": "black__preset_cerah",
+      "yuv_in": [
+        16,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 15,
+        "contrast": 5,
+        "saturation": 10,
+        "temperature": 0
+      },
+      "yuv_out": [
+        18,
+        128,
+        128
+      ],
+      "rgb_in": [
+        0,
+        0,
+        0
+      ],
+      "rgb_out": [
+        3,
+        3,
+        3
+      ],
+      "clipped": false
+    },
+    {
+      "name": "black__preset_hidup",
+      "yuv_in": [
+        16,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 10,
+        "saturation": 35,
+        "temperature": 0
+      },
+      "yuv_out": [
+        16,
+        128,
+        128
+      ],
+      "rgb_in": [
+        0,
+        0,
+        0
+      ],
+      "rgb_out": [
+        0,
+        0,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "black__preset_hangat",
+      "yuv_in": [
+        16,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 5,
+        "contrast": 0,
+        "saturation": 10,
+        "temperature": 40
+      },
+      "yuv_out": [
+        18,
+        123,
+        133
+      ],
+      "rgb_in": [
+        0,
+        0,
+        0
+      ],
+      "rgb_out": [
+        12,
+        0,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "black__preset_sejuk",
+      "yuv_in": [
+        16,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 5,
+        "saturation": 0,
+        "temperature": -40
+      },
+      "yuv_out": [
+        16,
+        133,
+        123
+      ],
+      "rgb_in": [
+        0,
+        0,
+        0
+      ],
+      "rgb_out": [
+        0,
+        0,
+        8
+      ],
+      "clipped": true
+    },
+    {
+      "name": "black__preset_kontras",
+      "yuv_in": [
+        16,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": -5,
+        "contrast": 35,
+        "saturation": 10,
+        "temperature": 0
+      },
+      "yuv_out": [
+        16,
+        128,
+        128
+      ],
+      "rgb_in": [
+        0,
+        0,
+        0
+      ],
+      "rgb_out": [
+        0,
+        0,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "black__preset_pudar",
+      "yuv_in": [
+        16,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 10,
+        "contrast": -35,
+        "saturation": -30,
+        "temperature": 10
+      },
+      "yuv_out": [
+        38,
+        127,
+        129
+      ],
+      "rgb_in": [
+        0,
+        0,
+        0
+      ],
+      "rgb_out": [
+        29,
+        26,
+        23
+      ],
+      "clipped": false
+    },
+    {
+      "name": "black__preset_dramatis",
+      "yuv_in": [
+        16,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": -10,
+        "contrast": 40,
+        "saturation": -25,
+        "temperature": -10
+      },
+      "yuv_out": [
+        16,
+        129,
+        127
+      ],
+      "rgb_in": [
+        0,
+        0,
+        0
+      ],
+      "rgb_out": [
+        0,
+        0,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "black__preset_hitam_putih",
+      "yuv_in": [
+        16,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 15,
+        "saturation": -100,
+        "temperature": 0
+      },
+      "yuv_out": [
+        16,
+        128,
+        128
+      ],
+      "rgb_in": [
+        0,
+        0,
+        0
+      ],
+      "rgb_out": [
+        0,
+        0,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "white__neutral",
+      "yuv_in": [
+        235,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        235,
+        128,
+        128
+      ],
+      "rgb_in": [
+        255,
+        255,
+        255
+      ],
+      "rgb_out": [
+        255,
+        255,
+        255
+      ],
+      "clipped": false
+    },
+    {
+      "name": "white__brightness_-100",
+      "yuv_in": [
+        235,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": -100,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        202,
+        128,
+        128
+      ],
+      "rgb_in": [
+        255,
+        255,
+        255
+      ],
+      "rgb_out": [
+        217,
+        217,
+        217
+      ],
+      "clipped": false
+    },
+    {
+      "name": "white__brightness_-50",
+      "yuv_in": [
+        235,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": -50,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        219,
+        128,
+        128
+      ],
+      "rgb_in": [
+        255,
+        255,
+        255
+      ],
+      "rgb_out": [
+        236,
+        236,
+        236
+      ],
+      "clipped": false
+    },
+    {
+      "name": "white__brightness_50",
+      "yuv_in": [
+        235,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 50,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        235,
+        128,
+        128
+      ],
+      "rgb_in": [
+        255,
+        255,
+        255
+      ],
+      "rgb_out": [
+        255,
+        255,
+        255
+      ],
+      "clipped": true
+    },
+    {
+      "name": "white__brightness_100",
+      "yuv_in": [
+        235,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 100,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        235,
+        128,
+        128
+      ],
+      "rgb_in": [
+        255,
+        255,
+        255
+      ],
+      "rgb_out": [
+        255,
+        255,
+        255
+      ],
+      "clipped": true
+    },
+    {
+      "name": "white__contrast_-100",
+      "yuv_in": [
+        235,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": -100,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        180,
+        128,
+        128
+      ],
+      "rgb_in": [
+        255,
+        255,
+        255
+      ],
+      "rgb_out": [
+        191,
+        191,
+        191
+      ],
+      "clipped": false
+    },
+    {
+      "name": "white__contrast_-50",
+      "yuv_in": [
+        235,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": -50,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        208,
+        128,
+        128
+      ],
+      "rgb_in": [
+        255,
+        255,
+        255
+      ],
+      "rgb_out": [
+        223,
+        223,
+        223
+      ],
+      "clipped": false
+    },
+    {
+      "name": "white__contrast_50",
+      "yuv_in": [
+        235,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 50,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        235,
+        128,
+        128
+      ],
+      "rgb_in": [
+        255,
+        255,
+        255
+      ],
+      "rgb_out": [
+        255,
+        255,
+        255
+      ],
+      "clipped": true
+    },
+    {
+      "name": "white__contrast_100",
+      "yuv_in": [
+        235,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 100,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        235,
+        128,
+        128
+      ],
+      "rgb_in": [
+        255,
+        255,
+        255
+      ],
+      "rgb_out": [
+        255,
+        255,
+        255
+      ],
+      "clipped": true
+    },
+    {
+      "name": "white__saturation_-100",
+      "yuv_in": [
+        235,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": -100,
+        "temperature": 0
+      },
+      "yuv_out": [
+        235,
+        128,
+        128
+      ],
+      "rgb_in": [
+        255,
+        255,
+        255
+      ],
+      "rgb_out": [
+        255,
+        255,
+        255
+      ],
+      "clipped": false
+    },
+    {
+      "name": "white__saturation_-50",
+      "yuv_in": [
+        235,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": -50,
+        "temperature": 0
+      },
+      "yuv_out": [
+        235,
+        128,
+        128
+      ],
+      "rgb_in": [
+        255,
+        255,
+        255
+      ],
+      "rgb_out": [
+        255,
+        255,
+        255
+      ],
+      "clipped": false
+    },
+    {
+      "name": "white__saturation_50",
+      "yuv_in": [
+        235,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 50,
+        "temperature": 0
+      },
+      "yuv_out": [
+        235,
+        128,
+        128
+      ],
+      "rgb_in": [
+        255,
+        255,
+        255
+      ],
+      "rgb_out": [
+        255,
+        255,
+        255
+      ],
+      "clipped": false
+    },
+    {
+      "name": "white__saturation_100",
+      "yuv_in": [
+        235,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "temperature": 0
+      },
+      "yuv_out": [
+        235,
+        128,
+        128
+      ],
+      "rgb_in": [
+        255,
+        255,
+        255
+      ],
+      "rgb_out": [
+        255,
+        255,
+        255
+      ],
+      "clipped": false
+    },
+    {
+      "name": "white__temperature_-100",
+      "yuv_in": [
+        235,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": -100
+      },
+      "yuv_out": [
+        235,
+        141,
+        115
+      ],
+      "rgb_in": [
+        255,
+        255,
+        255
+      ],
+      "rgb_out": [
+        231,
+        255,
+        255
+      ],
+      "clipped": true
+    },
+    {
+      "name": "white__temperature_-50",
+      "yuv_in": [
+        235,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": -50
+      },
+      "yuv_out": [
+        235,
+        135,
+        121
+      ],
+      "rgb_in": [
+        255,
+        255,
+        255
+      ],
+      "rgb_out": [
+        243,
+        255,
+        255
+      ],
+      "clipped": true
+    },
+    {
+      "name": "white__temperature_50",
+      "yuv_in": [
+        235,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 50
+      },
+      "yuv_out": [
+        235,
+        121,
+        135
+      ],
+      "rgb_in": [
+        255,
+        255,
+        255
+      ],
+      "rgb_out": [
+        255,
+        253,
+        241
+      ],
+      "clipped": true
+    },
+    {
+      "name": "white__temperature_100",
+      "yuv_in": [
+        235,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 100
+      },
+      "yuv_out": [
+        235,
+        115,
+        141
+      ],
+      "rgb_in": [
+        255,
+        255,
+        255
+      ],
+      "rgb_out": [
+        255,
+        251,
+        227
+      ],
+      "clipped": true
+    },
+    {
+      "name": "white__preset_asli",
+      "yuv_in": [
+        235,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        235,
+        128,
+        128
+      ],
+      "rgb_in": [
+        255,
+        255,
+        255
+      ],
+      "rgb_out": [
+        255,
+        255,
+        255
+      ],
+      "clipped": false
+    },
+    {
+      "name": "white__preset_cerah",
+      "yuv_in": [
+        235,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 15,
+        "contrast": 5,
+        "saturation": 10,
+        "temperature": 0
+      },
+      "yuv_out": [
+        235,
+        128,
+        128
+      ],
+      "rgb_in": [
+        255,
+        255,
+        255
+      ],
+      "rgb_out": [
+        255,
+        255,
+        255
+      ],
+      "clipped": true
+    },
+    {
+      "name": "white__preset_hidup",
+      "yuv_in": [
+        235,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 10,
+        "saturation": 35,
+        "temperature": 0
+      },
+      "yuv_out": [
+        235,
+        128,
+        128
+      ],
+      "rgb_in": [
+        255,
+        255,
+        255
+      ],
+      "rgb_out": [
+        255,
+        255,
+        255
+      ],
+      "clipped": true
+    },
+    {
+      "name": "white__preset_hangat",
+      "yuv_in": [
+        235,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 5,
+        "contrast": 0,
+        "saturation": 10,
+        "temperature": 40
+      },
+      "yuv_out": [
+        235,
+        123,
+        133
+      ],
+      "rgb_in": [
+        255,
+        255,
+        255
+      ],
+      "rgb_out": [
+        255,
+        255,
+        246
+      ],
+      "clipped": true
+    },
+    {
+      "name": "white__preset_sejuk",
+      "yuv_in": [
+        235,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 5,
+        "saturation": 0,
+        "temperature": -40
+      },
+      "yuv_out": [
+        235,
+        133,
+        123
+      ],
+      "rgb_in": [
+        255,
+        255,
+        255
+      ],
+      "rgb_out": [
+        249,
+        255,
+        255
+      ],
+      "clipped": true
+    },
+    {
+      "name": "white__preset_kontras",
+      "yuv_in": [
+        235,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": -5,
+        "contrast": 35,
+        "saturation": 10,
+        "temperature": 0
+      },
+      "yuv_out": [
+        235,
+        128,
+        128
+      ],
+      "rgb_in": [
+        255,
+        255,
+        255
+      ],
+      "rgb_out": [
+        255,
+        255,
+        255
+      ],
+      "clipped": true
+    },
+    {
+      "name": "white__preset_pudar",
+      "yuv_in": [
+        235,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 10,
+        "contrast": -35,
+        "saturation": -30,
+        "temperature": 10
+      },
+      "yuv_out": [
+        219,
+        127,
+        129
+      ],
+      "rgb_in": [
+        255,
+        255,
+        255
+      ],
+      "rgb_out": [
+        239,
+        236,
+        234
+      ],
+      "clipped": false
+    },
+    {
+      "name": "white__preset_dramatis",
+      "yuv_in": [
+        235,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": -10,
+        "contrast": 40,
+        "saturation": -25,
+        "temperature": -10
+      },
+      "yuv_out": [
+        235,
+        129,
+        127
+      ],
+      "rgb_in": [
+        255,
+        255,
+        255
+      ],
+      "rgb_out": [
+        255,
+        255,
+        255
+      ],
+      "clipped": true
+    },
+    {
+      "name": "white__preset_hitam_putih",
+      "yuv_in": [
+        235,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 15,
+        "saturation": -100,
+        "temperature": 0
+      },
+      "yuv_out": [
+        235,
+        128,
+        128
+      ],
+      "rgb_in": [
+        255,
+        255,
+        255
+      ],
+      "rgb_out": [
+        255,
+        255,
+        255
+      ],
+      "clipped": true
+    },
+    {
+      "name": "midgray__neutral",
+      "yuv_in": [
+        126,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        126,
+        128,
+        128
+      ],
+      "rgb_in": [
+        128,
+        128,
+        128
+      ],
+      "rgb_out": [
+        128,
+        128,
+        128
+      ],
+      "clipped": false
+    },
+    {
+      "name": "midgray__brightness_-100",
+      "yuv_in": [
+        126,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": -100,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        93,
+        128,
+        128
+      ],
+      "rgb_in": [
+        128,
+        128,
+        128
+      ],
+      "rgb_out": [
+        90,
+        90,
+        90
+      ],
+      "clipped": false
+    },
+    {
+      "name": "midgray__brightness_-50",
+      "yuv_in": [
+        126,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": -50,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        110,
+        128,
+        128
+      ],
+      "rgb_in": [
+        128,
+        128,
+        128
+      ],
+      "rgb_out": [
+        109,
+        109,
+        109
+      ],
+      "clipped": false
+    },
+    {
+      "name": "midgray__brightness_50",
+      "yuv_in": [
+        126,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 50,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        142,
+        128,
+        128
+      ],
+      "rgb_in": [
+        128,
+        128,
+        128
+      ],
+      "rgb_out": [
+        147,
+        147,
+        147
+      ],
+      "clipped": false
+    },
+    {
+      "name": "midgray__brightness_100",
+      "yuv_in": [
+        126,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 100,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        159,
+        128,
+        128
+      ],
+      "rgb_in": [
+        128,
+        128,
+        128
+      ],
+      "rgb_out": [
+        166,
+        166,
+        166
+      ],
+      "clipped": false
+    },
+    {
+      "name": "midgray__contrast_-100",
+      "yuv_in": [
+        126,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": -100,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        126,
+        128,
+        128
+      ],
+      "rgb_in": [
+        128,
+        128,
+        128
+      ],
+      "rgb_out": [
+        128,
+        128,
+        128
+      ],
+      "clipped": false
+    },
+    {
+      "name": "midgray__contrast_-50",
+      "yuv_in": [
+        126,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": -50,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        126,
+        128,
+        128
+      ],
+      "rgb_in": [
+        128,
+        128,
+        128
+      ],
+      "rgb_out": [
+        128,
+        128,
+        128
+      ],
+      "clipped": false
+    },
+    {
+      "name": "midgray__contrast_50",
+      "yuv_in": [
+        126,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 50,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        126,
+        128,
+        128
+      ],
+      "rgb_in": [
+        128,
+        128,
+        128
+      ],
+      "rgb_out": [
+        128,
+        128,
+        128
+      ],
+      "clipped": false
+    },
+    {
+      "name": "midgray__contrast_100",
+      "yuv_in": [
+        126,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 100,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        126,
+        128,
+        128
+      ],
+      "rgb_in": [
+        128,
+        128,
+        128
+      ],
+      "rgb_out": [
+        128,
+        128,
+        128
+      ],
+      "clipped": false
+    },
+    {
+      "name": "midgray__saturation_-100",
+      "yuv_in": [
+        126,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": -100,
+        "temperature": 0
+      },
+      "yuv_out": [
+        126,
+        128,
+        128
+      ],
+      "rgb_in": [
+        128,
+        128,
+        128
+      ],
+      "rgb_out": [
+        128,
+        128,
+        128
+      ],
+      "clipped": false
+    },
+    {
+      "name": "midgray__saturation_-50",
+      "yuv_in": [
+        126,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": -50,
+        "temperature": 0
+      },
+      "yuv_out": [
+        126,
+        128,
+        128
+      ],
+      "rgb_in": [
+        128,
+        128,
+        128
+      ],
+      "rgb_out": [
+        128,
+        128,
+        128
+      ],
+      "clipped": false
+    },
+    {
+      "name": "midgray__saturation_50",
+      "yuv_in": [
+        126,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 50,
+        "temperature": 0
+      },
+      "yuv_out": [
+        126,
+        128,
+        128
+      ],
+      "rgb_in": [
+        128,
+        128,
+        128
+      ],
+      "rgb_out": [
+        128,
+        128,
+        128
+      ],
+      "clipped": false
+    },
+    {
+      "name": "midgray__saturation_100",
+      "yuv_in": [
+        126,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "temperature": 0
+      },
+      "yuv_out": [
+        126,
+        128,
+        128
+      ],
+      "rgb_in": [
+        128,
+        128,
+        128
+      ],
+      "rgb_out": [
+        128,
+        128,
+        128
+      ],
+      "clipped": false
+    },
+    {
+      "name": "midgray__temperature_-100",
+      "yuv_in": [
+        126,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": -100
+      },
+      "yuv_out": [
+        126,
+        141,
+        115
+      ],
+      "rgb_in": [
+        128,
+        128,
+        128
+      ],
+      "rgb_out": [
+        104,
+        132,
+        156
+      ],
+      "clipped": false
+    },
+    {
+      "name": "midgray__temperature_-50",
+      "yuv_in": [
+        126,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": -50
+      },
+      "yuv_out": [
+        126,
+        135,
+        121
+      ],
+      "rgb_in": [
+        128,
+        128,
+        128
+      ],
+      "rgb_out": [
+        116,
+        130,
+        142
+      ],
+      "clipped": false
+    },
+    {
+      "name": "midgray__temperature_50",
+      "yuv_in": [
+        126,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 50
+      },
+      "yuv_out": [
+        126,
+        121,
+        135
+      ],
+      "rgb_in": [
+        128,
+        128,
+        128
+      ],
+      "rgb_out": [
+        140,
+        126,
+        114
+      ],
+      "clipped": false
+    },
+    {
+      "name": "midgray__temperature_100",
+      "yuv_in": [
+        126,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 100
+      },
+      "yuv_out": [
+        126,
+        115,
+        141
+      ],
+      "rgb_in": [
+        128,
+        128,
+        128
+      ],
+      "rgb_out": [
+        152,
+        124,
+        100
+      ],
+      "clipped": false
+    },
+    {
+      "name": "midgray__preset_asli",
+      "yuv_in": [
+        126,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        126,
+        128,
+        128
+      ],
+      "rgb_in": [
+        128,
+        128,
+        128
+      ],
+      "rgb_out": [
+        128,
+        128,
+        128
+      ],
+      "clipped": false
+    },
+    {
+      "name": "midgray__preset_cerah",
+      "yuv_in": [
+        126,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 15,
+        "contrast": 5,
+        "saturation": 10,
+        "temperature": 0
+      },
+      "yuv_out": [
+        131,
+        128,
+        128
+      ],
+      "rgb_in": [
+        128,
+        128,
+        128
+      ],
+      "rgb_out": [
+        134,
+        134,
+        134
+      ],
+      "clipped": false
+    },
+    {
+      "name": "midgray__preset_hidup",
+      "yuv_in": [
+        126,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 10,
+        "saturation": 35,
+        "temperature": 0
+      },
+      "yuv_out": [
+        126,
+        128,
+        128
+      ],
+      "rgb_in": [
+        128,
+        128,
+        128
+      ],
+      "rgb_out": [
+        128,
+        128,
+        128
+      ],
+      "clipped": false
+    },
+    {
+      "name": "midgray__preset_hangat",
+      "yuv_in": [
+        126,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 5,
+        "contrast": 0,
+        "saturation": 10,
+        "temperature": 40
+      },
+      "yuv_out": [
+        128,
+        123,
+        133
+      ],
+      "rgb_in": [
+        128,
+        128,
+        128
+      ],
+      "rgb_out": [
+        140,
+        128,
+        119
+      ],
+      "clipped": false
+    },
+    {
+      "name": "midgray__preset_sejuk",
+      "yuv_in": [
+        126,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 5,
+        "saturation": 0,
+        "temperature": -40
+      },
+      "yuv_out": [
+        126,
+        133,
+        123
+      ],
+      "rgb_in": [
+        128,
+        128,
+        128
+      ],
+      "rgb_out": [
+        118,
+        130,
+        139
+      ],
+      "clipped": false
+    },
+    {
+      "name": "midgray__preset_kontras",
+      "yuv_in": [
+        126,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": -5,
+        "contrast": 35,
+        "saturation": 10,
+        "temperature": 0
+      },
+      "yuv_out": [
+        124,
+        128,
+        128
+      ],
+      "rgb_in": [
+        128,
+        128,
+        128
+      ],
+      "rgb_out": [
+        126,
+        126,
+        126
+      ],
+      "clipped": false
+    },
+    {
+      "name": "midgray__preset_pudar",
+      "yuv_in": [
+        126,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 10,
+        "contrast": -35,
+        "saturation": -30,
+        "temperature": 10
+      },
+      "yuv_out": [
+        129,
+        127,
+        129
+      ],
+      "rgb_in": [
+        128,
+        128,
+        128
+      ],
+      "rgb_out": [
+        134,
+        131,
+        129
+      ],
+      "clipped": false
+    },
+    {
+      "name": "midgray__preset_dramatis",
+      "yuv_in": [
+        126,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": -10,
+        "contrast": 40,
+        "saturation": -25,
+        "temperature": -10
+      },
+      "yuv_out": [
+        123,
+        129,
+        127
+      ],
+      "rgb_in": [
+        128,
+        128,
+        128
+      ],
+      "rgb_out": [
+        122,
+        125,
+        127
+      ],
+      "clipped": false
+    },
+    {
+      "name": "midgray__preset_hitam_putih",
+      "yuv_in": [
+        126,
+        128,
+        128
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 15,
+        "saturation": -100,
+        "temperature": 0
+      },
+      "yuv_out": [
+        126,
+        128,
+        128
+      ],
+      "rgb_in": [
+        128,
+        128,
+        128
+      ],
+      "rgb_out": [
+        128,
+        128,
+        128
+      ],
+      "clipped": false
+    },
+    {
+      "name": "red__neutral",
+      "yuv_in": [
+        81,
+        90,
+        240
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        81,
+        90,
+        240
+      ],
+      "rgb_in": [
+        255,
+        24,
+        0
+      ],
+      "rgb_out": [
+        255,
+        24,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "red__brightness_-100",
+      "yuv_in": [
+        81,
+        90,
+        240
+      ],
+      "values": {
+        "brightness": -100,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        48,
+        90,
+        240
+      ],
+      "rgb_in": [
+        255,
+        24,
+        0
+      ],
+      "rgb_out": [
+        238,
+        0,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "red__brightness_-50",
+      "yuv_in": [
+        81,
+        90,
+        240
+      ],
+      "values": {
+        "brightness": -50,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        65,
+        90,
+        240
+      ],
+      "rgb_in": [
+        255,
+        24,
+        0
+      ],
+      "rgb_out": [
+        255,
+        5,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "red__brightness_50",
+      "yuv_in": [
+        81,
+        90,
+        240
+      ],
+      "values": {
+        "brightness": 50,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        97,
+        90,
+        240
+      ],
+      "rgb_in": [
+        255,
+        24,
+        0
+      ],
+      "rgb_out": [
+        255,
+        43,
+        15
+      ],
+      "clipped": true
+    },
+    {
+      "name": "red__brightness_100",
+      "yuv_in": [
+        81,
+        90,
+        240
+      ],
+      "values": {
+        "brightness": 100,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        114,
+        90,
+        240
+      ],
+      "rgb_in": [
+        255,
+        24,
+        0
+      ],
+      "rgb_out": [
+        255,
+        62,
+        34
+      ],
+      "clipped": true
+    },
+    {
+      "name": "red__contrast_-100",
+      "yuv_in": [
+        81,
+        90,
+        240
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": -100,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        103,
+        90,
+        240
+      ],
+      "rgb_in": [
+        255,
+        24,
+        0
+      ],
+      "rgb_out": [
+        255,
+        50,
+        21
+      ],
+      "clipped": true
+    },
+    {
+      "name": "red__contrast_-50",
+      "yuv_in": [
+        81,
+        90,
+        240
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": -50,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        92,
+        90,
+        240
+      ],
+      "rgb_in": [
+        255,
+        24,
+        0
+      ],
+      "rgb_out": [
+        255,
+        37,
+        8
+      ],
+      "clipped": true
+    },
+    {
+      "name": "red__contrast_50",
+      "yuv_in": [
+        81,
+        90,
+        240
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 50,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        70,
+        90,
+        240
+      ],
+      "rgb_in": [
+        255,
+        24,
+        0
+      ],
+      "rgb_out": [
+        255,
+        11,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "red__contrast_100",
+      "yuv_in": [
+        81,
+        90,
+        240
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 100,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        59,
+        90,
+        240
+      ],
+      "rgb_in": [
+        255,
+        24,
+        0
+      ],
+      "rgb_out": [
+        251,
+        0,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "red__saturation_-100",
+      "yuv_in": [
+        81,
+        90,
+        240
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": -100,
+        "temperature": 0
+      },
+      "yuv_out": [
+        81,
+        128,
+        128
+      ],
+      "rgb_in": [
+        255,
+        24,
+        0
+      ],
+      "rgb_out": [
+        76,
+        76,
+        76
+      ],
+      "clipped": true
+    },
+    {
+      "name": "red__saturation_-50",
+      "yuv_in": [
+        81,
+        90,
+        240
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": -50,
+        "temperature": 0
+      },
+      "yuv_out": [
+        81,
+        109,
+        184
+      ],
+      "rgb_in": [
+        255,
+        24,
+        0
+      ],
+      "rgb_out": [
+        176,
+        50,
+        36
+      ],
+      "clipped": true
+    },
+    {
+      "name": "red__saturation_50",
+      "yuv_in": [
+        81,
+        90,
+        240
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 50,
+        "temperature": 0
+      },
+      "yuv_out": [
+        81,
+        71,
+        240
+      ],
+      "rgb_in": [
+        255,
+        24,
+        0
+      ],
+      "rgb_out": [
+        255,
+        0,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "red__saturation_100",
+      "yuv_in": [
+        81,
+        90,
+        240
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "temperature": 0
+      },
+      "yuv_out": [
+        81,
+        52,
+        240
+      ],
+      "rgb_in": [
+        255,
+        24,
+        0
+      ],
+      "rgb_out": [
+        255,
+        0,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "red__temperature_-100",
+      "yuv_in": [
+        81,
+        90,
+        240
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": -100
+      },
+      "yuv_out": [
+        81,
+        103,
+        227
+      ],
+      "rgb_in": [
+        255,
+        24,
+        0
+      ],
+      "rgb_out": [
+        252,
+        28,
+        24
+      ],
+      "clipped": true
+    },
+    {
+      "name": "red__temperature_-50",
+      "yuv_in": [
+        81,
+        90,
+        240
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": -50
+      },
+      "yuv_out": [
+        81,
+        97,
+        233
+      ],
+      "rgb_in": [
+        255,
+        24,
+        0
+      ],
+      "rgb_out": [
+        255,
+        26,
+        10
+      ],
+      "clipped": true
+    },
+    {
+      "name": "red__temperature_50",
+      "yuv_in": [
+        81,
+        90,
+        240
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 50
+      },
+      "yuv_out": [
+        81,
+        83,
+        240
+      ],
+      "rgb_in": [
+        255,
+        24,
+        0
+      ],
+      "rgb_out": [
+        255,
+        22,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "red__temperature_100",
+      "yuv_in": [
+        81,
+        90,
+        240
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 100
+      },
+      "yuv_out": [
+        81,
+        77,
+        240
+      ],
+      "rgb_in": [
+        255,
+        24,
+        0
+      ],
+      "rgb_out": [
+        255,
+        20,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "red__preset_asli",
+      "yuv_in": [
+        81,
+        90,
+        240
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        81,
+        90,
+        240
+      ],
+      "rgb_in": [
+        255,
+        24,
+        0
+      ],
+      "rgb_out": [
+        255,
+        24,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "red__preset_cerah",
+      "yuv_in": [
+        81,
+        90,
+        240
+      ],
+      "values": {
+        "brightness": 15,
+        "contrast": 5,
+        "saturation": 10,
+        "temperature": 0
+      },
+      "yuv_out": [
+        85,
+        86,
+        240
+      ],
+      "rgb_in": [
+        255,
+        24,
+        0
+      ],
+      "rgb_out": [
+        255,
+        23,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "red__preset_hidup",
+      "yuv_in": [
+        81,
+        90,
+        240
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 10,
+        "saturation": 35,
+        "temperature": 0
+      },
+      "yuv_out": [
+        79,
+        77,
+        240
+      ],
+      "rgb_in": [
+        255,
+        24,
+        0
+      ],
+      "rgb_out": [
+        255,
+        3,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "red__preset_hangat",
+      "yuv_in": [
+        81,
+        90,
+        240
+      ],
+      "values": {
+        "brightness": 5,
+        "contrast": 0,
+        "saturation": 10,
+        "temperature": 40
+      },
+      "yuv_out": [
+        83,
+        81,
+        240
+      ],
+      "rgb_in": [
+        255,
+        24,
+        0
+      ],
+      "rgb_out": [
+        255,
+        19,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "red__preset_sejuk",
+      "yuv_in": [
+        81,
+        90,
+        240
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 5,
+        "saturation": 0,
+        "temperature": -40
+      },
+      "yuv_out": [
+        80,
+        95,
+        235
+      ],
+      "rgb_in": [
+        255,
+        24,
+        0
+      ],
+      "rgb_out": [
+        255,
+        25,
+        5
+      ],
+      "clipped": true
+    },
+    {
+      "name": "red__preset_kontras",
+      "yuv_in": [
+        81,
+        90,
+        240
+      ],
+      "values": {
+        "brightness": -5,
+        "contrast": 35,
+        "saturation": 10,
+        "temperature": 0
+      },
+      "yuv_out": [
+        72,
+        86,
+        240
+      ],
+      "rgb_in": [
+        255,
+        24,
+        0
+      ],
+      "rgb_out": [
+        255,
+        8,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "red__preset_pudar",
+      "yuv_in": [
+        81,
+        90,
+        240
+      ],
+      "values": {
+        "brightness": 10,
+        "contrast": -35,
+        "saturation": -30,
+        "temperature": 10
+      },
+      "yuv_out": [
+        92,
+        100,
+        208
+      ],
+      "rgb_in": [
+        255,
+        24,
+        0
+      ],
+      "rgb_out": [
+        232,
+        52,
+        30
+      ],
+      "clipped": true
+    },
+    {
+      "name": "red__preset_dramatis",
+      "yuv_in": [
+        81,
+        90,
+        240
+      ],
+      "values": {
+        "brightness": -10,
+        "contrast": 40,
+        "saturation": -25,
+        "temperature": -10
+      },
+      "yuv_out": [
+        69,
+        101,
+        211
+      ],
+      "rgb_in": [
+        255,
+        24,
+        0
+      ],
+      "rgb_out": [
+        210,
+        23,
+        4
+      ],
+      "clipped": true
+    },
+    {
+      "name": "red__preset_hitam_putih",
+      "yuv_in": [
+        81,
+        90,
+        240
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 15,
+        "saturation": -100,
+        "temperature": 0
+      },
+      "yuv_out": [
+        78,
+        128,
+        128
+      ],
+      "rgb_in": [
+        255,
+        24,
+        0
+      ],
+      "rgb_out": [
+        72,
+        72,
+        72
+      ],
+      "clipped": true
+    },
+    {
+      "name": "green__neutral",
+      "yuv_in": [
+        145,
+        54,
+        34
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        145,
+        54,
+        34
+      ],
+      "rgb_in": [
+        0,
+        216,
+        0
+      ],
+      "rgb_out": [
+        0,
+        216,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "green__brightness_-100",
+      "yuv_in": [
+        145,
+        54,
+        34
+      ],
+      "values": {
+        "brightness": -100,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        112,
+        54,
+        34
+      ],
+      "rgb_in": [
+        0,
+        216,
+        0
+      ],
+      "rgb_out": [
+        0,
+        178,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "green__brightness_-50",
+      "yuv_in": [
+        145,
+        54,
+        34
+      ],
+      "values": {
+        "brightness": -50,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        129,
+        54,
+        34
+      ],
+      "rgb_in": [
+        0,
+        216,
+        0
+      ],
+      "rgb_out": [
+        0,
+        197,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "green__brightness_50",
+      "yuv_in": [
+        145,
+        54,
+        34
+      ],
+      "values": {
+        "brightness": 50,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        161,
+        54,
+        34
+      ],
+      "rgb_in": [
+        0,
+        216,
+        0
+      ],
+      "rgb_out": [
+        1,
+        235,
+        13
+      ],
+      "clipped": true
+    },
+    {
+      "name": "green__brightness_100",
+      "yuv_in": [
+        145,
+        54,
+        34
+      ],
+      "values": {
+        "brightness": 100,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        178,
+        54,
+        34
+      ],
+      "rgb_in": [
+        0,
+        216,
+        0
+      ],
+      "rgb_out": [
+        20,
+        254,
+        32
+      ],
+      "clipped": true
+    },
+    {
+      "name": "green__contrast_-100",
+      "yuv_in": [
+        145,
+        54,
+        34
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": -100,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        135,
+        54,
+        34
+      ],
+      "rgb_in": [
+        0,
+        216,
+        0
+      ],
+      "rgb_out": [
+        0,
+        205,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "green__contrast_-50",
+      "yuv_in": [
+        145,
+        54,
+        34
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": -50,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        140,
+        54,
+        34
+      ],
+      "rgb_in": [
+        0,
+        216,
+        0
+      ],
+      "rgb_out": [
+        0,
+        210,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "green__contrast_50",
+      "yuv_in": [
+        145,
+        54,
+        34
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 50,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        150,
+        54,
+        34
+      ],
+      "rgb_in": [
+        0,
+        216,
+        0
+      ],
+      "rgb_out": [
+        0,
+        222,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "green__contrast_100",
+      "yuv_in": [
+        145,
+        54,
+        34
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 100,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        155,
+        54,
+        34
+      ],
+      "rgb_in": [
+        0,
+        216,
+        0
+      ],
+      "rgb_out": [
+        0,
+        227,
+        5
+      ],
+      "clipped": true
+    },
+    {
+      "name": "green__saturation_-100",
+      "yuv_in": [
+        145,
+        54,
+        34
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": -100,
+        "temperature": 0
+      },
+      "yuv_out": [
+        145,
+        128,
+        128
+      ],
+      "rgb_in": [
+        0,
+        216,
+        0
+      ],
+      "rgb_out": [
+        150,
+        150,
+        150
+      ],
+      "clipped": true
+    },
+    {
+      "name": "green__saturation_-50",
+      "yuv_in": [
+        145,
+        54,
+        34
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": -50,
+        "temperature": 0
+      },
+      "yuv_out": [
+        145,
+        91,
+        81
+      ],
+      "rgb_in": [
+        0,
+        216,
+        0
+      ],
+      "rgb_out": [
+        66,
+        183,
+        72
+      ],
+      "clipped": true
+    },
+    {
+      "name": "green__saturation_50",
+      "yuv_in": [
+        145,
+        54,
+        34
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 50,
+        "temperature": 0
+      },
+      "yuv_out": [
+        145,
+        17,
+        16
+      ],
+      "rgb_in": [
+        0,
+        216,
+        0
+      ],
+      "rgb_out": [
+        0,
+        249,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "green__saturation_100",
+      "yuv_in": [
+        145,
+        54,
+        34
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "temperature": 0
+      },
+      "yuv_out": [
+        145,
+        16,
+        16
+      ],
+      "rgb_in": [
+        0,
+        216,
+        0
+      ],
+      "rgb_out": [
+        0,
+        255,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "green__temperature_-100",
+      "yuv_in": [
+        145,
+        54,
+        34
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": -100
+      },
+      "yuv_out": [
+        145,
+        67,
+        21
+      ],
+      "rgb_in": [
+        0,
+        216,
+        0
+      ],
+      "rgb_out": [
+        0,
+        220,
+        22
+      ],
+      "clipped": true
+    },
+    {
+      "name": "green__temperature_-50",
+      "yuv_in": [
+        145,
+        54,
+        34
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": -50
+      },
+      "yuv_out": [
+        145,
+        61,
+        27
+      ],
+      "rgb_in": [
+        0,
+        216,
+        0
+      ],
+      "rgb_out": [
+        0,
+        218,
+        8
+      ],
+      "clipped": true
+    },
+    {
+      "name": "green__temperature_50",
+      "yuv_in": [
+        145,
+        54,
+        34
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 50
+      },
+      "yuv_out": [
+        145,
+        47,
+        41
+      ],
+      "rgb_in": [
+        0,
+        216,
+        0
+      ],
+      "rgb_out": [
+        0,
+        214,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "green__temperature_100",
+      "yuv_in": [
+        145,
+        54,
+        34
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 100
+      },
+      "yuv_out": [
+        145,
+        41,
+        47
+      ],
+      "rgb_in": [
+        0,
+        216,
+        0
+      ],
+      "rgb_out": [
+        6,
+        212,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "green__preset_asli",
+      "yuv_in": [
+        145,
+        54,
+        34
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        145,
+        54,
+        34
+      ],
+      "rgb_in": [
+        0,
+        216,
+        0
+      ],
+      "rgb_out": [
+        0,
+        216,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "green__preset_cerah",
+      "yuv_in": [
+        145,
+        54,
+        34
+      ],
+      "values": {
+        "brightness": 15,
+        "contrast": 5,
+        "saturation": 10,
+        "temperature": 0
+      },
+      "yuv_out": [
+        150,
+        47,
+        25
+      ],
+      "rgb_in": [
+        0,
+        216,
+        0
+      ],
+      "rgb_out": [
+        0,
+        229,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "green__preset_hidup",
+      "yuv_in": [
+        145,
+        54,
+        34
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 10,
+        "saturation": 35,
+        "temperature": 0
+      },
+      "yuv_out": [
+        146,
+        28,
+        16
+      ],
+      "rgb_in": [
+        0,
+        216,
+        0
+      ],
+      "rgb_out": [
+        0,
+        240,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "green__preset_hangat",
+      "yuv_in": [
+        145,
+        54,
+        34
+      ],
+      "values": {
+        "brightness": 5,
+        "contrast": 0,
+        "saturation": 10,
+        "temperature": 40
+      },
+      "yuv_out": [
+        147,
+        41,
+        30
+      ],
+      "rgb_in": [
+        0,
+        216,
+        0
+      ],
+      "rgb_out": [
+        0,
+        223,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "green__preset_sejuk",
+      "yuv_in": [
+        145,
+        54,
+        34
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 5,
+        "saturation": 0,
+        "temperature": -40
+      },
+      "yuv_out": [
+        145,
+        59,
+        29
+      ],
+      "rgb_in": [
+        0,
+        216,
+        0
+      ],
+      "rgb_out": [
+        0,
+        218,
+        6
+      ],
+      "clipped": true
+    },
+    {
+      "name": "green__preset_kontras",
+      "yuv_in": [
+        145,
+        54,
+        34
+      ],
+      "values": {
+        "brightness": -5,
+        "contrast": 35,
+        "saturation": 10,
+        "temperature": 0
+      },
+      "yuv_out": [
+        147,
+        47,
+        25
+      ],
+      "rgb_in": [
+        0,
+        216,
+        0
+      ],
+      "rgb_out": [
+        0,
+        225,
+        0
+      ],
+      "clipped": true
+    },
+    {
+      "name": "green__preset_pudar",
+      "yuv_in": [
+        145,
+        54,
+        34
+      ],
+      "values": {
+        "brightness": 10,
+        "contrast": -35,
+        "saturation": -30,
+        "temperature": 10
+      },
+      "yuv_out": [
+        145,
+        75,
+        64
+      ],
+      "rgb_in": [
+        0,
+        216,
+        0
+      ],
+      "rgb_out": [
+        35,
+        196,
+        38
+      ],
+      "clipped": true
+    },
+    {
+      "name": "green__preset_dramatis",
+      "yuv_in": [
+        145,
+        54,
+        34
+      ],
+      "values": {
+        "brightness": -10,
+        "contrast": 40,
+        "saturation": -25,
+        "temperature": -10
+      },
+      "yuv_out": [
+        146,
+        74,
+        56
+      ],
+      "rgb_in": [
+        0,
+        216,
+        0
+      ],
+      "rgb_out": [
+        22,
+        201,
+        37
+      ],
+      "clipped": true
+    },
+    {
+      "name": "green__preset_hitam_putih",
+      "yuv_in": [
+        145,
+        54,
+        34
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 15,
+        "saturation": -100,
+        "temperature": 0
+      },
+      "yuv_out": [
+        146,
+        128,
+        128
+      ],
+      "rgb_in": [
+        0,
+        216,
+        0
+      ],
+      "rgb_out": [
+        152,
+        152,
+        152
+      ],
+      "clipped": true
+    },
+    {
+      "name": "blue__neutral",
+      "yuv_in": [
+        41,
+        240,
+        110
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        41,
+        240,
+        110
+      ],
+      "rgb_in": [
+        0,
+        15,
+        255
+      ],
+      "rgb_out": [
+        0,
+        15,
+        255
+      ],
+      "clipped": true
+    },
+    {
+      "name": "blue__brightness_-100",
+      "yuv_in": [
+        41,
+        240,
+        110
+      ],
+      "values": {
+        "brightness": -100,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        16,
+        240,
+        110
+      ],
+      "rgb_in": [
+        0,
+        15,
+        255
+      ],
+      "rgb_out": [
+        0,
+        0,
+        227
+      ],
+      "clipped": true
+    },
+    {
+      "name": "blue__brightness_-50",
+      "yuv_in": [
+        41,
+        240,
+        110
+      ],
+      "values": {
+        "brightness": -50,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        25,
+        240,
+        110
+      ],
+      "rgb_in": [
+        0,
+        15,
+        255
+      ],
+      "rgb_out": [
+        0,
+        0,
+        247
+      ],
+      "clipped": true
+    },
+    {
+      "name": "blue__brightness_50",
+      "yuv_in": [
+        41,
+        240,
+        110
+      ],
+      "values": {
+        "brightness": 50,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        57,
+        240,
+        110
+      ],
+      "rgb_in": [
+        0,
+        15,
+        255
+      ],
+      "rgb_out": [
+        16,
+        34,
+        255
+      ],
+      "clipped": true
+    },
+    {
+      "name": "blue__brightness_100",
+      "yuv_in": [
+        41,
+        240,
+        110
+      ],
+      "values": {
+        "brightness": 100,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        74,
+        240,
+        110
+      ],
+      "rgb_in": [
+        0,
+        15,
+        255
+      ],
+      "rgb_out": [
+        35,
+        53,
+        255
+      ],
+      "clipped": true
+    },
+    {
+      "name": "blue__contrast_-100",
+      "yuv_in": [
+        41,
+        240,
+        110
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": -100,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        83,
+        240,
+        110
+      ],
+      "rgb_in": [
+        0,
+        15,
+        255
+      ],
+      "rgb_out": [
+        46,
+        64,
+        255
+      ],
+      "clipped": true
+    },
+    {
+      "name": "blue__contrast_-50",
+      "yuv_in": [
+        41,
+        240,
+        110
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": -50,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        62,
+        240,
+        110
+      ],
+      "rgb_in": [
+        0,
+        15,
+        255
+      ],
+      "rgb_out": [
+        21,
+        39,
+        255
+      ],
+      "clipped": true
+    },
+    {
+      "name": "blue__contrast_50",
+      "yuv_in": [
+        41,
+        240,
+        110
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 50,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        20,
+        240,
+        110
+      ],
+      "rgb_in": [
+        0,
+        15,
+        255
+      ],
+      "rgb_out": [
+        0,
+        0,
+        241
+      ],
+      "clipped": true
+    },
+    {
+      "name": "blue__contrast_100",
+      "yuv_in": [
+        41,
+        240,
+        110
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 100,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        16,
+        240,
+        110
+      ],
+      "rgb_in": [
+        0,
+        15,
+        255
+      ],
+      "rgb_out": [
+        0,
+        0,
+        217
+      ],
+      "clipped": true
+    },
+    {
+      "name": "blue__saturation_-100",
+      "yuv_in": [
+        41,
+        240,
+        110
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": -100,
+        "temperature": 0
+      },
+      "yuv_out": [
+        41,
+        128,
+        128
+      ],
+      "rgb_in": [
+        0,
+        15,
+        255
+      ],
+      "rgb_out": [
+        29,
+        29,
+        29
+      ],
+      "clipped": true
+    },
+    {
+      "name": "blue__saturation_-50",
+      "yuv_in": [
+        41,
+        240,
+        110
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": -50,
+        "temperature": 0
+      },
+      "yuv_out": [
+        41,
+        184,
+        119
+      ],
+      "rgb_in": [
+        0,
+        15,
+        255
+      ],
+      "rgb_out": [
+        13,
+        22,
+        147
+      ],
+      "clipped": true
+    },
+    {
+      "name": "blue__saturation_50",
+      "yuv_in": [
+        41,
+        240,
+        110
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 50,
+        "temperature": 0
+      },
+      "yuv_out": [
+        41,
+        240,
+        101
+      ],
+      "rgb_in": [
+        0,
+        15,
+        255
+      ],
+      "rgb_out": [
+        0,
+        8,
+        255
+      ],
+      "clipped": true
+    },
+    {
+      "name": "blue__saturation_100",
+      "yuv_in": [
+        41,
+        240,
+        110
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "temperature": 0
+      },
+      "yuv_out": [
+        41,
+        240,
+        92
+      ],
+      "rgb_in": [
+        0,
+        15,
+        255
+      ],
+      "rgb_out": [
+        0,
+        1,
+        255
+      ],
+      "clipped": true
+    },
+    {
+      "name": "blue__temperature_-100",
+      "yuv_in": [
+        41,
+        240,
+        110
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": -100
+      },
+      "yuv_out": [
+        41,
+        240,
+        97
+      ],
+      "rgb_in": [
+        0,
+        15,
+        255
+      ],
+      "rgb_out": [
+        0,
+        19,
+        255
+      ],
+      "clipped": true
+    },
+    {
+      "name": "blue__temperature_-50",
+      "yuv_in": [
+        41,
+        240,
+        110
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": -50
+      },
+      "yuv_out": [
+        41,
+        240,
+        103
+      ],
+      "rgb_in": [
+        0,
+        15,
+        255
+      ],
+      "rgb_out": [
+        0,
+        17,
+        255
+      ],
+      "clipped": true
+    },
+    {
+      "name": "blue__temperature_50",
+      "yuv_in": [
+        41,
+        240,
+        110
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 50
+      },
+      "yuv_out": [
+        41,
+        233,
+        117
+      ],
+      "rgb_in": [
+        0,
+        15,
+        255
+      ],
+      "rgb_out": [
+        9,
+        13,
+        252
+      ],
+      "clipped": true
+    },
+    {
+      "name": "blue__temperature_100",
+      "yuv_in": [
+        41,
+        240,
+        110
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 100
+      },
+      "yuv_out": [
+        41,
+        227,
+        123
+      ],
+      "rgb_in": [
+        0,
+        15,
+        255
+      ],
+      "rgb_out": [
+        21,
+        11,
+        237
+      ],
+      "clipped": true
+    },
+    {
+      "name": "blue__preset_asli",
+      "yuv_in": [
+        41,
+        240,
+        110
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        41,
+        240,
+        110
+      ],
+      "rgb_in": [
+        0,
+        15,
+        255
+      ],
+      "rgb_out": [
+        0,
+        15,
+        255
+      ],
+      "clipped": true
+    },
+    {
+      "name": "blue__preset_cerah",
+      "yuv_in": [
+        41,
+        240,
+        110
+      ],
+      "values": {
+        "brightness": 15,
+        "contrast": 5,
+        "saturation": 10,
+        "temperature": 0
+      },
+      "yuv_out": [
+        44,
+        240,
+        108
+      ],
+      "rgb_in": [
+        0,
+        15,
+        255
+      ],
+      "rgb_out": [
+        0,
+        17,
+        255
+      ],
+      "clipped": true
+    },
+    {
+      "name": "blue__preset_hidup",
+      "yuv_in": [
+        41,
+        240,
+        110
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 10,
+        "saturation": 35,
+        "temperature": 0
+      },
+      "yuv_out": [
+        37,
+        240,
+        104
+      ],
+      "rgb_in": [
+        0,
+        15,
+        255
+      ],
+      "rgb_out": [
+        0,
+        5,
+        255
+      ],
+      "clipped": true
+    },
+    {
+      "name": "blue__preset_hangat",
+      "yuv_in": [
+        41,
+        240,
+        110
+      ],
+      "values": {
+        "brightness": 5,
+        "contrast": 0,
+        "saturation": 10,
+        "temperature": 40
+      },
+      "yuv_out": [
+        43,
+        240,
+        114
+      ],
+      "rgb_in": [
+        0,
+        15,
+        255
+      ],
+      "rgb_out": [
+        5,
+        14,
+        255
+      ],
+      "clipped": true
+    },
+    {
+      "name": "blue__preset_sejuk",
+      "yuv_in": [
+        41,
+        240,
+        110
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 5,
+        "saturation": 0,
+        "temperature": -40
+      },
+      "yuv_out": [
+        39,
+        240,
+        105
+      ],
+      "rgb_in": [
+        0,
+        15,
+        255
+      ],
+      "rgb_out": [
+        0,
+        14,
+        255
+      ],
+      "clipped": true
+    },
+    {
+      "name": "blue__preset_kontras",
+      "yuv_in": [
+        41,
+        240,
+        110
+      ],
+      "values": {
+        "brightness": -5,
+        "contrast": 35,
+        "saturation": 10,
+        "temperature": 0
+      },
+      "yuv_out": [
+        25,
+        240,
+        108
+      ],
+      "rgb_in": [
+        0,
+        15,
+        255
+      ],
+      "rgb_out": [
+        0,
+        0,
+        255
+      ],
+      "clipped": true
+    },
+    {
+      "name": "blue__preset_pudar",
+      "yuv_in": [
+        41,
+        240,
+        110
+      ],
+      "values": {
+        "brightness": 10,
+        "contrast": -35,
+        "saturation": -30,
+        "temperature": 10
+      },
+      "yuv_out": [
+        59,
+        205,
+        117
+      ],
+      "rgb_in": [
+        0,
+        15,
+        255
+      ],
+      "rgb_out": [
+        30,
+        40,
+        213
+      ],
+      "clipped": true
+    },
+    {
+      "name": "blue__preset_dramatis",
+      "yuv_in": [
+        41,
+        240,
+        110
+      ],
+      "values": {
+        "brightness": -10,
+        "contrast": 40,
+        "saturation": -25,
+        "temperature": -10
+      },
+      "yuv_out": [
+        21,
+        213,
+        113
+      ],
+      "rgb_in": [
+        0,
+        15,
+        255
+      ],
+      "rgb_out": [
+        0,
+        0,
+        186
+      ],
+      "clipped": true
+    },
+    {
+      "name": "blue__preset_hitam_putih",
+      "yuv_in": [
+        41,
+        240,
+        110
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 15,
+        "saturation": -100,
+        "temperature": 0
+      },
+      "yuv_out": [
+        35,
+        128,
+        128
+      ],
+      "rgb_in": [
+        0,
+        15,
+        255
+      ],
+      "rgb_out": [
+        22,
+        22,
+        22
+      ],
+      "clipped": true
+    },
+    {
+      "name": "warm_tone__neutral",
+      "yuv_in": [
+        180,
+        100,
+        150
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        180,
+        100,
+        150
+      ],
+      "rgb_in": [
+        230,
+        185,
+        132
+      ],
+      "rgb_out": [
+        230,
+        185,
+        132
+      ],
+      "clipped": false
+    },
+    {
+      "name": "warm_tone__brightness_-100",
+      "yuv_in": [
+        180,
+        100,
+        150
+      ],
+      "values": {
+        "brightness": -100,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        147,
+        100,
+        150
+      ],
+      "rgb_in": [
+        230,
+        185,
+        132
+      ],
+      "rgb_out": [
+        192,
+        147,
+        94
+      ],
+      "clipped": false
+    },
+    {
+      "name": "warm_tone__brightness_-50",
+      "yuv_in": [
+        180,
+        100,
+        150
+      ],
+      "values": {
+        "brightness": -50,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        164,
+        100,
+        150
+      ],
+      "rgb_in": [
+        230,
+        185,
+        132
+      ],
+      "rgb_out": [
+        211,
+        166,
+        113
+      ],
+      "clipped": false
+    },
+    {
+      "name": "warm_tone__brightness_50",
+      "yuv_in": [
+        180,
+        100,
+        150
+      ],
+      "values": {
+        "brightness": 50,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        196,
+        100,
+        150
+      ],
+      "rgb_in": [
+        230,
+        185,
+        132
+      ],
+      "rgb_out": [
+        250,
+        204,
+        151
+      ],
+      "clipped": false
+    },
+    {
+      "name": "warm_tone__brightness_100",
+      "yuv_in": [
+        180,
+        100,
+        150
+      ],
+      "values": {
+        "brightness": 100,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        213,
+        100,
+        150
+      ],
+      "rgb_in": [
+        230,
+        185,
+        132
+      ],
+      "rgb_out": [
+        255,
+        223,
+        170
+      ],
+      "clipped": true
+    },
+    {
+      "name": "warm_tone__contrast_-100",
+      "yuv_in": [
+        180,
+        100,
+        150
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": -100,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        153,
+        100,
+        150
+      ],
+      "rgb_in": [
+        230,
+        185,
+        132
+      ],
+      "rgb_out": [
+        199,
+        153,
+        100
+      ],
+      "clipped": false
+    },
+    {
+      "name": "warm_tone__contrast_-50",
+      "yuv_in": [
+        180,
+        100,
+        150
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": -50,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        166,
+        100,
+        150
+      ],
+      "rgb_in": [
+        230,
+        185,
+        132
+      ],
+      "rgb_out": [
+        215,
+        169,
+        116
+      ],
+      "clipped": false
+    },
+    {
+      "name": "warm_tone__contrast_50",
+      "yuv_in": [
+        180,
+        100,
+        150
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 50,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        194,
+        100,
+        150
+      ],
+      "rgb_in": [
+        230,
+        185,
+        132
+      ],
+      "rgb_out": [
+        246,
+        201,
+        148
+      ],
+      "clipped": false
+    },
+    {
+      "name": "warm_tone__contrast_100",
+      "yuv_in": [
+        180,
+        100,
+        150
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 100,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        207,
+        100,
+        150
+      ],
+      "rgb_in": [
+        230,
+        185,
+        132
+      ],
+      "rgb_out": [
+        255,
+        217,
+        164
+      ],
+      "clipped": true
+    },
+    {
+      "name": "warm_tone__saturation_-100",
+      "yuv_in": [
+        180,
+        100,
+        150
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": -100,
+        "temperature": 0
+      },
+      "yuv_out": [
+        180,
+        128,
+        128
+      ],
+      "rgb_in": [
+        230,
+        185,
+        132
+      ],
+      "rgb_out": [
+        191,
+        191,
+        191
+      ],
+      "clipped": false
+    },
+    {
+      "name": "warm_tone__saturation_-50",
+      "yuv_in": [
+        180,
+        100,
+        150
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": -50,
+        "temperature": 0
+      },
+      "yuv_out": [
+        180,
+        114,
+        139
+      ],
+      "rgb_in": [
+        230,
+        185,
+        132
+      ],
+      "rgb_out": [
+        211,
+        188,
+        161
+      ],
+      "clipped": false
+    },
+    {
+      "name": "warm_tone__saturation_50",
+      "yuv_in": [
+        180,
+        100,
+        150
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 50,
+        "temperature": 0
+      },
+      "yuv_out": [
+        180,
+        86,
+        161
+      ],
+      "rgb_in": [
+        230,
+        185,
+        132
+      ],
+      "rgb_out": [
+        250,
+        182,
+        102
+      ],
+      "clipped": false
+    },
+    {
+      "name": "warm_tone__saturation_100",
+      "yuv_in": [
+        180,
+        100,
+        150
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "temperature": 0
+      },
+      "yuv_out": [
+        180,
+        72,
+        172
+      ],
+      "rgb_in": [
+        230,
+        185,
+        132
+      ],
+      "rgb_out": [
+        255,
+        179,
+        73
+      ],
+      "clipped": true
+    },
+    {
+      "name": "warm_tone__temperature_-100",
+      "yuv_in": [
+        180,
+        100,
+        150
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": -100
+      },
+      "yuv_out": [
+        180,
+        113,
+        137
+      ],
+      "rgb_in": [
+        230,
+        185,
+        132
+      ],
+      "rgb_out": [
+        206,
+        190,
+        160
+      ],
+      "clipped": false
+    },
+    {
+      "name": "warm_tone__temperature_-50",
+      "yuv_in": [
+        180,
+        100,
+        150
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": -50
+      },
+      "yuv_out": [
+        180,
+        107,
+        143
+      ],
+      "rgb_in": [
+        230,
+        185,
+        132
+      ],
+      "rgb_out": [
+        218,
+        187,
+        146
+      ],
+      "clipped": false
+    },
+    {
+      "name": "warm_tone__temperature_50",
+      "yuv_in": [
+        180,
+        100,
+        150
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 50
+      },
+      "yuv_out": [
+        180,
+        93,
+        157
+      ],
+      "rgb_in": [
+        230,
+        185,
+        132
+      ],
+      "rgb_out": [
+        242,
+        183,
+        118
+      ],
+      "clipped": false
+    },
+    {
+      "name": "warm_tone__temperature_100",
+      "yuv_in": [
+        180,
+        100,
+        150
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 100
+      },
+      "yuv_out": [
+        180,
+        87,
+        163
+      ],
+      "rgb_in": [
+        230,
+        185,
+        132
+      ],
+      "rgb_out": [
+        254,
+        181,
+        103
+      ],
+      "clipped": false
+    },
+    {
+      "name": "warm_tone__preset_asli",
+      "yuv_in": [
+        180,
+        100,
+        150
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      },
+      "yuv_out": [
+        180,
+        100,
+        150
+      ],
+      "rgb_in": [
+        230,
+        185,
+        132
+      ],
+      "rgb_out": [
+        230,
+        185,
+        132
+      ],
+      "clipped": false
+    },
+    {
+      "name": "warm_tone__preset_cerah",
+      "yuv_in": [
+        180,
+        100,
+        150
+      ],
+      "values": {
+        "brightness": 15,
+        "contrast": 5,
+        "saturation": 10,
+        "temperature": 0
+      },
+      "yuv_out": [
+        186,
+        97,
+        152
+      ],
+      "rgb_in": [
+        230,
+        185,
+        132
+      ],
+      "rgb_out": [
+        242,
+        192,
+        133
+      ],
+      "clipped": false
+    },
+    {
+      "name": "warm_tone__preset_hidup",
+      "yuv_in": [
+        180,
+        100,
+        150
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 10,
+        "saturation": 35,
+        "temperature": 0
+      },
+      "yuv_out": [
+        183,
+        90,
+        158
+      ],
+      "rgb_in": [
+        230,
+        185,
+        132
+      ],
+      "rgb_out": [
+        247,
+        186,
+        114
+      ],
+      "clipped": false
+    },
+    {
+      "name": "warm_tone__preset_hangat",
+      "yuv_in": [
+        180,
+        100,
+        150
+      ],
+      "values": {
+        "brightness": 5,
+        "contrast": 0,
+        "saturation": 10,
+        "temperature": 40
+      },
+      "yuv_out": [
+        182,
+        92,
+        158
+      ],
+      "rgb_in": [
+        230,
+        185,
+        132
+      ],
+      "rgb_out": [
+        246,
+        185,
+        116
+      ],
+      "clipped": false
+    },
+    {
+      "name": "warm_tone__preset_sejuk",
+      "yuv_in": [
+        180,
+        100,
+        150
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 5,
+        "saturation": 0,
+        "temperature": -40
+      },
+      "yuv_out": [
+        181,
+        105,
+        145
+      ],
+      "rgb_in": [
+        230,
+        185,
+        132
+      ],
+      "rgb_out": [
+        222,
+        189,
+        145
+      ],
+      "clipped": false
+    },
+    {
+      "name": "warm_tone__preset_kontras",
+      "yuv_in": [
+        180,
+        100,
+        150
+      ],
+      "values": {
+        "brightness": -5,
+        "contrast": 35,
+        "saturation": 10,
+        "temperature": 0
+      },
+      "yuv_out": [
+        188,
+        97,
+        152
+      ],
+      "rgb_in": [
+        230,
+        185,
+        132
+      ],
+      "rgb_out": [
+        244,
+        194,
+        135
+      ],
+      "clipped": false
+    },
+    {
+      "name": "warm_tone__preset_pudar",
+      "yuv_in": [
+        180,
+        100,
+        150
+      ],
+      "values": {
+        "brightness": 10,
+        "contrast": -35,
+        "saturation": -30,
+        "temperature": 10
+      },
+      "yuv_out": [
+        174,
+        107,
+        145
+      ],
+      "rgb_in": [
+        230,
+        185,
+        132
+      ],
+      "rgb_out": [
+        214,
+        179,
+        139
+      ],
+      "clipped": false
+    },
+    {
+      "name": "warm_tone__preset_dramatis",
+      "yuv_in": [
+        180,
+        100,
+        150
+      ],
+      "values": {
+        "brightness": -10,
+        "contrast": 40,
+        "saturation": -25,
+        "temperature": -10
+      },
+      "yuv_out": [
+        188,
+        108,
+        143
+      ],
+      "rgb_in": [
+        230,
+        185,
+        132
+      ],
+      "rgb_out": [
+        227,
+        196,
+        158
+      ],
+      "clipped": false
+    },
+    {
+      "name": "warm_tone__preset_hitam_putih",
+      "yuv_in": [
+        180,
+        100,
+        150
+      ],
+      "values": {
+        "brightness": 0,
+        "contrast": 15,
+        "saturation": -100,
+        "temperature": 0
+      },
+      "yuv_out": [
+        184,
+        128,
+        128
+      ],
+      "rgb_in": [
+        230,
+        185,
+        132
+      ],
+      "rgb_out": [
+        196,
+        196,
+        196
+      ],
+      "clipped": false
+    }
+  ]
+}

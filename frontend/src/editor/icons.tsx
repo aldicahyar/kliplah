@@ -57,3 +57,20 @@ export function IconStepForward(props: IconProps) {
     </svg>
   );
 }
+
+export function IconMinus(props: IconProps) {
+  return (
+    <svg {...BASE_PROPS} {...props}>
+      <line x1="3.5" y1="8" x2="12.5" y2="8" />
+    </svg>
+  );
+}
+
+export function IconPlus(props: IconProps) {
+  return (
+    <svg {...BASE_PROPS} {...props}>
+      <line x1="3.5" y1="8" x2="12.5" y2="8" />
+      <line x1="8" y1="3.5" x2="8" y2="12.5" />
+    </svg>
+  );
+}

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from app.core.config import BACKEND_DIR
 from app.core.errors import AppError
+from app.domain.color_filter import is_neutral, lutyuv_filter
 from app.pipeline.layout_filters import SegmentGeometry, layout_filter
 from app.pipeline.render import (
     OUT_H,
@@ -74,6 +75,7 @@ class SegmentSpec:
     facecam_box: dict | None = None
     background: dict = field(default_factory=lambda: {"type": "blur", "color": "#000000"})
     secondary_index: int | None = None
+    color: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -274,10 +276,15 @@ def _segment_video_filters(
     filters: list[str] = []
     v_in_idx = seg.piece_index if piece_input_idx is None else piece_input_idx
     pre_fps = f",fps={TARGET_FPS},setsar=1" if seg.layout in ("stack", "fit_solid") else ""
+    color_chain = (
+        f",scale=out_range=tv,format=yuv420p,{lutyuv_filter(seg.color)}"
+        if seg.color is not None and not is_neutral(seg.color)
+        else ""
+    )
     filters.append(
         f"[{v_in_idx}:v]"
         f"trim=start={_fmt(local_start)}:end={_fmt(local_end)},"
-        f"setpts=PTS-STARTPTS{pre_fps}[vin{seg_idx}]"
+        f"setpts=PTS-STARTPTS{pre_fps}{color_chain}[vin{seg_idx}]"
     )
 
     sec_label: str | None = None
@@ -290,7 +297,7 @@ def _segment_video_filters(
             f"[{sec_input_idx}:v]"
             f"tpad=stop_mode=clone:stop_duration={seg_dur_s},"
             f"trim=duration={seg_dur_s},setpts=PTS-STARTPTS,"
-            f"fps={TARGET_FPS},setsar=1[{sec_label}]"
+            f"fps={TARGET_FPS},setsar=1{color_chain}[{sec_label}]"
         )
 
     geo = SegmentGeometry(

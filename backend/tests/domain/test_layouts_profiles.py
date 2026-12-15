@@ -274,3 +274,37 @@ def test_stack_without_secondary_is_validation_error():
         validate_layout_params("stack", {})
     assert exc2.value.code == "VALIDATION"
     assert "secondary" in exc2.value.message
+
+
+def test_segment_color_validation():
+    from pydantic import ValidationError
+
+    seg_none = LayoutSegment(start=0.0, end=5.0, layout="fit_blur", color={"mode": "none"})
+    assert seg_none.model_dump()["color"] == {"mode": "none"}
+
+    seg_custom = LayoutSegment(
+        start=0.0,
+        end=5.0,
+        layout="fit_blur",
+        color={"mode": "custom", "brightness": 5, "contrast": 0, "saturation": 10, "temperature": 40},
+    )
+    assert seg_custom.model_dump()["color"] == {
+        "mode": "custom",
+        "brightness": 5,
+        "contrast": 0,
+        "saturation": 10,
+        "temperature": 40,
+    }
+
+    seg_default = LayoutSegment(start=0.0, end=5.0, layout="fit_blur")
+    assert "color" not in seg_default.model_dump()
+
+    for bad_color in (
+        {"mode": "custom", "brightness": 5, "contrast": 0, "saturation": 10},  # missing temperature
+        {"mode": "other"},
+        {"mode": "none", "brightness": 0},
+        {"mode": "custom", "brightness": 150, "contrast": 0, "saturation": 0, "temperature": 0},
+        {"mode": "custom", "brightness": 0, "contrast": 0, "saturation": 0, "temperature": 0, "extra": 1},
+    ):
+        with pytest.raises(ValidationError):
+            LayoutSegment(start=0.0, end=5.0, layout="fit_blur", color=bad_color)

@@ -338,4 +338,13 @@ describe("editor/EditorLibrary", () => {
     fireEvent.dragStart(btn, { dataTransfer: { setData } });
     expect(setData).toHaveBeenCalledWith("application/x-kliplah-preset", TEXT_PRESETS[0].id);
   });
+
+  it("V15b: Filter category appears after Bingkai and renders FilterLibrary", () => {
+    renderLibrary("bingkai");
+    const buttons = screen.getAllByRole("button").filter((b) => b.classList.contains("editor-library-cat"));
+    expect(buttons.map((b) => b.textContent)).toEqual(["Teks", "Subtitel", "Logo", "Bingkai", "Filter", "Gaya"]);
+
+    renderLibrary("filter" as EditorCategory);
+    expect(screen.getByText("Diterapkan ke: Seluruh klip")).toBeInTheDocument();
+  });
 });

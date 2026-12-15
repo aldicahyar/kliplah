@@ -81,6 +81,41 @@
       "title": "CaptionAnimation",
       "type": "object"
     },
+    "ColorFilterStyle": {
+      "additionalProperties": false,
+      "properties": {
+        "brightness": {
+          "default": 0,
+          "maximum": 100,
+          "minimum": -100,
+          "title": "Brightness",
+          "type": "integer"
+        },
+        "contrast": {
+          "default": 0,
+          "maximum": 100,
+          "minimum": -100,
+          "title": "Contrast",
+          "type": "integer"
+        },
+        "saturation": {
+          "default": 0,
+          "maximum": 100,
+          "minimum": -100,
+          "title": "Saturation",
+          "type": "integer"
+        },
+        "temperature": {
+          "default": 0,
+          "maximum": 100,
+          "minimum": -100,
+          "title": "Temperature",
+          "type": "integer"
+        }
+      },
+      "title": "ColorFilterStyle",
+      "type": "object"
+    },
     "HookStyle": {
       "additionalProperties": false,
       "properties": {
@@ -367,6 +402,9 @@
     },
     "background": {
       "$ref": "#/$defs/Background"
+    },
+    "color_filter": {
+      "$ref": "#/$defs/ColorFilterStyle"
     }
   },
   "title": "Style",

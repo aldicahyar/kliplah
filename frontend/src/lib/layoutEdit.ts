@@ -1,3 +1,5 @@
+import type { SegmentColor } from "../editor/colorFilter";
+
 export type Layout =
   | "face_crop"
   | "fit_blur"
@@ -16,6 +18,7 @@ export interface LayoutSegment {
   params: Record<string, unknown>;
   piece_index: number;
   user_override: boolean;
+  color?: SegmentColor;
   [key: string]: unknown;
 }
 

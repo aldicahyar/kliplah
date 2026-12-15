@@ -103,12 +103,23 @@ class Background(_StyleModel):
     color: Color = "#000000"
 
 
+FilterInt = Annotated[int, Field(ge=-100, le=100)]
+
+
+class ColorFilterStyle(_StyleModel):
+    brightness: FilterInt = 0
+    contrast: FilterInt = 0
+    saturation: FilterInt = 0
+    temperature: FilterInt = 0
+
+
 class Style(_StyleModel):
     font_family: FontFamily = "Montserrat ExtraBold"
     subtitle: SubtitleStyle = Field(default_factory=SubtitleStyle)
     hook: HookStyle = Field(default_factory=HookStyle)
     logo: LogoStyle | None = None
     background: Background = Field(default_factory=Background)
+    color_filter: ColorFilterStyle = Field(default_factory=ColorFilterStyle)
 
 
 def default_style() -> dict:

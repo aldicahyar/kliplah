@@ -433,3 +433,238 @@ describe("editor/doc", () => {
     expect(dupClamped.overlays[1].end).toBe(20);
   });
 });
+
+describe("editor/doc V15b color filter actions", () => {
+  const customWarm = {
+    mode: "custom" as const,
+    brightness: 5,
+    contrast: 0,
+    saturation: 10,
+    temperature: 40,
+  };
+  const customBw = {
+    mode: "custom" as const,
+    brightness: 0,
+    contrast: 15,
+    saturation: -100,
+    temperature: 0,
+  };
+
+  it("setPartColor sets and clears without touching user_override", () => {
+    const base = docFromClip(
+      makeClip({
+        layout_segments: [
+          {
+            start: 0,
+            end: 20,
+            layout: "fit_blur",
+            params: { y: 0, scale: 1 },
+            piece_index: 0,
+            user_override: false,
+          },
+        ],
+      }),
+    );
+    const withCustom = reduceDoc(
+      base,
+      { type: "setPartColor", index: 0, color: customWarm },
+      defaultCtx,
+    );
+    expect(withCustom.layout_segments[0].color).toEqual(customWarm);
+    expect(withCustom.layout_segments[0].user_override).toBe(false);
+
+    const withNone = reduceDoc(
+      withCustom,
+      { type: "setPartColor", index: 0, color: { mode: "none" } },
+      defaultCtx,
+    );
+    expect(withNone.layout_segments[0].color).toEqual({ mode: "none" });
+    expect(withNone.layout_segments[0].user_override).toBe(false);
+
+    const cleared = reduceDoc(
+      withNone,
+      { type: "setPartColor", index: 0, color: null },
+      defaultCtx,
+    );
+    expect("color" in cleared.layout_segments[0]).toBe(false);
+    expect(cleared.layout_segments[0].user_override).toBe(false);
+    expect(reduceDoc(cleared, { type: "setPartColor", index: 0, color: null }, defaultCtx)).toBe(
+      cleared,
+    );
+  });
+
+  it("split carries part color to both halves", () => {
+    const base = docFromClip(makeClip());
+    const colored = reduceDoc(
+      base,
+      { type: "setPartColor", index: 0, color: customWarm },
+      defaultCtx,
+    );
+    const split = reduceDoc(colored, { type: "splitPartAt", t: 10 }, defaultCtx);
+    expect(split.layout_segments).toHaveLength(2);
+    expect(split.layout_segments[0].color).toEqual(customWarm);
+    expect(split.layout_segments[1].color).toEqual(customWarm);
+  });
+
+  it("merge keeps first color and undo restores both", async () => {
+    const { emptyHistory, pushHistory, undoHistory } = await import("../editor/history");
+    let doc = docFromClip(
+      makeClip({
+        layout_segments: [
+          {
+            start: 0,
+            end: 10,
+            layout: "fit_blur",
+            params: { y: 0, scale: 1 },
+            piece_index: 0,
+            user_override: true,
+            color: customWarm,
+          },
+          {
+            start: 10,
+            end: 20,
+            layout: "fit_blur",
+            params: { y: 0, scale: 1 },
+            piece_index: 0,
+            user_override: true,
+          },
+        ],
+      }),
+    );
+    let hist = emptyHistory();
+    hist = pushHistory(hist, doc);
+    doc = reduceDoc(doc, { type: "mergePart", index: 0 }, defaultCtx);
+    expect(doc.layout_segments).toHaveLength(1);
+    expect(doc.layout_segments[0].color).toEqual(customWarm);
+
+    const undone = undoHistory(hist, doc);
+    expect(undone).not.toBeNull();
+    expect(undone!.doc.layout_segments).toHaveLength(2);
+    expect(undone!.doc.layout_segments[0].color).toEqual(customWarm);
+    expect("color" in undone!.doc.layout_segments[1]).toBe(false);
+  });
+
+  it("setPartLayout keeps color", () => {
+    const base = docFromClip(makeClip());
+    const colored = reduceDoc(
+      base,
+      { type: "setPartColor", index: 0, color: customBw },
+      defaultCtx,
+    );
+    const next = reduceDoc(
+      colored,
+      { type: "setPartLayout", index: 0, layout: "face_crop" },
+      defaultCtx,
+    );
+    expect(next.layout_segments[0].layout).toBe("face_crop");
+    expect(next.layout_segments[0].color).toEqual(customBw);
+  });
+
+  it("wholeClipLayout drops color", () => {
+    const base = docFromClip(makeClip());
+    const colored = reduceDoc(
+      base,
+      { type: "setPartColor", index: 0, color: customWarm },
+      defaultCtx,
+    );
+    const whole = reduceDoc(colored, { type: "wholeClipLayout", kind: "full" }, defaultCtx);
+    expect(whole.layout_segments).toHaveLength(1);
+    expect("color" in whole.layout_segments[0]).toBe(false);
+  });
+
+  it("restoreAutoLayout drops color", () => {
+    const base = docFromClip(makeClip());
+    const ctxWithDirtyAuto: DocContext = {
+      ...defaultCtx,
+      autoLayout: [
+        {
+          start: 0,
+          end: 20,
+          layout: "fit_blur",
+          params: { y: 0, scale: 1 },
+          piece_index: 0,
+          user_override: false,
+          color: customWarm,
+        },
+      ],
+    };
+    const restored = reduceDoc(base, { type: "restoreAutoLayout" }, ctxWithDirtyAuto);
+    expect(restored.layout_segments).toHaveLength(1);
+    expect("color" in restored.layout_segments[0]).toBe(false);
+  });
+
+  it("applyPartColorToClip promotes custom and resets all parts", () => {
+    const base = docFromClip(
+      makeClip({
+        layout_segments: [
+          {
+            start: 0,
+            end: 10,
+            layout: "fit_blur",
+            params: {},
+            piece_index: 0,
+            user_override: false,
+            color: customWarm,
+          },
+          {
+            start: 10,
+            end: 20,
+            layout: "fit_blur",
+            params: {},
+            piece_index: 0,
+            user_override: false,
+            color: { mode: "none" },
+          },
+        ],
+      }),
+    );
+    const next = reduceDoc(base, { type: "applyPartColorToClip", index: 0 }, defaultCtx);
+    expect(next.style.color_filter).toEqual({
+      brightness: 5,
+      contrast: 0,
+      saturation: 10,
+      temperature: 40,
+    });
+    expect(next.layout_segments.every((s) => !("color" in s))).toBe(true);
+    // No-op when part has no color override
+    expect(reduceDoc(next, { type: "applyPartColorToClip", index: 0 }, defaultCtx)).toBe(next);
+  });
+
+  it("applyPartColorToClip from none sets neutral clip filter", () => {
+    const base = docFromClip(
+      makeClip({
+        effective_style: {
+          color_filter: { brightness: 5, contrast: 0, saturation: 10, temperature: 40 },
+        },
+        layout_segments: [
+          {
+            start: 0,
+            end: 20,
+            layout: "fit_blur",
+            params: {},
+            piece_index: 0,
+            user_override: false,
+            color: { mode: "none" },
+          },
+        ],
+      }),
+    );
+    const next = reduceDoc(base, { type: "applyPartColorToClip", index: 0 }, defaultCtx);
+    expect(next.style.color_filter).toEqual({
+      brightness: 0,
+      contrast: 0,
+      saturation: 0,
+      temperature: 0,
+    });
+    expect("color" in next.layout_segments[0]).toBe(false);
+  });
+
+  it("setClipColor writes style.color_filter and patch includes style_override", () => {
+    const base = docFromClip(makeClip());
+    const values = { brightness: 15, contrast: 5, saturation: 10, temperature: 0 };
+    const next = reduceDoc(base, { type: "setClipColor", values }, defaultCtx);
+    expect(next.style.color_filter).toEqual(values);
+    const patch = diffDocToPatch(base, next);
+    expect(patch).toEqual({ style_override: next.style });
+  });
+});

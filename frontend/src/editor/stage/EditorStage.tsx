@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FontOption } from "../../api/system";
 import {
   activeLayoutAt,
@@ -20,6 +20,7 @@ import { activeLineId, formatClock } from "../../lib/subtitleEdit";
 import type { UseClipPlaybackResult } from "../../lib/useClipPlayback";
 import { hookMaxWidth, wrapText } from "../../lib/wrapText";
 import type { DocContext, EditAction, EditDoc } from "../doc";
+import { colorMatrix, readClipFilter, resolveFilter } from "../colorFilter";
 import { nextOverlayId } from "../ids";
 import type { Selection } from "../selection";
 import { TEXT_PRESETS } from "../textPresets";
@@ -74,6 +75,8 @@ export interface EditorStageProps {
   cancel?: () => void;
   locked?: boolean;
   trimPending?: boolean;
+  showOriginal?: boolean;
+  projectStyle?: Record<string, unknown>;
 }
 
 const DRAG_THRESHOLD_PX = 3;
@@ -199,6 +202,8 @@ export function EditorStage({
   cancel,
   locked = false,
   trimPending = false,
+  showOriginal = false,
+  projectStyle,
 }: EditorStageProps) {
   const {
     videoRef,
@@ -345,6 +350,20 @@ export function EditorStage({
   const activePartIndex = activeLayout
     ? doc.layout_segments.findIndex((s) => s === activeLayout)
     : -1;
+  const activeSegmentColor =
+    activePartIndex >= 0 ? doc.layout_segments[activePartIndex]?.color : undefined;
+  const clipColorFilter = useMemo(() => readClipFilter(doc.style, projectStyle), [doc.style, projectStyle]);
+  const effectiveColorFilter = useMemo(
+    () => (showOriginal ? null : resolveFilter(activeSegmentColor, clipColorFilter)),
+    [showOriginal, activeSegmentColor, clipColorFilter],
+  );
+  const rawFilterId = useId();
+  const svgFilterId = `editor-color-${rawFilterId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const matrixValues = useMemo(
+    () => (effectiveColorFilter ? colorMatrix(effectiveColorFilter).join(" ") : null),
+    [effectiveColorFilter],
+  );
+  const svgFilterUrl = matrixValues ? `url(#${svgFilterId})` : null;
   const layoutName = activeLayout?.layout ?? "fit_blur";
   const isCrop = layoutName === "face_crop";
   const isFitLayout = layoutName === "fit_blur" || layoutName === "fit_solid";
@@ -1050,6 +1069,26 @@ export function EditorStage({
 
   return (
     <div className="editor-stage-inner">
+      {matrixValues ? (
+        <svg
+          width={0}
+          height={0}
+          aria-hidden="true"
+          style={{
+            position: "absolute",
+            width: 0,
+            height: 0,
+            overflow: "hidden",
+            pointerEvents: "none",
+          }}
+        >
+          <defs>
+            <filter id={svgFilterId} colorInterpolationFilters="sRGB">
+              <feColorMatrix type="matrix" values={matrixValues} />
+            </filter>
+          </defs>
+        </svg>
+      ) : null}
       <div
         className="editor-stage-viewport"
         onClick={(e) => {
@@ -1090,7 +1129,16 @@ export function EditorStage({
             <canvas
               ref={blurCanvasRef}
               className={`clip-source-backdrop${layoutName === "fit_solid" ? " is-solid" : ""}`}
-              style={solidColor ? { backgroundColor: solidColor } : undefined}
+              style={
+                solidColor || (layoutName !== "fit_solid" && svgFilterUrl)
+                  ? {
+                      ...(solidColor ? { backgroundColor: solidColor } : {}),
+                      ...(layoutName !== "fit_solid" && svgFilterUrl
+                        ? { filter: `${svgFilterUrl} blur(14px) brightness(0.7)` }
+                        : {}),
+                    }
+                  : undefined
+              }
               width={48}
               height={85}
               aria-hidden="true"
@@ -1107,10 +1155,12 @@ export function EditorStage({
                       objectFit: "cover",
                       objectPosition: `${cropObjectPositionPct(cropX, videoAspect)}% 50%`,
                       transform: cropZoom > 1 ? `scale(${cropZoom})` : undefined,
+                      ...(svgFilterUrl ? { filter: svgFilterUrl } : {}),
                     }
                   : {
                       objectFit: "contain",
                       transform: fitTransform,
+                      ...(svgFilterUrl ? { filter: svgFilterUrl } : {}),
                     }
               }
               preload="metadata"

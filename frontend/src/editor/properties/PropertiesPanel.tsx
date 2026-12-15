@@ -2,6 +2,7 @@ import { memo } from "react";
 import type { ClipPiece, ClipWithStyleOut } from "../../api/clips";
 import type { TranscriptSentence } from "../../lib/clipPreview";
 import type { DocContext, EditAction, EditDoc } from "../doc";
+import { readClipFilter } from "../colorFilter";
 import type { Selection } from "../selection";
 import type { TrimResult } from "../useEditorDoc";
 import { ClipProps } from "./ClipProps";
@@ -28,6 +29,7 @@ export interface PropertiesPanelProps {
   sourceDuration: number | null;
   projectMinSec?: number | null;
   projectMaxSec?: number | null;
+  projectStyle?: Record<string, unknown>;
   onOpenStyle: () => void;
 }
 
@@ -47,6 +49,7 @@ export const PropertiesPanel = memo(function PropertiesPanel({
   sourceDuration,
   projectMinSec = null,
   projectMaxSec = null,
+  projectStyle,
   onOpenStyle,
 }: PropertiesPanelProps) {
   if (selection?.kind === "overlay") {
@@ -108,8 +111,10 @@ export const PropertiesPanel = memo(function PropertiesPanel({
     if (segment) {
       return (
         <PartProps
+          key={selection.index}
           index={selection.index}
           segment={segment}
+          clipColorFilter={readClipFilter(doc.style, projectStyle)}
           hasFacecam={ctx.hasFacecam}
           locked={locked}
           dispatch={dispatch}

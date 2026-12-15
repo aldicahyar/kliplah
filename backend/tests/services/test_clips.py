@@ -1037,3 +1037,157 @@ def test_style_override_empty_stays_empty(engine, settings, ready_project, make_
     c = make_clip(10.0, 20.0)
     out = clips.patch_clip(engine, c.id, {"style_override": {}}, settings=settings)
     assert out.style_override == {}
+
+
+def test_patch_keeps_segment_color(engine, settings, make_clip):
+    c = make_clip(0.0, 10.0)
+    custom = {"mode": "custom", "brightness": 5, "contrast": 0, "saturation": 10, "temperature": 40}
+    segs = [
+        {"start": 0.0, "end": 5.0, "layout": "fit_blur", "params": {}, "piece_index": 0, "user_override": False, "color": custom},
+        {"start": 5.0, "end": 10.0, "layout": "fit_blur", "params": {}, "piece_index": 0, "user_override": False, "color": {"mode": "none"}},
+    ]
+    out = clips.patch_clip(engine, c.id, {"layout_segments": segs}, settings=settings)
+    got = clips.get_clip(engine, c.id)
+    assert got.layout_segments[0]["color"] == custom
+    assert got.layout_segments[1]["color"] == {"mode": "none"}
+
+
+def test_color_survives_piece_change(engine, settings, ready_project, make_clip):
+    project, _ = ready_project
+    c = make_clip(10.0, 20.0)
+    custom = {"mode": "custom", "brightness": 0, "contrast": 15, "saturation": -100, "temperature": 0}
+    clips.patch_clip(
+        engine,
+        c.id,
+        {"layout_segments": [{"start": 0.0, "end": 10.0, "layout": "fit_blur", "params": {}, "piece_index": 0, "user_override": False, "color": custom}]},
+        settings=settings,
+    )
+    out = clips.patch_clip(
+        engine,
+        c.id,
+        {"pieces": [{"project_id": project.id, "start": 8.0, "end": 22.0}]},
+        settings=settings,
+    )
+    assert out.layout_segments[0]["color"] == custom
+
+
+def test_color_edit_keeps_auto_snapshot_and_override(engine, settings, make_clip):
+    c = make_clip(0.0, 10.0, layout_segments=_auto_face())
+    custom = {"mode": "custom", "brightness": 10, "contrast": -35, "saturation": -30, "temperature": 10}
+    # Color change on auto segment must keep user_override=False and auto_layout_segments=None
+    auto_colored = [
+        {**_auto_face()[0], "color": custom},
+        _auto_face()[1],
+    ]
+    out1 = clips.patch_clip(engine, c.id, {"layout_segments": auto_colored}, settings=settings)
+    assert [s["user_override"] for s in out1.layout_segments] == [False, False]
+    assert out1.auto_layout_segments is None
+
+    # After manual layout override creates snapshot, editing color keeps snapshot intact
+    manual = [{"start": 0.0, "end": 10.0, "layout": "fit_blur", "params": {}, "piece_index": 0, "user_override": True}]
+    out2 = clips.patch_clip(engine, c.id, {"layout_segments": manual}, settings=settings)
+    snap = list(out2.auto_layout_segments)
+    out3 = clips.patch_clip(
+        engine,
+        c.id,
+        {"layout_segments": [{**manual[0], "color": {"mode": "none"}}]},
+        settings=settings,
+    )
+    assert out3.auto_layout_segments == snap
+    assert out3.layout_segments[0]["color"] == {"mode": "none"}
+
+
+def test_auto_snapshot_strips_color(engine, settings, make_clip):
+    c = make_clip(0.0, 10.0, layout_segments=_auto_face())
+    custom = {"mode": "custom", "brightness": 5, "contrast": 0, "saturation": 10, "temperature": 40}
+    clips.patch_clip(
+        engine,
+        c.id,
+        {"layout_segments": [{**_auto_face()[0], "color": custom}, _auto_face()[1]]},
+        settings=settings,
+    )
+    over = clips.patch_clip(
+        engine,
+        c.id,
+        {"layout_segments": [{"start": 0.0, "end": 10.0, "layout": "fit_blur", "params": {}, "piece_index": 0, "user_override": True}]},
+        settings=settings,
+    )
+    assert over.auto_layout_segments is not None
+    assert all("color" not in seg for seg in over.auto_layout_segments)
+
+
+def test_frame_mode_resets_color(engine, settings, ready_project, make_clip):
+    project, _ = ready_project
+    custom = {"mode": "custom", "brightness": 5, "contrast": 0, "saturation": 10, "temperature": 40}
+    c = make_clip(0.0, 10.0, layout_segments=[
+        {**_auto_face()[0], "color": custom},
+        _auto_face()[1],
+    ])
+    clips.apply_frame_mode(engine, project.id, "full", settings=settings)
+    got_full = clips.get_clip(engine, c.id)
+    assert all("color" not in seg for seg in got_full.layout_segments)
+
+    # Restore auto: color must stay absent
+    clips.patch_clip(
+        engine,
+        c.id,
+        {"layout_segments": [{**got_full.layout_segments[0], "color": {"mode": "none"}}]},
+        settings=settings,
+    )
+    clips.apply_frame_mode(engine, project.id, "auto", settings=settings)
+    got_auto = clips.get_clip(engine, c.id)
+    assert all("color" not in seg for seg in got_auto.layout_segments)
+
+    # Also test auto mode resetting color on a clip without user_override
+    clips.patch_clip(
+        engine,
+        c.id,
+        {"layout_segments": [{**got_auto.layout_segments[0], "color": custom}, got_auto.layout_segments[1]]},
+        settings=settings,
+    )
+    clips.apply_frame_mode(engine, project.id, "auto", settings=settings)
+    got_auto2 = clips.get_clip(engine, c.id)
+    assert all("color" not in seg for seg in got_auto2.layout_segments)
+
+
+def test_clip_zero_filter_overrides_project(engine, settings, ready_project, make_clip):
+    from app.domain.style import effective_style
+    from app.services import styles
+
+    project, _ = ready_project
+    warm = {"brightness": 5, "contrast": 0, "saturation": 10, "temperature": 40}
+    styles.set_project_style(engine, project.id, {"color_filter": warm})
+    zero = {"brightness": 0, "contrast": 0, "saturation": 0, "temperature": 0}
+    c = make_clip(0.0, 10.0)
+    out = clips.patch_clip(engine, c.id, {"style_override": {"color_filter": zero}}, settings=settings)
+    assert out.style_override == {"color_filter": {"brightness": 0, "saturation": 0, "temperature": 0}}
+    with Session(engine) as s:
+        p = s.get(Project, project.id)
+        eff = effective_style(p.style, out.style_override)
+    assert eff["color_filter"] == zero
+
+    dramatic = {"brightness": -10, "contrast": 40, "saturation": -25, "temperature": -10}
+    styles.set_project_style(engine, project.id, {"color_filter": dramatic})
+    out2 = clips.patch_clip(engine, c.id, {"style_override": {"color_filter": zero}}, settings=settings)
+    assert out2.style_override == {"color_filter": zero}
+    with Session(engine) as s:
+        p = s.get(Project, project.id)
+        assert effective_style(p.style, out2.style_override)["color_filter"] == zero
+
+
+def test_template_carries_color_filter(engine, settings, make_clip):
+    from app.domain.style import effective_style
+    from app.services import styles
+
+    warm = {"brightness": 5, "contrast": 0, "saturation": 10, "temperature": 40}
+    c1 = make_clip(0.0, 10.0)
+    clips.patch_clip(engine, c1.id, {"style_override": {"color_filter": warm}}, settings=settings)
+    tpl = styles.save_clip_as_template(engine, c1.id, "Templat Hangat")
+    assert tpl.style["color_filter"] == warm
+
+    c2 = make_clip(12.0, 22.0, rank=2)
+    out = clips.patch_clip(engine, c2.id, {"style_override": tpl.style}, settings=settings)
+    with Session(engine) as s:
+        p = s.get(Project, c2.project_id)
+        eff = effective_style(p.style, out.style_override)
+    assert eff["color_filter"] == warm

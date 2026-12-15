@@ -1,0 +1,102 @@
+{
+  "constants": {
+    "k_brightness": 0.15,
+    "k_contrast": 0.5,
+    "k_temperature": 0.06
+  },
+  "range": [-100, 100],
+  "step": 5,
+  "presets": [
+    {
+      "id": "asli",
+      "label": "Asli",
+      "values": {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0
+      }
+    },
+    {
+      "id": "cerah",
+      "label": "Cerah",
+      "values": {
+        "brightness": 15,
+        "contrast": 5,
+        "saturation": 10,
+        "temperature": 0
+      }
+    },
+    {
+      "id": "hidup",
+      "label": "Hidup",
+      "values": {
+        "brightness": 0,
+        "contrast": 10,
+        "saturation": 35,
+        "temperature": 0
+      }
+    },
+    {
+      "id": "hangat",
+      "label": "Hangat",
+      "values": {
+        "brightness": 5,
+        "contrast": 0,
+        "saturation": 10,
+        "temperature": 40
+      }
+    },
+    {
+      "id": "sejuk",
+      "label": "Sejuk",
+      "values": {
+        "brightness": 0,
+        "contrast": 5,
+        "saturation": 0,
+        "temperature": -40
+      }
+    },
+    {
+      "id": "kontras",
+      "label": "Kontras",
+      "values": {
+        "brightness": -5,
+        "contrast": 35,
+        "saturation": 10,
+        "temperature": 0
+      }
+    },
+    {
+      "id": "pudar",
+      "label": "Pudar",
+      "values": {
+        "brightness": 10,
+        "contrast": -35,
+        "saturation": -30,
+        "temperature": 10
+      }
+    },
+    {
+      "id": "dramatis",
+      "label": "Dramatis",
+      "values": {
+        "brightness": -10,
+        "contrast": 40,
+        "saturation": -25,
+        "temperature": -10
+      }
+    },
+    {
+      "id": "hitam_putih",
+      "label": "Hitam putih",
+      "values": {
+        "brightness": 0,
+        "contrast": 15,
+        "saturation": -100,
+        "temperature": 0
+      }
+    }
+  ],
+  "note": ""
+}

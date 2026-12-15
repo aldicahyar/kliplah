@@ -109,6 +109,11 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
   const fontsQuery = useFonts();
   const renderMutation = useRenderClip();
   const [safeArea, setSafeArea] = useState(false);
+  const [showOriginal, setShowOriginal] = useState(false);
+
+  useEffect(() => {
+    setShowOriginal(false);
+  }, [clipId]);
 
   const projectRanges = useMemo(
     () => projectQuery.data?.ranges?.map((r) => [r.start, r.end]),
@@ -194,6 +199,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
     [isNarrow, searchParams],
   );
   const handleToggleSafeArea = useCallback(() => setSafeArea((v) => !v), []);
+  const getFrameSource = useCallback(() => playback.videoRef.current, [playback.videoRef]);
   const handleOpenStyle = useCallback(() => {
     setCategory("gaya");
     if (isNarrow) setLibraryDrawerOpen(true);
@@ -573,6 +579,8 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             preview={editor.preview}
             commit={editor.commit}
             projectStyle={projectStyle}
+            getFrameSource={getFrameSource}
+            onShowOriginal={setShowOriginal}
           />
         </aside>
 
@@ -604,6 +612,8 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             cancel={editor.cancel}
             locked={locked}
             trimPending={trimPending}
+            showOriginal={showOriginal}
+            projectStyle={projectStyle}
           />
         </main>
 
@@ -633,6 +643,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             }
             projectMinSec={projectQuery.data?.project?.min_clip_sec ?? null}
             projectMaxSec={projectQuery.data?.project?.max_clip_sec ?? null}
+            projectStyle={projectStyle}
             onOpenStyle={handleOpenStyle}
           />
         </aside>

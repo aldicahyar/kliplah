@@ -341,4 +341,16 @@ describe("editor/PropertiesPanel", () => {
     expect(dispatch).toHaveBeenCalledWith({ type: "removeOverlay", id: "arr-1" });
     expect(onSelect).toHaveBeenCalledWith(null);
   });
+
+  it("V15b: Part panel renders Warna section and dispatches setPartColor", () => {
+    const { dispatch } = renderProps({ kind: "part", index: 0 });
+    const warnaSelect = screen.getByLabelText("Warna") as HTMLSelectElement;
+    expect(warnaSelect.value).toBe("inherit");
+    fireEvent.change(warnaSelect, { target: { value: "none" } });
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "setPartColor",
+      index: 0,
+      color: { mode: "none" },
+    });
+  });
 });

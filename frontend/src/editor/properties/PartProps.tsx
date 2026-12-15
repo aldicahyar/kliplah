@@ -7,11 +7,14 @@ import {
   type LayoutSegment,
 } from "../../lib/layoutEdit";
 import { formatClock } from "../../lib/subtitleEdit";
+import { NEUTRAL, type ColorValues } from "../colorFilter";
 import type { EditAction } from "../doc";
+import { ColorSliders } from "./ColorSliders";
 
 export interface PartPropsView {
   index: number;
   segment: LayoutSegment;
+  clipColorFilter?: ColorValues;
   hasFacecam: boolean;
   locked: boolean;
   dispatch: (a: EditAction) => void;
@@ -33,6 +36,7 @@ const PARAM_LABELS: Record<string, string> = {
 export function PartProps({
   index,
   segment,
+  clipColorFilter = NEUTRAL,
   hasFacecam,
   locked,
   dispatch,
@@ -42,6 +46,8 @@ export function PartProps({
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const commitRef = useRef(commit);
   commitRef.current = commit;
+  const dragColorIndexRef = useRef<number | null>(null);
+  const dragValuesRef = useRef<ColorValues | null>(null);
 
   useEffect(() => {
     return () => {
@@ -133,6 +139,101 @@ export function PartProps({
         <span>{`Awal: ${formatClock(segment.start)}`}</span>
         <span>{`Akhir: ${formatClock(segment.end)}`}</span>
       </div>
+
+      <hr className="editor-rule" />
+
+      <label className="editor-field">
+        <span>Warna</span>
+        <select
+          aria-label="Warna"
+          value={segment.color ? segment.color.mode : "inherit"}
+          disabled={locked}
+          onChange={(e) => {
+            const nextMode = e.target.value;
+            if (nextMode === "inherit") {
+              dispatch({ type: "setPartColor", index, color: null });
+              return;
+            }
+            if (nextMode === "none") {
+              dispatch({ type: "setPartColor", index, color: { mode: "none" } });
+              return;
+            }
+            dispatch({
+              type: "setPartColor",
+              index,
+              color: {
+                mode: "custom",
+                brightness: clipColorFilter.brightness,
+                contrast: clipColorFilter.contrast,
+                saturation: clipColorFilter.saturation,
+                temperature: clipColorFilter.temperature,
+              },
+            });
+          }}
+        >
+          <option value="inherit">Ikuti klip</option>
+          <option value="none">Tanpa filter</option>
+          <option value="custom">Sendiri</option>
+        </select>
+      </label>
+
+      {segment.color?.mode === "custom" ? (
+        <ColorSliders
+          values={
+            dragValuesRef.current ?? {
+              brightness: segment.color.brightness,
+              contrast: segment.color.contrast,
+              saturation: segment.color.saturation,
+              temperature: segment.color.temperature,
+            }
+          }
+          disabled={locked}
+          onDragStart={() => {
+            dragColorIndexRef.current = index;
+            if (segment.color?.mode === "custom") {
+              dragValuesRef.current = {
+                brightness: segment.color.brightness,
+                contrast: segment.color.contrast,
+                saturation: segment.color.saturation,
+                temperature: segment.color.temperature,
+              };
+            }
+          }}
+          onDragEnd={() => {
+            dragColorIndexRef.current = null;
+            dragValuesRef.current = null;
+          }}
+          onPreview={(next) => {
+            if (dragColorIndexRef.current !== null) {
+              dragValuesRef.current = next;
+            }
+            preview({
+              type: "setPartColor",
+              index: dragColorIndexRef.current ?? index,
+              color: { mode: "custom", ...next },
+            });
+          }}
+          onCommit={() => {
+            dragColorIndexRef.current = null;
+            dragValuesRef.current = null;
+            commit();
+          }}
+          onStep={(next) => {
+            dragColorIndexRef.current = null;
+            dragValuesRef.current = null;
+            dispatch({ type: "setPartColor", index, color: { mode: "custom", ...next } });
+          }}
+        />
+      ) : null}
+
+      <button
+        type="button"
+        className="editor-btn"
+        disabled={locked || !segment.color}
+        onClick={() => dispatch({ type: "applyPartColorToClip", index })}
+      >
+        Pakai untuk seluruh klip
+      </button>
     </div>
   );
 }

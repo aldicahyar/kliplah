@@ -567,7 +567,7 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
             new_is_override = any(seg.get("user_override") for seg in new["layout_segments"])
             old_is_override = any(seg.get("user_override") for seg in before["layout_segments"])
             if new_is_override and not old_is_override and clip.auto_layout_segments is None:
-                clip.auto_layout_segments = copy.deepcopy(before["layout_segments"])
+                clip.auto_layout_segments = _strip_segment_color(before["layout_segments"])
             elif not new_is_override:
                 clip.auto_layout_segments = None
         if clip.status == "rendered" and any(f in RERENDER_FIELDS for f in changed):
@@ -762,13 +762,23 @@ def _is_override(segments: list | None) -> bool:
     return any(isinstance(g, dict) and g.get("user_override") for g in segments or [])
 
 
+def _strip_segment_color(segments: list | None) -> list[dict]:
+    return [
+        {k: v for k, v in seg.items() if k != "color"}
+        for seg in copy.deepcopy(segments or [])
+        if isinstance(seg, dict)
+    ]
+
+
 def _frame_mode_layout(clip: Clip, frame_mode: str) -> list[dict] | None:
     """The new layout for `clip`, or None to leave it as it is (already there, or no face was ever found)."""
     current = list(clip.layout_segments or [])
     auto = clip.auto_layout_segments if _is_override(current) else current
     if frame_mode == "auto":
         if _is_override(current) and clip.auto_layout_segments:
-            return copy.deepcopy(clip.auto_layout_segments)
+            return _strip_segment_color(clip.auto_layout_segments)
+        if any(isinstance(g, dict) and g.get("color") is not None for g in current):
+            return _strip_segment_color(current)
         return None
     end = round(max((float(g.get("end", 0.0)) for g in current if isinstance(g, dict)), default=0.0), 3)
     if end <= 0:

@@ -151,3 +151,36 @@ def test_hook_animation_alias_roundtrip():
     with pytest.raises(AppError) as exc:
         effective_style(default_style(), {"hook": {"animation": {"in": "spin", "out": "none"}}})
     assert exc.value.code == "VALIDATION"
+
+
+def test_color_filter_default_neutral():
+    eff = effective_style(default_style(), {})
+    assert eff["color_filter"] == {
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "temperature": 0,
+    }
+
+
+def test_color_filter_range_rejected():
+    for bad in (
+        {"brightness": 101},
+        {"contrast": -101},
+        {"saturation": 200},
+        {"temperature": -150},
+        {"unknown": 10},
+    ):
+        with pytest.raises(AppError) as exc:
+            effective_style(default_style(), {"color_filter": bad})
+        assert exc.value.code == "VALIDATION"
+    eff = effective_style(
+        default_style(),
+        {"color_filter": {"brightness": 100, "contrast": -100, "saturation": 35, "temperature": -40}},
+    )
+    assert eff["color_filter"] == {
+        "brightness": 100,
+        "contrast": -100,
+        "saturation": 35,
+        "temperature": -40,
+    }

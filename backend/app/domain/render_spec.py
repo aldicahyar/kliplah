@@ -26,6 +26,7 @@ from app.domain.layouts import (
     validate_layout_params,
 )
 from app.domain.ranges import RangeFile, SourceMap
+from app.domain.color_filter import resolve_filter
 from app.domain.style import effective_style
 from app.domain.timeline import Piece, output_duration
 from app.pipeline.ass_v2 import build_ass_v2
@@ -292,6 +293,7 @@ def compose_render_spec(
     sec_index_by_key: dict[tuple[str, float], int] = {}
     segment_specs: list[SegmentSpec] = []
     background = copy.deepcopy(style["background"])
+    clip_color_filter = style.get("color_filter", {})
 
     for seg in split_segs:
         piece_idx = seg["piece_index"]
@@ -315,6 +317,7 @@ def compose_render_spec(
                 facecam_box=seg_box,
                 background=copy.deepcopy(background),
                 secondary_index=sec_idx,
+                color=resolve_filter(seg.get("color"), clip_color_filter),
             )
         )
 

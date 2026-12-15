@@ -924,3 +924,356 @@ def test_preview_fit_blur_uses_fast_blur_while_full_render_keeps_full_blur():
     assert "boxblur=20:2" in full_fc
     assert "scale=270:480" not in full_fc
 
+
+def test_command_byte_identical_without_filter():
+    snap_path = Path(__file__).resolve().parent / "snapshots" / "v15b_no_filter_cmd.json"
+    snap = json.loads(snap_path.read_text(encoding="utf-8"))
+    spec = RenderSpec(
+        pieces=[
+            PieceInput(Path("media/p0.mp4"), 10.0, 20.0, 1920, 1080, True),
+            PieceInput(Path("media/p1.mp4"), 5.0, 11.0, 1280, 720, False),
+        ],
+        secondaries=[SecondaryInput(Path("media/sec.mp4"), 2.0, 1280, 720)],
+        segments=[
+            SegmentSpec(0.0, 5.0, 0, "face_crop", {"x": 0.4, "zoom": 1.0}),
+            SegmentSpec(5.0, 10.0, 0, "fit_blur", {"y": 0.0, "scale": 1.0}),
+            SegmentSpec(10.0, 13.0, 1, "fit_solid", {"y": -0.15, "scale": 1.0, "color": "#112233"}),
+            SegmentSpec(
+                13.0,
+                16.0,
+                1,
+                "stack",
+                {"split": 0.5, "top": {"x": 0.5, "zoom": 1.0}, "bottom": {"x": 0.5, "zoom": 1.0}},
+                secondary_index=0,
+            ),
+        ],
+        ass_path=Path("out/subs.ass"),
+        fonts_dir=Path("assets/fonts"),
+        png_overlays=[PngOverlay(Path("ov.png"), x=0.5, y=0.3, size=120, start=1.0, end=4.0, rotation=15.0)],
+        logo=LogoInput(Path("logo.png"), anchor="top-right", size=140, opacity=0.9),
+    )
+    assert [a.replace("\\", "/") for a in build_render_command_v2(spec, Path("out/final.partial.mp4"))] == [
+        a.replace("\\", "/") for a in snap["full"]
+    ]
+    assert [
+        a.replace("\\", "/")
+        for a in build_render_command_v2(spec, Path("out/preview.partial.mp4"), window=PreviewWindow(2.0, 10.0))
+    ] == [a.replace("\\", "/") for a in snap["preview"]]
+
+
+def test_filtered_segment_forces_yuv420p():
+    from app.domain.color_filter import lutyuv_filter
+
+    warm = {"brightness": 5, "contrast": 0, "saturation": 10, "temperature": 40}
+    spec = RenderSpec(
+        pieces=[PieceInput(Path("s.mp4"), 0.0, 10.0, 1920, 1080, True)],
+        segments=[
+            SegmentSpec(0.0, 5.0, 0, "fit_blur", {}, color=warm),
+            SegmentSpec(5.0, 10.0, 0, "fit_solid", {"color": "#112233"}, color=None),
+        ],
+    )
+    fc = _fc(build_render_command_v2(spec, Path("out.partial.mp4")))
+    parts = fc.split(";")
+    vin0 = next(p for p in parts if p.endswith("[vin0]"))
+    vin1 = next(p for p in parts if p.endswith("[vin1]"))
+
+    expected_lut = lutyuv_filter(warm)
+    assert vin0 == f"[0:v]trim=start=0:end=5,setpts=PTS-STARTPTS,scale=out_range=tv,format=yuv420p,{expected_lut}[vin0]"
+    assert vin1 == "[0:v]trim=start=5:end=10,setpts=PTS-STARTPTS,fps=30,setsar=1[vin1]"
+    assert "scale=out_range=tv" not in vin1 and "format=yuv420p" not in vin1 and "lutyuv" not in vin1
+
+
+def test_stack_secondary_filtered():
+    from app.domain.color_filter import lutyuv_filter
+
+    bw = {"brightness": 0, "contrast": 15, "saturation": -100, "temperature": 0}
+    spec = RenderSpec(
+        pieces=[PieceInput(Path("s.mp4"), 0.0, 6.0, 1920, 1080, True)],
+        secondaries=[SecondaryInput(Path("sec.mp4"), 1.0, 1280, 720)],
+        segments=[
+            SegmentSpec(
+                0.0,
+                6.0,
+                0,
+                "stack",
+                {"split": 0.5, "top": {"x": 0.5, "zoom": 1.0}, "bottom": {"x": 0.5, "zoom": 1.0}},
+                secondary_index=0,
+                color=bw,
+            )
+        ],
+    )
+    fc = _fc(build_render_command_v2(spec, Path("out.partial.mp4")))
+    parts = fc.split(";")
+    vin0 = next(p for p in parts if p.endswith("[vin0]"))
+    sec0 = next(p for p in parts if p.endswith("[sec0]"))
+    expected_lut = lutyuv_filter(bw)
+    assert vin0.endswith(f",fps=30,setsar=1,scale=out_range=tv,format=yuv420p,{expected_lut}[vin0]")
+    assert sec0.endswith(f",fps=30,setsar=1,scale=out_range=tv,format=yuv420p,{expected_lut}[sec0]")
+
+
+def test_fit_solid_background_untouched():
+    from app.domain.color_filter import lutyuv_filter
+
+    warm = {"brightness": 5, "contrast": 0, "saturation": 10, "temperature": 40}
+    spec = RenderSpec(
+        pieces=[PieceInput(Path("s.mp4"), 0.0, 5.0, 1920, 1080, True)],
+        segments=[SegmentSpec(0.0, 5.0, 0, "fit_solid", {"color": "#224466"}, color=warm)],
+    )
+    fc = _fc(build_render_command_v2(spec, Path("out.partial.mp4")))
+    parts = fc.split(";")
+    vin0 = next(p for p in parts if p.endswith("[vin0]"))
+    color_src = next(p for p in parts if "color=c=#224466" in p)
+    assert f",scale=out_range=tv,format=yuv420p,{lutyuv_filter(warm)}[vin0]" in vin0
+    assert "lutyuv" not in color_src
+
+
+def test_preview_command_includes_filter():
+    from app.domain.color_filter import lutyuv_filter
+
+    warm = {"brightness": 5, "contrast": 0, "saturation": 10, "temperature": 40}
+    spec = RenderSpec(
+        pieces=[PieceInput(Path("s.mp4"), 0.0, 10.0, 1920, 1080, True)],
+        segments=[
+            SegmentSpec(0.0, 5.0, 0, "fit_blur", {}, color=warm),
+            SegmentSpec(5.0, 10.0, 0, "fit_blur", {}, color=None),
+        ],
+    )
+    fc = _fc(build_render_command_v2(spec, Path("p.partial.mp4"), window=PreviewWindow(0.0, 8.0)))
+    parts = fc.split(";")
+    vin0 = next(p for p in parts if p.endswith("[vin0]"))
+    vin1 = next(p for p in parts if p.endswith("[vin1]"))
+    assert f"scale=out_range=tv,format=yuv420p,{lutyuv_filter(warm)}" in vin0
+    assert "lutyuv" not in vin1
+
+
+def _editor_matrix_rgb(rgb: tuple[int, int, int], values: dict[str, int]) -> tuple[int, int, int]:
+    from app.domain.color_filter import K_BRIGHTNESS, K_CONTRAST, K_TEMPERATURE
+
+    kr, kg, kb = 0.2126, 0.7152, 0.0722
+    rn, gn, bn = rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0
+    yn = kr * rn + kg * gn + kb * bn
+    un = (bn - yn) / (2.0 * (1.0 - kb))
+    vn = (rn - yn) / (2.0 * (1.0 - kr))
+
+    b = values["brightness"] / 100.0
+    c = values["contrast"] / 100.0
+    s = values["saturation"] / 100.0
+    t = values["temperature"] / 100.0
+    y2 = (yn - 0.5) * (1.0 + K_CONTRAST * c) + 0.5 + K_BRIGHTNESS * b
+    u2 = un * (1.0 + s) - K_TEMPERATURE * t
+    v2 = vn * (1.0 + s) + K_TEMPERATURE * t
+
+    r2 = y2 + 2.0 * (1.0 - kr) * v2
+    g2 = y2 - (2.0 * kb * (1.0 - kb) / kg) * u2 - (2.0 * kr * (1.0 - kr) / kg) * v2
+    b2 = y2 + 2.0 * (1.0 - kb) * u2
+    return (
+        max(0, min(255, round(r2 * 255.0))),
+        max(0, min(255, round(g2 * 255.0))),
+        max(0, min(255, round(b2 * 255.0))),
+    )
+
+
+def _extract_yuv_frame(video_path: Path, at_sec: float, w: int = 1080, h: int = 1920) -> tuple[bytes, bytes, bytes]:
+    cmd = [
+        "ffmpeg", "-v", "error", "-ss", str(at_sec), "-i", str(video_path),
+        "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-",
+    ]
+    out = subprocess.run(cmd, capture_output=True, check=True, timeout=30).stdout
+    y_len = w * h
+    uv_len = (w // 2) * (h // 2)
+    assert len(out) == y_len + 2 * uv_len
+    return out[:y_len], out[y_len : y_len + uv_len], out[y_len + uv_len :]
+
+
+def _avg_yuv_box(
+    planes: tuple[bytes, bytes, bytes], w: int, x0: int, y0: int, bw: int, bh: int
+) -> tuple[float, float, float]:
+    yp, up, vp = planes
+    sy = su = sv = cnt = 0
+    for y in range(y0, y0 + bh):
+        for x in range(x0, x0 + bw):
+            sy += yp[y * w + x]
+            uv_idx = (y // 2) * (w // 2) + (x // 2)
+            su += up[uv_idx]
+            sv += vp[uv_idx]
+            cnt += 1
+    return sy / cnt, su / cnt, sv / cnt
+
+
+@pytest.mark.slow
+def test_slow_filter_matches_editor_matrix(tmp_path: Path):
+    from app.domain.color_filter import apply_yuv
+
+    patches = [
+        ("#808080", (128, 128, 128), 320),   # midgray band y=0..640
+        ("#c89678", (200, 150, 120), 960),   # warm skin tone band y=640..1280
+        ("#5a8c96", (90, 140, 150), 1600),   # cool teal band y=1280..1920
+    ]
+    src = tmp_path / "patches.mp4"
+    fc_src = (
+        "color=c=#808080:s=1080x640:r=30:d=3,format=rgb24[p0];"
+        "color=c=#c89678:s=1080x640:r=30:d=3,format=rgb24[p1];"
+        "color=c=#5a8c96:s=1080x640:r=30:d=3,format=rgb24[p2];"
+        "[p0][p1][p2]vstack=inputs=3,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[v];"
+        "sine=frequency=440:sample_rate=48000:duration=3,aformat=channel_layouts=stereo[a]"
+    )
+    subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-y", "-filter_complex", fc_src,
+            "-map", "[v]", "-map", "[a]", "-t", "3",
+            "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", "-c:a", "aac", str(src),
+        ],
+        check=True,
+        timeout=60,
+    )
+
+    # Probe exact encoded input YUV of each patch center before filtering
+    src_yuv = _extract_yuv_frame(src, 0.5)
+    patch_in_yuv = [_avg_yuv_box(src_yuv, 1080, 500, cy - 40, 80, 80) for _, _, cy in patches]
+
+    hangat = {"brightness": 5, "contrast": 0, "saturation": 10, "temperature": 40}
+    hitam_putih = {"brightness": 0, "contrast": 15, "saturation": -100, "temperature": 0}
+    spec = RenderSpec(
+        pieces=[PieceInput(src, 0.0, 3.0, 1080, 1920, True)],
+        segments=[
+            SegmentSpec(0.0, 1.0, 0, "fit_blur", {}, color=hangat),
+            SegmentSpec(1.0, 2.0, 0, "fit_blur", {}, color=hitam_putih),
+            SegmentSpec(2.0, 3.0, 0, "fit_blur", {}, color=None),
+        ],
+    )
+    out = render_clip_v2(spec, tmp_path / "render_out")
+
+    def extract_bt709_540(at_sec: float) -> bytes:
+        cmd = [
+            "ffmpeg", "-v", "error", "-ss", str(at_sec), "-i", str(out),
+            "-frames:v", "1", "-vf", "scale=540:960:in_color_matrix=bt709:in_range=tv",
+            "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
+        ]
+        raw = subprocess.run(cmd, capture_output=True, check=True, timeout=30).stdout
+        assert len(raw) == 540 * 960 * 3
+        return raw
+
+    for at_sec, filt in ((0.5, hangat), (1.5, hitam_putih), (2.5, None)):
+        yuv_planes = _extract_yuv_frame(out, at_sec)
+        rgb_bytes = extract_bt709_540(at_sec)
+        for idx, (_hex, rgb_in, cy) in enumerate(patches):
+            yin, uin, vin = (round(v) for v in patch_in_yuv[idx])
+            ay, au, av = (yin, uin, vin) if filt is None else apply_yuv(yin, uin, vin, filt)
+            gy, gu, gv = _avg_yuv_box(yuv_planes, 1080, 500, cy - 40, 80, 80)
+            assert abs(gy - ay) <= 3.0 and abs(gu - au) <= 3.0 and abs(gv - av) <= 3.0, (
+                f"t={at_sec} patch={idx} YUV got=({gy:.1f},{gu:.1f},{gv:.1f}) exp=({ay},{au},{av})"
+            )
+
+            exp_rgb = rgb_in if filt is None else _editor_matrix_rgb(rgb_in, filt)
+            gr, gg, gb = _avg_rgb_in_box(rgb_bytes, 250, cy // 2 - 20, 40, 40)
+            assert (
+                abs(gr - exp_rgb[0]) <= 4.0
+                and abs(gg - exp_rgb[1]) <= 4.0
+                and abs(gb - exp_rgb[2]) <= 4.0
+            ), f"t={at_sec} patch={idx} RGB got=({gr:.1f},{gg:.1f},{gb:.1f}) exp={exp_rgb}"
+
+
+@pytest.mark.slow
+def test_slow_yuvj_source_filtered(tmp_path: Path):
+    src = tmp_path / "yuvj_src.mp4"
+    subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-y", "-f", "lavfi",
+            "-i", "color=c=#d06040:s=640x360:r=30:d=1,format=yuvj420p",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=1",
+            "-t", "1", "-c:v", "libx264", "-pix_fmt", "yuvj420p", "-c:a", "aac", str(src),
+        ],
+        check=True,
+        timeout=60,
+    )
+    hitam_putih = {"brightness": 0, "contrast": 15, "saturation": -100, "temperature": 0}
+    spec = RenderSpec(
+        pieces=[PieceInput(src, 0.0, 1.0, 640, 360, True)],
+        segments=[SegmentSpec(0.0, 1.0, 0, "fit_blur", {}, color=hitam_putih)],
+    )
+    out = render_clip_v2(spec, tmp_path / "render_yuvj")
+    probe = json.loads(
+        subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_range", "-of", "json", str(out)],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=30,
+        ).stdout
+    )
+    assert probe["streams"][0].get("color_range") != "pc"
+    yuv_planes = _extract_yuv_frame(out, 0.5)
+    _, gu, gv = _avg_yuv_box(yuv_planes, 1080, 500, 920, 80, 80)
+    assert abs(gu - 128.0) <= 2.0
+    assert abs(gv - 128.0) <= 2.0
+
+
+@pytest.mark.slow
+def test_slow_full_range_filtered_matches_unfiltered_levels(tmp_path: Path):
+    src = tmp_path / "pc_levels.mp4"
+    # Build full-range (pc / yuvj420p) source with Y=0 black top half and Y=255 white bottom half
+    fc_src = (
+        "color=c=#000000:s=640x180:r=30:d=2,format=rgb24,scale=out_color_matrix=bt709:out_range=pc,format=yuvj420p[top];"
+        "color=c=#ffffff:s=640x180:r=30:d=2,format=rgb24,scale=out_color_matrix=bt709:out_range=pc,format=yuvj420p[bot];"
+        "[top][bot]vstack=inputs=2[v];"
+        "sine=frequency=440:sample_rate=48000:duration=2,aformat=channel_layouts=stereo[a]"
+    )
+    subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-y", "-filter_complex", fc_src,
+            "-map", "[v]", "-map", "[a]", "-t", "2",
+            "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuvj420p", "-color_range", "pc", "-c:a", "aac", str(src),
+        ],
+        check=True,
+        timeout=60,
+    )
+    probe_src = json.loads(
+        subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_range", "-of", "json", str(src)],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=30,
+        ).stdout
+    )
+    assert probe_src["streams"][0].get("color_range") == "pc"
+
+    bright_1 = {"brightness": 1, "contrast": 0, "saturation": 0, "temperature": 0}
+    spec = RenderSpec(
+        pieces=[PieceInput(src, 0.0, 2.0, 640, 360, True)],
+        segments=[
+            SegmentSpec(0.0, 1.0, 0, "fit_blur", {}, color=None),
+            SegmentSpec(1.0, 2.0, 0, "fit_blur", {}, color=bright_1),
+        ],
+    )
+    out = render_clip_v2(spec, tmp_path / "render_pc")
+
+    def extract_rgb(at_sec: float) -> bytes:
+        cmd = [
+            "ffmpeg", "-v", "error", "-ss", str(at_sec), "-i", str(out),
+            "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
+        ]
+        raw = subprocess.run(cmd, capture_output=True, check=True, timeout=30).stdout
+        assert len(raw) == 1080 * 1920 * 3
+        return raw
+
+    def luma_box(raw: bytes, y0: int) -> float:
+        total = 0.0
+        cnt = 0
+        for y in range(y0, y0 + 60):
+            row = y * 1080
+            for x in range(500, 580):
+                i = (row + x) * 3
+                total += 0.2126 * raw[i] + 0.7152 * raw[i + 1] + 0.0722 * raw[i + 2]
+                cnt += 1
+        return total / cnt
+
+    raw_unfiltered = extract_rgb(0.5)
+    raw_filtered = extract_rgb(1.5)
+    black_unfilt = luma_box(raw_unfiltered, 760)
+    black_filt = luma_box(raw_filtered, 760)
+    white_unfilt = luma_box(raw_unfiltered, 1100)
+    white_filt = luma_box(raw_filtered, 1100)
+    assert abs(black_filt - black_unfilt) <= 4.0, f"black diff too large: {black_filt:.2f} vs {black_unfilt:.2f}"
+    assert abs(white_filt - white_unfilt) <= 4.0, f"white diff too large: {white_filt:.2f} vs {white_unfilt:.2f}"
+

@@ -5595,3 +5595,161 @@ textarea:focus-visible {
   margin-left: 4px;
   background: var(--ink-soft);
 }
+
+.editor-filter-svg-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.editor-filter-target {
+  padding: 6px 8px;
+  border: 1px solid var(--rule);
+  background: var(--surface-side);
+  color: var(--ink);
+  font-size: 11px;
+  font-family: var(--font-ui);
+}
+
+.editor-filter-preset-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.editor-filter-preset-status {
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+
+.editor-filter-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.editor-filter-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 3px;
+  background: var(--surface-main);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  border-radius: 0;
+  font-family: var(--font-ui);
+  cursor: pointer;
+  text-align: left;
+}
+
+.editor-filter-tile:hover:not(:disabled) {
+  border-color: var(--rule-strong);
+}
+
+.editor-filter-tile:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.editor-filter-tile.is-active {
+  border-color: var(--ink);
+  outline: 1px solid var(--ink);
+  outline-offset: -2px;
+}
+
+.editor-filter-thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: var(--surface-side);
+  object-fit: cover;
+}
+
+.editor-filter-tile-name {
+  font-size: 10px;
+  line-height: 1.2;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.editor-color-sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.editor-color-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.editor-color-slider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+
+.editor-color-slider-val {
+  color: var(--ink);
+}
+
+.editor-color-slider-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.editor-color-step-btn {
+  flex: 0 0 auto;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 4px;
+}
+
+.editor-color-slider-track {
+  position: relative;
+  flex: 1 1 0;
+  height: 20px;
+  display: flex;
+  align-items: center;
+}
+
+.editor-color-slider-rail {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: var(--side-rule);
+  pointer-events: none;
+}
+
+.editor-color-slider-fill {
+  position: absolute;
+  height: 4px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+input[type="range"].editor-color-slider-input {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  margin: 0;
+  background: transparent;
+}
+
+.editor-rule {
+  width: 100%;
+  height: 1px;
+  margin: 4px 0;
+  border: 0;
+  background: var(--rule);
+}

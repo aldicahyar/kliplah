@@ -1,24 +1,26 @@
 import { memo } from "react";
 import type { DocContext, EditAction, EditDoc } from "../doc";
 import type { Selection } from "../selection";
+import { FilterLibrary } from "./FilterLibrary";
 import { LayoutLibrary } from "./LayoutLibrary";
 import { LogoLibrary } from "./LogoLibrary";
 import { StyleLibrary } from "./StyleLibrary";
 import { SubtitleScript } from "./SubtitleScript";
 import { TextLibrary } from "./TextLibrary";
 
-export type EditorCategory = "teks" | "subtitel" | "logo" | "bingkai" | "gaya";
+export type EditorCategory = "teks" | "subtitel" | "logo" | "bingkai" | "filter" | "gaya";
 
 export const EDITOR_CATEGORIES: ReadonlyArray<{ id: EditorCategory; label: string }> = [
   { id: "teks", label: "Teks" },
   { id: "subtitel", label: "Subtitel" },
   { id: "logo", label: "Logo" },
   { id: "bingkai", label: "Bingkai" },
+  { id: "filter", label: "Filter" },
   { id: "gaya", label: "Gaya" },
 ];
 
 export function parseEditorCategory(raw: string | null): EditorCategory {
-  if (raw === "subtitel" || raw === "logo" || raw === "bingkai" || raw === "gaya") {
+  if (raw === "subtitel" || raw === "logo" || raw === "bingkai" || raw === "filter" || raw === "gaya") {
     return raw;
   }
   return "teks";
@@ -40,6 +42,8 @@ export interface EditorLibraryProps {
   preview: (action: EditAction) => void;
   commit: () => void;
   projectStyle: Record<string, unknown>;
+  getFrameSource?: () => HTMLVideoElement | null;
+  onShowOriginal?: (active: boolean) => void;
 }
 
 function libraryPropsEqual(prev: EditorLibraryProps, next: EditorLibraryProps): boolean {
@@ -57,7 +61,9 @@ function libraryPropsEqual(prev: EditorLibraryProps, next: EditorLibraryProps): 
     prev.preview !== next.preview ||
     prev.commit !== next.commit ||
     prev.projectStyle !== next.projectStyle ||
-    prev.ctx !== next.ctx
+    prev.ctx !== next.ctx ||
+    prev.getFrameSource !== next.getFrameSource ||
+    prev.onShowOriginal !== next.onShowOriginal
   ) {
     return false;
   }
@@ -70,6 +76,8 @@ function libraryPropsEqual(prev: EditorLibraryProps, next: EditorLibraryProps): 
       return prev.doc.style === next.doc.style;
     case "bingkai":
       return prev.doc.layout_segments === next.doc.layout_segments;
+    case "filter":
+      return prev.doc.style === next.doc.style && prev.doc.layout_segments === next.doc.layout_segments;
     case "gaya":
       return prev.doc.style === next.doc.style && prev.doc.hook_text === next.doc.hook_text;
   }
@@ -91,6 +99,8 @@ export const EditorLibrary = memo(function EditorLibrary({
   preview,
   commit,
   projectStyle,
+  getFrameSource,
+  onShowOriginal = NOOP_BOOL,
 }: EditorLibraryProps) {
   return (
     <div className="editor-library-inner">
@@ -141,6 +151,20 @@ export const EditorLibrary = memo(function EditorLibrary({
             selection={selection}
             dispatch={dispatch}
           />
+        ) : category === "filter" ? (
+          <FilterLibrary
+            doc={doc}
+            selection={selection}
+            locked={locked}
+            playerTime={playerTime}
+            playerPlaying={playerPlaying}
+            projectStyle={projectStyle}
+            getFrameSource={getFrameSource}
+            onShowOriginal={onShowOriginal}
+            dispatch={dispatch}
+            preview={preview}
+            commit={commit}
+          />
         ) : (
           <StyleLibrary
             clipId={clipId}
@@ -156,3 +180,5 @@ export const EditorLibrary = memo(function EditorLibrary({
     </div>
   );
 }, libraryPropsEqual);
+
+function NOOP_BOOL(): void {}
