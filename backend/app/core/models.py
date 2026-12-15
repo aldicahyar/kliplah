@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from app.domain.style import CaptionAnimation
+
 
 class Word(BaseModel):
     w: str
@@ -101,6 +103,7 @@ class SubtitleLine(BaseModel):
     words: list[Word]
     edited: bool = False
     original: str | None = None
+    animation: CaptionAnimation | None = None
 
 
 class ReframeSegment(BaseModel):

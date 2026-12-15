@@ -59,6 +59,28 @@
       "title": "BoxStyle",
       "type": "object"
     },
+    "CaptionAnimation": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "default": "none",
+          "enum": [
+            "none",
+            "word",
+            "active"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "type": {
+          "default": "pop",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "title": "CaptionAnimation",
+      "type": "object"
+    },
     "HookStyle": {
       "additionalProperties": false,
       "properties": {
@@ -110,9 +132,49 @@
         },
         "box": {
           "$ref": "#/$defs/BoxStyle"
+        },
+        "animation": {
+          "$ref": "#/$defs/InOutAnimation"
         }
       },
       "title": "HookStyle",
+      "type": "object"
+    },
+    "InOutAnimation": {
+      "additionalProperties": false,
+      "properties": {
+        "in": {
+          "default": "none",
+          "enum": [
+            "none",
+            "fade",
+            "pop",
+            "bounce",
+            "rise",
+            "drop",
+            "slide_left",
+            "slide_right",
+            "zoom",
+            "typewriter"
+          ],
+          "title": "In",
+          "type": "string"
+        },
+        "out": {
+          "default": "none",
+          "enum": [
+            "none",
+            "fade",
+            "drop",
+            "slide_left",
+            "slide_right",
+            "zoom"
+          ],
+          "title": "Out",
+          "type": "string"
+        }
+      },
+      "title": "InOutAnimation",
       "type": "object"
     },
     "LogoStyle": {
@@ -262,6 +324,9 @@
           ],
           "title": "Language Mode",
           "type": "string"
+        },
+        "animation": {
+          "$ref": "#/$defs/CaptionAnimation"
         }
       },
       "title": "SubtitleStyle",

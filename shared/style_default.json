@@ -22,7 +22,11 @@
       "anchor": "bottom",
       "offset_y": 420
     },
-    "language_mode": "target"
+    "language_mode": "target",
+    "animation": {
+      "mode": "none",
+      "type": "pop"
+    }
   },
   "hook": {
     "enabled": true,
@@ -41,6 +45,10 @@
       "opacity": 0.6,
       "padding": 16,
       "radius": 12
+    },
+    "animation": {
+      "in": "none",
+      "out": "none"
     }
   },
   "logo": null,

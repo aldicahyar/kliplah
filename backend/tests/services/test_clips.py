@@ -958,3 +958,82 @@ def test_shortened_line_gap_not_refilled(engine, settings, ready_project, make_c
     shifted_end = round(subs[0]["end"] + 2.0, 3)
     next_start = round(subs[1]["start"] + 2.0, 3)
     assert not any(s["start"] >= shifted_end - 0.01 and s["end"] <= next_start + 0.01 for s in out.subtitles)
+
+
+def test_line_animation_survives_patch_and_renumber(engine, settings, make_clip):
+    c = make_clip(10.0, 20.0)
+    subs = [dict(s) for s in c.subtitles]
+    assert len(subs) >= 2
+    subs[0]["animation"] = {"mode": "active", "type": "zoom"}
+    out = clips.patch_clip(engine, c.id, {"subtitles": subs}, settings=settings)
+    assert out.subtitles[0]["animation"] == {"mode": "active", "type": "zoom"}
+    assert out.subtitles[1]["animation"] is None
+
+    renumbered = clips._renumber(list(reversed(out.subtitles)))
+    assert renumbered[0]["id"] == 0
+    assert renumbered[0]["animation"] == {"mode": "active", "type": "zoom"}
+    assert renumbered[1]["animation"] is None
+
+
+def test_label_animation_invalid_rejected(engine, settings, make_clip):
+    c = make_clip(10.0, 20.0)
+    with pytest.raises(clips.AppError) as exc:
+        clips.patch_clip(
+            engine,
+            c.id,
+            {
+                "overlays": [
+                    {
+                        "id": "ov1",
+                        "type": "label",
+                        "start": 0.0,
+                        "end": 2.0,
+                        "x": 0.5,
+                        "y": 0.5,
+                        "text": "Halo",
+                        "style": {"animation": {"in": "spin", "out": "none"}},
+                    }
+                ]
+            },
+            settings=settings,
+        )
+    assert exc.value.code == "VALIDATION"
+
+
+def test_style_override_does_not_pin_new_defaults(engine, settings, ready_project, make_clip):
+    from sqlalchemy.orm import Session
+    from app.db.tables import Project
+
+    project, _ = ready_project
+    # Simulate a pre-V15a project.style in DB without animation keys
+    with Session(engine) as s:
+        p = s.get(Project, project.id)
+        old_style = {k: v for k, v in p.style.items()}
+        old_style["subtitle"] = {k: v for k, v in old_style["subtitle"].items() if k != "animation"}
+        old_style["hook"] = {k: v for k, v in old_style["hook"].items() if k != "animation"}
+        p.style = old_style
+        s.add(p)
+        s.commit()
+
+    c = make_clip(10.0, 20.0)
+    out = clips.patch_clip(engine, c.id, {"style_override": {"subtitle": {"size": 90}}}, settings=settings)
+    assert out.style_override == {"subtitle": {"size": 90}}
+
+
+def test_style_override_empty_stays_empty(engine, settings, ready_project, make_clip):
+    from sqlalchemy.orm import Session
+    from app.db.tables import Project
+
+    project, _ = ready_project
+    with Session(engine) as s:
+        p = s.get(Project, project.id)
+        old_style = {k: v for k, v in p.style.items()}
+        old_style["subtitle"] = {k: v for k, v in old_style["subtitle"].items() if k != "animation"}
+        old_style["hook"] = {k: v for k, v in old_style["hook"].items() if k != "animation"}
+        p.style = old_style
+        s.add(p)
+        s.commit()
+
+    c = make_clip(10.0, 20.0)
+    out = clips.patch_clip(engine, c.id, {"style_override": {}}, settings=settings)
+    assert out.style_override == {}

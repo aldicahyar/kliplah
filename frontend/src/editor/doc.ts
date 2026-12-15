@@ -1,4 +1,10 @@
-import type { ClipPatch, ClipPiece, ClipWithStyleOut, SubtitleLine } from "../api/clips";
+import type {
+  CaptionAnimation,
+  ClipPatch,
+  ClipPiece,
+  ClipWithStyleOut,
+  SubtitleLine,
+} from "../api/clips";
 import { wholeClipLayout } from "../lib/clipPreview";
 import {
   LAYOUT_PARAM_RANGES,
@@ -60,6 +66,7 @@ export type EditAction =
   | { type: "setStyle"; path: string[]; value: unknown }
   | { type: "replaceStyle"; style: Record<string, unknown> }
   | { type: "updateLine"; id: number; text?: string; start?: number; end?: number }
+  | { type: "setLineAnimation"; id: number; animation: CaptionAnimation | null }
   | { type: "moveLine"; id: number; start: number }
   | { type: "splitLine"; id: number; cursor: number }
   | { type: "splitLineAt"; id: number; t: number }
@@ -289,6 +296,22 @@ export function reduceDoc(doc: EditDoc, action: EditAction, ctx: DocContext): Ed
       }
       if (deepEqual(nextLines[idx], doc.subtitles[idx])) return doc;
       return { ...doc, subtitles: nextLines };
+    }
+    case "setLineAnimation": {
+      const idx = doc.subtitles.findIndex((l) => l.id === action.id);
+      if (idx === -1) return doc;
+      const cur = doc.subtitles[idx];
+      const next = { ...cur };
+      if (action.animation === null) {
+        if (!("animation" in cur) || cur.animation == null) return doc;
+        delete next.animation;
+      } else {
+        if (deepEqual(cur.animation, action.animation)) return doc;
+        next.animation = action.animation;
+      }
+      const subtitles = doc.subtitles.slice();
+      subtitles[idx] = next;
+      return { ...doc, subtitles };
     }
     case "moveLine": {
       const idx = doc.subtitles.findIndex((l) => l.id === action.id);

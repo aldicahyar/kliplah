@@ -8,10 +8,11 @@ validated against ``Style``. The JSON schema and default values are exported to
 import copy
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from app.core.errors import AppError
 from app.domain.fonts import selectable_families
+from app.domain.text_animation import ACTIVE_TYPES, IN_TYPES, OUT_TYPES, WORD_TYPES
 
 Color = Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")]
 Opacity = Annotated[float, Field(ge=0.0, le=1.0)]
@@ -36,6 +37,30 @@ class Position(_StyleModel):
     offset_y: int
 
 
+class CaptionAnimation(_StyleModel):
+    mode: Literal["none", "word", "active"] = "none"
+    type: str = "pop"
+
+    @model_validator(mode="after")
+    def _check_type_for_mode(self) -> "CaptionAnimation":
+        if self.mode == "word":
+            allowed = WORD_TYPES
+        elif self.mode == "active":
+            allowed = ACTIVE_TYPES
+        else:
+            allowed = (*WORD_TYPES, *ACTIVE_TYPES)
+        if self.type not in allowed:
+            raise ValueError(f"Jenis animasi '{self.type}' tidak valid untuk mode '{self.mode}'.")
+        return self
+
+
+class InOutAnimation(_StyleModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    in_: Literal[IN_TYPES] = Field("none", alias="in")
+    out: Literal[OUT_TYPES] = "none"
+
+
 class SubtitleStyle(_StyleModel):
     enabled: bool = True
     mode: Literal["line", "highlight_word"] = "line"
@@ -50,6 +75,7 @@ class SubtitleStyle(_StyleModel):
     speaker_emoji: bool = False
     position: Position = Field(default_factory=lambda: Position(anchor="bottom", offset_y=420))
     language_mode: Literal["target", "bilingual", "original"] = "target"
+    animation: CaptionAnimation = Field(default_factory=CaptionAnimation)
 
 
 class HookStyle(_StyleModel):
@@ -61,6 +87,7 @@ class HookStyle(_StyleModel):
     outline_width: Annotated[int, Field(ge=0)] = 7
     position: Position = Field(default_factory=lambda: Position(anchor="top", offset_y=260))
     box: BoxStyle = Field(default_factory=BoxStyle)
+    animation: InOutAnimation = Field(default_factory=InOutAnimation)
 
 
 class LogoStyle(_StyleModel):
@@ -86,7 +113,7 @@ class Style(_StyleModel):
 
 def default_style() -> dict:
     """Full default style as a plain dict (fresh copy on every call)."""
-    return Style().model_dump()
+    return Style().model_dump(by_alias=True)
 
 
 def deep_merge(base: dict, override: dict) -> dict:
@@ -127,7 +154,7 @@ def style_diff(base: dict, target: dict) -> dict:
 
 def _validate(style: dict) -> dict:
     try:
-        return Style.model_validate(style).model_dump()
+        return Style.model_validate(style).model_dump(by_alias=True)
     except ValidationError as exc:
         first = exc.errors()[0]
         loc = ".".join(str(p) for p in first["loc"]) or "gaya"

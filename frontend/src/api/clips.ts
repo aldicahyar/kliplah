@@ -29,6 +29,16 @@ export interface SubtitleWord {
   approx?: boolean;
 }
 
+export interface CaptionAnimation {
+  mode: "none" | "word" | "active";
+  type: string;
+}
+
+export interface InOutAnimation {
+  in: string;
+  out: string;
+}
+
 export interface SubtitleLine {
   id: number;
   start: number;
@@ -39,6 +49,7 @@ export interface SubtitleLine {
   text_original?: string | null;
   speaker_emoji?: string | null;
   words?: SubtitleWord[];
+  animation?: CaptionAnimation | null;
   [key: string]: unknown;
 }
 

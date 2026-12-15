@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Overlay } from "../../lib/overlayEdit";
 import { formatClock } from "../../lib/subtitleEdit";
+import { IN_TYPE_OPTIONS, OUT_TYPE_OPTIONS } from "../animationOptions";
 import type { EditAction } from "../doc";
 import type { Selection } from "../selection";
 
@@ -363,6 +364,67 @@ export function LabelProps({
           </button>
         </div>
       </div>
+
+      {(() => {
+        const lblAnim =
+          (overlay.style?.animation as { in?: string; out?: string } | undefined) ?? {};
+        const inVal = typeof lblAnim.in === "string" ? lblAnim.in : "none";
+        const outVal = typeof lblAnim.out === "string" ? lblAnim.out : "none";
+        return (
+          <>
+            <label className="editor-field">
+              <span>Animasi masuk label</span>
+              <select
+                value={inVal}
+                disabled={locked}
+                onChange={(e) =>
+                  dispatch({
+                    type: "updateOverlay",
+                    id: overlay.id,
+                    patch: {
+                      style: {
+                        ...(overlay.style ?? {}),
+                        animation: { in: e.target.value, out: outVal },
+                      },
+                    },
+                  })
+                }
+              >
+                {IN_TYPE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="editor-field">
+              <span>Animasi keluar label</span>
+              <select
+                value={outVal}
+                disabled={locked}
+                onChange={(e) =>
+                  dispatch({
+                    type: "updateOverlay",
+                    id: overlay.id,
+                    patch: {
+                      style: {
+                        ...(overlay.style ?? {}),
+                        animation: { in: inVal, out: e.target.value },
+                      },
+                    },
+                  })
+                }
+              >
+                {OUT_TYPE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        );
+      })()}
 
       <button
         type="button"

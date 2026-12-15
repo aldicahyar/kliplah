@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { IN_TYPE_OPTIONS, OUT_TYPE_OPTIONS } from "../animationOptions";
 import type { EditAction, EditDoc } from "../doc";
 
 export interface HookPropsView {
@@ -290,6 +291,56 @@ export function HookProps({
         />
         <span>Kotak latar</span>
       </label>
+
+      {(() => {
+        const hookAnim = (hook.animation as { in?: string; out?: string } | undefined) ?? {};
+        const inVal = typeof hookAnim.in === "string" ? hookAnim.in : "none";
+        const outVal = typeof hookAnim.out === "string" ? hookAnim.out : "none";
+        return (
+          <>
+            <label className="editor-field">
+              <span>Animasi masuk hook</span>
+              <select
+                value={inVal}
+                disabled={locked}
+                onChange={(e) =>
+                  dispatch({
+                    type: "setStyle",
+                    path: ["hook", "animation"],
+                    value: { in: e.target.value, out: outVal },
+                  })
+                }
+              >
+                {IN_TYPE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="editor-field">
+              <span>Animasi keluar hook</span>
+              <select
+                value={outVal}
+                disabled={locked}
+                onChange={(e) =>
+                  dispatch({
+                    type: "setStyle",
+                    path: ["hook", "animation"],
+                    value: { in: inVal, out: e.target.value },
+                  })
+                }
+              >
+                {OUT_TYPE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        );
+      })()}
     </div>
   );
 }

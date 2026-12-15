@@ -8,14 +8,14 @@ are ignored with one warning.
 """
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 from app.core.errors import AppError
 from app.core.models import Candidate, ClipPlan, Materials, PlatformCaption, SubtitleLine, Word
 from app.db.tables import Clip
 from app.domain.fonts import load_fonts
 from app.domain.layouts import LayoutSegment, to_reframe_segments
-from app.domain.style import effective_style
+from app.domain.style import CaptionAnimation, InOutAnimation, effective_style
 from app.domain.subtitle_words import words_match_text
 from app.domain.timeline import Piece, output_duration
 
@@ -42,6 +42,7 @@ class SubtitleLineV2(BaseModel):
     text_original: str | None = None
     speaker_emoji: str | None = None
     words: list[WordV2] = []
+    animation: CaptionAnimation | None = None
 
 
 class Overlay(BaseModel):
@@ -55,6 +56,13 @@ class Overlay(BaseModel):
     text: str | None = None
     emoji: str | None = None
     style: dict = {}
+
+    @model_validator(mode="after")
+    def _validate_label_animation(self) -> "Overlay":
+        if self.type == "label" and "animation" in self.style and self.style["animation"] is not None:
+            validated = InOutAnimation.model_validate(self.style["animation"]).model_dump(by_alias=True)
+            self.style = {**self.style, "animation": validated}
+        return self
 
 
 def subtitles_from_m1(lines: list[SubtitleLine]) -> list[dict]:
@@ -114,7 +122,14 @@ def _m1_line(
     )
     edited = False if words_match_text(line.words, line.text, language) else line.edited
     return SubtitleLine(
-        id=line.id, start=line.start, end=line.end, text=shown, words=words, edited=edited, original=orig
+        id=line.id,
+        start=line.start,
+        end=line.end,
+        text=shown,
+        words=words,
+        edited=edited,
+        original=orig,
+        animation=line.animation,
     )
 
 

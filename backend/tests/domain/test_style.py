@@ -123,3 +123,31 @@ def test_shared_schema_font_enum_matches_catalog():
     assert schema["properties"]["font_family"]["enum"] == expected
     assert Style.model_json_schema()["properties"]["font_family"]["enum"] == expected
     assert default["font_family"] in expected
+
+
+def test_caption_animation_default():
+    eff = effective_style(default_style(), {})
+    assert eff["subtitle"]["animation"] == {"mode": "none", "type": "pop"}
+    assert eff["hook"]["animation"] == {"in": "none", "out": "none"}
+
+
+def test_caption_animation_rejects_type_for_mode():
+    with pytest.raises(AppError) as exc:
+        effective_style(default_style(), {"subtitle": {"animation": {"mode": "active", "type": "fade"}}})
+    assert exc.value.code == "VALIDATION"
+    with pytest.raises(AppError) as exc_word:
+        effective_style(default_style(), {"subtitle": {"animation": {"mode": "word", "type": "sweep"}}})
+    assert exc_word.value.code == "VALIDATION"
+    eff = effective_style(default_style(), {"subtitle": {"animation": {"mode": "active", "type": "sweep"}}})
+    assert eff["subtitle"]["animation"] == {"mode": "active", "type": "sweep"}
+
+
+def test_hook_animation_alias_roundtrip():
+    eff = effective_style(default_style(), {"hook": {"animation": {"in": "pop", "out": "fade"}}})
+    assert eff["hook"]["animation"] == {"in": "pop", "out": "fade"}
+    assert validate_style_patch({"hook": {"animation": {"in": "rise", "out": "zoom"}}}) == {
+        "hook": {"animation": {"in": "rise", "out": "zoom"}}
+    }
+    with pytest.raises(AppError) as exc:
+        effective_style(default_style(), {"hook": {"animation": {"in": "spin", "out": "none"}}})
+    assert exc.value.code == "VALIDATION"

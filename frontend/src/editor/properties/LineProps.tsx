@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
 import type { SubtitleLine } from "../../api/clips";
 import { formatClock } from "../../lib/subtitleEdit";
+import {
+  ACTIVE_TYPE_OPTIONS,
+  CAPTION_MODE_OPTIONS,
+  WORD_TYPE_OPTIONS,
+  coerceCaptionAnimation,
+} from "../animationOptions";
 import type { EditAction } from "../doc";
 
 export interface LinePropsView {
@@ -114,6 +120,66 @@ export function LineProps({ line, locked, dispatch, onOpenStyle }: LinePropsView
           </button>
         </div>
       </div>
+
+      {(() => {
+        const anim = line.animation;
+        const modeVal = anim ? anim.mode : "inherit";
+        const typeVal = anim?.type ?? "pop";
+        const typeOpts = modeVal === "active" ? ACTIVE_TYPE_OPTIONS : WORD_TYPE_OPTIONS;
+        return (
+          <>
+            <label className="editor-field">
+              <span>Animasi baris</span>
+              <select
+                value={modeVal}
+                disabled={locked}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === "inherit") {
+                    dispatch({ type: "setLineAnimation", id: line.id, animation: null });
+                  } else {
+                    const nextMode = val as "none" | "word" | "active";
+                    dispatch({
+                      type: "setLineAnimation",
+                      id: line.id,
+                      animation: coerceCaptionAnimation(nextMode, typeVal),
+                    });
+                  }
+                }}
+              >
+                <option value="inherit">Ikuti klip</option>
+                {CAPTION_MODE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {modeVal === "word" || modeVal === "active" ? (
+              <label className="editor-field">
+                <span>Jenis animasi baris</span>
+                <select
+                  value={coerceCaptionAnimation(modeVal, typeVal).type}
+                  disabled={locked}
+                  onChange={(e) =>
+                    dispatch({
+                      type: "setLineAnimation",
+                      id: line.id,
+                      animation: coerceCaptionAnimation(modeVal, e.target.value),
+                    })
+                  }
+                >
+                  {typeOpts.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+          </>
+        );
+      })()}
 
       <button type="button" className="editor-btn" onClick={onOpenStyle}>
         Gaya semua subtitel

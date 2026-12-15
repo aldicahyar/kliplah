@@ -484,7 +484,8 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
             with domain_errors("style_override"):
                 if not isinstance(override, dict):
                     raise err("VALIDATION", "Data 'style_override' harus berupa objek.")
-                new["style_override"] = style_diff(base_style, effective_style(base_style, override))
+                norm_base = effective_style(base_style, {})
+                new["style_override"] = style_diff(norm_base, effective_style(norm_base, override))
         for field, model in (("subtitles", SubtitleLineV2), ("overlays", Overlay),
                              ("layout_segments", LayoutSegment)):
             if field in patch:

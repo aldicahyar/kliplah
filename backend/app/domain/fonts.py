@@ -19,6 +19,7 @@ class Font(BaseModel):
     license: str
     scripts: list[str]
     fallback: bool = False
+    ass_em_scale: float = 1.0
 
 
 @lru_cache

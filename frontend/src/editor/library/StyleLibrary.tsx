@@ -2,6 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { useSaveClipAsTemplate } from "../../api/clips";
 import { ApiError } from "../../api/client";
 import { useFonts, useStyleTemplates } from "../../api/system";
+import {
+  ACTIVE_TYPE_OPTIONS,
+  CAPTION_MODE_OPTIONS,
+  WORD_TYPE_OPTIONS,
+  coerceCaptionAnimation,
+} from "../animationOptions";
 import type { EditAction, EditDoc } from "../doc";
 
 export interface StyleLibraryProps {
@@ -191,6 +197,61 @@ export function StyleLibrary({
           <option value="highlight_word">Sorot kata</option>
         </select>
       </label>
+      {(() => {
+        const subAnimMode = getStr(doc.style, ["subtitle", "animation", "mode"], "none") as
+          | "none"
+          | "word"
+          | "active";
+        const subAnimType = getStr(doc.style, ["subtitle", "animation", "type"], "pop");
+        const typeOpts = subAnimMode === "active" ? ACTIVE_TYPE_OPTIONS : WORD_TYPE_OPTIONS;
+        return (
+          <>
+            <label className="editor-field">
+              <span>Animasi subtitel</span>
+              <select
+                value={subAnimMode}
+                disabled={locked}
+                onChange={(e) => {
+                  const nextMode = e.target.value as "none" | "word" | "active";
+                  dispatch({
+                    type: "setStyle",
+                    path: ["subtitle", "animation"],
+                    value: coerceCaptionAnimation(nextMode, subAnimType),
+                  });
+                }}
+              >
+                {CAPTION_MODE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {subAnimMode !== "none" ? (
+              <label className="editor-field">
+                <span>Jenis animasi subtitel</span>
+                <select
+                  value={coerceCaptionAnimation(subAnimMode, subAnimType).type}
+                  disabled={locked}
+                  onChange={(e) =>
+                    dispatch({
+                      type: "setStyle",
+                      path: ["subtitle", "animation"],
+                      value: coerceCaptionAnimation(subAnimMode, e.target.value),
+                    })
+                  }
+                >
+                  {typeOpts.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+          </>
+        );
+      })()}
       <label className="editor-field">
         <span>Ukuran subtitel</span>
         <input

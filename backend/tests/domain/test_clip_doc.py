@@ -342,3 +342,42 @@ def test_m1_line_edited_with_stale_words_stays_edited():
     )
     m1 = _m1_line(line, uppercase=False, language_mode="target")
     assert m1.edited is True
+
+
+def test_m1_line_carries_animation():
+    line = SubtitleLineV2(
+        id=1,
+        start=0.2,
+        end=1.4,
+        text="halo dunia",
+        animation={"mode": "active", "type": "zoom"},
+    )
+    m1 = _m1_line(line, uppercase=False, language_mode="target")
+    assert m1.animation is not None
+    assert m1.animation.mode == "active"
+    assert m1.animation.type == "zoom"
+
+
+def test_label_animation_invalid_rejected_in_model():
+    ok = Overlay(
+        id="o1",
+        type="label",
+        start=0.0,
+        end=2.0,
+        x=0.5,
+        y=0.5,
+        text="Hai",
+        style={"animation": {"in": "pop", "out": "fade"}},
+    )
+    assert ok.style["animation"] == {"in": "pop", "out": "fade"}
+    with pytest.raises(ValueError):
+        Overlay(
+            id="o2",
+            type="label",
+            start=0.0,
+            end=2.0,
+            x=0.5,
+            y=0.5,
+            text="Hai",
+            style={"animation": {"in": "spin", "out": "none"}},
+        )

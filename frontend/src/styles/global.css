@@ -5586,3 +5586,12 @@ textarea:focus-visible {
     transition: none;
   }
 }
+
+
+.editor-timeline-anim-dot {
+  flex: none;
+  width: 6px;
+  height: 2px;
+  margin-left: 4px;
+  background: var(--ink-soft);
+}

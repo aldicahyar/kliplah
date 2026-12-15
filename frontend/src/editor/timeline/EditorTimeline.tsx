@@ -107,6 +107,7 @@ interface TimelineBlock {
   accessibleName: string;
   selection: Selection;
   row?: number;
+  hasAnimation?: boolean;
 }
 
 const LANE_LABELS: Record<LaneId, string> = {
@@ -195,6 +196,13 @@ const TimelineBlockItem = memo(function TimelineBlockItem({
       <span className="editor-timeline-block-text" data-zone="body">
         {blk.label}
       </span>
+      {blk.hasAnimation ? (
+        <span
+          className="editor-timeline-anim-dot"
+          aria-label="Animasi sendiri"
+          title="Animasi sendiri"
+        />
+      ) : null}
       {canEnd && showHandles ? (
         <span className="editor-timeline-handle is-end" data-zone="end" aria-hidden="true" />
       ) : null}
@@ -487,8 +495,9 @@ export const EditorTimeline = memo(function EditorTimeline({
         start: line.start,
         end: line.end,
         label: line.text,
-        accessibleName: `Subtitel: ${line.text}, ${formatClock(line.start)} sampai ${formatClock(line.end)}`,
+        accessibleName: `Subtitel: ${line.text}, ${formatClock(line.start)} sampai ${formatClock(line.end)}${line.animation ? ", animasi sendiri" : ""}`,
         selection: { kind: "line", id: line.id },
+        hasAnimation: Boolean(line.animation),
       })),
     [doc.subtitles],
   );

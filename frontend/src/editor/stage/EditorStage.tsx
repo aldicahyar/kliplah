@@ -47,6 +47,7 @@ import {
 } from "../icons";
 import { RenderPreviewLayer } from "./RenderPreviewLayer";
 import { useRenderPreview } from "./useRenderPreview";
+import { AnimatedCaption, animStyle, inOutAnimState } from "./AnimatedCaption";
 
 export const SAFE_AREA = {
   topPct: 8,
@@ -184,6 +185,7 @@ export function EditorStage({
   docRevision = 0,
   flushNow,
   doc,
+  ctx,
   playback,
   fontUrl,
   fonts,
@@ -315,6 +317,20 @@ export function EditorStage({
         }
       }
     };
+  }, []);
+
+  const [reducedMotion, setReducedMotion] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      : false,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    if (mq.media !== "(prefers-reduced-motion: reduce)") return;
+    const onChange = () => setReducedMotion(mq.matches);
+    mq.addEventListener?.("change", onChange);
+    return () => mq.removeEventListener?.("change", onChange);
   }, []);
 
   const effPreview = useMemo(() => previewStyleFromEffective(doc.style, fonts), [doc.style, fonts]);
@@ -1109,111 +1125,196 @@ export function EditorStage({
             </div>
           ) : null}
 
-          {hookVisibleAt(effPreview.hook, outTime) && doc.hook_text.trim() ? (
-            <div
-              role="group"
-              tabIndex={0}
-              aria-label={`Hook: ${doc.hook_text}`}
-              data-stage-key="hook"
-              className={`clip-hook-overlay editor-stage-el${
-                selection?.kind === "hook" && !previewVisible ? " is-selected" : ""
-              }`}
-              style={{
-                ...anchorPositionStyle(effPreview.hook.anchor, effPreview.hook.offsetPct),
-                fontSize: `${effPreview.hook.fontPct}cqh`,
-                lineHeight: `${effPreview.hook.lineHeightPct}cqh`,
-                fontFamily: effPreview.fontFamily,
-                whiteSpace: "pre-line",
-                maxWidth: "none",
-                ...(effPreview.hook.box.enabled ? boxOverlayStyle(effPreview.hook.box) : {}),
-                color: effPreview.hook.color,
-                textShadow: buildHookTextShadow(
-                  effPreview.hook.outlineColor,
-                  effPreview.hook.outlineWidthPx,
-                ),
-              }}
-              onKeyDown={(e) => handleElementKeyDown(e, "hook")}
-              onDoubleClick={(e) => {
-                e.stopPropagation();
-                startInlineEdit({ kind: "hook", original: doc.hook_text });
-              }}
-            >
-              {editing?.kind === "hook"
-                ? renderInlineTextarea()
-                : wrapText(doc.hook_text, hookMaxWidth(effPreview.hook.assSize))}
-              {selection?.kind === "hook" && editing?.kind !== "hook" && !previewVisible ? (
-                <StageHandles
-                  onHandlePointerDown={(e, m) => handleHandlePointerDown(e, m, "hook")}
-                />
-              ) : null}
-            </div>
-          ) : null}
+          {hookVisibleAt(effPreview.hook, outTime) && doc.hook_text.trim() ? (() => {
+            const hookCfg = (doc.style.hook as Record<string, unknown> | undefined) ?? {};
+            const hookAnim = (hookCfg.animation as { in?: string; out?: string } | undefined) ?? {};
+            const hIn = hookAnim.in ?? "none";
+            const hOut = hookAnim.out ?? "none";
+            const hasHookAnim = !reducedMotion && (hIn !== "none" || hOut !== "none");
+            const hookBoxOnOuter = effPreview.hook.box.enabled && (!hasHookAnim || editing?.kind === "hook");
+            const hookBoxOnInner = effPreview.hook.box.enabled && hasHookAnim && editing?.kind !== "hook";
+            const hTotal =
+              typeof effPreview.hook.durationSec === "number"
+                ? effPreview.hook.durationSec
+                : duration;
+            const wrappedHook = wrapText(doc.hook_text, hookMaxWidth(effPreview.hook.assSize));
+            const hState = inOutAnimState(
+              hIn,
+              hOut,
+              outTime,
+              hTotal,
+              wrappedHook.replace(/\n/g, "").length,
+              reducedMotion,
+            );
+            const hookTextNode =
+              hState.chars !== null ? (
+                <>
+                  {wrappedHook.slice(0, hState.chars)}
+                  <span style={{ opacity: 0 }}>{wrappedHook.slice(hState.chars)}</span>
+                </>
+              ) : (
+                wrappedHook
+              );
+            return (
+              <div
+                role="group"
+                tabIndex={0}
+                aria-label={`Hook: ${doc.hook_text}`}
+                data-stage-key="hook"
+                className={`clip-hook-overlay editor-stage-el${
+                  selection?.kind === "hook" && !previewVisible ? " is-selected" : ""
+                }`}
+                style={{
+                  ...anchorPositionStyle(effPreview.hook.anchor, effPreview.hook.offsetPct),
+                  fontSize: `${effPreview.hook.fontPct}cqh`,
+                  lineHeight: `${effPreview.hook.lineHeightPct}cqh`,
+                  fontFamily: effPreview.fontFamily,
+                  whiteSpace: "pre-line",
+                  maxWidth: "none",
+                  ...(hookBoxOnOuter ? boxOverlayStyle(effPreview.hook.box) : {}),
+                  color: effPreview.hook.color,
+                  textShadow: buildHookTextShadow(
+                    effPreview.hook.outlineColor,
+                    effPreview.hook.outlineWidthPx,
+                  ),
+                }}
+                onKeyDown={(e) => handleElementKeyDown(e, "hook")}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  startInlineEdit({ kind: "hook", original: doc.hook_text });
+                }}
+              >
+                {editing?.kind === "hook" ? (
+                  renderInlineTextarea()
+                ) : (
+                  <span
+                    className="editor-anim-inner"
+                    style={{
+                      display: "inline-block",
+                      transformOrigin: "center",
+                      ...(hookBoxOnInner ? boxOverlayStyle(effPreview.hook.box) : {}),
+                      ...animStyle(hState),
+                    }}
+                  >
+                    {hookTextNode}
+                  </span>
+                )}
+                {selection?.kind === "hook" && editing?.kind !== "hook" && !previewVisible ? (
+                  <StageHandles
+                    onHandlePointerDown={(e, m) => handleHandlePointerDown(e, m, "hook")}
+                  />
+                ) : null}
+              </div>
+            );
+          })() : null}
 
-          {subtitleText ? (
-            <div
-              role="group"
-              tabIndex={0}
-              aria-label={`Subtitel: ${subtitleText}`}
-              data-stage-key={currentLineId !== null ? `subtitle:${currentLineId}` : "subtitle:0"}
-              className={`clip-subtitle-overlay editor-stage-el${
-                selection?.kind === "line" &&
+          {subtitleText ? (() => {
+            const subCfg = (doc.style.subtitle as Record<string, unknown> | undefined) ?? {};
+            const clipAnim = (subCfg.animation as { mode?: "none" | "word" | "active"; type?: string } | undefined) ?? {
+              mode: "none",
+              type: "pop",
+            };
+            const fullSubLine =
+              currentLineId !== null
+                ? doc.subtitles.find((l) => l.id === currentLineId) ?? null
+                : null;
+            const effAnim = fullSubLine?.animation ?? clipAnim;
+            const isAnimatedSub = (effAnim.mode ?? "none") !== "none";
+            const subAssSize = typeof subCfg.size === "number" ? subCfg.size : 104;
+            return (
+              <div
+                role="group"
+                tabIndex={0}
+                aria-label={`Subtitel: ${subtitleText}`}
+                data-stage-key={currentLineId !== null ? `subtitle:${currentLineId}` : "subtitle:0"}
+                className={`clip-subtitle-overlay editor-stage-el${
+                  selection?.kind === "line" &&
+                  currentLineId !== null &&
+                  selection.id === currentLineId &&
+                  !previewVisible
+                    ? " is-selected"
+                    : ""
+                }`}
+                style={{
+                  ...anchorPositionStyle(effPreview.subtitle.anchor, effPreview.subtitle.offsetPct),
+                  left: `${SUBTITLE_MARGIN_PCT}%`,
+                  right: `${SUBTITLE_MARGIN_PCT}%`,
+                  textWrap: isAnimatedSub ? undefined : "balance",
+                  fontFamily: effPreview.fontFamily,
+                  ...(effPreview.subtitle.box.enabled
+                    ? boxOverlayStyle(effPreview.subtitle.box)
+                    : {}),
+                  color: effPreview.subtitle.color,
+                  fontSize: `${effPreview.subtitle.fontPct}cqh`,
+                  lineHeight: `${effPreview.subtitle.lineHeightPct}cqh`,
+                  textTransform: effPreview.subtitle.uppercase ? "uppercase" : undefined,
+                  textShadow: buildHookTextShadow(
+                    effPreview.subtitle.outlineColor,
+                    effPreview.subtitle.outlineWidthPx,
+                  ),
+                }}
+                onKeyDown={(e) =>
+                  handleElementKeyDown(
+                    e,
+                    currentLineId !== null ? `subtitle:${currentLineId}` : "subtitle:0",
+                  )
+                }
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  if (currentLineId !== null) {
+                    startInlineEdit({
+                      kind: "subtitle",
+                      id: currentLineId,
+                      original: activeSubLine?.text ?? subtitleText,
+                    });
+                  }
+                }}
+              >
+                {editing?.kind === "subtitle" && currentLineId !== null && editing.id === currentLineId ? (
+                  renderInlineTextarea()
+                ) : fullSubLine ? (
+                  <AnimatedCaption
+                    line={fullSubLine}
+                    clipAnimation={{
+                      mode: clipAnim.mode ?? "none",
+                      type: clipAnim.type ?? "pop",
+                    }}
+                    outTime={outTime}
+                    style={{
+                      fontFamily: effPreview.fontFamily,
+                      size: subAssSize,
+                      color: effPreview.subtitle.color,
+                      highlightColor:
+                        typeof subCfg.highlight_color === "string"
+                          ? subCfg.highlight_color
+                          : "#FFE14D",
+                      mode: subCfg.mode === "highlight_word" ? "highlight_word" : "line",
+                      uppercase: effPreview.subtitle.uppercase,
+                      languageMode:
+                        subCfg.language_mode === "bilingual" || subCfg.language_mode === "original"
+                          ? subCfg.language_mode
+                          : "target",
+                    }}
+                    language={ctx.language ?? null}
+                    reducedMotion={reducedMotion}
+                  />
+                ) : (
+                  subtitleText
+                )}
+                {selection?.kind === "line" &&
                 currentLineId !== null &&
                 selection.id === currentLineId &&
-                !previewVisible
-                  ? " is-selected"
-                  : ""
-              }`}
-              style={{
-                ...anchorPositionStyle(effPreview.subtitle.anchor, effPreview.subtitle.offsetPct),
-                left: `${SUBTITLE_MARGIN_PCT}%`,
-                right: `${SUBTITLE_MARGIN_PCT}%`,
-                textWrap: "balance",
-                fontFamily: effPreview.fontFamily,
-                ...(effPreview.subtitle.box.enabled
-                  ? boxOverlayStyle(effPreview.subtitle.box)
-                  : {}),
-                color: effPreview.subtitle.color,
-                fontSize: `${effPreview.subtitle.fontPct}cqh`,
-                lineHeight: `${effPreview.subtitle.lineHeightPct}cqh`,
-                textTransform: effPreview.subtitle.uppercase ? "uppercase" : undefined,
-                textShadow: buildHookTextShadow(
-                  effPreview.subtitle.outlineColor,
-                  effPreview.subtitle.outlineWidthPx,
-                ),
-              }}
-              onKeyDown={(e) =>
-                handleElementKeyDown(
-                  e,
-                  currentLineId !== null ? `subtitle:${currentLineId}` : "subtitle:0",
-                )
-              }
-              onDoubleClick={(e) => {
-                e.stopPropagation();
-                if (currentLineId !== null) {
-                  startInlineEdit({
-                    kind: "subtitle",
-                    id: currentLineId,
-                    original: activeSubLine?.text ?? subtitleText,
-                  });
-                }
-              }}
-            >
-              {editing?.kind === "subtitle" && currentLineId !== null && editing.id === currentLineId
-                ? renderInlineTextarea()
-                : subtitleText}
-              {selection?.kind === "line" &&
-              currentLineId !== null &&
-              selection.id === currentLineId &&
-              editing?.kind !== "subtitle" &&
-              !previewVisible ? (
-                <StageHandles
-                  onHandlePointerDown={(e, m) =>
-                    handleHandlePointerDown(e, m, `subtitle:${currentLineId}`)
-                  }
-                />
-              ) : null}
-            </div>
-          ) : null}
+                editing?.kind !== "subtitle" &&
+                !previewVisible ? (
+                  <StageHandles
+                    onHandlePointerDown={(e, m) =>
+                      handleHandlePointerDown(e, m, `subtitle:${currentLineId}`)
+                    }
+                  />
+                ) : null}
+              </div>
+            );
+          })() : null}
 
           {visibleOverlays.map((o) => {
             const isSelected = selection?.kind === "overlay" && selection.id === o.id;
@@ -1240,6 +1341,11 @@ export function EditorStage({
                         : LABEL_DEFAULT_BOX_PADDING,
                   })
                 : {};
+              const lblAnim = (o.style?.animation as { in?: string; out?: string } | undefined) ?? {};
+              const lIn = lblAnim.in ?? "none";
+              const lOut = lblAnim.out ?? "none";
+              const hasLabelAnim = !reducedMotion && (lIn !== "none" || lOut !== "none");
+              const isEditingLabel = editing?.kind === "label" && editing.id === o.id;
               return (
                 <div
                   key={o.id}
@@ -1258,7 +1364,7 @@ export function EditorStage({
                     lineHeight: `${assLineHeightCqh(lblSize)}cqh`,
                     color: lblColor,
                     fontFamily: effPreview.fontFamily,
-                    ...boxStyle,
+                    ...(!hasLabelAnim || isEditingLabel ? boxStyle : {}),
                   }}
                   onKeyDown={(e) => handleElementKeyDown(e, stageKey)}
                   onDoubleClick={(e) => {
@@ -1266,9 +1372,39 @@ export function EditorStage({
                     startInlineEdit({ kind: "label", id: o.id, original: o.text ?? "" });
                   }}
                 >
-                  {editing?.kind === "label" && editing.id === o.id
-                    ? renderInlineTextarea()
-                    : o.text}
+                  {isEditingLabel ? (
+                    renderInlineTextarea()
+                  ) : (() => {
+                    const lState = inOutAnimState(
+                      lIn,
+                      lOut,
+                      outTime - o.start,
+                      o.end - o.start,
+                      (o.text ?? "").length,
+                      reducedMotion,
+                    );
+                    const lblText = o.text ?? "";
+                    return (
+                      <span
+                        className="editor-anim-inner"
+                        style={{
+                          display: "inline-block",
+                          transformOrigin: "center",
+                          ...(hasLabelAnim ? boxStyle : {}),
+                          ...animStyle(lState),
+                        }}
+                      >
+                        {lState.chars !== null ? (
+                          <>
+                            {lblText.slice(0, lState.chars)}
+                            <span style={{ opacity: 0 }}>{lblText.slice(lState.chars)}</span>
+                          </>
+                        ) : (
+                          lblText
+                        )}
+                      </span>
+                    );
+                  })()}
                   {isSelected &&
                   !(editing?.kind === "label" && editing.id === o.id) &&
                   !previewVisible ? (

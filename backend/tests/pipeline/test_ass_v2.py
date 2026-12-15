@@ -528,3 +528,220 @@ def test_cjk_text_renders_glyphs_not_boxes(tmp_path: Path):
         col_sums = mask.sum(axis=0)
         active_cols = col_sums[col_sums > 0]
         assert len(np.unique(active_cols)) >= 25, f"{script_name}: column profile looks like uniform tofu boxes"
+
+
+def test_hook_no_animation_unchanged():
+    ass_none = build_ass_v2([], "Hook Uji", 3.0, default_style(), [], 10.0)
+    ev = _dialogues(ass_none, "Hook")
+    assert len(ev) == 1
+    assert "\\an5\\pos(" not in ev[0]
+    assert "\\t(" not in ev[0]
+
+
+def test_hook_in_rise_out_fade_tags():
+    style = deep_merge(default_style(), {"hook": {"animation": {"in": "rise", "out": "fade"}}})
+    ass = build_ass_v2([], "Hook Uji", 3.0, style, [], 10.0)
+    ev = _dialogues(ass, "Hook")
+    assert len(ev) >= 2
+    assert any("\\move(" in line for line in ev)
+    assert any("\\t(" in line and "\\1a&HFF&" in line for line in ev)
+    # Total span remains 0.00 -> 3.00
+    assert ev[0].startswith("Dialogue: 1,0:00:00.00,")
+    assert ",0:00:03.00,Hook," in ev[-1]
+
+
+def test_hook_center_matches_measured_box():
+    for anchor, offset_y in [("top", 260), ("bottom", 300)]:
+        style = deep_merge(
+            default_style(),
+            {
+                "hook": {
+                    "position": {"anchor": anchor, "offset_y": offset_y},
+                    "animation": {"in": "pop", "out": "none"},
+                }
+            },
+        )
+        ass = build_ass_v2([], "Baris satu\nBaris dua", 3.0, style, [], 10.0)
+        ev = _dialogues(ass, "Hook")
+        assert len(ev) == 1
+        assert "\\an5\\pos(540," in ev[0]
+
+
+def test_label_in_pop_keeps_rotation():
+    ov = Overlay(
+        id="l1",
+        type="label",
+        start=1.0,
+        end=4.0,
+        x=0.5,
+        y=0.3,
+        rotation=12.5,
+        text="Label",
+        style={"animation": {"in": "pop", "out": "none"}},
+    )
+    ass = build_ass_v2([], "", 0.0, default_style(), [ov], 10.0)
+    ev = _dialogues(ass, "Label")
+    assert len(ev) == 1
+    assert "\\frz12.5" in ev[0]
+    assert "\\fscx" in ev[0]
+
+
+def test_short_label_fits_in_out():
+    ov = Overlay(
+        id="l1",
+        type="label",
+        start=1.0,
+        end=1.3,
+        x=0.5,
+        y=0.3,
+        text="Kilat",
+        style={"animation": {"in": "bounce", "out": "zoom"}},
+    )
+    ass = build_ass_v2([], "", 0.0, default_style(), [ov], 5.0)
+    ev = _dialogues(ass, "Label")
+    assert len(ev) >= 2
+    for line in ev:
+        parts = line.split(",", 9)
+        assert parts[1] < parts[2]
+        for m in re.finditer(r"\\t\((\d+),(\d+),", line):
+            t0, t1 = int(m.group(1)), int(m.group(2))
+            assert t0 <= t1 <= 300
+
+
+def test_arrow_ignores_animation():
+    ov = Overlay(
+        id="a1",
+        type="arrow",
+        start=0.5,
+        end=2.5,
+        x=0.4,
+        y=0.5,
+        rotation=30.0,
+        style={"animation": {"in": "pop", "out": "fade"}},
+    )
+    ass = build_ass_v2([], "", 0.0, default_style(), [ov], 5.0)
+    ev = _dialogues(ass, "Arrow")
+    assert len(ev) == 1
+    assert "\\t(" not in ev[0]
+    assert "\\fscx" not in ev[0]
+
+
+@pytest.mark.slow
+def test_hook_pop_render_center(tmp_path: Path):
+    hook_text = "Ini Hook Uji"
+    static_style = default_style()
+    anim_style = deep_merge(default_style(), {"hook": {"animation": {"in": "pop", "out": "none"}}})
+
+    static_ass = tmp_path / "hook_static.ass"
+    anim_ass = tmp_path / "hook_anim.ass"
+    static_ass.write_text(build_ass_v2([], hook_text, 2.0, static_style, [], 3.0), encoding="utf-8")
+    anim_ass.write_text(build_ass_v2([], hook_text, 2.0, anim_style, [], 3.0), encoding="utf-8")
+
+    def render_com(ass_path: Path, name: str) -> tuple[float, float]:
+        out_png = tmp_path / f"{name}.png"
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=1080x1920:r=10:d=2",
+            "-ss",
+            "0.5",
+            "-vf",
+            f"ass=filename={escape_filter_path(ass_path)}:fontsdir={escape_filter_path(FONTS_DIR)}",
+            "-frames:v",
+            "1",
+            str(out_png),
+        ]
+        subprocess.run(cmd, check=True, capture_output=True, timeout=60)
+        img = np.array(Image.open(out_png).convert("L"))
+        ys, xs = np.nonzero(img > 80)
+        return float(xs.mean()), float(ys.mean())
+
+    sx, sy = render_com(static_ass, "static")
+    ax, ay = render_com(anim_ass, "anim")
+    assert abs(ax - sx) <= 4.0
+    assert abs(ay - sy) <= 4.0
+
+
+def test_hook_box_alpha_kept_during_animation():
+    style = deep_merge(
+        default_style(),
+        {
+            "hook": {
+                "box": {"enabled": True, "color": "#000000", "opacity": 0.6},
+                "animation": {"in": "pop", "out": "none"},
+            }
+        },
+    )
+    ass = build_ass_v2([], "Hook Kotak", 3.0, style, [], 5.0)
+    ev = _dialogues(ass, "Hook")
+    assert len(ev) == 1
+    assert "\\alpha&H00&" not in ev[0]
+    assert "\\3a&H66&" in ev[0]
+
+
+def test_label_box_alpha_kept_during_animation():
+    ov = Overlay(
+        id="l1",
+        type="label",
+        start=0.0,
+        end=3.0,
+        x=0.5,
+        y=0.3,
+        text="Label Kotak",
+        style={"box": {"enabled": True, "opacity": 0.6}, "animation": {"in": "pop", "out": "none"}},
+    )
+    ass = build_ass_v2([], "", 0.0, default_style(), [ov], 5.0)
+    ev = _dialogues(ass, "Label")
+    assert len(ev) == 1
+    assert "\\alpha&H00&" not in ev[0]
+    assert "\\3a&H66&" in ev[0]
+
+
+@pytest.mark.slow
+def test_hook_box_opacity_render(tmp_path: Path):
+    hook_text = "Kotak Hook"
+    static_style = deep_merge(
+        default_style(),
+        {"hook": {"box": {"enabled": True, "color": "#000000", "opacity": 0.6}}},
+    )
+    anim_style = deep_merge(
+        static_style,
+        {"hook": {"animation": {"in": "pop", "out": "none"}}},
+    )
+
+    static_ass = tmp_path / "box_static.ass"
+    anim_ass = tmp_path / "box_anim.ass"
+    static_ass.write_text(build_ass_v2([], hook_text, 2.0, static_style, [], 3.0), encoding="utf-8")
+    anim_ass.write_text(build_ass_v2([], hook_text, 2.0, anim_style, [], 3.0), encoding="utf-8")
+
+    def render_frame(ass_path: Path, name: str) -> np.ndarray:
+        out_png = tmp_path / f"{name}.png"
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=0x808080:s=1080x1920:r=10:d=2",
+            "-ss",
+            "0.5",
+            "-vf",
+            f"ass=filename={escape_filter_path(ass_path)}:fontsdir={escape_filter_path(FONTS_DIR)}",
+            "-frames:v",
+            "1",
+            str(out_png),
+        ]
+        subprocess.run(cmd, check=True, capture_output=True, timeout=60)
+        return np.array(Image.open(out_png).convert("L"))
+
+    s_img = render_frame(static_ass, "static")
+    a_img = render_frame(anim_ass, "anim")
+    # Sample box region just above the hook text (hook offset_y=260, padding=16)
+    # Gray background is 128; 60% black box over 128 is ~51.
+    s_box = s_img[252:265, 420:660]
+    a_box = a_img[252:265, 420:660]
+    assert int(s_box.min()) < 70
+    assert abs(float(a_box.mean()) - float(s_box.mean())) <= 3.0
