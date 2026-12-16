@@ -28,7 +28,17 @@ export interface DOMRectLike {
 
 export type Guide = "vcenter" | "hcenter" | "safe-top" | "safe-bottom" | "safe-right";
 
-export type StageElementKind = "label" | "hook" | "subtitle" | "logo" | "arrow" | "emoji";
+export type StageElementKind =
+  | "label"
+  | "hook"
+  | "subtitle"
+  | "logo"
+  | "arrow"
+  | "emoji"
+  | "shape"
+  | "sticker";
+
+export type ResizeEdge = "n" | "s" | "e" | "w" | "nw" | "ne" | "sw" | "se";
 
 const SIZE_LIMITS: Record<StageElementKind, readonly [number, number]> = {
   label: [16, 200],
@@ -37,6 +47,8 @@ const SIZE_LIMITS: Record<StageElementKind, readonly [number, number]> = {
   subtitle: [20, 140],
   arrow: [16, 400],
   emoji: [16, 400],
+  shape: [8, 1920],
+  sticker: [24, 1080],
 };
 
 const LOGO_ANCHOR_POSITIONS: ReadonlyArray<{ anchor: LogoAnchor; nx: number; ny: number }> = [
@@ -195,6 +207,74 @@ export function resizeSize(
   }
   const scaled = Math.round(startSize * (Math.max(0, dist) / startDist));
   return clamp(scaled, min, max);
+}
+
+/**
+ * Resize a 2D shape box symmetrically around its center from an edge or corner handle,
+ * projecting canvas-unit pointer delta onto the shape's rotated local axes.
+ */
+export function resizeBox(
+  edge: ResizeEdge,
+  startW: number,
+  startH: number,
+  dxCanvas: number,
+  dyCanvas: number,
+  rotationDeg: number,
+  opts: {
+    minW?: number;
+    maxW?: number;
+    minH?: number;
+    maxH?: number;
+    keepAspect?: boolean;
+    lineOnly?: boolean;
+  } = {},
+): { w: number; h: number } {
+  const minW = opts.minW ?? 8;
+  const maxW = opts.maxW ?? 1920;
+  const minH = opts.minH ?? 8;
+  const maxH = opts.maxH ?? 1920;
+  const rad = (rotationDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  // Screen CSS rotation is rotate(-rotationDeg deg); project screen delta onto local +x / +y.
+  const localDx = dxCanvas * cos - dyCanvas * sin;
+  const localDy = dxCanvas * sin + dyCanvas * cos;
+
+  const sx = edge.includes("e") ? 1 : edge.includes("w") ? -1 : 0;
+  const sy = edge.includes("s") ? 1 : edge.includes("n") ? -1 : 0;
+
+  if (opts.lineOnly) {
+    const nextW = sx !== 0 ? Math.round(startW + 2 * sx * localDx) : Math.round(startW);
+    return { w: clamp(nextW, minW, maxW), h: Math.round(startH) };
+  }
+
+  const rawW = sx !== 0 ? startW + 2 * sx * localDx : startW;
+  const rawH = sy !== 0 ? startH + 2 * sy * localDy : startH;
+
+  if (opts.keepAspect && startW > 0 && startH > 0) {
+    const factorW = sx !== 0 ? rawW / startW : 1;
+    const factorH = sy !== 0 ? rawH / startH : 1;
+    let factor = 1;
+    if (sx !== 0 && sy !== 0) {
+      factor = Math.abs(factorW - 1) >= Math.abs(factorH - 1) ? factorW : factorH;
+    } else if (sx !== 0) {
+      factor = factorW;
+    } else if (sy !== 0) {
+      factor = factorH;
+    }
+    const minFactor = Math.max(minW / startW, minH / startH);
+    const maxFactor = Math.min(maxW / startW, maxH / startH);
+    const clampedFactor = clamp(factor, minFactor, Math.max(minFactor, maxFactor));
+    return {
+      w: clamp(Math.round(startW * clampedFactor), minW, maxW),
+      h: clamp(Math.round(startH * clampedFactor), minH, maxH),
+    };
+  }
+
+  return {
+    w: clamp(Math.round(rawW), minW, maxW),
+    h: clamp(Math.round(rawH), minH, maxH),
+  };
 }
 
 function wrapDeg180(deg: number): number {

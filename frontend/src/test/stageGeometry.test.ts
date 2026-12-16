@@ -6,6 +6,7 @@ import {
   hitStack,
   nearestLogoAnchor,
   nextInStack,
+  resizeBox,
   resizeSize,
   rotationFromPointer,
   screenToCanvas,
@@ -149,5 +150,19 @@ describe("editor/stageGeometry", () => {
     // Clamped 0..1
     expect(faceCropPanX(0.1, 400, 200, 16 / 9, 1)).toBe(0);
     expect(faceCropPanX(0.9, -400, 200, 16 / 9, 1)).toBe(1);
+  });
+
+  it("V15c: clamps sticker resizeSize to [24, 1080] and resizeBox handles edges, rotation, Shift, and lines", () => {
+    expect(resizeSize("sticker", 160, 100, 5)).toBe(24);
+    expect(resizeSize("sticker", 160, 100, 1000)).toBe(1080);
+
+    // Unrotated east edge +30px canvas -> width increases by 60, height stays same
+    expect(resizeBox("e", 200, 100, 30, 0, 0)).toEqual({ w: 260, h: 100 });
+    // Corner se with Shift -> proportional scale locked
+    expect(resizeBox("se", 200, 100, 50, 0, 0, { keepAspect: true })).toEqual({ w: 300, h: 150 });
+    // Rotated 90 deg CCW: local +x points UP (-y on screen), so dragging up (-30 y) grows w by 60
+    expect(resizeBox("e", 200, 100, 0, -30, 90)).toEqual({ w: 260, h: 100 });
+    // Line only adjusts width (clamped [8, 1920]) and preserves h (thickness)
+    expect(resizeBox("e", 320, 8, 50, 20, 0, { lineOnly: true })).toEqual({ w: 420, h: 8 });
   });
 });

@@ -802,13 +802,16 @@ def test_runner_status_updates_progress_while_running_and_handles_locked_prev_pa
     assert runner.status(cid, st2.key).state == "ready"
 
 
-def test_preview_format_version_is_2_and_differs_from_version_1(engine, settings, monkeypatch):
-    assert PREVIEW_FORMAT_VERSION == 2
+def test_preview_format_version_is_3(engine, settings, monkeypatch):
+    assert PREVIEW_FORMAT_VERSION == 3
     _, cid = _seed(engine, settings)
     win = preview_window(0.0, 20.0)
     with Session(engine) as s:
         clip = s.get(Clip, cid)
+        key_v3 = preview_key(clip, s, settings, win)
+        monkeypatch.setattr(preview_svc, "PREVIEW_FORMAT_VERSION", 2)
         key_v2 = preview_key(clip, s, settings, win)
         monkeypatch.setattr(preview_svc, "PREVIEW_FORMAT_VERSION", 1)
         key_v1 = preview_key(clip, s, settings, win)
-    assert key_v2 != key_v1
+    assert key_v3 != key_v2
+    assert key_v3 != key_v1

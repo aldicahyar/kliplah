@@ -1,8 +1,10 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ClipPiece } from "../../api/clips";
+import { listImageAssets } from "../../api/system";
 import { normalizeClipPieces, type TranscriptSentence } from "../../lib/clipPreview";
 import { availableLayouts, LAYOUT_LABELS } from "../../lib/layoutEdit";
 import { formatClock } from "../../lib/subtitleEdit";
+import { SHAPE_LABELS, type ShapeKind } from "../shapes";
 import { reduceDoc, type DocContext, type EditAction, type EditDoc } from "../doc";
 import type { Selection } from "../selection";
 import { canApplyAction, duplicateCommand, splitCommand } from "../timelineCommands";
@@ -30,7 +32,7 @@ import {
   type SourceContextResult,
 } from "../timelineDrag";
 
-export type LaneId = "teks" | "subtitel" | "bingkai" | "video" | "logo";
+export type LaneId = "teks" | "stiker" | "subtitel" | "bingkai" | "video" | "logo";
 export type TimelineMode = "sederhana" | "lengkap";
 
 export const TIMELINE_MODE_KEY = "kliplah:editor-timeline-mode";
@@ -94,6 +96,14 @@ export interface EditorTimelineProps {
   projectId?: string;
   snapEnabled?: boolean;
   onSnapEnabled?: (v: boolean) => void;
+  imageAssetNames?: Record<string, string>;
+}
+
+function shortAssetLabel(raw: string | undefined, maxLen = 16): string {
+  const trimmed = raw?.trim();
+  if (!trimmed) return "Gambar";
+  if (trimmed.length <= maxLen) return trimmed;
+  return `${trimmed.slice(0, maxLen - 1)}…`;
 }
 
 interface TimelineBlock {
@@ -113,6 +123,7 @@ interface TimelineBlock {
 
 const LANE_LABELS: Record<LaneId, string> = {
   teks: "Teks",
+  stiker: "Stiker",
   subtitel: "Subtitel",
   bingkai: "Bingkai",
   video: "Video",
@@ -243,7 +254,31 @@ export const EditorTimeline = memo(function EditorTimeline({
   projectId = "",
   snapEnabled = true,
   onSnapEnabled,
+  imageAssetNames,
 }: EditorTimelineProps) {
+  const [fetchedAssetNames, setFetchedAssetNames] = useState<Record<string, string>>({});
+  const hasAssetSticker = useMemo(
+    () => doc.overlays.some((o) => o.type === "sticker" && o.source?.kind === "asset"),
+    [doc.overlays],
+  );
+  useEffect(() => {
+    if (imageAssetNames || !hasAssetSticker) return;
+    const ctrl = new AbortController();
+    listImageAssets(ctrl.signal, true)
+      .then((assets) => {
+        if (ctrl.signal.aborted) return;
+        const map: Record<string, string> = {};
+        for (const a of assets) {
+          if (a.name) map[a.id] = a.name;
+        }
+        setFetchedAssetNames(map);
+      })
+      .catch(() => {
+        // Offline/test fallback stays "Gambar"
+      });
+    return () => ctrl.abort();
+  }, [imageAssetNames, hasAssetSticker]);
+  const assetNameMap = imageAssetNames ?? fetchedAssetNames;
   const scrollRef = useRef<HTMLDivElement>(null);
   const rulerRef = useRef<HTMLDivElement>(null);
   const rulerDragRef = useRef(false);
@@ -442,8 +477,8 @@ export const EditorTimeline = memo(function EditorTimeline({
 
   const visibleLanes: LaneId[] =
     mode === "sederhana"
-      ? ["teks", "subtitel"]
-      : ["teks", "subtitel", "bingkai", "video", "logo"];
+      ? ["teks", "stiker", "subtitel"]
+      : ["teks", "stiker", "subtitel", "bingkai", "video", "logo"];
 
   const teksData = useMemo(() => {
     const blocks: TimelineBlock[] = [];
@@ -469,8 +504,8 @@ export const EditorTimeline = memo(function EditorTimeline({
     }
 
     doc.overlays.forEach((o, index) => {
-      const kindLabel = o.type === "label" ? "Label" : o.type === "arrow" ? "Panah" : "Emoji";
-      const txt = o.type === "label" ? (o.text ?? "Label") : kindLabel;
+      if (o.type !== "label") return;
+      const txt = o.text ?? "Label";
       blocks.push({
         lane: "teks",
         kind: "overlay",
@@ -479,7 +514,7 @@ export const EditorTimeline = memo(function EditorTimeline({
         start: o.start,
         end: o.end,
         label: txt,
-        accessibleName: `${kindLabel}: ${txt}, ${formatClock(o.start)} sampai ${formatClock(o.end)}`,
+        accessibleName: `Label: ${txt}, ${formatClock(o.start)} sampai ${formatClock(o.end)}`,
         selection: { kind: "overlay", id: o.id },
       });
     });
@@ -492,6 +527,55 @@ export const EditorTimeline = memo(function EditorTimeline({
     }
     return { blocks, rowCount: blocks.length > 0 ? maxRow + 1 : 1 };
   }, [doc.style.hook, doc.hook_text, doc.overlays, duration]);
+
+  const stikerData = useMemo(() => {
+    const blocks: TimelineBlock[] = [];
+    doc.overlays.forEach((o, index) => {
+      if (o.type === "label") return;
+      let txt = "Emoji";
+      if (o.type === "shape") {
+        const s = (o.style ?? {}) as Record<string, unknown>;
+        const shape = typeof s.shape === "string" ? (s.shape as ShapeKind) : "rect";
+        txt = SHAPE_LABELS[shape] ?? shape;
+      } else if (o.type === "sticker") {
+        txt =
+          o.source?.kind === "asset"
+            ? shortAssetLabel(assetNameMap[o.source.asset_id])
+            : "Emoji";
+      } else if (o.type === "arrow") {
+        txt = "Panah lama";
+      } else if (o.type === "emoji") {
+        txt = "Emoji lama";
+      }
+      const anim = (o.style as Record<string, unknown> | undefined)?.animation as
+        | { in?: string; out?: string }
+        | null
+        | undefined;
+      const hasAnimation = Boolean(
+        anim && ((anim.in && anim.in !== "none") || (anim.out && anim.out !== "none")),
+      );
+      blocks.push({
+        lane: "stiker",
+        kind: "overlay",
+        id: o.id,
+        index,
+        start: o.start,
+        end: o.end,
+        label: txt,
+        accessibleName: `${txt}, ${formatClock(o.start)} sampai ${formatClock(o.end)}`,
+        selection: { kind: "overlay", id: o.id },
+        hasAnimation,
+      });
+    });
+
+    const rows = packRows(blocks);
+    let maxRow = 0;
+    for (let i = 0; i < blocks.length; i += 1) {
+      blocks[i].row = rows[i];
+      if (rows[i] > maxRow) maxRow = rows[i];
+    }
+    return { blocks, rowCount: blocks.length > 0 ? maxRow + 1 : 1 };
+  }, [doc.overlays, assetNameMap]);
 
   const subtitelBlocks = useMemo<TimelineBlock[]>(
     () =>
@@ -580,14 +664,16 @@ export const EditorTimeline = memo(function EditorTimeline({
   const blocksByLane: Record<LaneId, TimelineBlock[]> = useMemo(
     () => ({
       teks: teksData.blocks,
+      stiker: stikerData.blocks,
       subtitel: subtitelBlocks,
       bingkai: bingkaiBlocks,
       video: videoBlocks,
       logo: logoBlocks,
     }),
-    [teksData.blocks, subtitelBlocks, bingkaiBlocks, videoBlocks, logoBlocks],
+    [teksData.blocks, stikerData.blocks, subtitelBlocks, bingkaiBlocks, videoBlocks, logoBlocks],
   );
   const teksRowCount = teksData.rowCount;
+  const stikerRowCount = stikerData.rowCount;
 
   const seekFromPointer = (clientX: number, target: HTMLElement) => {
     if (!Number.isFinite(clientX)) return;
@@ -1074,7 +1160,9 @@ export const EditorTimeline = memo(function EditorTimeline({
             <div
               key={lane}
               className="editor-timeline-lane-label"
-              style={{ "--rows": lane === "teks" ? teksRowCount : 1 } as React.CSSProperties}
+              style={{
+                "--rows": lane === "teks" ? teksRowCount : lane === "stiker" ? stikerRowCount : 1,
+              } as React.CSSProperties}
             >
               {LANE_LABELS[lane]}
             </div>
@@ -1144,7 +1232,9 @@ export const EditorTimeline = memo(function EditorTimeline({
                     className={`editor-timeline-track${lane === "video" && trimPending ? " is-trimming" : ""}`}
                     data-lane={lane}
                     data-trim-pending={lane === "video" && trimPending ? "true" : undefined}
-                    style={{ "--rows": lane === "teks" ? teksRowCount : 1 } as React.CSSProperties}
+                    style={{
+                      "--rows": lane === "teks" ? teksRowCount : lane === "stiker" ? stikerRowCount : 1,
+                    } as React.CSSProperties}
                     onClick={(e) => {
                       if (e.target === e.currentTarget) {
                         onSelect(null);

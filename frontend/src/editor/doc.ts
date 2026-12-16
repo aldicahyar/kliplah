@@ -24,14 +24,25 @@ import {
   type Layout,
   type LayoutSegment,
 } from "../lib/layoutEdit";
+import type { ShapeKind } from "./shapes";
 import {
+  MAX_SHAPES,
+  MAX_STICKERS,
   MIN_OVERLAY_SEC,
+  countShapes,
+  countStickers,
+  isShapeGroupType,
+  isStickerGroupType,
   newLabel,
+  newShape,
   parseOverlays,
   removeOverlay,
   updateOverlay,
+  type NewInOutAnimation,
   type Overlay,
   type OverlayStyle,
+  type ShapeStyle,
+  type StickerSource,
 } from "../lib/overlayEdit";
 import {
   isNoSpaceLanguage,
@@ -79,6 +90,18 @@ export type EditAction =
   | { type: "removeLine"; id: number }
   | { type: "replaceAllText"; find: string; replace: string }
   | { type: "addLabel"; t: number; preset: TextPreset; x?: number; y?: number; id?: string }
+  | { type: "addShape"; shape: ShapeKind; t: number; preset?: Partial<ShapeStyle>; x?: number; y?: number; id?: string }
+  | {
+      type: "addSticker";
+      source: StickerSource;
+      t: number;
+      size?: number;
+      opacity?: number;
+      animation?: NewInOutAnimation | null;
+      x?: number;
+      y?: number;
+      id?: string;
+    }
   | { type: "updateOverlay"; id: string; patch: Partial<Overlay> }
   | { type: "removeOverlay"; id: string }
   | { type: "duplicateOverlay"; id: string; newId?: string; start?: number }
@@ -403,6 +426,41 @@ export function reduceDoc(doc: EditDoc, action: EditAction, ctx: DocContext): Ed
       };
       return { ...doc, overlays: [...doc.overlays, label] };
     }
+    case "addShape": {
+      if (countShapes(doc.overlays) >= MAX_SHAPES) return doc;
+      const base = newShape(action.shape, action.t, ctx.duration, action.preset);
+      const shape: Overlay = {
+        ...base,
+        ...(action.id ? { id: action.id } : {}),
+        x: action.x !== undefined ? clamp01(action.x) : base.x,
+        y: action.y !== undefined ? clamp01(action.y) : base.y,
+      };
+      return { ...doc, overlays: [...doc.overlays, shape] };
+    }
+    case "addSticker": {
+      if (countStickers(doc.overlays) >= MAX_STICKERS) return doc;
+      const maxDur = Math.max(MIN_OVERLAY_SEC, ctx.duration);
+      const start = r3(Math.max(0, Math.min(action.t, Math.max(0, maxDur - MIN_OVERLAY_SEC))));
+      const end = r3(Math.min(start + 3, maxDur));
+      const size = Math.max(24, Math.min(1080, Math.round(action.size ?? 160)));
+      const opacity = Math.max(0, Math.min(1, action.opacity ?? 1));
+      const sticker: Overlay = {
+        id: action.id ?? makeOverlayId(),
+        type: "sticker",
+        start,
+        end,
+        x: action.x !== undefined ? clamp01(action.x) : 0.5,
+        y: action.y !== undefined ? clamp01(action.y) : 0.5,
+        rotation: 0,
+        source: deepClone(action.source),
+        style: {
+          size,
+          opacity,
+          animation: action.animation ? deepClone(action.animation) : null,
+        } as unknown as OverlayStyle,
+      };
+      return { ...doc, overlays: [...doc.overlays, sticker] };
+    }
     case "updateOverlay": {
       const idx = doc.overlays.findIndex((o) => o.id === action.id);
       if (idx === -1) return doc;
@@ -424,6 +482,12 @@ export function reduceDoc(doc: EditDoc, action: EditAction, ctx: DocContext): Ed
       const idx = doc.overlays.findIndex((o) => o.id === action.id);
       if (idx === -1) return doc;
       const orig = doc.overlays[idx];
+      if (isStickerGroupType(orig.type) && countStickers(doc.overlays) >= MAX_STICKERS) {
+        return doc;
+      }
+      if (isShapeGroupType(orig.type) && countShapes(doc.overlays) >= MAX_SHAPES) {
+        return doc;
+      }
       let nextStart = orig.start;
       let nextEnd = orig.end;
       if (action.start !== undefined) {
@@ -449,6 +513,12 @@ export function reduceDoc(doc: EditDoc, action: EditAction, ctx: DocContext): Ed
       const idx = doc.overlays.findIndex((o) => o.id === action.id);
       if (idx === -1) return doc;
       const item = doc.overlays[idx];
+      if (isStickerGroupType(item.type) && countStickers(doc.overlays) >= MAX_STICKERS) {
+        return doc;
+      }
+      if (isShapeGroupType(item.type) && countShapes(doc.overlays) >= MAX_SHAPES) {
+        return doc;
+      }
       const splitT = r3(action.t);
       if (splitT - item.start < MIN_OVERLAY_SEC || item.end - splitT < MIN_OVERLAY_SEC) {
         return doc;

@@ -16,6 +16,16 @@ import {
 } from "../../lib/clipPreview";
 import { ensureFontLoaded } from "../../lib/fontLoader";
 import { LAYOUT_PARAM_RANGES } from "../../lib/layoutEdit";
+import {
+  MAX_SHAPES,
+  MAX_STICKERS,
+  countShapes,
+  countStickers,
+  emojiFileUrl,
+  type Overlay,
+  type StickerSource,
+} from "../../lib/overlayEdit";
+import { SHAPE_KINDS, type ShapeKind } from "../shapes";
 import { activeLineId, formatClock } from "../../lib/subtitleEdit";
 import type { UseClipPlaybackResult } from "../../lib/useClipPlayback";
 import { hookMaxWidth, wrapText } from "../../lib/wrapText";
@@ -31,12 +41,14 @@ import {
   hitStack,
   nearestLogoAnchor,
   nextInStack,
+  resizeBox,
   resizeSize,
   rotationFromPointer,
   screenToCanvas,
   verticalPosition,
   type DOMRectLike,
   type Guide,
+  type ResizeEdge,
   type StageElementKind,
 } from "../stageGeometry";
 import {
@@ -49,6 +61,55 @@ import {
 import { RenderPreviewLayer } from "./RenderPreviewLayer";
 import { useRenderPreview } from "./useRenderPreview";
 import { AnimatedCaption, animStyle, inOutAnimState } from "./AnimatedCaption";
+import { LegacyArrow, StageShape } from "./StageShape";
+import { StageSticker } from "./StageSticker";
+
+type ValidStickerDropPayload =
+  | { kind: "shape"; shape: ShapeKind }
+  | { kind: "sticker"; source: StickerSource; size?: number };
+
+function parseStickerDropPayload(raw: string): ValidStickerDropPayload | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const obj = parsed as Record<string, unknown>;
+  if (obj.kind === "shape") {
+    if (typeof obj.shape !== "string" || !SHAPE_KINDS.includes(obj.shape as ShapeKind)) {
+      return null;
+    }
+    return { kind: "shape", shape: obj.shape as ShapeKind };
+  }
+  if (obj.kind === "sticker") {
+    const rawSrc = obj.source;
+    if (!rawSrc || typeof rawSrc !== "object" || Array.isArray(rawSrc)) return null;
+    const srcObj = rawSrc as Record<string, unknown>;
+    let source: StickerSource;
+    if (srcObj.kind === "emoji") {
+      const emoji = typeof srcObj.emoji === "string" ? srcObj.emoji.trim() : "";
+      if (!emoji) return null;
+      source = { kind: "emoji", emoji };
+    } else if (srcObj.kind === "asset") {
+      const assetId = typeof srcObj.asset_id === "string" ? srcObj.asset_id.trim() : "";
+      const aspect = srcObj.aspect;
+      if (!assetId || typeof aspect !== "number" || !Number.isFinite(aspect) || aspect <= 0) {
+        return null;
+      }
+      source = { kind: "asset", asset_id: assetId, aspect };
+    } else {
+      return null;
+    }
+    const size =
+      typeof obj.size === "number" && Number.isFinite(obj.size) && obj.size > 0
+        ? Math.min(1080, Math.max(24, Math.round(obj.size)))
+        : undefined;
+    return { kind: "sticker", source, size };
+  }
+  return null;
+}
 
 export const SAFE_AREA = {
   topPct: 8,
@@ -90,6 +151,27 @@ const LABEL_DEFAULT_BOX_PADDING = 16;
 const LOGO_MARGIN_PX = 48;
 const FACECAM_LAYOUT_SET = new Set(["facecam_gameplay", "gameplay_full", "facecam_full"]);
 const CORNERS = ["nw", "ne", "sw", "se"] as const;
+const BOX_EDGES: readonly ResizeEdge[] = ["nw", "ne", "sw", "se", "n", "e", "s", "w"];
+const LINE_EDGES: readonly ResizeEdge[] = ["w", "e"];
+
+function sortOverlaysForStage(overlays: ReadonlyArray<Overlay>): Overlay[] {
+  const rank = (type: Overlay["type"]): number => {
+    if (type === "emoji") return 0;
+    if (type === "sticker") return 1;
+    if (type === "shape") return 2;
+    return 3; // arrow & label
+  };
+  return overlays
+    .map((ov, idx) => ({ ov, idx, r: rank(ov.type) }))
+    .sort((a, b) => {
+      if (a.r !== b.r) return a.r - b.r;
+      if (a.r === 1 || a.r === 2) {
+        if (a.ov.start !== b.ov.start) return a.ov.start - b.ov.start;
+      }
+      return a.idx - b.idx;
+    })
+    .map((item) => item.ov);
+}
 
 function clamp01(n: number): number {
   return Math.round(Math.max(0, Math.min(1, n)) * 10000) / 10000;
@@ -151,24 +233,29 @@ function selectionFromStageKey(key: string): Selection {
 
 function StageHandles({
   withRotate,
+  handleMode = "corners",
   onHandlePointerDown,
 }: {
   withRotate?: boolean;
+  handleMode?: "corners" | "box" | "line";
   onHandlePointerDown: (
     e: React.PointerEvent<HTMLSpanElement>,
     mode: "resize" | "rotate",
+    edge?: ResizeEdge,
   ) => void;
 }) {
+  const edges: readonly ResizeEdge[] =
+    handleMode === "line" ? LINE_EDGES : handleMode === "box" ? BOX_EDGES : CORNERS;
   return (
     <>
-      {CORNERS.map((c) => (
+      {edges.map((c) => (
         <span
           key={c}
           className="editor-stage-handle"
           data-handle="resize"
           data-corner={c}
           aria-hidden="true"
-          onPointerDown={(e) => onHandlePointerDown(e, "resize")}
+          onPointerDown={(e) => onHandlePointerDown(e, "resize", c)}
         />
       ))}
       {withRotate ? (
@@ -492,13 +579,10 @@ export function EditorStage({
     : null;
 
   const visibleOverlays = useMemo(
-    () => doc.overlays.filter((o) => outTime >= o.start && outTime <= o.end),
+    () => sortOverlaysForStage(doc.overlays.filter((o) => outTime >= o.start && outTime <= o.end)),
     [doc.overlays, outTime],
   );
 
-  const hasNonLabelOverlay = doc.overlays.some(
-    (o) => o.type === "arrow" || o.type === "emoji",
-  );
   const speakerEmojiEnabled =
     (doc.style.subtitle as Record<string, unknown> | undefined)?.speaker_emoji === true;
 
@@ -533,9 +617,10 @@ export function EditorStage({
     const curDoc = docRef.current;
     const keysTopToBottom: string[] = [];
 
-    // Order matches explicit z-index in global.css (top to bottom):
-    // 1. overlays (last in array is on top)
-    const activeOvs = curDoc.overlays.filter((o) => outTime >= o.start && outTime <= o.end);
+    // Click priority: all active overlays (top visual layer first) before logo/subtitle/hook.
+    const activeOvs = sortOverlaysForStage(
+      curDoc.overlays.filter((o) => outTime >= o.start && outTime <= o.end),
+    );
     for (let i = activeOvs.length - 1; i >= 0; i -= 1) {
       keysTopToBottom.push(`overlay:${activeOvs[i].id}`);
     }
@@ -675,6 +760,7 @@ export function EditorStage({
     e: React.PointerEvent<HTMLSpanElement>,
     mode: "resize" | "rotate",
     stageKey: string,
+    edge?: ResizeEdge,
   ) => {
     if (e.button !== 0 || locked || trimPending) return;
     e.stopPropagation();
@@ -690,9 +776,19 @@ export function EditorStage({
       const ov = curDoc.overlays.find((o) => o.id === id);
       if (!ov) return;
       const startRot = ov.rotation;
+      const isLegacyEmoji = ov.type === "emoji";
       const startAngle = Math.atan2(e.clientY - cy, e.clientX - cx);
       startPointerSession(e.pointerId, e.clientX, e.clientY, (px, py, shiftKey) => {
-        const nextRot = rotationFromPointer(cx, cy, px, py, startRot, startAngle, shiftKey);
+        const nextRaw = rotationFromPointer(
+          cx,
+          cy,
+          px,
+          py,
+          isLegacyEmoji ? -startRot : startRot,
+          startAngle,
+          shiftKey,
+        );
+        const nextRot = isLegacyEmoji ? (nextRaw === 0 ? 0 : -nextRaw) : nextRaw;
         previewRef.current?.({ type: "updateOverlay", id, patch: { rotation: nextRot } });
         return nextRot === startRot;
       });
@@ -728,8 +824,40 @@ export function EditorStage({
       const id = stageKey.slice("overlay:".length);
       const ov = curDoc.overlays.find((o) => o.id === id);
       if (!ov) return;
+      if (ov.type === "shape") {
+        const canvas = canvasRef.current;
+        const canvasBox = canvas?.getBoundingClientRect();
+        if (!canvasBox || canvasBox.width <= 0 || canvasBox.height <= 0) return;
+        const sh = (ov.style ?? {}) as Record<string, unknown>;
+        const startW = typeof sh.w === "number" ? sh.w : 260;
+        const startH = typeof sh.h === "number" ? sh.h : 160;
+        const shapeKind = typeof sh.shape === "string" ? sh.shape : "rect";
+        startPointerSession(e.pointerId, e.clientX, e.clientY, (px, py, shiftKey) => {
+          const dxCanvas = ((px - e.clientX) / canvasBox.width) * 1080;
+          const dyCanvas = ((py - e.clientY) / canvasBox.height) * CANVAS_H;
+          const next = resizeBox(edge ?? "se", startW, startH, dxCanvas, dyCanvas, ov.rotation, {
+            keepAspect: shiftKey,
+            lineOnly: shapeKind === "line",
+            maxW: 1920,
+            maxH: shapeKind === "line" ? 80 : 1920,
+          });
+          previewRef.current?.({
+            type: "updateOverlay",
+            id,
+            patch: { style: { ...ov.style, w: next.w, h: next.h } },
+          });
+          return next.w === startW && next.h === startH;
+        });
+        return;
+      }
       const kind: StageElementKind =
-        ov.type === "arrow" ? "arrow" : ov.type === "emoji" ? "emoji" : "label";
+        ov.type === "sticker"
+          ? "sticker"
+          : ov.type === "arrow"
+            ? "arrow"
+            : ov.type === "emoji"
+              ? "emoji"
+              : "label";
       const fallbackSize = kind === "label" ? LABEL_DEFAULT_SIZE : ARROW_OR_EMOJI_DEFAULT_SIZE;
       const startSize = typeof ov.style?.size === "number" ? ov.style.size : fallbackSize;
       startPointerSession(e.pointerId, e.clientX, e.clientY, (px, py) => {
@@ -1104,20 +1232,60 @@ export function EditorStage({
           onPointerLeave={renderPreview.onPointerLeave}
           onDragOver={(e) => {
             if (locked || trimPending) return;
-            if (e.dataTransfer?.types?.includes("application/x-kliplah-preset")) {
+            const types = e.dataTransfer?.types;
+            if (
+              types?.includes("application/x-kliplah-preset") ||
+              types?.includes("application/x-kliplah-sticker")
+            ) {
               e.preventDefault();
             }
           }}
           onDrop={(e) => {
             if (locked || trimPending) return;
-            const presetId = e.dataTransfer?.getData("application/x-kliplah-preset");
-            if (!presetId) return;
-            const preset = TEXT_PRESETS.find((p) => p.id === presetId);
-            if (!preset) return;
             const canvas = canvasRef.current;
             if (!canvas) return;
             const box = canvas.getBoundingClientRect();
             if (box.width <= 0 || box.height <= 0) return;
+
+            const stickerRaw = e.dataTransfer?.getData("application/x-kliplah-sticker");
+            if (stickerRaw) {
+              const payload = parseStickerDropPayload(stickerRaw);
+              if (!payload) return;
+              e.preventDefault();
+              const { nx, ny } = screenToCanvas(e.clientX, e.clientY, box);
+              if (payload.kind === "shape") {
+                if (countShapes(docRef.current.overlays) >= MAX_SHAPES) return;
+                const id = nextOverlayId();
+                dispatchRef.current?.({
+                  type: "addShape",
+                  t: outTime,
+                  shape: payload.shape,
+                  x: nx,
+                  y: ny,
+                  id,
+                });
+                onSelect({ kind: "overlay", id });
+                return;
+              }
+              if (countStickers(docRef.current.overlays) >= MAX_STICKERS) return;
+              const id = nextOverlayId();
+              dispatchRef.current?.({
+                type: "addSticker",
+                t: outTime,
+                source: payload.source,
+                size: payload.size,
+                x: nx,
+                y: ny,
+                id,
+              });
+              onSelect({ kind: "overlay", id });
+              return;
+            }
+
+            const presetId = e.dataTransfer?.getData("application/x-kliplah-preset");
+            if (!presetId) return;
+            const preset = TEXT_PRESETS.find((p) => p.id === presetId);
+            if (!preset) return;
             e.preventDefault();
             const { nx, ny } = screenToCanvas(e.clientX, e.clientY, box);
             const id = nextOverlayId();
@@ -1467,32 +1635,119 @@ export function EditorStage({
               );
             }
 
-            const placeholderSize =
+            if (o.type === "shape") {
+              const shapeKind =
+                typeof (o.style as Record<string, unknown> | undefined)?.shape === "string"
+                  ? String((o.style as Record<string, unknown>).shape)
+                  : "rect";
+              return (
+                <StageShape
+                  key={o.id}
+                  overlay={o}
+                  stageKey={stageKey}
+                  outTime={outTime}
+                  reducedMotion={reducedMotion}
+                  isSelected={isSelected}
+                  previewVisible={previewVisible}
+                  onKeyDown={(e) => handleElementKeyDown(e, stageKey)}
+                >
+                  {isSelected && !previewVisible ? (
+                    <StageHandles
+                      withRotate
+                      handleMode={shapeKind === "line" ? "line" : "box"}
+                      onHandlePointerDown={(e, m, edge) =>
+                        handleHandlePointerDown(e, m, stageKey, edge)
+                      }
+                    />
+                  ) : null}
+                </StageShape>
+              );
+            }
+
+            if (o.type === "sticker") {
+              return (
+                <StageSticker
+                  key={o.id}
+                  overlay={o}
+                  stageKey={stageKey}
+                  outTime={outTime}
+                  reducedMotion={reducedMotion}
+                  isSelected={isSelected}
+                  previewVisible={previewVisible}
+                  onKeyDown={(e) => handleElementKeyDown(e, stageKey)}
+                >
+                  {isSelected && !previewVisible ? (
+                    <StageHandles
+                      withRotate
+                      onHandlePointerDown={(e, m, edge) =>
+                        handleHandlePointerDown(e, m, stageKey, edge)
+                      }
+                    />
+                  ) : null}
+                </StageSticker>
+              );
+            }
+
+            if (o.type === "arrow") {
+              return (
+                <LegacyArrow
+                  key={o.id}
+                  overlay={o}
+                  stageKey={stageKey}
+                  isSelected={isSelected}
+                  previewVisible={previewVisible}
+                  onKeyDown={(e) => handleElementKeyDown(e, stageKey)}
+                >
+                  {isSelected && !previewVisible ? (
+                    <StageHandles
+                      withRotate
+                      onHandlePointerDown={(e, m, edge) =>
+                        handleHandlePointerDown(e, m, stageKey, edge)
+                      }
+                    />
+                  ) : null}
+                </LegacyArrow>
+              );
+            }
+
+            const emoSize =
               typeof o.style?.size === "number" ? o.style.size : ARROW_OR_EMOJI_DEFAULT_SIZE;
-            const sizePct = Math.max(4, (placeholderSize / 1080) * 100);
+            const emoUrl = emojiFileUrl(o.emoji ?? "");
             return (
               <div
                 key={o.id}
                 role="group"
                 tabIndex={0}
-                aria-label={o.type === "arrow" ? "Panah" : "Emoji"}
+                aria-label="Emoji"
                 data-stage-key={stageKey}
-                className={`editor-stage-placeholder-overlay editor-stage-el${
+                className={`editor-stage-legacy-emoji editor-stage-el${
                   isSelected && !previewVisible ? " is-selected" : ""
                 }`}
                 style={{
                   left: `${o.x * 100}%`,
                   top: `${o.y * 100}%`,
-                  width: `${sizePct}%`,
-                  height: `${sizePct * (9 / 16)}%`,
-                  transform: "translate(-50%, -50%)",
+                  width: `${(emoSize / 1080) * 100}%`,
+                  height: `${(emoSize / 1920) * 100}%`,
+                  transform: `translate(-50%, -50%) rotate(${o.rotation}deg)`,
                 }}
                 onKeyDown={(e) => handleElementKeyDown(e, stageKey)}
               >
-                {o.type === "arrow" ? "Panah" : "Emoji"}
+                {emoUrl ? (
+                  <img
+                    src={emoUrl}
+                    alt={o.emoji ?? "Emoji"}
+                    className="editor-stage-sticker-img"
+                    draggable={false}
+                  />
+                ) : (
+                  o.emoji ?? "Emoji"
+                )}
                 {isSelected && !previewVisible ? (
                   <StageHandles
-                    onHandlePointerDown={(e, m) => handleHandlePointerDown(e, m, stageKey)}
+                    withRotate
+                    onHandlePointerDown={(e, m, edge) =>
+                      handleHandlePointerDown(e, m, stageKey, edge)
+                    }
                   />
                 ) : null}
               </div>
@@ -1648,11 +1903,8 @@ export function EditorStage({
         </div>
       ) : null}
 
-      {hasNonLabelOverlay || speakerEmojiEnabled || isFacecamLayout ? (
+      {speakerEmojiEnabled || isFacecamLayout ? (
         <div className="editor-stage-notes">
-          {hasNonLabelOverlay ? (
-            <p className="key-footnote">Panah dan emoji terlihat setelah render</p>
-          ) : null}
           {speakerEmojiEnabled ? (
             <p className="key-footnote">Emoji pembicara terlihat setelah render</p>
           ) : null}

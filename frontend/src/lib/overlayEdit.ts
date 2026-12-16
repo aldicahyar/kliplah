@@ -1,4 +1,35 @@
-export type OverlayType = "label" | "arrow" | "emoji";
+import { SHAPE_DEFAULTS, type ShapeKind } from "../editor/shapes";
+
+export type OverlayType = "label" | "arrow" | "emoji" | "shape" | "sticker";
+
+export const MAX_STICKERS = 20;
+export const MAX_SHAPES = 30;
+
+export interface NewInOutAnimation {
+  in: string;
+  out: string;
+}
+
+export interface ShapeStyle {
+  shape: ShapeKind;
+  w: number;
+  h: number;
+  fill: string | null;
+  outline_color: string;
+  outline_width: number;
+  opacity: number;
+  animation?: NewInOutAnimation | null;
+}
+
+export type StickerSource =
+  | { kind: "emoji"; emoji: string; aspect?: number }
+  | { kind: "asset"; asset_id: string; aspect: number };
+
+export interface StickerStyle {
+  size: number;
+  opacity: number;
+  animation?: NewInOutAnimation | null;
+}
 
 export interface OverlayBoxStyle {
   enabled?: boolean;
@@ -25,6 +56,7 @@ export interface Overlay {
   rotation: number;
   text?: string | null;
   emoji?: string | null;
+  source?: StickerSource | null;
   style: OverlayStyle;
   [key: string]: unknown;
 }
@@ -32,7 +64,7 @@ export interface Overlay {
 export const MIN_OVERLAY_SEC = 0.2;
 export const OVERLAY_NUDGE_SEC = 0.1;
 
-const KNOWN_TYPES = new Set<string>(["label", "arrow", "emoji"]);
+const KNOWN_TYPES = new Set<string>(["label", "arrow", "emoji", "shape", "sticker"]);
 
 function r3(n: number): number {
   return Math.round(n * 1000) / 1000;
@@ -64,7 +96,12 @@ export function parseOverlays(raw: unknown[]): Overlay[] {
     const obj = item as Record<string, unknown>;
     const typeStr = typeof obj.type === "string" && KNOWN_TYPES.has(obj.type) ? obj.type : "label";
     const id = typeof obj.id === "string" && obj.id ? obj.id : makeId();
-    if (typeStr === "arrow" || typeStr === "emoji") {
+    if (
+      typeStr === "arrow" ||
+      typeStr === "emoji" ||
+      typeStr === "shape" ||
+      typeStr === "sticker"
+    ) {
       out.push({
         ...obj,
         id,
@@ -107,6 +144,128 @@ export function newLabel(t: number, duration: number): Overlay {
     rotation: 0,
     text: "Teks baru",
     style: {},
+  };
+}
+
+export function isStickerGroupType(type: OverlayType): boolean {
+  return type === "sticker" || type === "emoji";
+}
+
+export function isShapeGroupType(type: OverlayType): boolean {
+  return type === "shape" || type === "arrow";
+}
+
+export function countStickers(overlays: Overlay[]): number {
+  let n = 0;
+  for (const ov of overlays) {
+    if (isStickerGroupType(ov.type)) n += 1;
+  }
+  return n;
+}
+
+export function countShapes(overlays: Overlay[]): number {
+  let n = 0;
+  for (const ov of overlays) {
+    if (isShapeGroupType(ov.type)) n += 1;
+  }
+  return n;
+}
+
+/** Convert a Twemoji character (ignoring U+FE0F) into its served PNG path under /api/system/emoji/. */
+export function emojiFileUrl(emoji: string): string {
+  const parts: string[] = [];
+  for (const ch of Array.from(emoji.trim())) {
+    const cp = ch.codePointAt(0);
+    if (cp !== undefined && cp !== 0xfe0f) {
+      parts.push(cp.toString(16));
+    }
+  }
+  return parts.length > 0 ? `/api/system/emoji/${parts.join("-")}.png` : "";
+}
+
+export function newShape(
+  kind: ShapeKind,
+  t: number,
+  duration: number,
+  preset?: Partial<ShapeStyle>,
+): Overlay {
+  const maxDur = Math.max(MIN_OVERLAY_SEC, duration);
+  const start = r3(clamp(t, 0, Math.max(0, maxDur - MIN_OVERLAY_SEC)));
+  const end = r3(Math.min(start + 3, maxDur));
+  const def = SHAPE_DEFAULTS[kind];
+  const style: ShapeStyle = {
+    shape: kind,
+    w: preset?.w ?? def.w,
+    h: preset?.h ?? def.h,
+    fill: preset && "fill" in preset ? (preset.fill ?? null) : def.fill,
+    outline_color: preset?.outline_color ?? def.outline_color,
+    outline_width: preset?.outline_width ?? def.outline_width,
+    opacity: preset?.opacity ?? 1,
+    animation: preset?.animation ?? null,
+  };
+  return {
+    id: makeId(),
+    type: "shape",
+    start,
+    end,
+    x: 0.5,
+    y: 0.5,
+    rotation: 0,
+    style: style as unknown as OverlayStyle,
+  };
+}
+
+export function newEmojiSticker(emoji: string, t: number, duration: number): Overlay {
+  const maxDur = Math.max(MIN_OVERLAY_SEC, duration);
+  const start = r3(clamp(t, 0, Math.max(0, maxDur - MIN_OVERLAY_SEC)));
+  const end = r3(Math.min(start + 3, maxDur));
+  return {
+    id: makeId(),
+    type: "sticker",
+    start,
+    end,
+    x: 0.5,
+    y: 0.5,
+    rotation: 0,
+    source: { kind: "emoji", emoji },
+    style: { size: 160, opacity: 1, animation: null } as unknown as OverlayStyle,
+  };
+}
+
+export function assetStickerSpec(asset: {
+  id: string;
+  width?: number | null;
+  height?: number | null;
+}): { source: Extract<StickerSource, { kind: "asset" }>; size: number } {
+  const w = typeof asset.width === "number" && asset.width > 0 ? asset.width : 480;
+  const h = typeof asset.height === "number" && asset.height > 0 ? asset.height : w;
+  const aspect = Math.round((w / h) * 1000000) / 1000000;
+  const size = Math.max(24, Math.min(480, Math.round(w)));
+  return {
+    source: { kind: "asset", asset_id: asset.id, aspect },
+    size,
+  };
+}
+
+export function newAssetSticker(
+  asset: { id: string; width?: number | null; height?: number | null },
+  t: number,
+  duration: number,
+): Overlay {
+  const maxDur = Math.max(MIN_OVERLAY_SEC, duration);
+  const start = r3(clamp(t, 0, Math.max(0, maxDur - MIN_OVERLAY_SEC)));
+  const end = r3(Math.min(start + 3, maxDur));
+  const { source, size } = assetStickerSpec(asset);
+  return {
+    id: makeId(),
+    type: "sticker",
+    start,
+    end,
+    x: 0.5,
+    y: 0.5,
+    rotation: 0,
+    source,
+    style: { size, opacity: 1, animation: null } as unknown as OverlayStyle,
   };
 }
 

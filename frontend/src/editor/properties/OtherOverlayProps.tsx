@@ -16,14 +16,13 @@ export function OtherOverlayProps({
   dispatch,
   onSelect,
 }: OtherOverlayPropsView) {
-  const kindLabel = overlay.type === "arrow" ? "Panah" : "Emoji";
+  const kindLabel = overlay.type === "arrow" ? "Panah lama" : "Emoji lama";
   return (
     <div className="editor-props-body">
       <h2 className="editor-lib-heading caps">{kindLabel}</h2>
       <p className="key-footnote tabular">
         {`Tampil: ${formatClock(overlay.start)} – ${formatClock(overlay.end)}`}
       </p>
-      <p className="key-footnote">Panah dan emoji terlihat setelah render.</p>
       <button
         type="button"
         className="editor-btn"

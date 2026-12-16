@@ -62,7 +62,7 @@ const ctx: DocContext = {
 describe("V15b FilterLibrary, ColorSliders, PartProps, EditorTimeline", () => {
   it("lists Filter category after Bingkai and parses ?bagian=filter", () => {
     const ids = EDITOR_CATEGORIES.map((c) => c.id);
-    expect(ids).toEqual(["teks", "subtitel", "logo", "bingkai", "filter", "gaya"]);
+    expect(ids).toEqual(["teks", "stiker", "subtitel", "logo", "bingkai", "filter", "gaya"]);
     expect(EDITOR_CATEGORIES.find((c) => c.id === "filter")?.label).toBe("Filter");
     expect(parseEditorCategory("filter")).toBe("filter");
   });

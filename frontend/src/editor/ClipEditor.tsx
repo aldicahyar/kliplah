@@ -4,7 +4,7 @@ import type { ClipPiece } from "../api/clips";
 import { useRenderClip } from "../api/clips";
 import { ApiError } from "../api/client";
 import { useProjectDetail, useProjectTranscript } from "../api/projects";
-import { useFonts, useRenderQueue } from "../api/system";
+import { useFonts, useImageAssets, useRenderQueue } from "../api/system";
 import { LoadingRule } from "../components/LoadingRule";
 import { StatusNotice } from "../components/StatusNotice";
 import { useClipPlayback } from "../lib/useClipPlayback";
@@ -107,6 +107,17 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
   const transcriptQuery = useProjectTranscript(clip?.project_id ?? "", Boolean(clip?.project_id));
   const renderQueueQuery = useRenderQueue();
   const fontsQuery = useFonts();
+  const hasAssetSticker = Boolean(
+    doc?.overlays.some((o) => o.type === "sticker" && o.source?.kind === "asset"),
+  );
+  const imageAssetsQuery = useImageAssets(hasAssetSticker, true);
+  const imageAssetNames = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const a of imageAssetsQuery.data ?? []) {
+      if (a.name) map[a.id] = a.name;
+    }
+    return map;
+  }, [imageAssetsQuery.data]);
   const renderMutation = useRenderClip();
   const [safeArea, setSafeArea] = useState(false);
   const [showOriginal, setShowOriginal] = useState(false);
@@ -694,6 +705,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
               transcriptQuery.data?.duration ??
               null
             }
+            imageAssetNames={imageAssetNames}
             projectRanges={projectRanges}
             projectId={clip.project_id ?? ""}
             snapEnabled={snapEnabled}

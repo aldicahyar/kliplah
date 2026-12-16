@@ -342,9 +342,16 @@ describe("editor/EditorLibrary", () => {
   it("V15b: Filter category appears after Bingkai and renders FilterLibrary", () => {
     renderLibrary("bingkai");
     const buttons = screen.getAllByRole("button").filter((b) => b.classList.contains("editor-library-cat"));
-    expect(buttons.map((b) => b.textContent)).toEqual(["Teks", "Subtitel", "Logo", "Bingkai", "Filter", "Gaya"]);
+    expect(buttons.map((b) => b.textContent)).toEqual(["Teks", "Stiker", "Subtitel", "Logo", "Bingkai", "Filter", "Gaya"]);
 
     renderLibrary("filter" as EditorCategory);
     expect(screen.getByText("Diterapkan ke: Seluruh klip")).toBeInTheDocument();
+  });
+
+  it("V15c: Stiker category renders after Teks", () => {
+    renderLibrary("teks");
+    const buttons = screen.getAllByRole("button").filter((b) => b.classList.contains("editor-library-cat"));
+    expect(buttons[0].textContent).toBe("Teks");
+    expect(buttons[1].textContent).toBe("Stiker");
   });
 });

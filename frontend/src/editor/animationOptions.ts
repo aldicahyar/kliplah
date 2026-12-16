@@ -52,6 +52,13 @@ export const IN_TYPE_OPTIONS = IN_TYPES.map((value) => ({
   label: ANIMATION_LABELS[value] ?? value,
 }));
 
+export const NEW_IN_TYPES = IN_TYPES.filter((value) => value !== "typewriter");
+
+export const NEW_IN_TYPE_OPTIONS = NEW_IN_TYPES.map((value) => ({
+  value,
+  label: ANIMATION_LABELS[value] ?? value,
+}));
+
 export const OUT_TYPE_OPTIONS = OUT_TYPES.map((value) => ({
   value,
   label: OUT_ANIMATION_LABELS[value] ?? value,

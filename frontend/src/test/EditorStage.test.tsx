@@ -131,7 +131,7 @@ describe("editor/EditorStage", () => {
     expect(screen.queryByText("Panah dan emoji terlihat setelah render")).toBeNull();
   });
 
-  it("renders arrow/emoji placeholders and shows note only when present", () => {
+  it("renders legacy arrow as SVG and legacy emoji as img without old placeholder note", () => {
     const doc = makeDoc({
       overlays: [
         {
@@ -151,13 +151,13 @@ describe("editor/EditorStage", () => {
           end: 5,
           x: 0.7,
           y: 0.4,
-          rotation: 0,
+          rotation: 15,
           emoji: "🔥",
           style: { size: 64 },
         },
       ],
     });
-    render(
+    const { container } = render(
       <EditorStage
         doc={doc}
         ctx={defaultCtx}
@@ -169,9 +169,11 @@ describe("editor/EditorStage", () => {
       />,
     );
 
-    expect(screen.getByText("Panah")).toBeInTheDocument();
-    expect(screen.getByText("Emoji")).toBeInTheDocument();
-    expect(screen.getByText("Panah dan emoji terlihat setelah render")).toBeInTheDocument();
+    expect(container.querySelector('[data-stage-key="overlay:arr-1"] svg path')).not.toBeNull();
+    const emoImg = container.querySelector('[data-stage-key="overlay:emo-1"] img') as HTMLImageElement | null;
+    expect(emoImg).not.toBeNull();
+    expect(emoImg?.getAttribute("src")).toBe("/api/system/emoji/1f525.png");
+    expect(screen.queryByText("Panah dan emoji terlihat setelah render")).toBeNull();
   });
 
   it("shows speaker_emoji note when enabled in subtitle style", () => {
@@ -1704,5 +1706,738 @@ describe("EditorStage V15b color filter", () => {
     expect((container.querySelector("video") as HTMLVideoElement).style.filter).toBe(
       `url(#${filterEl?.getAttribute("id")})`,
     );
+  });
+
+  it("V15c: renders hollow/filled shapes as SVG, stickers as img, and orders handles per shape kind", () => {
+    const doc = makeDoc({
+      overlays: [
+        {
+          id: "sh-late",
+          type: "shape",
+          start: 2,
+          end: 6,
+          x: 0.5,
+          y: 0.4,
+          rotation: 30,
+          style: {
+            shape: "rect",
+            w: 300,
+            h: 200,
+            fill: null,
+            outline_color: "#FF3B3B",
+            outline_width: 8,
+            opacity: 0.6,
+          },
+        },
+        {
+          id: "sh-line",
+          type: "shape",
+          start: 0,
+          end: 6,
+          x: 0.5,
+          y: 0.6,
+          rotation: 0,
+          style: {
+            shape: "line",
+            w: 320,
+            h: 8,
+            fill: "#FF3B3B",
+            outline_color: "#FFFFFF",
+            outline_width: 0,
+            opacity: 1,
+          },
+        },
+        {
+          id: "stk-1",
+          type: "sticker",
+          start: 1,
+          end: 5,
+          x: 0.3,
+          y: 0.3,
+          rotation: 20,
+          source: { kind: "asset", asset_id: "img-99", aspect: 2 },
+          style: { size: 240, opacity: 0.7 },
+        },
+      ],
+    });
+    const { container, rerender } = render(
+      <EditorStage
+        doc={doc}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 2.5 })}
+        selection={{ kind: "overlay", id: "sh-late" }}
+        onSelect={vi.fn()}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+      />,
+    );
+
+    const shEl = container.querySelector('[data-stage-key="overlay:sh-late"]') as HTMLElement;
+    expect(shEl).not.toBeNull();
+    expect(shEl.style.transform).toContain("rotate(-30deg)");
+    const shPath = shEl.querySelector("svg path");
+    expect(shPath?.getAttribute("fill")).toBe("#FF3B3B");
+    expect(shPath?.getAttribute("fill-rule")).toBe("nonzero");
+    // 4 corners + 4 sides + rotate handle
+    expect(shEl.querySelectorAll('[data-handle="resize"]')).toHaveLength(8);
+    expect(shEl.querySelector('[data-handle="rotate"]')).not.toBeNull();
+
+    // Earlier-start sh-line appears before sh-late in DOM so later start stays on top
+    const shapes = Array.from(container.querySelectorAll(".editor-stage-shape"));
+    expect(shapes.map((el) => el.getAttribute("data-stage-key"))).toEqual([
+      "overlay:sh-line",
+      "overlay:sh-late",
+    ]);
+
+    const stkImg = container.querySelector('[data-stage-key="overlay:stk-1"] img') as HTMLImageElement;
+    expect(stkImg).not.toBeNull();
+    expect(stkImg.getAttribute("src")).toBe("/api/assets/img-99/file");
+    expect((stkImg.parentElement as HTMLElement).style.opacity).toBe("0.7");
+
+    // Selecting line shows only 2 endpoint handles + rotate handle
+    rerender(
+      <EditorStage
+        doc={doc}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 2.5 })}
+        selection={{ kind: "overlay", id: "sh-line" }}
+        onSelect={vi.fn()}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+      />,
+    );
+    const lineEl = container.querySelector('[data-stage-key="overlay:sh-line"]') as HTMLElement;
+    expect(lineEl.querySelectorAll('[data-handle="resize"]')).toHaveLength(2);
+    expect(lineEl.querySelector('[data-handle="rotate"]')).not.toBeNull();
+  });
+
+  it("drop sticker mime adds shape at drop point", () => {
+    const dispatch = vi.fn();
+    const onSelect = vi.fn();
+    const { container } = render(
+      <EditorStage
+        doc={makeDoc({ overlays: [] })}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 4 })}
+        selection={null}
+        onSelect={onSelect}
+        dispatch={dispatch}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+      />,
+    );
+    const canvas = container.querySelector(".editor-stage-canvas") as HTMLElement;
+    Object.defineProperty(canvas, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ left: 0, top: 0, width: 360, height: 640, right: 360, bottom: 640 }),
+    });
+    const dragOverEv = new Event("dragover", { bubbles: true, cancelable: true });
+    Object.defineProperty(dragOverEv, "dataTransfer", {
+      value: { types: ["application/x-kliplah-sticker"] },
+    });
+    fireEvent(canvas, dragOverEv);
+    expect(dragOverEv.defaultPrevented).toBe(true);
+
+    const dropEv = new MouseEvent("drop", { bubbles: true, cancelable: true, clientX: 90, clientY: 320 });
+    Object.defineProperty(dropEv, "dataTransfer", {
+      value: {
+        types: ["application/x-kliplah-sticker"],
+        getData: (t: string) =>
+          t === "application/x-kliplah-sticker" ? JSON.stringify({ kind: "shape", shape: "check" }) : "",
+      },
+    });
+    fireEvent(canvas, dropEv);
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "addShape",
+        shape: "check",
+        t: 4,
+        x: 0.25,
+        y: 0.5,
+        id: expect.any(String),
+      }),
+    );
+    expect(onSelect).toHaveBeenCalledWith({ kind: "overlay", id: expect.any(String) });
+  });
+
+  it("drop emoji sticker adds sticker at drop point", () => {
+    const dispatch = vi.fn();
+    const onSelect = vi.fn();
+    const { container } = render(
+      <EditorStage
+        doc={makeDoc({ overlays: [] })}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 2 })}
+        selection={null}
+        onSelect={onSelect}
+        dispatch={dispatch}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+      />,
+    );
+    const canvas = container.querySelector(".editor-stage-canvas") as HTMLElement;
+    Object.defineProperty(canvas, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ left: 0, top: 0, width: 360, height: 640, right: 360, bottom: 640 }),
+    });
+    const payload = { kind: "sticker", source: { kind: "emoji", emoji: "😂" }, size: 160 };
+    const dropEv = new MouseEvent("drop", { bubbles: true, cancelable: true, clientX: 270, clientY: 160 });
+    Object.defineProperty(dropEv, "dataTransfer", {
+      value: {
+        types: ["application/x-kliplah-sticker"],
+        getData: (t: string) => (t === "application/x-kliplah-sticker" ? JSON.stringify(payload) : ""),
+      },
+    });
+    fireEvent(canvas, dropEv);
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "addSticker",
+        source: { kind: "emoji", emoji: "😂" },
+        size: 160,
+        t: 2,
+        x: 0.75,
+        y: 0.25,
+        id: expect.any(String),
+      }),
+    );
+  });
+
+  it("drop ignored per cap and drop accepted for non-full type", () => {
+    const dispatch = vi.fn();
+    const stickers20 = Array.from({ length: 20 }, (_, i) => ({
+      id: `st-${i}`,
+      type: "sticker" as const,
+      start: 0,
+      end: 3,
+      x: 0.5,
+      y: 0.5,
+      rotation: 0,
+      source: { kind: "emoji" as const, emoji: "😂" },
+      style: { size: 160, opacity: 1 },
+    }));
+    const shapes30 = Array.from({ length: 30 }, (_, i) => ({
+      id: `sh-${i}`,
+      type: "shape" as const,
+      start: 0,
+      end: 3,
+      x: 0.5,
+      y: 0.5,
+      rotation: 0,
+      style: { shape: "rect", w: 200, h: 120, fill: "#FFD400", outline_color: "#FFFFFF", outline_width: 0, opacity: 1 },
+    }));
+    const { container, rerender } = render(
+      <EditorStage
+        doc={makeDoc({ overlays: stickers20 })}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 1 })}
+        selection={null}
+        onSelect={vi.fn()}
+        dispatch={dispatch}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+      />,
+    );
+    const canvas = container.querySelector(".editor-stage-canvas") as HTMLElement;
+    const setRect = (el: HTMLElement) => {
+      Object.defineProperty(el, "getBoundingClientRect", {
+        configurable: true,
+        value: () => ({ left: 0, top: 0, width: 360, height: 640, right: 360, bottom: 640 }),
+      });
+    };
+    setRect(canvas);
+    const fireDrop = (payload: unknown) => {
+      const dropEv = new MouseEvent("drop", { bubbles: true, cancelable: true, clientX: 180, clientY: 320 });
+      Object.defineProperty(dropEv, "dataTransfer", {
+        value: {
+          types: ["application/x-kliplah-sticker"],
+          getData: () => JSON.stringify(payload),
+        },
+      });
+      fireEvent(canvas, dropEv);
+    };
+
+    // At 20 stickers cap: sticker drop ignored, shape drop STILL allowed
+    fireDrop({ kind: "sticker", source: { kind: "emoji", emoji: "😂" }, size: 160 });
+    expect(dispatch).not.toHaveBeenCalled();
+    fireDrop({ kind: "shape", shape: "rect" });
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: "addShape", shape: "rect" }));
+
+    // At 30 shapes cap: shape drop ignored, sticker drop STILL allowed
+    dispatch.mockClear();
+    rerender(
+      <EditorStage
+        doc={makeDoc({ overlays: shapes30 })}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 1 })}
+        selection={null}
+        onSelect={vi.fn()}
+        dispatch={dispatch}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+      />,
+    );
+    setRect(container.querySelector(".editor-stage-canvas") as HTMLElement);
+    fireDrop({ kind: "shape", shape: "rect" });
+    expect(dispatch).not.toHaveBeenCalled();
+    fireDrop({ kind: "sticker", source: { kind: "emoji", emoji: "😂" }, size: 160 });
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: "addSticker" }));
+  });
+
+  it("drop asset sticker forwards source size and aspect, and drop ignored when locked", () => {
+    const dispatch = vi.fn();
+    const onSelect = vi.fn();
+    const { container, rerender } = render(
+      <EditorStage
+        doc={makeDoc({ overlays: [] })}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 3 })}
+        selection={null}
+        onSelect={onSelect}
+        dispatch={dispatch}
+        locked={false}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+      />,
+    );
+    const canvas = container.querySelector(".editor-stage-canvas") as HTMLElement;
+    Object.defineProperty(canvas, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ left: 0, top: 0, width: 360, height: 640, right: 360, bottom: 640 }),
+    });
+    const payload = {
+      kind: "sticker",
+      source: { kind: "asset", asset_id: "ast-9", aspect: 0.75, extra: "drop-me" },
+      size: 320,
+      bogus: 123,
+    };
+    const dropEv = new MouseEvent("drop", { bubbles: true, cancelable: true, clientX: 90, clientY: 480 });
+    Object.defineProperty(dropEv, "dataTransfer", {
+      value: {
+        types: ["application/x-kliplah-sticker"],
+        getData: (t: string) => (t === "application/x-kliplah-sticker" ? JSON.stringify(payload) : ""),
+      },
+    });
+    fireEvent(canvas, dropEv);
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "addSticker",
+        source: { kind: "asset", asset_id: "ast-9", aspect: 0.75 },
+        size: 320,
+        t: 3,
+        x: 0.25,
+        y: 0.75,
+      }),
+    );
+
+    // Locked ignores dragOver and drop
+    dispatch.mockClear();
+    rerender(
+      <EditorStage
+        doc={makeDoc({ overlays: [] })}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 3 })}
+        selection={null}
+        onSelect={onSelect}
+        dispatch={dispatch}
+        locked={true}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+      />,
+    );
+    const dragOverEv = new Event("dragover", { bubbles: true, cancelable: true });
+    Object.defineProperty(dragOverEv, "dataTransfer", {
+      value: { types: ["application/x-kliplah-sticker"] },
+    });
+    fireEvent(canvas, dragOverEv);
+    expect(dragOverEv.defaultPrevented).toBe(false);
+    fireEvent(canvas, dropEv);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("ignores malformed sticker drop payloads without calling dispatch or crashing", () => {
+    const dispatch = vi.fn();
+    const { container } = render(
+      <EditorStage
+        doc={makeDoc({ overlays: [] })}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 2 })}
+        selection={null}
+        onSelect={vi.fn()}
+        dispatch={dispatch}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+      />,
+    );
+    const canvas = container.querySelector(".editor-stage-canvas") as HTMLElement;
+    Object.defineProperty(canvas, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ left: 0, top: 0, width: 360, height: 640, right: 360, bottom: 640 }),
+    });
+    const invalidRawPayloads = [
+      "{not-json",
+      JSON.stringify({ kind: "sticker", source: { kind: "emoji" } }),
+      JSON.stringify({ kind: "sticker", source: { kind: "emoji", emoji: "   " } }),
+      JSON.stringify({ kind: "sticker", source: { kind: "asset", asset_id: "a1" } }),
+      JSON.stringify({ kind: "sticker", source: { kind: "asset", asset_id: "a1", aspect: 0 } }),
+      JSON.stringify({ kind: "sticker", source: { kind: "asset", asset_id: "", aspect: 1.5 } }),
+      JSON.stringify({ kind: "shape", shape: "unknown_kind" }),
+    ];
+    for (const raw of invalidRawPayloads) {
+      const dropEv = new MouseEvent("drop", { bubbles: true, cancelable: true, clientX: 180, clientY: 320 });
+      Object.defineProperty(dropEv, "dataTransfer", {
+        value: { types: ["application/x-kliplah-sticker"], getData: () => raw },
+      });
+      fireEvent(canvas, dropEv);
+    }
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("missing image shows Gambar tidak ditemukan", () => {
+    const doc = makeDoc({
+      overlays: [
+        {
+          id: "stk-missing",
+          type: "sticker",
+          start: 0,
+          end: 5,
+          x: 0.5,
+          y: 0.5,
+          rotation: 0,
+          source: { kind: "asset", asset_id: "lost-id", aspect: 1.5 },
+          style: { size: 240, opacity: 1, animation: null },
+        },
+      ],
+    });
+    const { container } = render(
+      <EditorStage
+        doc={doc}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 1 })}
+        selection={null}
+        onSelect={vi.fn()}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+      />,
+    );
+    const img = container.querySelector('[data-stage-key="overlay:stk-missing"] img') as HTMLImageElement;
+    expect(img).not.toBeNull();
+    fireEvent.error(img);
+    expect(container.querySelector(".editor-stage-sticker-broken")?.textContent).toBe("Gambar tidak ditemukan");
+  });
+
+  it("slide moves along screen axes for rotated shape", () => {
+    const doc = makeDoc({
+      overlays: [
+        {
+          id: "sh-rot-slide",
+          type: "shape",
+          start: 1,
+          end: 5,
+          x: 0.5,
+          y: 0.5,
+          rotation: 30,
+          style: {
+            shape: "check",
+            w: 220,
+            h: 180,
+            fill: "#22C55E",
+            outline_color: "#FFFFFF",
+            outline_width: 6,
+            opacity: 1,
+            animation: { in: "slide_left", out: "none" },
+          },
+        },
+      ],
+    });
+    const { container } = render(
+      <EditorStage
+        doc={doc}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 1.08 })}
+        selection={null}
+        onSelect={vi.fn()}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+      />,
+    );
+    const outer = container.querySelector('[data-stage-key="overlay:sh-rot-slide"]') as HTMLElement;
+    expect(outer.style.transform).toContain("rotate(-30deg)");
+    const inner = outer.querySelector(".editor-stage-shape-inner") as HTMLElement;
+    expect(inner.style.transform).toMatch(/^rotate\(30deg\) translate\(.*\) rotate\(-30deg\)/);
+  });
+
+  it("layer order logo < sticker < shape < hook < subtitle < label", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const css = fs.readFileSync(path.resolve(__dirname, "../styles/global.css"), "utf-8");
+    const zOf = (selector: string) => {
+      const m = css.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[^}]*z-index:\\s*(\\d+)`));
+      return m ? Number(m[1]) : -1;
+    };
+    const zLogo = zOf(".editor-stage-canvas .editor-stage-logo");
+    const zLegacyEmoji = zOf(".editor-stage-canvas .editor-stage-legacy-emoji");
+    const zSticker = zOf(".editor-stage-canvas .editor-stage-sticker");
+    const zShape = zOf(".editor-stage-canvas .editor-stage-shape");
+    const zHook = zOf(".editor-stage-canvas .clip-hook-overlay");
+    const zSub = zOf(".editor-stage-canvas .clip-subtitle-overlay");
+    const zLabel = zOf(".editor-stage-canvas .clip-label-overlay");
+    expect(zLogo).toBeGreaterThan(0);
+    expect(zLogo).toBeLessThan(zLegacyEmoji);
+    expect(zLegacyEmoji).toBeLessThan(zSticker);
+    expect(zSticker).toBeLessThan(zShape);
+    expect(zShape).toBeLessThan(zHook);
+    expect(zHook).toBeLessThan(zSub);
+    expect(zSub).toBeLessThan(zLabel);
+  });
+
+  it("rotate handle ccw for new elements", () => {
+    const preview = vi.fn();
+    const commit = vi.fn();
+    const doc = makeDoc({
+      overlays: [
+        {
+          id: "sh-r",
+          type: "shape",
+          start: 0,
+          end: 5,
+          x: 0.5,
+          y: 0.5,
+          rotation: 0,
+          style: { shape: "arrow", w: 192, h: 160, fill: "#FF3B3B", outline_color: "#FFFFFF", outline_width: 6, opacity: 1 },
+        },
+      ],
+    });
+    const { container } = render(
+      <EditorStage
+        doc={doc}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 1 })}
+        selection={{ kind: "overlay", id: "sh-r" }}
+        onSelect={vi.fn()}
+        preview={preview}
+        commit={commit}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+      />,
+    );
+    const shEl = container.querySelector('[data-stage-key="overlay:sh-r"]') as HTMLElement;
+    Object.defineProperty(shEl, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ left: 150, top: 250, width: 100, height: 100, right: 250, bottom: 350 }),
+    });
+    const rotHandle = shEl.querySelector('[data-handle="rotate"]') as HTMLElement;
+    // Start top (cx=200, cy=250 -> angle -90), drag counter-clockwise to left (cx=150, cy=300 -> angle 180): +90 CCW
+    fireEvent(rotHandle, new MouseEvent("pointerdown", { bubbles: true, clientX: 200, clientY: 250, button: 0 }));
+    fireEvent(window, new MouseEvent("pointermove", { bubbles: true, clientX: 150, clientY: 300 }));
+    fireEvent(window, new MouseEvent("pointerup", { bubbles: true, clientX: 150, clientY: 300 }));
+    expect(preview).toHaveBeenCalledWith({
+      type: "updateOverlay",
+      id: "sh-r",
+      patch: { rotation: 90 },
+    });
+  });
+
+  it("clockwise rotate drag on legacy emoji increases rotation", () => {
+    const preview = vi.fn();
+    const commit = vi.fn();
+    const doc = makeDoc({
+      overlays: [
+        {
+          id: "em-old",
+          type: "emoji",
+          start: 0,
+          end: 5,
+          x: 0.5,
+          y: 0.5,
+          rotation: 10,
+          emoji: "🔥",
+          style: { size: 160 },
+        },
+      ],
+    });
+    const { container } = render(
+      <EditorStage
+        doc={doc}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 1 })}
+        selection={{ kind: "overlay", id: "em-old" }}
+        onSelect={vi.fn()}
+        preview={preview}
+        commit={commit}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+      />,
+    );
+    const emEl = container.querySelector('[data-stage-key="overlay:em-old"]') as HTMLElement;
+    Object.defineProperty(emEl, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ left: 150, top: 250, width: 100, height: 100, right: 250, bottom: 350 }),
+    });
+    const rotHandle = emEl.querySelector('[data-handle="rotate"]') as HTMLElement;
+    // Center=(200,300). Top=(200,250) -> Right=(250,300) is +90 deg clockwise -> rotation increases 10 -> 100
+    fireEvent(rotHandle, new MouseEvent("pointerdown", { bubbles: true, clientX: 200, clientY: 250, button: 0 }));
+    fireEvent(window, new MouseEvent("pointermove", { bubbles: true, clientX: 250, clientY: 300 }));
+    fireEvent(window, new MouseEvent("pointerup", { bubbles: true, clientX: 250, clientY: 300 }));
+    expect(preview).toHaveBeenCalledWith({
+      type: "updateOverlay",
+      id: "em-old",
+      patch: { rotation: 100 },
+    });
+  });
+
+  it("side handle changes one dimension", () => {
+    const preview = vi.fn();
+    const commit = vi.fn();
+    const doc = makeDoc({
+      overlays: [
+        {
+          id: "sh-side",
+          type: "shape",
+          start: 0,
+          end: 5,
+          x: 0.5,
+          y: 0.5,
+          rotation: 0,
+          style: { shape: "rect", w: 300, h: 200, fill: "#FFD400", outline_color: "#FFFFFF", outline_width: 0, opacity: 1 },
+        },
+      ],
+    });
+    const { container } = render(
+      <EditorStage
+        doc={doc}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 1 })}
+        selection={{ kind: "overlay", id: "sh-side" }}
+        onSelect={vi.fn()}
+        preview={preview}
+        commit={commit}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+      />,
+    );
+    const canvas = container.querySelector(".editor-stage-canvas") as HTMLElement;
+    Object.defineProperty(canvas, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ left: 0, top: 0, width: 540, height: 960, right: 540, bottom: 960 }),
+    });
+    const shEl = container.querySelector('[data-stage-key="overlay:sh-side"]') as HTMLElement;
+    Object.defineProperty(shEl, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ left: 195, top: 430, width: 150, height: 100, right: 345, bottom: 530 }),
+    });
+    const eHandle = shEl.querySelector('[data-corner="e"]') as HTMLElement;
+    // +25px on 540w screen = +50 canvas px -> symmetric w: 300 + 2*50 = 400, h stays 200
+    fireEvent(eHandle, new MouseEvent("pointerdown", { bubbles: true, clientX: 345, clientY: 480, button: 0 }));
+    fireEvent(window, new MouseEvent("pointermove", { bubbles: true, clientX: 370, clientY: 500 }));
+    fireEvent(window, new MouseEvent("pointerup", { bubbles: true, clientX: 370, clientY: 500 }));
+    expect(preview).toHaveBeenCalledWith({
+      type: "updateOverlay",
+      id: "sh-side",
+      patch: { style: expect.objectContaining({ w: 400, h: 200 }) },
+    });
+  });
+
+  it("line end handle resizes line length symmetrically around center", () => {
+    const preview = vi.fn();
+    const commit = vi.fn();
+    const doc = makeDoc({
+      overlays: [
+        {
+          id: "sh-ln",
+          type: "shape",
+          start: 0,
+          end: 5,
+          x: 0.5,
+          y: 0.5,
+          rotation: 0,
+          style: { shape: "line", w: 400, h: 12, fill: "#FF3B3B", outline_color: "#FFFFFF", outline_width: 0, opacity: 1 },
+        },
+      ],
+    });
+    const { container } = render(
+      <EditorStage
+        doc={doc}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 1 })}
+        selection={{ kind: "overlay", id: "sh-ln" }}
+        onSelect={vi.fn()}
+        preview={preview}
+        commit={commit}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+      />,
+    );
+    const canvas = container.querySelector(".editor-stage-canvas") as HTMLElement;
+    Object.defineProperty(canvas, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ left: 0, top: 0, width: 540, height: 960, right: 540, bottom: 960 }),
+    });
+    const lnEl = container.querySelector('[data-stage-key="overlay:sh-ln"]') as HTMLElement;
+    Object.defineProperty(lnEl, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ left: 170, top: 477, width: 200, height: 6, right: 370, bottom: 483 }),
+    });
+    const eHandle = lnEl.querySelector('[data-corner="e"]') as HTMLElement;
+    expect(eHandle).not.toBeNull();
+    fireEvent(eHandle, new MouseEvent("pointerdown", { bubbles: true, clientX: 370, clientY: 480, button: 0 }));
+    fireEvent(window, new MouseEvent("pointermove", { bubbles: true, clientX: 395, clientY: 500 }));
+    fireEvent(window, new MouseEvent("pointerup", { bubbles: true, clientX: 395, clientY: 500 }));
+    expect(preview).toHaveBeenCalledWith({
+      type: "updateOverlay",
+      id: "sh-ln",
+      patch: { style: expect.objectContaining({ w: 500, h: 12 }) },
+    });
+    // Symmetric resize around fixed center x=0.5 (both ends move +/-50 canvas px from center 540: 340..740 -> 290..790)
+    const callPatch = preview.mock.calls[0][0].patch;
+    expect(callPatch.x).toBeUndefined();
+    const newCenterPx = (callPatch.x ?? doc.overlays[0].x) * 1080;
+    expect(newCenterPx - callPatch.style.w / 2).toBe(290);
+    expect(newCenterPx + callPatch.style.w / 2).toBe(790);
+  });
+
+  it("filled shape strokeWidth compensates animation scale (outline_width*2/scale)", () => {
+    // At outTime=1.18 during 0.26s "pop" animation (keyframes 0@0.75 -> 0.7@1.08 -> 1.0@1.0), scale at 0.18/0.26 ~= 1.08
+    // Or pick in="zoom" (scale 0.85 -> 1.0) at start -> scale 0.85 -> strokeWidth = outline*2 / 0.85
+    const doc = makeDoc({
+      overlays: [
+        {
+          id: "sh-stroke",
+          type: "shape",
+          start: 1,
+          end: 5,
+          x: 0.5,
+          y: 0.5,
+          rotation: 0,
+          style: {
+            shape: "arrow",
+            w: 192,
+            h: 160,
+            fill: "#FF3B3B",
+            outline_color: "#FFFFFF",
+            outline_width: 10,
+            opacity: 1,
+            animation: { in: "zoom", out: "none" },
+          },
+        },
+      ],
+    });
+    const { container } = render(
+      <EditorStage
+        doc={doc}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 1.0 })}
+        selection={null}
+        onSelect={vi.fn()}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+      />,
+    );
+    const pathEl = container.querySelector('[data-stage-key="overlay:sh-stroke"] svg path') as SVGPathElement;
+    expect(pathEl).not.toBeNull();
+    // At t=0 of "zoom" (scale=1.6), effective strokeWidth = (outline_width * 2) / 1.6 = 20 / 1.6 = 12.5
+    const sw = Number(pathEl.getAttribute("stroke-width"));
+    expect(sw).toBeCloseTo(20 / 1.6, 2);
   });
 });

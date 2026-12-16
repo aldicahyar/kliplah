@@ -12,6 +12,8 @@ import { LineProps } from "./LineProps";
 import { LogoProps } from "./LogoProps";
 import { OtherOverlayProps } from "./OtherOverlayProps";
 import { PartProps } from "./PartProps";
+import { ShapeProps } from "./ShapeProps";
+import { StickerProps } from "./StickerProps";
 
 export interface PropertiesPanelProps {
   clip: ClipWithStyleOut;
@@ -60,6 +62,30 @@ export const PropertiesPanel = memo(function PropertiesPanel({
           <LabelProps
             overlay={overlay}
             duration={ctx.duration}
+            locked={locked}
+            dispatch={dispatch}
+            preview={preview}
+            commit={commit}
+            onSelect={onSelect}
+          />
+        );
+      }
+      if (overlay.type === "shape") {
+        return (
+          <ShapeProps
+            overlay={overlay}
+            locked={locked}
+            dispatch={dispatch}
+            preview={preview}
+            commit={commit}
+            onSelect={onSelect}
+          />
+        );
+      }
+      if (overlay.type === "sticker") {
+        return (
+          <StickerProps
+            overlay={overlay}
             locked={locked}
             dispatch={dispatch}
             preview={preview}

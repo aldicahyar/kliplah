@@ -667,4 +667,108 @@ describe("editor/doc V15b color filter actions", () => {
     const patch = diffDocToPatch(base, next);
     expect(patch).toEqual({ style_override: next.style });
   });
+
+  it("V15c: addShape and addSticker append overlays and respect legacy round-trip", () => {
+    const legacyEmoji = {
+      id: "e-old",
+      type: "emoji",
+      start: 0,
+      end: 3,
+      x: 0.2,
+      y: 0.3,
+      rotation: 0,
+      emoji: "🔥",
+      style: { size: 160 },
+    };
+    const base = docFromClip(makeClip({ overlays: [legacyEmoji] }));
+    expect(diffDocToPatch(base, base)).toBeNull();
+    expect("source" in base.overlays[0]).toBe(false);
+
+    const withShape = reduceDoc(
+      base,
+      { type: "addShape", shape: "star", t: 2, id: "sh-1" },
+      defaultCtx,
+    );
+    expect(withShape.overlays).toHaveLength(2);
+    expect(withShape.overlays[1]).toMatchObject({
+      id: "sh-1",
+      type: "shape",
+      start: 2,
+      end: 5,
+      style: { shape: "star", w: 240, h: 240 },
+    });
+
+    const withSticker = reduceDoc(
+      withShape,
+      { type: "addSticker", source: { kind: "emoji", emoji: "😂" }, t: 4, id: "st-1" },
+      defaultCtx,
+    );
+    expect(withSticker.overlays).toHaveLength(3);
+    expect(withSticker.overlays[2]).toMatchObject({
+      id: "st-1",
+      type: "sticker",
+      source: { kind: "emoji", emoji: "😂" },
+      style: { size: 160, opacity: 1 },
+    });
+    const patch = diffDocToPatch(base, withSticker);
+    expect(patch?.overlays).toHaveLength(3);
+  });
+
+  it("V15c: enforces 20 sticker cap and 30 shape cap across add, duplicate, and split (including legacy)", () => {
+    const nineteenLegacyEmojis = Array.from({ length: 19 }, (_, i) => ({
+      id: `e-${i}`,
+      type: "emoji",
+      start: 0,
+      end: 4,
+      x: 0.5,
+      y: 0.5,
+      rotation: 0,
+      emoji: "🔥",
+      style: { size: 120 },
+    }));
+    const doc19 = docFromClip(makeClip({ overlays: nineteenLegacyEmojis }));
+    const doc20 = reduceDoc(
+      doc19,
+      { type: "addSticker", source: { kind: "emoji", emoji: "😂" }, t: 1, id: "st-20" },
+      defaultCtx,
+    );
+    expect(doc20.overlays).toHaveLength(20);
+    // 21st addSticker, duplicateOverlay, and splitOverlayAt must all be no-ops
+    expect(
+      reduceDoc(doc20, { type: "addSticker", source: { kind: "emoji", emoji: "👍" }, t: 2, id: "st-21" }, defaultCtx),
+    ).toBe(doc20);
+    expect(reduceDoc(doc20, { type: "duplicateOverlay", id: "st-20", newId: "st-dup", start: 5 }, defaultCtx)).toBe(doc20);
+    expect(reduceDoc(doc20, { type: "splitOverlayAt", id: "st-20", t: 2.5, newId: "st-split" }, defaultCtx)).toBe(doc20);
+
+    const twentyNineArrows = Array.from({ length: 29 }, (_, i) => ({
+      id: `a-${i}`,
+      type: "arrow",
+      start: 0,
+      end: 4,
+      x: 0.5,
+      y: 0.5,
+      rotation: 0,
+      style: { size: 160 },
+    }));
+    const doc29 = docFromClip(makeClip({ overlays: twentyNineArrows }));
+    const doc30 = reduceDoc(doc29, { type: "addShape", shape: "rect", t: 1, id: "sh-30" }, defaultCtx);
+    expect(doc30.overlays).toHaveLength(30);
+    expect(reduceDoc(doc30, { type: "addShape", shape: "ellipse", t: 2, id: "sh-31" }, defaultCtx)).toBe(doc30);
+    expect(reduceDoc(doc30, { type: "duplicateOverlay", id: "sh-30", newId: "sh-dup", start: 5 }, defaultCtx)).toBe(doc30);
+    expect(reduceDoc(doc30, { type: "splitOverlayAt", id: "sh-30", t: 2.5, newId: "sh-split" }, defaultCtx)).toBe(doc30);
+  });
+
+  it("V15c: addShape and addSticker default to canvas center x=0.5, y=0.5", () => {
+    const base = docFromClip(makeClip({ overlays: [] }));
+    const withSh = reduceDoc(base, { type: "addShape", shape: "check", t: 1, id: "sh-c" }, defaultCtx);
+    const withStk = reduceDoc(
+      withSh,
+      { type: "addSticker", source: { kind: "emoji", emoji: "😂" }, t: 2, id: "st-c" },
+      defaultCtx,
+    );
+    expect(withStk.overlays[0].x).toBe(0.5);
+    expect(withStk.overlays[0].y).toBe(0.5);
+    expect(withStk.overlays[1].x).toBe(0.5);
+    expect(withStk.overlays[1].y).toBe(0.5);
+  });
 });

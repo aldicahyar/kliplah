@@ -745,3 +745,394 @@ def test_hook_box_opacity_render(tmp_path: Path):
     a_box = a_img[252:265, 420:660]
     assert int(s_box.min()) < 70
     assert abs(float(a_box.mean()) - float(s_box.mean())) <= 3.0
+
+
+def test_no_shape_ass_byte_identical():
+    import json
+
+    snap_path = Path(__file__).parent / "snapshots" / "v15c_no_shape_ass.json"
+    snaps = json.loads(snap_path.read_text(encoding="utf-8"))
+    lines = [
+        SubtitleLine(
+            id=1,
+            start=0.4,
+            end=2.0,
+            text="halo semua apa kabar",
+            words=[
+                Word(w="halo", start=0.4, end=0.8),
+                Word(w="semua", start=0.8, end=1.2),
+                Word(w="apa", start=1.2, end=1.6),
+                Word(w="kabar", start=1.6, end=2.0),
+            ],
+        ),
+        SubtitleLine(
+            id=2,
+            start=2.2,
+            end=3.4,
+            text="baik sekali",
+            words=[Word(w="baik", start=2.2, end=2.8), Word(w="sekali", start=2.8, end=3.4)],
+        ),
+    ]
+    style = deep_merge(
+        default_style(),
+        {
+            "hook": {"animation": {"in": "pop", "out": "fade"}},
+            "subtitle": {"mode": "highlight_word", "animation": {"mode": "word", "type": "pop"}},
+        },
+    )
+    overlays = [
+        Overlay(
+            id="l1",
+            type="label",
+            start=0.0,
+            end=3.0,
+            x=0.5,
+            y=0.25,
+            rotation=5.0,
+            text="Judul",
+            style={"box": {"enabled": True, "opacity": 0.6}, "animation": {"in": "pop", "out": "fade"}},
+        ),
+        Overlay(id="a1", type="arrow", start=0.5, end=2.5, x=0.3, y=0.6, rotation=45.0, style={"size": 160}),
+        Overlay(id="e1", type="emoji", start=1.0, end=2.8, x=0.7, y=0.5, rotation=-20.0, emoji="🔥", style={"size": 180}),
+    ]
+    ass = build_ass_v2(lines, "Hook Uji", 3.0, style, overlays, 6.0)
+    assert ass == snaps["no_shape_animated"]
+    assert "Style: Shape," not in ass
+
+
+def test_shape_event_drawing_matches_contours():
+    from app.domain.shapes import ass_drawing, shape_contours
+
+    ov = Overlay(
+        id="sh1",
+        type="shape",
+        start=1.0,
+        end=4.0,
+        x=0.5,
+        y=0.4,
+        rotation=0.0,
+        style={
+            "shape": "star",
+            "w": 240,
+            "h": 240,
+            "fill": "#FFD400",
+            "outline_color": "#FFFFFF",
+            "outline_width": 6,
+            "opacity": 1.0,
+            "animation": None,
+        },
+    )
+    ass = build_ass_v2([], "", 0.0, default_style(), [ov], 6.0)
+    shapes = _dialogues(ass, "Shape")
+    assert len(shapes) == 1
+    payload = shapes[0].split(",", 9)[9]
+    m = re.search(r"\\p1\}(.+)\{\\p0\}$", payload)
+    assert m is not None
+    expected = ass_drawing(shape_contours("star", 240, 240, hollow=False, outline_width=6))
+    assert m.group(1) == expected
+
+
+def test_shape_events_before_text():
+    line = SubtitleLine(id=1, start=0.5, end=3.0, text="teks subtitel", words=[])
+    sh_late = Overlay(
+        id="sh_late",
+        type="shape",
+        start=2.0,
+        end=4.0,
+        x=0.5,
+        y=0.5,
+        style={
+            "shape": "rect",
+            "w": 200,
+            "h": 100,
+            "fill": "#FF3B3B",
+            "outline_color": "#FFFFFF",
+            "outline_width": 0,
+            "opacity": 1.0,
+        },
+    )
+    sh_early = Overlay(
+        id="sh_early",
+        type="shape",
+        start=0.5,
+        end=3.0,
+        x=0.5,
+        y=0.5,
+        style={
+            "shape": "ellipse",
+            "w": 200,
+            "h": 200,
+            "fill": "#22C55E",
+            "outline_color": "#FFFFFF",
+            "outline_width": 0,
+            "opacity": 1.0,
+        },
+    )
+    lbl = Overlay(id="l1", type="label", start=0.0, end=4.0, x=0.5, y=0.5, text="Label")
+    ass = build_ass_v2([line], "Hook", 3.0, default_style(), [sh_late, lbl, sh_early], 5.0)
+    dialogues = _dialogues(ass)
+    styles_order = [d.split(",", 9)[3] for d in dialogues]
+    assert styles_order == ["Shape", "Shape", "Hook", "Sub", "Label"]
+    # Earlier start comes first so later start renders on top
+    assert dialogues[0].split(",", 9)[1] == "0:00:00.50"
+    assert dialogues[1].split(",", 9)[1] == "0:00:02.00"
+    for d in dialogues[:2]:
+        assert int(d.split(",", 1)[0].split(":")[1].strip()) == 0
+
+
+def test_hollow_shape_has_no_bord_and_outline_colour_fill():
+    from app.domain.shapes import ass_drawing, shape_contours
+
+    ov = Overlay(
+        id="sh1",
+        type="shape",
+        start=0.0,
+        end=2.0,
+        x=0.5,
+        y=0.5,
+        style={
+            "shape": "ellipse",
+            "w": 320,
+            "h": 320,
+            "fill": None,
+            "outline_color": "#FF3B3B",
+            "outline_width": 10,
+            "opacity": 1.0,
+        },
+    )
+    ass = build_ass_v2([], "", 0.0, default_style(), [ov], 3.0)
+    ev = _dialogues(ass, "Shape")[0]
+    payload = ev.split(",", 9)[9]
+    assert "\\bord0" in payload
+    assert "\\3a&HFF&" in payload
+    assert f"\\1c{ass_color('#FF3B3B')}&" in payload
+    expected = ass_drawing(shape_contours("ellipse", 320, 320, hollow=True, outline_width=10))
+    assert expected in payload
+
+
+def test_shape_opacity_alpha_tags():
+    ov = Overlay(
+        id="sh1",
+        type="shape",
+        start=0.0,
+        end=2.0,
+        x=0.5,
+        y=0.5,
+        style={
+            "shape": "rect",
+            "w": 200,
+            "h": 120,
+            "fill": "#22C55E",
+            "outline_color": "#FFFFFF",
+            "outline_width": 6,
+            "opacity": 0.5,
+        },
+    )
+    ass = build_ass_v2([], "", 0.0, default_style(), [ov], 3.0)
+    payload = _dialogues(ass, "Shape")[0].split(",", 9)[9]
+    assert "\\1a&H80&" in payload
+    assert "\\3a&H80&" in payload
+    assert "\\bord6" in payload
+
+
+def test_shape_pop_keeps_base_opacity():
+    ov = Overlay(
+        id="sh1",
+        type="shape",
+        start=0.0,
+        end=3.0,
+        x=0.5,
+        y=0.5,
+        style={
+            "shape": "rect",
+            "w": 200,
+            "h": 120,
+            "fill": "#22C55E",
+            "outline_color": "#FFFFFF",
+            "outline_width": 6,
+            "opacity": 0.5,
+            "animation": {"in": "pop", "out": "none"},
+        },
+    )
+    ass = build_ass_v2([], "", 0.0, default_style(), [ov], 4.0)
+    ev = _dialogues(ass, "Shape")[0]
+    payload = ev.split(",", 9)[9]
+    # Pop starts at opacity 0 -> &HFF&, reaches peak 1.0 * 0.5 = 0.5 -> &H80& (never &H00&)
+    assert "\\1a&HFF&" in payload
+    assert "\\1a&H80&" in payload
+    assert "\\3a&H80&" in payload
+    assert "\\1a&H00&" not in payload
+    assert "\\3a&H00&" not in payload
+
+
+def test_shape_rotation_frz_and_slide_in_screen_space():
+    import re
+
+    ov = Overlay(
+        id="sh1",
+        type="shape",
+        start=1.0,
+        end=4.0,
+        x=0.5,
+        y=0.5,
+        rotation=30.0,
+        style={
+            "shape": "check",
+            "w": 220,
+            "h": 180,
+            "fill": "#22C55E",
+            "outline_color": "#FFFFFF",
+            "outline_width": 6,
+            "opacity": 0.8,
+            "animation": {"in": "slide_left", "out": "none"},
+        },
+    )
+    ass = build_ass_v2([], "", 0.0, default_style(), [ov], 5.0)
+    evs = _dialogues(ass, "Shape")
+    assert len(evs) >= 2
+    assert all("\\frz30" in e for e in evs)
+    moves = [re.search(r"\\move\(([-0-9.]+),([-0-9.]+),([-0-9.]+),([-0-9.]+)", e) for e in evs]
+    parsed_moves = [m for m in moves if m is not None]
+    assert len(parsed_moves) >= 1
+    for m in parsed_moves:
+        x0, y0, x1, y1 = (float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4)))
+        assert y0 == 960.0 and y1 == 960.0
+        assert x0 != x1
+    # Last static segment holds at screen center (540, 960) with base opacity 0.8 (&H33&)
+    assert "\\pos(540,960)" in evs[-1]
+    assert "\\1a&H33&" in evs[-1]
+
+
+def test_label_text_unchanged_with_new_param():
+    from app.pipeline.ass_v2 import _in_out_events
+
+    default_call = _in_out_events(
+        2,
+        "Label",
+        0.0,
+        3.0,
+        540.0,
+        960.0,
+        "Halo",
+        "\\frz10",
+        "pop",
+        "fade",
+        base_box_opacity=0.6,
+    )
+    explicit_call = _in_out_events(
+        2,
+        "Label",
+        0.0,
+        3.0,
+        540.0,
+        960.0,
+        "Halo",
+        "\\frz10",
+        "pop",
+        "fade",
+        base_box_opacity=0.6,
+        base_fill_opacity=1.0,
+    )
+    assert default_call == explicit_call
+
+
+@pytest.mark.slow
+def test_slow_shape_matches_editor_geometry(tmp_path: Path):
+    import math
+
+    # Hollow ellipse centered at (540, 500) + filled rect rotated 30 deg CCW centered at (540, 1200)
+    ellipse_ov = Overlay(
+        id="sh_el",
+        type="shape",
+        start=0.0,
+        end=2.0,
+        x=0.5,
+        y=500 / 1920,
+        rotation=0.0,
+        style={
+            "shape": "ellipse",
+            "w": 300,
+            "h": 200,
+            "fill": None,
+            "outline_color": "#FF3B3B",
+            "outline_width": 12,
+            "opacity": 1.0,
+        },
+    )
+    rect_ov = Overlay(
+        id="sh_rect",
+        type="shape",
+        start=0.0,
+        end=2.0,
+        x=0.5,
+        y=1200 / 1920,
+        rotation=30.0,
+        style={
+            "shape": "rect",
+            "w": 300,
+            "h": 160,
+            "fill": "#22C55E",
+            "outline_color": "#FFFFFF",
+            "outline_width": 0,
+            "opacity": 1.0,
+        },
+    )
+    ass_path = tmp_path / "shapes.ass"
+    ass_path.write_text(
+        build_ass_v2([], "", 0.0, default_style(), [ellipse_ov, rect_ov], 2.0),
+        encoding="utf-8",
+    )
+    out_png = tmp_path / "shapes.png"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=1080x1920:r=10:d=1",
+            "-ss",
+            "0.5",
+            "-vf",
+            f"ass=filename={escape_filter_path(ass_path)}:fontsdir={escape_filter_path(FONTS_DIR)}",
+            "-frames:v",
+            "1",
+            str(out_png),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    img = np.array(Image.open(out_png).convert("RGB"))
+
+    # 1. Hollow ellipse region (y in [350, 650])
+    el_band = img[350:650, :]
+    el_mask = el_band.max(axis=2) > 40
+    ey, ex = np.nonzero(el_mask)
+    assert abs(float(ex.mean()) - 540.0) <= 3.0
+    assert abs((float(ey.mean()) + 350.0) - 500.0) <= 3.0
+    assert abs((int(ex.max()) - int(ex.min()) + 1) - 300) <= 3
+    assert abs((int(ey.max()) - int(ey.min()) + 1) - 200) <= 3
+    # Center of hollow ellipse must stay black
+    assert int(img[500 - 20 : 500 + 20, 540 - 20 : 540 + 20].max()) == 0
+
+    # 2. Filled rect rotated 30 deg CCW centered at (540, 1200) (y in [950, 1450])
+    rc_band = img[950:1450, :]
+    rc_mask = rc_band.max(axis=2) > 40
+    ry, rx = np.nonzero(rc_mask)
+    assert abs(float(rx.mean()) - 540.0) <= 3.0
+    assert abs((float(ry.mean()) + 950.0) - 1200.0) <= 3.0
+    rad = math.radians(30.0)
+    exp_w = 300 * abs(math.cos(rad)) + 160 * abs(math.sin(rad))
+    exp_h = 300 * abs(math.sin(rad)) + 160 * abs(math.cos(rad))
+    assert abs((int(rx.max()) - int(rx.min()) + 1) - exp_w) <= 3.0
+    assert abs((int(ry.max()) - int(ry.min()) + 1) - exp_h) <= 3.0
+    # Center patch color matches #22C55E (34, 197, 94) within <= 4/255
+    patch = img[1200 - 15 : 1200 + 15, 540 - 15 : 540 + 15].mean(axis=(0, 1))
+    assert abs(patch[0] - 34) <= 4.0
+    assert abs(patch[1] - 197) <= 4.0
+    assert abs(patch[2] - 94) <= 4.0
+    # Verify +30 deg CCW sign: top-right corner rotated (dx=+135, dy=-65) goes up-right (+dx, -dy in screen coords -> y ~ 1076, x ~ 624),
+    # whereas mirroring in top-left (-135, -65) would sit lower-left and be black at (540-90, 1200-105)
+    assert int(img[1200 - 105, 540 + 95, 1]) > 150
+    assert int(img[1200 - 105, 540 - 95, 1]) < 20

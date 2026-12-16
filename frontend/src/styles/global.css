@@ -4616,6 +4616,27 @@ textarea:focus-visible {
   cursor: not-allowed;
 }
 
+.editor-btn.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.editor-slider-with-num {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px;
+  align-items: center;
+  gap: 8px;
+}
+
+.editor-slider-with-num input[type="range"] {
+  width: 100%;
+}
+
+.editor-slider-with-num input[type="number"] {
+  width: 100%;
+}
+
 .editor-btn.is-active {
   background: var(--ink);
   color: var(--surface-main);
@@ -4823,9 +4844,72 @@ textarea:focus-visible {
   touch-action: none;
 }
 
+.editor-stage-canvas .editor-stage-logo {
+  z-index: 1;
+}
+
+.editor-stage-canvas .editor-stage-legacy-emoji {
+  position: absolute;
+  z-index: 2;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.editor-stage-canvas .editor-stage-sticker {
+  position: absolute;
+  z-index: 3;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.editor-stage-sticker-inner,
+.editor-stage-shape-inner {
+  width: 100%;
+  height: 100%;
+  transform-origin: center;
+  pointer-events: none;
+}
+
+.editor-stage-sticker-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.editor-stage-sticker-broken {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--rule-strong);
+  background: rgba(28, 29, 20, 0.72);
+  color: var(--ink-muted);
+  font-size: 11px;
+  text-align: center;
+  padding: 4px;
+}
+
+.editor-stage-canvas .editor-stage-shape {
+  position: absolute;
+  z-index: 4;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.editor-stage-canvas .clip-hook-overlay {
+  z-index: 5;
+}
+
+.editor-stage-canvas .clip-subtitle-overlay {
+  z-index: 6;
+}
+
 .editor-stage-canvas .clip-label-overlay,
 .editor-stage-placeholder-overlay {
-  z-index: 5;
+  z-index: 7;
 }
 
 .editor-stage-el.is-selected {
@@ -4840,13 +4924,17 @@ textarea:focus-visible {
   background: var(--surface-main);
   border: 1px solid var(--ink);
   pointer-events: auto;
-  z-index: 7;
+  z-index: 9;
 }
 
 .editor-stage-handle[data-corner="nw"] { top: -5px; left: -5px; cursor: nwse-resize; }
 .editor-stage-handle[data-corner="ne"] { top: -5px; right: -5px; cursor: nesw-resize; }
 .editor-stage-handle[data-corner="sw"] { bottom: -5px; left: -5px; cursor: nesw-resize; }
 .editor-stage-handle[data-corner="se"] { bottom: -5px; right: -5px; cursor: nwse-resize; }
+.editor-stage-handle[data-corner="n"] { top: -5px; left: 50%; transform: translateX(-50%); cursor: ns-resize; }
+.editor-stage-handle[data-corner="s"] { bottom: -5px; left: 50%; transform: translateX(-50%); cursor: ns-resize; }
+.editor-stage-handle[data-corner="w"] { top: 50%; left: -5px; transform: translateY(-50%); cursor: ew-resize; }
+.editor-stage-handle[data-corner="e"] { top: 50%; right: -5px; transform: translateY(-50%); cursor: ew-resize; }
 
 .editor-stage-handle-rotate {
   position: absolute;
@@ -4859,13 +4947,13 @@ textarea:focus-visible {
   border: 1px solid var(--surface-main);
   cursor: grab;
   pointer-events: auto;
-  z-index: 7;
+  z-index: 9;
 }
 
 .editor-stage-guide {
   position: absolute;
   pointer-events: none;
-  z-index: 6;
+  z-index: 8;
 }
 
 .editor-stage-guide.is-vertical {
@@ -5514,7 +5602,7 @@ textarea:focus-visible {
 .editor-render-preview {
   position: absolute;
   inset: 0;
-  z-index: 8;
+  z-index: 10;
   pointer-events: none;
   background: #000000;
   animation: editor-preview-fade-in 120ms linear;
@@ -5550,7 +5638,7 @@ textarea:focus-visible {
   right: 0;
   bottom: 0;
   height: 2px;
-  z-index: 8;
+  z-index: 10;
   background: rgba(244, 240, 232, 0.2);
   pointer-events: none;
 }
@@ -5566,7 +5654,7 @@ textarea:focus-visible {
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 8;
+  z-index: 10;
   padding: 6px 8px;
   background: color-mix(in srgb, var(--surface-main) 94%, transparent);
   border-top: 1px solid var(--rule-strong);
@@ -5577,6 +5665,149 @@ textarea:focus-visible {
   text-align: center;
   border-radius: 0;
   pointer-events: none;
+}
+
+/* V15c: Pustaka Stiker & Unggahan saya (editorial, tanpa kartu/bayangan/bulat) */
+.editor-sticker-subtabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.editor-sticker-subtabs .editor-btn.is-active {
+  border-color: var(--ink);
+}
+
+.editor-sticker-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.editor-sticker-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.editor-sticker-emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.editor-sticker-tile {
+  aspect-ratio: 1 / 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  border: 1px solid var(--rule);
+  background: var(--surface-main);
+  cursor: pointer;
+}
+
+.editor-sticker-tile:hover:not(:disabled),
+.editor-sticker-tile:focus-visible:not(:disabled) {
+  border-color: var(--ink);
+}
+
+.editor-sticker-tile:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.editor-sticker-tile-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.editor-sticker-shape-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.editor-sticker-shape-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 8px;
+  border: 1px solid var(--rule);
+  background: var(--surface-main);
+  color: var(--ink);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.editor-sticker-shape-tile:hover:not(:disabled),
+.editor-sticker-shape-tile:focus-visible:not(:disabled) {
+  border-color: var(--ink);
+}
+
+.editor-sticker-shape-tile:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.editor-sticker-upload-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.editor-sticker-upload-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--rule);
+  background: var(--surface-main);
+}
+
+.editor-sticker-upload-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  padding: 0;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.editor-sticker-upload-pick:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.editor-sticker-upload-thumb {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+  flex-shrink: 0;
+  border: 1px solid var(--rule);
+}
+
+.editor-sticker-upload-name {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-sticker-upload-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--rule);
 }
 
 @media (prefers-reduced-motion: reduce) {

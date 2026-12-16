@@ -1117,6 +1117,141 @@ describe("editor/EditorTimeline", () => {
 
     vi.useRealTimers();
   });
+
+  it("V15c: stiker lane appears in both modes, stacks overlapping rows, and marks animated blocks", () => {
+    const doc = makeDoc();
+    doc.overlays = [
+      ...doc.overlays,
+      {
+        id: "sh-1",
+        type: "shape",
+        start: 1,
+        end: 5,
+        x: 0.5,
+        y: 0.4,
+        rotation: 0,
+        style: {
+          shape: "rect",
+          w: 200,
+          h: 120,
+          fill: null,
+          outline_color: "#FF3B3B",
+          outline_width: 8,
+          opacity: 1,
+          animation: { in: "pop", out: "none" },
+        },
+      },
+      {
+        id: "st-1",
+        type: "sticker",
+        start: 2,
+        end: 6,
+        x: 0.5,
+        y: 0.5,
+        rotation: 0,
+        source: { kind: "emoji", emoji: "🔥" },
+        style: { size: 160, opacity: 1, animation: null },
+      },
+    ];
+    const { container, rerender } = render(
+      <EditorTimeline
+        doc={doc}
+        ctx={defaultCtx}
+        view={defaultView}
+        onView={vi.fn()}
+        playerTime={2}
+        playing={false}
+        seek={vi.fn()}
+        selection={null}
+        onSelect={vi.fn()}
+        mode="sederhana"
+        onMode={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Stiker")).toBeInTheDocument();
+    const track = container.querySelector('.editor-timeline-track[data-lane="stiker"]') as HTMLElement;
+    expect(track).not.toBeNull();
+    expect(track.style.getPropertyValue("--rows")).toBe("2");
+
+    const shBlock = container.querySelector('[data-lane="stiker"][data-id="sh-1"]') as HTMLElement;
+    expect(shBlock).not.toBeNull();
+    expect(shBlock.querySelector(".editor-timeline-anim-dot")).not.toBeNull();
+    expect(shBlock.textContent).toContain("Kotak");
+
+    const stBlock = container.querySelector('[data-lane="stiker"][data-id="st-1"]') as HTMLElement;
+    expect(stBlock).not.toBeNull();
+    expect(stBlock.querySelector(".editor-timeline-anim-dot")).toBeNull();
+    expect(stBlock.textContent).toContain("Emoji");
+
+    rerender(
+      <EditorTimeline
+        doc={doc}
+        ctx={defaultCtx}
+        view={defaultView}
+        onView={vi.fn()}
+        playerTime={2}
+        playing={false}
+        seek={vi.fn()}
+        selection={null}
+        onSelect={vi.fn()}
+        mode="lengkap"
+        onMode={vi.fn()}
+      />,
+    );
+    expect(container.querySelector('.editor-timeline-track[data-lane="stiker"]')).not.toBeNull();
+  });
+
+  it("shows truncated uploaded filename on sticker asset pill with Gambar fallback", () => {
+    const doc = makeDoc();
+    doc.overlays = [
+      {
+        id: "ast-known",
+        type: "sticker",
+        start: 0,
+        end: 3,
+        x: 0.5,
+        y: 0.5,
+        rotation: 0,
+        source: { kind: "asset", asset_id: "a1", aspect: 1.5 },
+        style: { size: 240, opacity: 1, animation: null },
+      },
+      {
+        id: "ast-unknown",
+        type: "sticker",
+        start: 4,
+        end: 7,
+        x: 0.5,
+        y: 0.5,
+        rotation: 0,
+        source: { kind: "asset", asset_id: "missing-id", aspect: 1 },
+        style: { size: 240, opacity: 1, animation: null },
+      },
+    ];
+    const { container } = render(
+      <EditorTimeline
+        doc={doc}
+        ctx={defaultCtx}
+        view={defaultView}
+        onView={vi.fn()}
+        playerTime={1}
+        playing={false}
+        seek={vi.fn()}
+        selection={null}
+        onSelect={vi.fn()}
+        mode="sederhana"
+        onMode={vi.fn()}
+        imageAssetNames={{ a1: "foto_liburan_sangat_panjang_sekali.png" }}
+      />,
+    );
+    const knownBlock = container.querySelector('[data-lane="stiker"][data-id="ast-known"]') as HTMLElement;
+    expect(knownBlock).not.toBeNull();
+    expect(knownBlock.textContent).not.toBe("Gambar");
+    expect(knownBlock.textContent).toContain("foto_liburan");
+    expect(knownBlock.textContent).toContain("…");
+    const unknownBlock = container.querySelector('[data-lane="stiker"][data-id="ast-unknown"]') as HTMLElement;
+    expect(unknownBlock.textContent).toContain("Gambar");
+  });
 });
 
 function mockRect(el: HTMLElement, left: number, width: number) {

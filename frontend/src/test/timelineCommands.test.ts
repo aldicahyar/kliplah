@@ -161,4 +161,38 @@ describe("editor/timelineCommands", () => {
 
     expect(duplicateCommand({ kind: "line", id: 1 }, doc, ctx, "x")).toBeNull();
   });
+
+  it("duplicateCommand and splitCommand return null when sticker/shape cap is reached", () => {
+    const base = makeDoc();
+    const stickers = Array.from({ length: 19 }, (_, i) => ({
+      id: `e-${i}`,
+      type: "emoji" as const,
+      start: 0,
+      end: 4,
+      x: 0.5,
+      y: 0.5,
+      rotation: 0,
+      emoji: "🔥",
+      style: {},
+    }));
+    const stDoc: EditDoc = {
+      ...base,
+      overlays: [
+        ...stickers,
+        {
+          id: "st-20",
+          type: "sticker" as const,
+          start: 1,
+          end: 5,
+          x: 0.5,
+          y: 0.5,
+          rotation: 0,
+          source: { kind: "emoji", emoji: "😂" },
+          style: { size: 160, opacity: 1 },
+        } as EditDoc["overlays"][number],
+      ],
+    };
+    expect(duplicateCommand({ kind: "overlay", id: "st-20" }, stDoc, ctx, "copy")).toBeNull();
+    expect(splitCommand({ kind: "overlay", id: "st-20" }, stDoc, ctx, 3, "right")).toBeNull();
+  });
 });

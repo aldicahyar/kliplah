@@ -1191,3 +1191,269 @@ def test_template_carries_color_filter(engine, settings, make_clip):
         p = s.get(Project, c2.project_id)
         eff = effective_style(p.style, out.style_override)
     assert eff["color_filter"] == warm
+
+
+def test_legacy_overlays_round_trip_unchanged(engine, settings, make_clip):
+    from app.services.preview import preview_key, preview_window
+
+    legacy = [
+        {"id": "l1", "type": "label", "start": 0.0, "end": 2.0, "x": 0.5, "y": 0.3, "rotation": 0.0, "text": "Hai", "emoji": None, "style": {}},
+        {"id": "a1", "type": "arrow", "start": 1.0, "end": 3.0, "x": 0.4, "y": 0.4, "rotation": -15.0, "text": None, "emoji": None, "style": {"size": 160}},
+        {"id": "e1", "type": "emoji", "start": 2.0, "end": 4.0, "x": 0.6, "y": 0.5, "rotation": 25.0, "text": None, "emoji": "🔥", "style": {"size": 180}},
+    ]
+    c = make_clip(0.0, 10.0)
+    patched = clips.patch_clip(engine, c.id, {"overlays": legacy}, settings=settings)
+    assert patched.overlays == legacy
+    with Session(engine) as s:
+        db_clip = s.get(Clip, c.id)
+        db_clip.status = "rendered"
+        db_clip.needs_rerender = False
+        s.add(db_clip)
+        s.commit()
+        win = preview_window(0.0, 10.0)
+        key_before = preview_key(db_clip, s, settings, win)
+
+    repatched = clips.patch_clip(engine, c.id, {"overlays": legacy}, settings=settings)
+    assert repatched.overlays == legacy
+    assert all("source" not in o for o in repatched.overlays)
+    assert repatched.needs_rerender is False
+    with Session(engine) as s:
+        key_after = preview_key(s.get(Clip, c.id), s, settings, win)
+    assert key_after == key_before
+
+
+def test_patch_keeps_shape_and_sticker(engine, settings, make_clip):
+    from app.db.tables import Asset
+
+    with Session(engine) as s:
+        s.add(Asset(id="img1", type="image", path="assets/img1.png", width=800, height=1200, name="foto.png"))
+        s.commit()
+
+    items = [
+        {
+            "id": "sh1",
+            "type": "shape",
+            "start": 0.5,
+            "end": 3.5,
+            "x": 0.5,
+            "y": 0.5,
+            "rotation": 15.0,
+            "style": {
+                "shape": "rect",
+                "w": 400,
+                "h": 260,
+                "fill": None,
+                "outline_color": "#FF3B3B",
+                "outline_width": 10,
+                "opacity": 0.8,
+                "animation": {"in": "pop", "out": "fade"},
+            },
+        },
+        {
+            "id": "st1",
+            "type": "sticker",
+            "start": 1.0,
+            "end": 4.0,
+            "x": 0.3,
+            "y": 0.6,
+            "rotation": -10.0,
+            "source": {"kind": "asset", "asset_id": "img1", "aspect": 0.666667},
+            "style": {"size": 480, "opacity": 0.9, "animation": {"in": "slide_left", "out": "none"}},
+        },
+    ]
+    c = make_clip(0.0, 10.0)
+    out = clips.patch_clip(engine, c.id, {"overlays": items}, settings=settings)
+    got = clips.get_clip(engine, c.id)
+    assert got.overlays == out.overlays
+    assert got.overlays[0]["style"]["shape"] == "rect"
+    assert got.overlays[1]["source"] == {"kind": "asset", "asset_id": "img1", "aspect": 0.666667}
+
+
+def test_shape_survives_piece_change(engine, settings, make_clip):
+    c = make_clip(10.0, 20.0)
+    pid = c.project_id
+    items = [
+        {
+            "id": "sh1",
+            "type": "shape",
+            "start": 2.0,
+            "end": 6.0,
+            "x": 0.5,
+            "y": 0.5,
+            "rotation": 0.0,
+            "style": {
+                "shape": "check",
+                "w": 220,
+                "h": 180,
+                "fill": "#22C55E",
+                "outline_color": "#FFFFFF",
+                "outline_width": 6,
+                "opacity": 1.0,
+                "animation": None,
+            },
+        },
+        {
+            "id": "st1",
+            "type": "sticker",
+            "start": 3.0,
+            "end": 7.0,
+            "x": 0.4,
+            "y": 0.4,
+            "rotation": 0.0,
+            "source": {"kind": "emoji", "emoji": "🔥"},
+            "style": {"size": 160, "opacity": 1.0, "animation": None},
+        },
+    ]
+    clips.patch_clip(engine, c.id, {"overlays": items}, settings=settings)
+    out = clips.patch_clip(engine, c.id, {"pieces": [{"project_id": pid, "start": 11.0, "end": 19.0}]}, settings=settings)
+    assert len(out.overlays) == 2
+    assert out.overlays[0]["start"] == 1.0 and out.overlays[0]["end"] == 5.0
+    assert out.overlays[0]["style"]["shape"] == "check"
+    assert out.overlays[1]["start"] == 2.0 and out.overlays[1]["end"] == 6.0
+    assert out.overlays[1]["source"] == {"kind": "emoji", "emoji": "🔥"}
+
+
+def test_overlay_caps_rejected(engine, settings, make_clip):
+    c = make_clip(0.0, 10.0)
+    stickers_20 = [
+        {
+            "id": f"st{i}",
+            "type": "sticker",
+            "start": 0.0,
+            "end": 1.0,
+            "x": 0.5,
+            "y": 0.5,
+            "source": {"kind": "emoji", "emoji": "🔥"},
+            "style": {"size": 160, "opacity": 1.0},
+        }
+        for i in range(20)
+    ]
+    ok_st = clips.patch_clip(engine, c.id, {"overlays": stickers_20}, settings=settings)
+    assert len(ok_st.overlays) == 20
+
+    stickers_21 = stickers_20 + [{**stickers_20[0], "id": "st20"}]
+    with pytest.raises(clips.AppError) as exc1:
+        clips.patch_clip(engine, c.id, {"overlays": stickers_21}, settings=settings)
+    assert exc1.value.code == "VALIDATION" and exc1.value.status == 422
+    assert exc1.value.message == "Batas 20 stiker per klip."
+
+    mixed_21 = stickers_20[:19] + [
+        {"id": f"em{i}", "type": "emoji", "start": 0.0, "end": 1.0, "x": 0.5, "y": 0.5, "emoji": "🔥"}
+        for i in range(2)
+    ]
+    with pytest.raises(clips.AppError) as exc2:
+        clips.patch_clip(engine, c.id, {"overlays": mixed_21}, settings=settings)
+    assert exc2.value.code == "VALIDATION" and exc2.value.status == 422
+    assert exc2.value.message == "Batas 20 stiker per klip."
+
+    shapes_30 = [
+        {
+            "id": f"sh{i}",
+            "type": "shape",
+            "start": 0.0,
+            "end": 1.0,
+            "x": 0.5,
+            "y": 0.5,
+            "style": {
+                "shape": "rect",
+                "w": 100,
+                "h": 100,
+                "fill": None,
+                "outline_color": "#FF3B3B",
+                "outline_width": 4,
+                "opacity": 1.0,
+            },
+        }
+        for i in range(30)
+    ]
+    ok_sh = clips.patch_clip(engine, c.id, {"overlays": shapes_30}, settings=settings)
+    assert len(ok_sh.overlays) == 30
+
+    shapes_31 = shapes_30 + [{**shapes_30[0], "id": "sh30"}]
+    with pytest.raises(clips.AppError) as exc3:
+        clips.patch_clip(engine, c.id, {"overlays": shapes_31}, settings=settings)
+    assert exc3.value.code == "VALIDATION" and exc3.value.status == 422
+    assert exc3.value.message == "Batas 30 bentuk per klip."
+
+    mixed_shapes_31 = shapes_30[:29] + [
+        {"id": f"ar{i}", "type": "arrow", "start": 0.0, "end": 1.0, "x": 0.5, "y": 0.5, "style": {"size": 160}}
+        for i in range(2)
+    ]
+    with pytest.raises(clips.AppError) as exc4:
+        clips.patch_clip(engine, c.id, {"overlays": mixed_shapes_31}, settings=settings)
+    assert exc4.value.code == "VALIDATION" and exc4.value.status == 422
+    assert exc4.value.message == "Batas 30 bentuk per klip."
+
+
+def test_patch_rejects_missing_or_logo_asset(engine, settings, make_clip):
+    from app.db.tables import Asset
+
+    with Session(engine) as s:
+        s.add(Asset(id="logo1", type="logo", path="assets/logo1.png"))
+        s.commit()
+
+    c = make_clip(0.0, 10.0)
+    for aid in ("missing-asset", "logo1"):
+        with pytest.raises(clips.AppError) as exc:
+            clips.patch_clip(
+                engine,
+                c.id,
+                {
+                    "overlays": [
+                        {
+                            "id": "st1",
+                            "type": "sticker",
+                            "start": 0.0,
+                            "end": 2.0,
+                            "x": 0.5,
+                            "y": 0.5,
+                            "source": {"kind": "asset", "asset_id": aid, "aspect": 1.0},
+                            "style": {"size": 200, "opacity": 1.0},
+                        }
+                    ]
+                },
+                settings=settings,
+            )
+        assert exc.value.code == "VALIDATION" and exc.value.status == 422
+        assert exc.value.message == "Gambar stiker tidak ditemukan; hapus atau ganti unsurnya"
+
+
+def test_patch_accepts_hidden_asset(engine, settings, make_clip):
+    from datetime import datetime, timezone
+    from app.db.tables import Asset
+
+    with Session(engine) as s:
+        s.add(
+            Asset(
+                id="img-hidden",
+                type="image",
+                path="assets/img-hidden.png",
+                width=400,
+                height=400,
+                name="hidden.png",
+                hidden_at=datetime.now(timezone.utc),
+            )
+        )
+        s.commit()
+
+    c = make_clip(0.0, 10.0)
+    out = clips.patch_clip(
+        engine,
+        c.id,
+        {
+            "overlays": [
+                {
+                    "id": "st1",
+                    "type": "sticker",
+                    "start": 0.0,
+                    "end": 2.0,
+                    "x": 0.5,
+                    "y": 0.5,
+                    "source": {"kind": "asset", "asset_id": "img-hidden", "aspect": 1.0},
+                    "style": {"size": 200, "opacity": 1.0},
+                }
+            ]
+        },
+        settings=settings,
+    )
+    assert out.overlays[0]["source"]["asset_id"] == "img-hidden"

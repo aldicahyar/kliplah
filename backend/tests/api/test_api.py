@@ -615,6 +615,176 @@ def test_upload_asset_rejects_wrong_type_and_oversize(client):
     assert too_big.json()["error"]["code"] == "VALIDATION"
 
 
+def test_upload_image_normalizes_exif_and_animation(client, settings):
+    import io
+    from PIL import Image
+
+    # 1. Portrait photo encoded as landscape 40x20 with EXIF orientation 6 -> 20x40 PNG
+    # Left half red (255,0,0), right half blue (0,0,255) -> top red, bottom blue after 90 CW EXIF rotation
+    buf_jpg = io.BytesIO()
+    img = Image.new("RGB", (40, 20), (255, 0, 0))
+    for x in range(20, 40):
+        for y in range(20):
+            img.putpixel((x, y), (0, 0, 255))
+    exif = img.getexif()
+    exif[274] = 6
+    img.save(buf_jpg, format="JPEG", exif=exif, quality=95)
+    r_jpg = client.post(
+        "/api/assets",
+        data={"type": "image"},
+        files={"file": ("subdir/portrait.jpg", buf_jpg.getvalue(), "image/jpeg")},
+    )
+    assert r_jpg.status_code == 201, r_jpg.text
+    b_jpg = r_jpg.json()
+    assert b_jpg["type"] == "image"
+    assert (b_jpg["width"], b_jpg["height"]) == (20, 40)
+    assert b_jpg["name"] == "portrait.jpg"
+    got_jpg = client.get(b_jpg["url"])
+    assert got_jpg.status_code == 200
+    assert got_jpg.headers["content-type"].startswith("image/png")
+    with Image.open(io.BytesIO(got_jpg.content)) as out_im:
+        assert out_im.size == (20, 40)
+        rgba_rot = out_im.convert("RGBA")
+        top_px = rgba_rot.getpixel((10, 5))
+        bot_px = rgba_rot.getpixel((10, 35))
+        assert top_px[0] > 200 and top_px[2] < 50
+        assert bot_px[2] > 200 and bot_px[0] < 50
+
+    # 2. Animated 2-frame WEBP -> single-frame PNG preserving first frame (green alpha 128, not blue)
+    buf_webp = io.BytesIO()
+    f1 = Image.new("RGBA", (30, 50), (0, 255, 0, 128))
+    f2 = Image.new("RGBA", (30, 50), (0, 0, 255, 255))
+    f1.save(buf_webp, format="WEBP", save_all=True, append_images=[f2], duration=100, loop=0)
+    r_webp = client.post(
+        "/api/assets",
+        data={"type": "image"},
+        files={"file": ("anim.webp", buf_webp.getvalue(), "image/webp")},
+    )
+    assert r_webp.status_code == 201, r_webp.text
+    b_webp = r_webp.json()
+    assert (b_webp["width"], b_webp["height"]) == (30, 50)
+    with Image.open(io.BytesIO(client.get(b_webp["url"]).content)) as out_wp:
+        assert getattr(out_wp, "n_frames", 1) == 1
+        assert out_wp.size == (30, 50)
+        wp_px = out_wp.convert("RGBA").getpixel((15, 25))
+        assert wp_px[0] < 30 and wp_px[1] > 200 and wp_px[2] < 30 and abs(wp_px[3] - 128) <= 10
+
+    # 3. Corrupted / fake .png rejected 422
+    r_corrupt = client.post(
+        "/api/assets",
+        data={"type": "image"},
+        files={"file": ("fake.png", b"not actually a png", "image/png")},
+    )
+    assert r_corrupt.status_code == 422
+    assert r_corrupt.json()["error"]["code"] == "VALIDATION"
+
+    # 4. Oversized dimension > 4096 px rejected 422
+    buf_huge = io.BytesIO()
+    Image.new("RGB", (5000, 10), (10, 20, 30)).save(buf_huge, format="PNG")
+    r_huge = client.post(
+        "/api/assets",
+        data={"type": "image"},
+        files={"file": ("huge.png", buf_huge.getvalue(), "image/png")},
+    )
+    assert r_huge.status_code == 422
+    assert r_huge.json()["error"]["code"] == "VALIDATION"
+
+
+def test_upload_image_ffmpeg_timeout_returns_422_without_leftovers(client, settings, monkeypatch):
+    import io
+    import subprocess
+    from pathlib import Path
+    from PIL import Image
+    from app.api import routes_assets
+
+    buf = io.BytesIO()
+    Image.new("RGBA", (32, 32), (255, 0, 0, 255)).save(buf, format="PNG")
+
+    def boom(*args, **kwargs):
+        raise subprocess.TimeoutExpired(cmd="ffmpeg", timeout=30)
+
+    monkeypatch.setattr(routes_assets.subprocess, "run", boom)
+    res = client.post(
+        "/api/assets",
+        data={"type": "image"},
+        files={"file": ("slow.png", buf.getvalue(), "image/png")},
+    )
+    assert res.status_code == 422
+    assert res.json()["error"]["code"] == "VALIDATION"
+    assert res.json()["error"]["message"] == "Berkas gambar tidak dapat dibaca atau rusak."
+    assets_dir = Path(settings.data_dir) / "assets"
+    assert not any(assets_dir.iterdir()) if assets_dir.exists() else True
+
+
+def test_list_hides_hidden_assets_newest_first(client, engine):
+    import io, time
+    from PIL import Image
+    from sqlmodel import Session
+    from app.db.tables import Asset
+
+    def make_png_bytes():
+        b = io.BytesIO()
+        Image.new("RGBA", (24, 24), (255, 0, 0, 255)).save(b, format="PNG")
+        return b.getvalue()
+
+    # Logo should not show up in type=image list
+    client.post("/api/assets", files={"file": ("logo.png", b"\x89PNG\r\n\x1a\n" + b"\x00" * 32, "image/png")})
+    r1 = client.post("/api/assets", data={"type": "image"}, files={"file": ("first.png", make_png_bytes(), "image/png")})
+    time.sleep(0.02)
+    r2 = client.post("/api/assets", data={"type": "image"}, files={"file": ("second.png", make_png_bytes(), "image/png")})
+    time.sleep(0.02)
+    r3 = client.post("/api/assets", data={"type": "image"}, files={"file": ("third.png", make_png_bytes(), "image/png")})
+    assert r1.status_code == 201 and r2.status_code == 201 and r3.status_code == 201
+
+    id1, id2, id3 = r1.json()["id"], r2.json()["id"], r3.json()["id"]
+    del_res = client.delete(f"/api/assets/{id2}")
+    assert del_res.status_code == 204
+
+    listed = client.get("/api/assets?type=image")
+    assert listed.status_code == 200
+    assets = listed.json()["assets"]
+    assert [a["id"] for a in assets] == [id3, id1]
+    assert assets[0]["name"] == "third.png"
+    with Session(engine) as s:
+        assert s.get(Asset, id2).hidden_at is not None
+
+    with_hidden = client.get("/api/assets?type=image&include_hidden=1")
+    assert with_hidden.status_code == 200
+    all_assets = with_hidden.json()["assets"]
+    assert [a["id"] for a in all_assets] == [id3, id2, id1]
+    assert all_assets[1]["name"] == "second.png"
+
+
+def test_delete_hides_but_file_still_served(client):
+    import io
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGBA", (32, 32), (10, 200, 30, 255)).save(buf, format="PNG")
+    up = client.post("/api/assets", data={"type": "image"}, files={"file": ("keep.png", buf.getvalue(), "image/png")})
+    assert up.status_code == 201
+    aid = up.json()["id"]
+    url = up.json()["url"]
+
+    assert client.delete(f"/api/assets/{aid}").status_code == 204
+    assert client.delete("/api/assets/nonexistent").status_code == 404
+    listed = client.get("/api/assets?type=image").json()["assets"]
+    assert all(a["id"] != aid for a in listed)
+    got = client.get(url)
+    assert got.status_code == 200
+    assert got.content.startswith(b"\x89PNG")
+
+
+def test_upload_logo_unchanged(client, settings):
+    png_data = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+    r = client.post("/api/assets", files={"file": ("brand.png", png_data, "image/png")})
+    assert r.status_code == 201
+    body = r.json()
+    assert body["type"] == "logo"
+    assert body["url"] == f"/api/assets/{body['id']}/file"
+    assert (settings.data_dir / "assets" / f"{body['id']}.png").read_bytes() == png_data
+
+
 def test_fonts_endpoint_lists_catalog_and_serves_only_catalog_files(client):
     r = client.get("/api/system/fonts")
     assert r.status_code == 200
@@ -631,12 +801,26 @@ def test_fonts_endpoint_lists_catalog_and_serves_only_catalog_files(client):
     assert missing.status_code == 404
 
 
+LEGACY_64_CODEPOINTS = {
+    "1f602", "1f923", "1f62d", "1f631", "1f633", "1f92f", "1f480", "1f525",
+    "1f440", "2764-fe0f", "1f44d", "1f44e", "1f44f", "1f64c", "1f64f", "1f4aa",
+    "1f4af", "2728", "1f389", "1f973", "1f929", "1f60e", "1f914", "1f928",
+    "1f644", "1f62c", "1f976", "1f975", "1f92c", "1f92e", "1f922", "1f648",
+    "1f649", "1f64a", "1f608", "1f921", "1f47b", "1f4a9", "1f494", "26a1",
+    "1f4a5", "1f4a3", "1f4a2", "1f4a4", "1f4ac", "1f4ad", "1f3b5", "1f3b6",
+    "1f3c6", "1f947", "1f3af", "1f3ae", "1f3a7", "1f3a4", "1f3ac", "1f4f8",
+    "1f4b0", "1f4b8", "1f6a8", "2753", "2757", "274c", "2705", "1f4a1",
+}
+
+
 def test_emoji_endpoint_lists_set_and_serves_only_catalog_files(client):
     r = client.get("/api/system/emoji")
     assert r.status_code == 200
     items = r.json()["emoji"]
-    assert len(items) == 64
+    assert len(items) >= 190
+    assert LEGACY_64_CODEPOINTS.issubset({item["codepoints"] for item in items})
     first = items[0]
+    assert first["group"] in ("Reaksi", "Tangan", "Simbol", "Benda")
     assert first["file_url"] == f"/api/system/emoji/{first['file']}"
 
     ok = client.get(first["file_url"])

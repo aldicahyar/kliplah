@@ -234,8 +234,8 @@ def test_png_overlays_and_logo_use_enable_windows():
     assert ins == [
         (["-ss", "0", "-to", "8"], "s.mp4"),
         (["-loop", "1", "-t", "8"], "logo.png"),
-        (["-loop", "1", "-t", "8"], "emoji1.png"),
-        (["-loop", "1", "-t", "8"], "emoji2.png"),
+        ([], "emoji1.png"),
+        ([], "emoji2.png"),
     ]
     fc = _fc(cmd)
 
@@ -243,14 +243,15 @@ def test_png_overlays_and_logo_use_enable_windows():
     assert "[1:v]scale=140:-1,format=rgba,colorchannelmixer=aa=0.8[logo]" in fc
     assert "overlay=W-w-48:48:enable='between(t,0,8)'" in fc
 
-    # Overlay 0: centered at (0.5*1080, 0.25*1920) = (540, 480), no rotation
-    assert "[2:v]scale=160:-1,format=rgba[ov0]" in fc
-    assert "overlay=x=540-w/2:y=480-h/2:enable='between(t,1,3.5)'" in fc
+    # Overlay 0: centered at (0.5*1080, 0.25*1920) = (540, 480), no rotation, decode-once + settb=1/30 + bounded loop
+    assert "[2:v]scale=160:-1,format=rgba,settb=1/30,loop=loop=-1:size=1,setpts=N/30/TB,trim=duration=2.55,setpts=PTS+30[ov0]" in fc
+    assert "overlay=x=540-w/2:y=480-h/2:enable='between(t,1,3.5)':eof_action=pass" in fc
 
-    # Overlay 1: centered at (216, 1440), rotated by radians(15)
+    # Overlay 1: centered at (216, 1440), rotated by radians(15) before loop
     rad15 = round(math.radians(15.0), 6)
     assert f"[3:v]scale=120:-1,format=rgba,rotate={rad15:g}:c=none:" in fc
-    assert "overlay=x=216-w/2:y=1440-h/2:enable='between(t,4,6)'" in fc
+    assert "trim=duration=2.05,setpts=PTS+120[ov1]" in fc
+    assert "overlay=x=216-w/2:y=1440-h/2:enable='between(t,4,6)':eof_action=pass" in fc
 
     # Order: concat -> logo & png overlays -> ass
     assert fc.index("concat=n=1:v=1:a=1") < fc.index("overlay=W-w-48:48")
@@ -636,18 +637,18 @@ def test_window_none_is_byte_identical():
         "ffmpeg", "-hide_banner", "-y",
         "-ss", "0", "-to", "8", "-i", "s.mp4",
         "-loop", "1", "-t", "8", "-i", "logo.png",
-        "-loop", "1", "-t", "8", "-i", "emoji1.png",
-        "-loop", "1", "-t", "8", "-i", "emoji2.png",
+        "-i", "emoji1.png",
+        "-i", "emoji2.png",
         "-filter_complex",
         "[0:v]trim=start=0:end=8,setpts=PTS-STARTPTS[vin0];[vin0]crop=608:1080:656:0,scale=1080:1920[vraw0];[vraw0]fps=30,setsar=1[v0];"
         "[0:a]atrim=start=0:end=8,asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[a0];"
         "[v0][a0]concat=n=1:v=1:a=1[vc][ac];"
         "[1:v]scale=140:-1,format=rgba,colorchannelmixer=aa=0.8[logo];"
         "[vc][logo]overlay=W-w-48:48:enable='between(t,0,8)'[vl];"
-        "[2:v]scale=160:-1,format=rgba[ov0];"
-        "[vl][ov0]overlay=x=540-w/2:y=480-h/2:enable='between(t,1,3.5)'[vov0];"
-        "[3:v]scale=120:-1,format=rgba,rotate=0.261799:c=none:ow='rotw(0.261799)':oh='roth(0.261799)'[ov1];"
-        "[vov0][ov1]overlay=x=216-w/2:y=1440-h/2:enable='between(t,4,6)'[vov1];"
+        "[2:v]scale=160:-1,format=rgba,settb=1/30,loop=loop=-1:size=1,setpts=N/30/TB,trim=duration=2.55,setpts=PTS+30[ov0];"
+        "[vl][ov0]overlay=x=540-w/2:y=480-h/2:enable='between(t,1,3.5)':eof_action=pass[vov0];"
+        "[3:v]scale=120:-1,format=rgba,rotate=0.261799:c=none:ow='rotw(0.261799)':oh='roth(0.261799)',settb=1/30,loop=loop=-1:size=1,setpts=N/30/TB,trim=duration=2.05,setpts=PTS+120[ov1];"
+        "[vov0][ov1]overlay=x=216-w/2:y=1440-h/2:enable='between(t,4,6)':eof_action=pass[vov1];"
         "[vov1]ass=filename=subs.ass:fontsdir=fonts[vo];"
         "[ac]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[ao]",
         "-map", "[vo]", "-map", "[ao]",
@@ -1276,4 +1277,473 @@ def test_slow_full_range_filtered_matches_unfiltered_levels(tmp_path: Path):
     white_filt = luma_box(raw_filtered, 1100)
     assert abs(black_filt - black_unfilt) <= 4.0, f"black diff too large: {black_filt:.2f} vs {black_unfilt:.2f}"
     assert abs(white_filt - white_unfilt) <= 4.0, f"white diff too large: {white_filt:.2f} vs {white_unfilt:.2f}"
+
+
+def test_no_sticker_cmd_byte_identical():
+    snap_path = Path(__file__).parent / "snapshots" / "v15c_no_sticker_cmd.json"
+    snaps = json.loads(snap_path.read_text(encoding="utf-8"))
+    spec = RenderSpec(
+        pieces=[PieceInput(Path("src/video.mp4"), 0.0, 12.0, 1920, 1080, True)],
+        segments=[
+            SegmentSpec(0.0, 6.0, 0, "fit_blur", {}),
+            SegmentSpec(6.0, 12.0, 0, "face_crop", {"x": 0.5, "zoom": 1.2}),
+        ],
+        ass_path=Path("work/subs.ass"),
+        png_overlays=[
+            PngOverlay(path=Path("emoji/1f525.png"), x=0.25, y=0.4, size=180, start=1.0, end=5.0, rotation=-15.0),
+            PngOverlay(path=Path("emoji/1f602.png"), x=0.7, y=0.6, size=96, start=3.0, end=8.0, rotation=0.0),
+        ],
+        logo=LogoInput(path=Path("assets/logo.png"), anchor="top-right", size=120, opacity=0.8),
+    )
+    assert build_render_command_v2(spec, Path("out/final.mp4")) == snaps["full"]
+    assert build_render_command_v2(spec, Path("preview/abc.partial.mp4"), window=PreviewWindow(3.0, 11.0)) == snaps["preview"]
+
+
+def test_clip_without_images_byte_identical():
+    spec = RenderSpec(
+        pieces=[PieceInput(Path("s.mp4"), 0.0, 8.0, 1920, 1080, True)],
+        segments=[SegmentSpec(0.0, 8.0, 0, "face_crop", {"x": 0.5})],
+        ass_path=Path("subs.ass"),
+        fonts_dir=Path("fonts"),
+        png_overlays=[],
+        logo=LogoInput(path=Path("logo.png"), anchor="top-right", size=140, opacity=0.8),
+    )
+    expected_full = [
+        "ffmpeg", "-hide_banner", "-y",
+        "-ss", "0", "-to", "8", "-i", "s.mp4",
+        "-loop", "1", "-t", "8", "-i", "logo.png",
+        "-filter_complex",
+        "[0:v]trim=start=0:end=8,setpts=PTS-STARTPTS[vin0];[vin0]crop=608:1080:656:0,scale=1080:1920[vraw0];[vraw0]fps=30,setsar=1[v0];"
+        "[0:a]atrim=start=0:end=8,asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[a0];"
+        "[v0][a0]concat=n=1:v=1:a=1[vc][ac];"
+        "[1:v]scale=140:-1,format=rgba,colorchannelmixer=aa=0.8[logo];"
+        "[vc][logo]overlay=W-w-48:48:enable='between(t,0,8)'[vl];"
+        "[vl]ass=filename=subs.ass:fontsdir=fonts[vo];"
+        "[ac]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[ao]",
+        "-map", "[vo]", "-map", "[ao]",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart",
+        "-progress", "pipe:1", "-nostats", "out.partial.mp4",
+    ]
+    expected_prev = [
+        "ffmpeg", "-hide_banner", "-y",
+        "-ss", "1", "-to", "7", "-i", "s.mp4",
+        "-loop", "1", "-t", "6.5", "-i", "logo.png",
+        "-filter_complex",
+        "[0:v]trim=start=0:end=6,setpts=PTS-STARTPTS[vin0];[vin0]crop=608:1080:656:0,scale=1080:1920[vraw0];[vraw0]fps=30,setsar=1[v0];"
+        "[v0]concat=n=1:v=1:a=0[vc];"
+        "[vc]setpts=PTS+1/TB[vw];"
+        "[1:v]scale=140:-1,format=rgba,colorchannelmixer=aa=0.8,setpts=PTS+1/TB[logo];"
+        "[vw][logo]overlay=W-w-48:48:enable='between(t,0,8)':shortest=1[vl];"
+        "[vl]ass=filename=subs.ass:fontsdir=fonts[vo];"
+        "[vo]setpts=PTS-STARTPTS,scale=540:960[vp]",
+        "-map", "[vp]", "-an",
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30", "-pix_fmt", "yuv420p",
+        "-movflags", "+faststart",
+        "-progress", "pipe:1", "-nostats", "prev.partial.mp4",
+    ]
+    assert build_render_command_v2(spec, Path("out.partial.mp4")) == expected_full
+    assert build_render_command_v2(spec, Path("prev.partial.mp4"), window=PreviewWindow(1.0, 7.0)) == expected_prev
+
+
+def test_new_sticker_cmd_decode_once_loop_trim_and_neg_rotation():
+    spec = RenderSpec(
+        pieces=[PieceInput(Path("s.mp4"), 0.0, 15.0, 1920, 1080, True)],
+        segments=[SegmentSpec(0.0, 15.0, 0, "face_crop", {"x": 0.5})],
+        png_overlays=[
+            PngOverlay(Path("legacy.png"), x=0.2, y=0.2, size=100, start=1.0, end=5.0, rotation=20.0),
+            PngOverlay(
+                Path("sticker.png"),
+                x=0.5,
+                y=0.5,
+                size=240,
+                height=180,
+                start=4.0,
+                end=9.0,
+                rotation=30.0,
+                opacity=0.6,
+                in_type="slide_left",
+                out_type="fade",
+                legacy=False,
+            ),
+        ],
+    )
+    full_cmd = build_render_command_v2(spec, Path("out/final.mp4"))
+    ins_full = _inputs(full_cmd)
+    assert ins_full == [
+        (["-ss", "0", "-to", "15"], "s.mp4"),
+        ([], "legacy.png"),
+        ([], "sticker.png"),
+    ]
+
+    full_fc = _fc(full_cmd)
+    rad20 = f"{math.radians(20.0):.6f}".rstrip("0").rstrip(".")
+    rad30_neg = f"{math.radians(-30.0):.6f}".rstrip("0").rstrip(".")
+    assert (
+        f"[1:v]scale=100:-1,format=rgba,rotate={rad20}:c=none:ow='rotw({rad20})':oh='roth({rad20})',"
+        f"settb=1/30,loop=loop=-1:size=1,setpts=N/30/TB,trim=duration=4.05,setpts=PTS+30[ov0]"
+    ) in full_fc
+    assert "[vc][ov0]overlay=x=216-w/2:y=384-h/2:enable='between(t,1,5)':eof_action=pass[vov0]" in full_fc
+    assert (
+        f"[2:v]scale=240:180,format=rgba,colorchannelmixer=aa=0.6,"
+        f"rotate={rad30_neg}:c=none:ow='rotw({rad30_neg})':oh='roth({rad30_neg})',"
+        f"settb=1/30,loop=loop=-1:size=1,setpts=N/30/TB,trim=duration=5.05,setpts=PTS+120"
+    ) in full_fc
+    assert ":eof_action=pass[vov1]" in full_fc
+
+    prev_cmd = build_render_command_v2(spec, Path("preview/p.partial.mp4"), window=PreviewWindow(3.0, 11.0))
+    ins_prev = _inputs(prev_cmd)
+    assert ins_prev == [
+        (["-ss", "3", "-to", "11"], "s.mp4"),
+        ([], "legacy.png"),
+        ([], "sticker.png"),
+    ]
+    prev_fc = _fc(prev_cmd)
+    # Preview window [3, 11] clamps legacy [1, 5] to [3, 5] -> frame_offset=0 + 3/TB
+    assert "settb=1/30,loop=loop=-1:size=1,setpts=N/30/TB,trim=duration=2.05,setpts=PTS+3/TB[ov0]" in prev_fc
+    assert ":eof_action=pass[vov0]" in prev_fc
+    assert ":shortest=1[vov0]" not in prev_fc
+    assert "settb=1/30,loop=loop=-1:size=1,setpts=N/30/TB,trim=duration=5.05,setpts=PTS+30+3/TB" in prev_fc
+    assert ":eof_action=pass[vov1]" in prev_fc
+    assert ":shortest=1[vov1]" not in prev_fc
+
+
+def test_preview_window_sticker_anim_clip_time():
+    from app.domain.text_animation import fit_in_out
+
+    spec = RenderSpec(
+        pieces=[PieceInput(Path("s.mp4"), 0.0, 20.0, 1920, 1080, True)],
+        segments=[SegmentSpec(0.0, 20.0, 0, "face_crop", {"x": 0.5})],
+        png_overlays=[
+            PngOverlay(
+                Path("stk.png"),
+                x=0.5,
+                y=0.5,
+                size=200,
+                height=200,
+                start=3.0,
+                end=6.0,
+                rotation=0.0,
+                opacity=1.0,
+                in_type="pop",
+                out_type="fade",
+                legacy=False,
+            )
+        ],
+    )
+    prev_fc = _fc(build_render_command_v2(spec, Path("p.partial.mp4"), window=PreviewWindow(3.1, 11.1)))
+    in_dur, out_dur = fit_in_out(3.0, "pop", "fade")
+    in_end = round(3.0 + in_dur, 4)
+    out_start = round(6.0 - out_dur, 4)
+    # Preview decodes once, sets 1/30 TB, loops, trims to window-clamped [3.1, 6.0] (2.95s), and shifts PTS to 3.1
+    assert "[1:v]scale=200:200,format=rgba,settb=1/30,loop=loop=-1:size=1,setpts=N/30/TB,trim=duration=2.95,setpts=PTS+3.1/TB" in prev_fc
+    assert "between(t,3,6)" in prev_fc
+    assert ":eof_action=pass" in prev_fc
+    assert f"between(t,3,{in_end})+between(t,{out_start},6)" in prev_fc or f"between(t,3,{in_end})" in prev_fc
+    assert "between(t,-0.1,2.9)" not in prev_fc
+
+
+@pytest.mark.slow
+def test_slow_sticker_anim_matches_editor(tmp_path: Path):
+    import numpy as np
+    from PIL import Image
+    from app.domain.text_animation import state_at
+    from app.pipeline.overlays import emoji_png
+
+    src = tmp_path / "src.mp4"
+    subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-y", "-f", "lavfi",
+            "-i", "color=c=black:s=1280x720:r=30:d=8",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=8",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(src),
+        ],
+        check=True,
+        timeout=60,
+    )
+    thumb_png = emoji_png("👍")
+    assert thumb_png.is_file()
+    # Rectangular green sticker for exact slide_left center & 30 deg CCW steady check
+    stk_png = _write_png(tmp_path / "green.png", width=200, height=100, rgba=(0, 220, 0, 255))
+    spec = RenderSpec(
+        pieces=[PieceInput(src, 0.0, 8.0, 1280, 720, True)],
+        segments=[SegmentSpec(0.0, 8.0, 0, "fit_solid", {"y": 0.0, "scale": 1.0, "color": "#000000"})],
+        png_overlays=[
+            PngOverlay(
+                path=stk_png,
+                x=0.5,
+                y=0.2,  # y=384
+                size=200,
+                height=100,
+                start=1.0,
+                end=4.0,
+                rotation=30.0,
+                opacity=0.6,
+                in_type="slide_left",
+                out_type="fade",
+                legacy=False,
+            ),
+            PngOverlay(
+                path=thumb_png,
+                x=0.5,
+                y=0.7,  # y=1344
+                size=240,
+                height=240,
+                start=3.0,
+                end=7.0,
+                rotation=20.0,
+                opacity=1.0,
+                in_type="pop",
+                out_type="none",
+                legacy=False,
+            ),
+        ],
+    )
+    out = render_clip_v2(spec, tmp_path / "full")
+    prev_partial = tmp_path / "prev.partial.mp4"
+    subprocess.run(build_render_command_v2(spec, prev_partial, window=PreviewWindow(3.1, 7.5)), check=True, timeout=60)
+
+    def frame_n(vid: Path, idx: int, name: str) -> np.ndarray:
+        png = tmp_path / f"{name}.png"
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-y", "-i", str(vid), "-vf", f"select=eq(n\\,{idx})", "-frames:v", "1", str(png)],
+            check=True,
+            timeout=30,
+        )
+        return np.array(Image.open(png).convert("RGB"))
+
+    before = frame_n(out, 15, "before")  # t=0.5s
+    assert before[300:460, 440:640].max() < 15
+
+    # 1. Steady green sticker at t=2.5s (n=75, opacity 0.6, 30 deg CCW)
+    mid = frame_n(out, 75, "mid")
+    patch = mid[384 - 10 : 384 + 10, 540 - 10 : 540 + 10, 1].mean()
+    assert abs(float(patch) - 132.0) <= 10.0
+
+    ys, xs = np.nonzero(mid[260:510, 380:700, 1] > 40)
+    assert abs(float(xs.mean() + 380) - 540.0) <= 3.0
+    assert abs(float(ys.mean() + 260) - 384.0) <= 3.0
+    exp_w = 200 * math.cos(math.radians(30)) + 100 * math.sin(math.radians(30))
+    exp_h = 200 * math.sin(math.radians(30)) + 100 * math.cos(math.radians(30))
+    assert abs((int(xs.max()) - int(xs.min()) + 1) - exp_w) <= 6
+    assert abs((int(ys.max()) - int(ys.min()) + 1) - exp_h) <= 6
+
+    # 2. slide_left at exact 30fps frame n=32 (t=32/30=1.0667, elapsed=0.0667): center x matches state_at within <= 4 px
+    slide = frame_n(out, 32, "slide")
+    _, sxs = np.nonzero(slide[260:510, 350:800, 1] > 20)
+    st_slide = state_at("in", "slide_left", (32 / 30.0) - 1.0)
+    exp_cx = 540.0 + st_slide.dx
+    meas_cx = (int(sxs.min()) + int(sxs.max())) / 2.0 + 350.0
+    assert abs(meas_cx - exp_cx) <= 4.0, f"slide_left cx={meas_cx:.2f} vs state_at={exp_cx:.2f}"
+
+    # 3. Emoji pop rotated +20 deg CCW at n=93 (t=3.1, elapsed=0.1): bbox & CCW direction match state_at
+    pop_full = frame_n(out, 93, "pop_full")
+    st_pop = state_at("in", "pop", (93 / 30.0) - 3.0)
+    sw = max(1, int(round(240 * st_pop.scale)))
+    with Image.open(thumb_png).convert("RGBA") as em_im:
+        scaled_em = em_im.resize((sw, sw), Image.Resampling.BICUBIC)
+        ref_ccw = np.array(scaled_em.rotate(20.0, resample=Image.Resampling.BICUBIC, expand=True))
+        ref_cw = np.array(scaled_em.rotate(-20.0, resample=Image.Resampling.BICUBIC, expand=True))
+    ry_ccw, rx_ccw = np.nonzero(ref_ccw[:, :, 3] > 60)
+    ref_w = int(rx_ccw.max()) - int(rx_ccw.min()) + 1
+    ref_h = int(ry_ccw.max()) - int(ry_ccw.min()) + 1
+
+    p_band = pop_full[1140:1550, 340:740]
+    py, px = np.nonzero(p_band.max(axis=2) > 40)
+    full_w = int(px.max()) - int(px.min()) + 1
+    full_h = int(py.max()) - int(py.min()) + 1
+    assert abs(full_w - ref_w) <= 4, f"pop rot+20 width {full_w} vs expected {ref_w}"
+    assert abs(full_h - ref_h) <= 4, f"pop rot+20 height {full_h} vs expected {ref_h}"
+
+    # Distinguish +20 CCW vs -20 CW by comparing normalized binary masks inside tight bbox
+    tight_full = (p_band[py.min() : py.max() + 1, px.min() : px.max() + 1].max(axis=2) > 40).astype(float)
+    tight_ccw = np.array(
+        Image.fromarray(((ref_ccw[ry_ccw.min() : ry_ccw.max() + 1, rx_ccw.min() : rx_ccw.max() + 1, 3] > 60).astype(np.uint8) * 255))
+        .resize((tight_full.shape[1], tight_full.shape[0]), Image.Resampling.NEAREST)
+    ) > 128
+    ry_cw, rx_cw = np.nonzero(ref_cw[:, :, 3] > 60)
+    tight_cw = np.array(
+        Image.fromarray(((ref_cw[ry_cw.min() : ry_cw.max() + 1, rx_cw.min() : rx_cw.max() + 1, 3] > 60).astype(np.uint8) * 255))
+        .resize((tight_full.shape[1], tight_full.shape[0]), Image.Resampling.NEAREST)
+    ) > 128
+    iou_ccw = float(np.logical_and(tight_full > 0.5, tight_ccw).sum()) / float(np.logical_or(tight_full > 0.5, tight_ccw).sum())
+    iou_cw = float(np.logical_and(tight_full > 0.5, tight_cw).sum()) / float(np.logical_or(tight_full > 0.5, tight_cw).sum())
+    assert iou_ccw > iou_cw + 0.05, f"Expected CCW match (iou_ccw={iou_ccw:.3f}, iou_cw={iou_cw:.3f})"
+
+    # 4. Preview window starting mid-animation at t=3.1 (n=0): first frame matches full render at t=3.1 (<= 4 px in 1080 coords)
+    prev_0 = frame_n(prev_partial, 0, "prev_0")
+    pr_band = prev_0[570:775, 170:370]
+    pry, prx = np.nonzero(pr_band.max(axis=2) > 40)
+    prev_w_1080 = (int(prx.max()) - int(prx.min()) + 1) * 2
+    prev_h_1080 = (int(pry.max()) - int(pry.min()) + 1) * 2
+    assert abs(prev_w_1080 - full_w) <= 4, f"preview t=3.1 width {prev_w_1080} vs full {full_w}"
+    assert abs(prev_h_1080 - full_h) <= 4, f"preview t=3.1 height {prev_h_1080} vs full {full_h}"
+
+
+@pytest.mark.slow
+def test_slow_legacy_emoji_pixels_unchanged(tmp_path: Path):
+    import numpy as np
+    from PIL import Image
+    from app.pipeline.overlays import emoji_png
+
+    src = tmp_path / "src.mp4"
+    subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-y", "-f", "lavfi",
+            "-i", "color=c=#182028:s=1280x720:r=30:d=4",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=4",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(src),
+        ],
+        check=True,
+        timeout=60,
+    )
+    fire_png = emoji_png("🔥")
+    assert fire_png.is_file()
+
+    # Old -loop 1 command baseline for legacy rotated emoji
+    rad = f"{math.radians(-15.0):.6f}".rstrip("0").rstrip(".")
+    old_out = tmp_path / "old.mp4"
+    old_cmd = [
+        "ffmpeg", "-hide_banner", "-y",
+        "-ss", "0", "-to", "4", "-i", str(src),
+        "-loop", "1", "-t", "4", "-i", str(fire_png),
+        "-filter_complex",
+        f"[0:v]trim=start=0:end=4,setpts=PTS-STARTPTS,crop=404:720:438:0,scale=1080:1920,fps=30,setsar=1[vc];"
+        f"[0:a]atrim=start=0:end=4,asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[ao];"
+        f"[1:v]scale=180:-1,format=rgba,rotate={rad}:c=none:ow='rotw({rad})':oh='roth({rad})'[ov0];"
+        f"[vc][ov0]overlay=x=270-w/2:y=768-h/2:enable='between(t,1,2.5)'[vo]",
+        "-map", "[vo]", "-map", "[ao]",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "160k", str(old_out),
+    ]
+    subprocess.run(old_cmd, check=True, timeout=60)
+
+    spec = RenderSpec(
+        pieces=[PieceInput(src, 0.0, 4.0, 1280, 720, True)],
+        segments=[SegmentSpec(0.0, 4.0, 0, "face_crop", {"x": 0.5})],
+        png_overlays=[PngOverlay(path=fire_png, x=0.25, y=0.4, size=180, start=1.0, end=2.5, rotation=-15.0)],
+    )
+    new_out = render_clip_v2(spec, tmp_path / "new")
+
+    for idx in (15, 45, 90):
+        old_png = tmp_path / f"old_{idx}.png"
+        new_png = tmp_path / f"new_{idx}.png"
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-y", "-i", str(old_out), "-vf", f"select=eq(n\\,{idx})", "-frames:v", "1", str(old_png)],
+            check=True,
+            timeout=30,
+        )
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-y", "-i", str(new_out), "-vf", f"select=eq(n\\,{idx})", "-frames:v", "1", str(new_png)],
+            check=True,
+            timeout=30,
+        )
+        a = np.array(Image.open(old_png).convert("RGB"), dtype=int)
+        b = np.array(Image.open(new_png).convert("RGB"), dtype=int)
+        assert np.abs(a - b).max() <= 2, f"frame {idx} diff {np.abs(a - b).max()} > 2"
+
+
+@pytest.mark.slow
+def test_slow_sticker_anim_frame_aligned(tmp_path: Path):
+    import numpy as np
+    from PIL import Image
+    from app.domain.text_animation import state_at
+
+    src = tmp_path / "src.mp4"
+    subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-y", "-f", "lavfi",
+            "-i", "color=c=black:s=640x360:r=30:d=3",
+            "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "3",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(src),
+        ],
+        check=True,
+        timeout=60,
+    )
+    png = _write_png(tmp_path / "g.png", width=200, height=200, rgba=(0, 255, 0, 255))
+
+    def measure_green_width(vid: Path, idx: int, tag: str) -> int:
+        f = tmp_path / f"{tag}_{idx}.png"
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-y", "-i", str(vid), "-vf", f"select=eq(n\\,{idx})", "-frames:v", "1", str(f)],
+            check=True,
+            timeout=30,
+        )
+        arr = np.asarray(Image.open(f).convert("RGB")).astype(int)
+        # pop in-animation opacity starts at 0 -> ~0.49 at elapsed=0.016s (G ~ 125), so G > 50 reliably captures the shape
+        m = (arr[:, :, 1] > 50) & (arr[:, :, 0] < 100)
+        xs = m.any(0).nonzero()[0]
+        return int(xs.max() - xs.min() + 1) if len(xs) else 0
+
+    for start in (1.0, 1.017):
+        spec = RenderSpec(
+            pieces=[PieceInput(src, 0.0, 3.0, 640, 360, True)],
+            segments=[SegmentSpec(0.0, 3.0, 0, "fit_solid", {"y": 0.0, "scale": 1.0, "color": "#000000"})],
+            png_overlays=[
+                PngOverlay(
+                    path=png,
+                    x=0.5,
+                    y=0.5,
+                    size=400,
+                    height=400,
+                    start=start,
+                    end=2.8,
+                    rotation=0.0,
+                    opacity=1.0,
+                    in_type="pop",
+                    out_type="none",
+                    legacy=False,
+                )
+            ],
+        )
+        out = render_clip_v2(spec, tmp_path / f"full_{start}")
+        for n in (31, 32, 33, 34, 36):
+            width = measure_green_width(out, n, f"full_{start}")
+            t = n / 30.0
+            exp = 400.0 * state_at("in", "pop", t - start).scale
+            assert width > 0, f"blank sticker at full start={start} n={n} t={t:.4f}"
+            assert abs(width - exp) <= 4.0, (
+                f"full start={start} n={n} t={t:.4f}: measured {width} vs expected {exp:.1f}"
+            )
+
+    # Preview window starting off the global 1/30 grid (0.95s) with pop sticker starting inside window (1.05s)
+    prev_start = 1.05
+    w_start = 0.95
+    prev_spec = RenderSpec(
+        pieces=[PieceInput(src, 0.0, 3.0, 640, 360, True)],
+        segments=[SegmentSpec(0.0, 3.0, 0, "fit_solid", {"y": 0.0, "scale": 1.0, "color": "#000000"})],
+        png_overlays=[
+            PngOverlay(
+                path=png,
+                x=0.5,
+                y=0.5,
+                size=400,
+                height=400,
+                start=prev_start,
+                end=2.8,
+                rotation=0.0,
+                opacity=1.0,
+                in_type="pop",
+                out_type="none",
+                legacy=False,
+            )
+        ],
+    )
+    prev_mp4 = tmp_path / "prev_offgrid.mp4"
+    subprocess.run(
+        build_render_command_v2(prev_spec, prev_mp4, window=PreviewWindow(w_start, 2.95)),
+        check=True,
+        timeout=60,
+    )
+    # [vc] has TB=1/30 so [vc]setpts=PTS+w_start/TB quantizes w_start*30 ticks via floor toward zero.
+    base_tick = int(math.floor(w_start * 30.0 + 1e-6))
+    for n in (4, 5, 6, 7, 9):
+        width_1080 = measure_green_width(prev_mp4, n, "prev") * 2
+        t = (base_tick + n) / 30.0
+        exp = 400.0 * state_at("in", "pop", t - prev_start).scale
+        assert width_1080 > 0, f"blank sticker at preview w={w_start} start={prev_start} n={n} t={t:.4f}"
+        assert abs(width_1080 - exp) <= 4.0, (
+            f"preview w={w_start} start={prev_start} n={n} t={t:.4f}: measured_1080={width_1080} vs expected {exp:.1f}"
+        )
+
 

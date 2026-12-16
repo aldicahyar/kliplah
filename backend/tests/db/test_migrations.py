@@ -195,7 +195,7 @@ def _make_v4_db(data_dir) -> None:
 
 
 def test_schema_version_constants():
-    assert SCHEMA_VERSION == 13
+    assert SCHEMA_VERSION == 14
     assert MIGRATIONS[2] == ["ALTER TABLE clip ADD COLUMN signal_bonus INTEGER NOT NULL DEFAULT 0"]
     assert MIGRATIONS[3] == ["ALTER TABLE clip ADD COLUMN platform_uploads TEXT NOT NULL DEFAULT '{}'"]
     assert MIGRATIONS[4] == ["ALTER TABLE clip ADD COLUMN generated_by_model TEXT"]
@@ -224,7 +224,7 @@ def test_schema_version_constants():
 def test_new_db_created_at_v5(tmp_path):
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [13]
+    assert _versions(engine) == [14]
     cols = _clip_columns(engine)
     assert "signal_bonus" in cols
     assert "platform_uploads" in cols
@@ -239,7 +239,7 @@ def test_v1_db_migrates_to_v5_keeping_rows(tmp_path):
     _make_v1_db(tmp_path)
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [13]
+    assert _versions(engine) == [14]
     with engine.connect() as conn:
         row = conn.execute(
             text("SELECT id, score, heatmap_bonus, signal_bonus, platform_uploads, generated_by_model FROM clip")
@@ -256,7 +256,7 @@ def test_v2_db_migrates_to_v5_keeping_rows(tmp_path):
     _make_v2_db(tmp_path)
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [13]
+    assert _versions(engine) == [14]
     with session_scope(engine) as s:
         clip = s.get(Clip, "c1")
         assert (clip.score, clip.heatmap_bonus, clip.signal_bonus, clip.platform_uploads, clip.generated_by_model) == (
@@ -268,7 +268,7 @@ def test_v3_db_migrates_to_v5_keeping_rows(tmp_path):
     _make_v3_db(tmp_path)
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [13]
+    assert _versions(engine) == [14]
     with session_scope(engine) as s:
         clip = s.get(Clip, "c1")
         assert (clip.score, clip.heatmap_bonus, clip.signal_bonus, clip.platform_uploads, clip.generated_by_model) == (
@@ -280,7 +280,7 @@ def test_v4_db_migrates_to_v5_keeping_rows(tmp_path):
     _make_v4_db(tmp_path)
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [13]
+    assert _versions(engine) == [14]
     assert "stage_timings" in _table_columns(engine, "project")
     assert {"stage_started_at", "last_progress_at", "progress_detail"} <= _table_columns(engine, "job")
     with session_scope(engine) as s:
@@ -299,7 +299,7 @@ def test_v4_db_migrates_to_v5_keeping_rows(tmp_path):
             80, 5, 0, {}, None
         )
     init_db(engine)
-    assert _versions(engine) == [13]
+    assert _versions(engine) == [14]
 
 
 def test_migration_is_idempotent(tmp_path):
@@ -307,7 +307,7 @@ def test_migration_is_idempotent(tmp_path):
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
     init_db(engine)
-    assert _versions(engine) == [13]
+    assert _versions(engine) == [14]
     cols = _clip_columns(engine)
     assert "signal_bonus" in cols
     assert "platform_uploads" in cols
@@ -366,7 +366,7 @@ def test_concurrent_init_db_on_v1_both_succeed(tmp_path):
         t.join(timeout=30)
     try:
         assert errors == []
-        assert _versions(engines[0]) == [13]
+        assert _versions(engines[0]) == [14]
         cols = []
         with engines[0].connect() as conn:
             cols = [r[1] for r in conn.execute(text("PRAGMA table_info(clip)"))]
@@ -391,10 +391,10 @@ def test_migration_v5_to_v6_adds_cancel_requested_at(tmp_path):
 
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [13]
+    assert _versions(engine) == [14]
     assert "cancel_requested_at" in _table_columns(engine, "job")
     init_db(engine)
-    assert _versions(engine) == [13]
+    assert _versions(engine) == [14]
 
 
 def test_migration_v6_to_v7_adds_archive_note_keeping_source_deleted_at(tmp_path):
@@ -414,11 +414,11 @@ def test_migration_v6_to_v7_adds_archive_note_keeping_source_deleted_at(tmp_path
 
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [13]
+    assert _versions(engine) == [14]
     cols = _table_columns(engine, "project")
     assert "archive_note" in cols and "source_deleted_at" in cols
     init_db(engine)
-    assert _versions(engine) == [13]
+    assert _versions(engine) == [14]
 
 
 def test_migration_v10_to_v11_adds_job_step_table_and_indexes(tmp_path):
@@ -440,7 +440,7 @@ def test_migration_v10_to_v11_adds_job_step_table_and_indexes(tmp_path):
 
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [13]
+    assert _versions(engine) == [14]
     assert JobStep.__tablename__ == "job_step"
     assert _table_columns(engine, "job_step") == {
         "id",
@@ -492,7 +492,7 @@ def test_migration_v10_to_v11_adds_job_step_table_and_indexes(tmp_path):
         assert got.started_at.utcoffset() is not None
 
     init_db(engine)
-    assert _versions(engine) == [13]
+    assert _versions(engine) == [14]
 
 
 def test_migrate_v10_sql_statements_create_job_step_directly(tmp_path):
@@ -545,8 +545,8 @@ def test_migration_12_adds_materials_columns(tmp_path):
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
 
-    assert SCHEMA_VERSION == 13
-    assert _versions(engine) == [13]
+    assert SCHEMA_VERSION == 14
+    assert _versions(engine) == [14]
     assert {
         "materials_status",
         "materials_error",
@@ -581,11 +581,51 @@ def test_migration_adds_source_dimensions(tmp_path):
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
 
-    assert SCHEMA_VERSION == 13
-    assert _versions(engine) == [13]
+    assert SCHEMA_VERSION == 14
+    assert _versions(engine) == [14]
     assert {"source_width", "source_height"} <= _table_columns(engine, "project")
     with session_scope(engine) as s:
         p = s.get(Project, "p1")
         assert p is not None
         assert p.source_width is None
         assert p.source_height is None
+
+
+def test_migration_adds_asset_columns(tmp_path):
+    """DB versi 13 tanpa width/height/name/hidden_at di asset -> init_db -> kolom baru ada dan NULL."""
+    from app.db.tables import Asset
+
+    _make_v4_db(tmp_path)
+    con = sqlite3.connect(tmp_path / DB_FILENAME)
+    try:
+        for v in range(5, 14):
+            for stmt in MIGRATIONS[v]:
+                con.execute(stmt)
+        con.execute(
+            "CREATE TABLE IF NOT EXISTS asset ("
+            "id VARCHAR NOT NULL PRIMARY KEY, "
+            "type VARCHAR NOT NULL, "
+            "path VARCHAR NOT NULL, "
+            "created_at DATETIME NOT NULL)"
+        )
+        con.execute(
+            "INSERT INTO asset (id, type, path, created_at) "
+            "VALUES ('a1', 'logo', 'assets/a1.png', '2026-12-01 00:00:00')"
+        )
+        con.execute("UPDATE schema_version SET version = 13")
+        con.commit()
+    finally:
+        con.close()
+
+    engine = get_engine(Settings(data_dir=tmp_path))
+    init_db(engine)
+
+    assert SCHEMA_VERSION == 14
+    assert _versions(engine) == [14]
+    assert {"width", "height", "name", "hidden_at"} <= _table_columns(engine, "asset")
+    with session_scope(engine) as s:
+        a = s.get(Asset, "a1")
+        assert a is not None
+        assert (a.id, a.type, a.path, a.width, a.height, a.name, a.hidden_at) == (
+            "a1", "logo", "assets/a1.png", None, None, None, None
+        )

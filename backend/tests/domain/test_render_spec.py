@@ -624,3 +624,79 @@ def test_compose_resolves_follow_none_custom(tmp_path):
     )
     assert [s.color for s in neutral_spec.segments] == [None]
 
+
+def test_missing_asset_raises_422(tmp_path):
+    settings = Settings(data_dir=str(tmp_path / "data"))
+    engine = get_engine(settings)
+    init_db(engine)
+    logo_path = _write_png(Path(settings.data_dir) / "assets" / "logo1.png")
+    with Session(engine) as s:
+        s.add(Asset(id="logo1", type="logo", path=str(logo_path)))
+        s.add(Asset(id="gone_file", type="image", path="assets/does_not_exist.png", width=100, height=100))
+        s.commit()
+
+        for bad_id in ("missing_row", "gone_file", "logo1"):
+            clip = _make_clip(
+                pieces=[{"project_id": "p1", "start": 0.0, "end": 10.0}],
+                layout_segments=[{"start": 0.0, "end": 10.0, "layout": "fit_blur"}],
+                overlays=[
+                    {
+                        "id": "st1",
+                        "type": "sticker",
+                        "start": 0.0,
+                        "end": 3.0,
+                        "x": 0.5,
+                        "y": 0.5,
+                        "source": {"kind": "asset", "asset_id": bad_id, "aspect": 1.0},
+                        "style": {"size": 200, "opacity": 1.0},
+                    }
+                ],
+            )
+            with pytest.raises(AppError) as exc:
+                compose_render_spec(clip, default_style(), FakeResolver(), settings, session=s, ass_path=tmp_path / "s.ass")
+            assert exc.value.status == 422
+            assert exc.value.code == "VALIDATION"
+            assert exc.value.message == "Gambar stiker tidak ditemukan; hapus atau ganti unsurnya"
+
+
+def test_hidden_asset_still_renders(tmp_path):
+    from datetime import datetime, timezone
+
+    settings = Settings(data_dir=str(tmp_path / "data"))
+    engine = get_engine(settings)
+    init_db(engine)
+    img_path = _write_png(Path(settings.data_dir) / "assets" / "hid1.png", width=300, height=150)
+    with Session(engine) as s:
+        s.add(
+            Asset(
+                id="hid1",
+                type="image",
+                path="assets/hid1.png",
+                width=300,
+                height=150,
+                name="lama.png",
+                hidden_at=datetime(2026, 12, 15, tzinfo=timezone.utc),
+            )
+        )
+        s.commit()
+        clip = _make_clip(
+            pieces=[{"project_id": "p1", "start": 0.0, "end": 10.0}],
+            layout_segments=[{"start": 0.0, "end": 10.0, "layout": "fit_blur"}],
+            overlays=[
+                {
+                    "id": "st1",
+                    "type": "sticker",
+                    "start": 1.0,
+                    "end": 4.0,
+                    "x": 0.5,
+                    "y": 0.5,
+                    "source": {"kind": "asset", "asset_id": "hid1", "aspect": 2.0},
+                    "style": {"size": 240, "opacity": 0.9},
+                }
+            ],
+        )
+        spec = compose_render_spec(clip, default_style(), FakeResolver(), settings, session=s, ass_path=tmp_path / "s.ass")
+        assert len(spec.png_overlays) == 1
+        assert spec.png_overlays[0].path == img_path
+        assert spec.png_overlays[0].legacy is False
+

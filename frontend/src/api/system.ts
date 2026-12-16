@@ -2,16 +2,29 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch, apiUpload } from "./client";
 import type { components } from "./schema";
 
-export interface UploadedAsset {
-  id: string;
-  type: string;
-  url: string;
-}
+export type AssetOut = components["schemas"]["AssetOut"];
+export type UploadedAsset = AssetOut;
 
-export function uploadAsset(file: File): Promise<UploadedAsset> {
+export function uploadAsset(file: File, type: "logo" | "image" = "logo"): Promise<AssetOut> {
   const formData = new FormData();
   formData.append("file", file);
-  return apiUpload<UploadedAsset>("/api/assets", formData);
+  if (type !== "logo") {
+    formData.append("type", type);
+  }
+  return apiUpload<AssetOut>("/api/assets", formData);
+}
+
+export async function listImageAssets(
+  signal?: AbortSignal,
+  includeHidden = false,
+): Promise<AssetOut[]> {
+  const qs = includeHidden ? "?type=image&include_hidden=1" : "?type=image";
+  const res = await apiFetch<{ assets?: AssetOut[] }>(`/api/assets${qs}`, { signal });
+  return res.assets ?? [];
+}
+
+export async function hideAsset(id: string): Promise<void> {
+  await apiFetch<void>(`/api/assets/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 export type HealthStatus = components["schemas"]["HealthOut"];
@@ -44,6 +57,7 @@ export type PlatformLimits = components["schemas"]["PlatformLimitsOut"];
 export type PlatformLimitsUpdate = components["schemas"]["PlatformLimitsIn"];
 export type StageRate = components["schemas"]["StageRateOut"];
 export type StageRatesResponse = components["schemas"]["StageRatesOut"];
+export type EmojiItem = components["schemas"]["EmojiItemOut"];
 
 export const SYSTEM_KEYS = {
   health: ["system", "health"] as const,
@@ -51,6 +65,9 @@ export const SYSTEM_KEYS = {
   languages: ["system", "languages"] as const,
   styleTemplates: ["styles"] as const,
   fonts: ["system", "fonts"] as const,
+  emoji: ["system", "emoji"] as const,
+  imageAssets: ["system", "assets", "image"] as const,
+  imageAssetsAll: ["system", "assets", "image", "all"] as const,
   renderQueue: ["system", "render-queue"] as const,
   settings: ["system", "settings"] as const,
   aiProviders: ["system", "ai-providers"] as const,
@@ -252,5 +269,27 @@ export function useStageRates() {
     queryKey: SYSTEM_KEYS.stageRates,
     queryFn: ({ signal }) => apiFetch<StageRatesResponse>("/api/system/stage-rates", { signal }),
     staleTime: 30_000,
+  });
+}
+
+export async function listEmoji(signal?: AbortSignal): Promise<EmojiItem[]> {
+  const res = await apiFetch<{ emoji?: EmojiItem[] }>("/api/system/emoji", { signal });
+  return res.emoji ?? [];
+}
+
+export function useEmoji() {
+  return useQuery({
+    queryKey: SYSTEM_KEYS.emoji,
+    queryFn: ({ signal }) => listEmoji(signal),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useImageAssets(enabled = true, includeHidden = false) {
+  return useQuery({
+    queryKey: includeHidden ? SYSTEM_KEYS.imageAssetsAll : SYSTEM_KEYS.imageAssets,
+    queryFn: ({ signal }) => listImageAssets(signal, includeHidden),
+    staleTime: 60_000,
+    enabled,
   });
 }

@@ -61,7 +61,7 @@ def test_overlay_model():
     o = Overlay(id="o1", type="label", start=1.0, end=2.0, x=0.5, y=0.3, text="Wah")
     assert o.rotation == 0 and o.emoji is None and o.style == {}
     with pytest.raises(ValueError):
-        Overlay(id="o2", type="sticker", start=0, end=1, x=0, y=0)
+        Overlay(id="o2", type="bintang", start=0, end=1, x=0, y=0)
 
 
 def test_to_clip_plan_basic_fields():
@@ -381,3 +381,166 @@ def test_label_animation_invalid_rejected_in_model():
             text="Hai",
             style={"animation": {"in": "spin", "out": "none"}},
         )
+
+
+def _valid_shape_style(**overrides):
+    base = {
+        "shape": "rect",
+        "w": 400,
+        "h": 260,
+        "fill": None,
+        "outline_color": "#FF3B3B",
+        "outline_width": 10,
+        "opacity": 1.0,
+        "animation": None,
+    }
+    base.update(overrides)
+    return base
+
+
+def test_shape_overlay_valid_and_ranges():
+    ok = Overlay(
+        id="sh1",
+        type="shape",
+        start=0.0,
+        end=3.0,
+        x=0.5,
+        y=0.5,
+        style=_valid_shape_style(animation={"in": "pop", "out": "fade"}),
+    )
+    assert ok.style["shape"] == "rect"
+    assert ok.style["fill"] is None
+    assert "source" not in ok.model_dump()
+
+    line_ok = Overlay(
+        id="sh_line",
+        type="shape",
+        start=0.0,
+        end=3.0,
+        x=0.5,
+        y=0.5,
+        style=_valid_shape_style(shape="line", w=400, h=2, fill="#FF3B3B", outline_color="#FFFFFF", outline_width=0),
+    )
+    assert line_ok.style["h"] == 2
+
+    bad_styles = [
+        _valid_shape_style(w=7),
+        _valid_shape_style(w=1921),
+        _valid_shape_style(h=7),
+        _valid_shape_style(h=1921),
+        _valid_shape_style(shape="line", h=81, fill="#FF3B3B", outline_width=0),
+        _valid_shape_style(shape="line", h=1, fill="#FF3B3B", outline_width=0),
+        _valid_shape_style(outline_width=41),
+        _valid_shape_style(opacity=1.1),
+        _valid_shape_style(outline_color="FF3B3B"),
+        _valid_shape_style(fill="red"),
+        _valid_shape_style(shape="star", fill=None, outline_width=6),
+        _valid_shape_style(shape="rect", fill=None, outline_width=1),
+        _valid_shape_style(animation={"in": "typewriter", "out": "none"}),
+        _valid_shape_style(shape="triangle"),
+        _valid_shape_style(extra_field=123),
+    ]
+    for bad_style in bad_styles:
+        with pytest.raises(ValueError):
+            Overlay(id="sh_bad", type="shape", start=0.0, end=1.0, x=0.5, y=0.5, style=bad_style)
+
+
+def test_sticker_source_rules():
+    ok_emoji = Overlay(
+        id="st1",
+        type="sticker",
+        start=0.0,
+        end=3.0,
+        x=0.5,
+        y=0.5,
+        source={"kind": "emoji", "emoji": "🔥"},
+        style={"size": 160, "opacity": 0.8, "animation": {"in": "pop", "out": "none"}},
+    )
+    dumped = ok_emoji.model_dump()
+    assert dumped["source"] == {"kind": "emoji", "emoji": "🔥"}
+
+    ok_asset = Overlay(
+        id="st2",
+        type="sticker",
+        start=0.0,
+        end=3.0,
+        x=0.5,
+        y=0.5,
+        source={"kind": "asset", "asset_id": "abc123", "aspect": 1.5},
+        style={"size": 480, "opacity": 1.0, "animation": None},
+    )
+    assert ok_asset.model_dump()["source"] == {"kind": "asset", "asset_id": "abc123", "aspect": 1.5}
+
+    # Unknown emoji
+    with pytest.raises(ValueError):
+        Overlay(
+            id="bad1",
+            type="sticker",
+            start=0.0,
+            end=1.0,
+            x=0.5,
+            y=0.5,
+            source={"kind": "emoji", "emoji": "🦄"},
+            style={"size": 160, "opacity": 1.0},
+        )
+    # Asset without aspect
+    with pytest.raises(ValueError):
+        Overlay(
+            id="bad2",
+            type="sticker",
+            start=0.0,
+            end=1.0,
+            x=0.5,
+            y=0.5,
+            source={"kind": "asset", "asset_id": "abc"},
+            style={"size": 160, "opacity": 1.0},
+        )
+    # Sticker without source
+    with pytest.raises(ValueError):
+        Overlay(id="bad3", type="sticker", start=0.0, end=1.0, x=0.5, y=0.5, style={"size": 160})
+    # Source on label
+    with pytest.raises(ValueError):
+        Overlay(
+            id="bad4",
+            type="label",
+            start=0.0,
+            end=1.0,
+            x=0.5,
+            y=0.5,
+            text="Hai",
+            source={"kind": "emoji", "emoji": "🔥"},
+        )
+    # Bad sticker size / typewriter
+    with pytest.raises(ValueError):
+        Overlay(
+            id="bad5",
+            type="sticker",
+            start=0.0,
+            end=1.0,
+            x=0.5,
+            y=0.5,
+            source={"kind": "emoji", "emoji": "🔥"},
+            style={"size": 23, "opacity": 1.0},
+        )
+    with pytest.raises(ValueError):
+        Overlay(
+            id="bad6",
+            type="sticker",
+            start=0.0,
+            end=1.0,
+            x=0.5,
+            y=0.5,
+            source={"kind": "emoji", "emoji": "🔥"},
+            style={"size": 160, "opacity": 1.0, "animation": {"in": "typewriter", "out": "none"}},
+        )
+
+
+def test_legacy_overlay_dump_omits_source_key():
+    for ov_data in (
+        {"id": "l1", "type": "label", "start": 0.0, "end": 2.0, "x": 0.5, "y": 0.3, "rotation": 0.0, "text": "Hai", "emoji": None, "style": {}},
+        {"id": "a1", "type": "arrow", "start": 0.0, "end": 2.0, "x": 0.4, "y": 0.4, "rotation": -15.0, "text": None, "emoji": None, "style": {"size": 160}},
+        {"id": "e1", "type": "emoji", "start": 0.0, "end": 2.0, "x": 0.6, "y": 0.5, "rotation": 25.0, "text": None, "emoji": "🔥", "style": {"size": 180}},
+    ):
+        dumped = Overlay.model_validate(ov_data).model_dump()
+        assert "source" not in dumped
+        assert dumped == ov_data

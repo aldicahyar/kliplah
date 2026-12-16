@@ -5,13 +5,15 @@ import { FilterLibrary } from "./FilterLibrary";
 import { LayoutLibrary } from "./LayoutLibrary";
 import { LogoLibrary } from "./LogoLibrary";
 import { StyleLibrary } from "./StyleLibrary";
+import { StickerLibrary } from "./StickerLibrary";
 import { SubtitleScript } from "./SubtitleScript";
 import { TextLibrary } from "./TextLibrary";
 
-export type EditorCategory = "teks" | "subtitel" | "logo" | "bingkai" | "filter" | "gaya";
+export type EditorCategory = "teks" | "stiker" | "subtitel" | "logo" | "bingkai" | "filter" | "gaya";
 
 export const EDITOR_CATEGORIES: ReadonlyArray<{ id: EditorCategory; label: string }> = [
   { id: "teks", label: "Teks" },
+  { id: "stiker", label: "Stiker" },
   { id: "subtitel", label: "Subtitel" },
   { id: "logo", label: "Logo" },
   { id: "bingkai", label: "Bingkai" },
@@ -20,7 +22,14 @@ export const EDITOR_CATEGORIES: ReadonlyArray<{ id: EditorCategory; label: strin
 ];
 
 export function parseEditorCategory(raw: string | null): EditorCategory {
-  if (raw === "subtitel" || raw === "logo" || raw === "bingkai" || raw === "filter" || raw === "gaya") {
+  if (
+    raw === "stiker" ||
+    raw === "subtitel" ||
+    raw === "logo" ||
+    raw === "bingkai" ||
+    raw === "filter" ||
+    raw === "gaya"
+  ) {
     return raw;
   }
   return "teks";
@@ -70,6 +79,8 @@ function libraryPropsEqual(prev: EditorLibraryProps, next: EditorLibraryProps): 
   switch (next.category) {
     case "teks":
       return true;
+    case "stiker":
+      return prev.doc.overlays === next.doc.overlays;
     case "subtitel":
       return prev.doc.subtitles === next.doc.subtitles;
     case "logo":
@@ -124,6 +135,14 @@ export const EditorLibrary = memo(function EditorLibrary({
       <div className="editor-library-body">
         {category === "teks" ? (
           <TextLibrary
+            locked={locked}
+            playerTime={playerTime}
+            dispatch={dispatch}
+            onSelect={onSelect}
+          />
+        ) : category === "stiker" ? (
+          <StickerLibrary
+            doc={doc}
             locked={locked}
             playerTime={playerTime}
             dispatch={dispatch}

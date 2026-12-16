@@ -13,6 +13,7 @@ from app.core.errors import AppError
 from app.db.engine import get_engine, init_db, session_scope
 from app.db.tables import Asset
 from app.domain.clip_doc import Overlay
+from app.domain.emoji_set import EMOJI_GROUPS, emoji_file
 from app.domain.style import deep_merge, default_style
 from app.pipeline.overlays import (
     DEFAULT_EMOJI_SIZE,
@@ -73,18 +74,29 @@ def test_every_emoji_in_set_has_png_file():
     assert EMOJI_DIR == BACKEND_DIR / "assets" / "emoji"
 
     entries = json.loads(EMOJI_SET_PATH.read_text(encoding="utf-8"))
-    assert len(entries) >= 60
+    assert len(entries) >= 190
     by_emoji = {entry["emoji"]: entry for entry in entries}
     for required in ("😂", "🤣", "😱", "😳", "🔥", "👀", "💀", "😭", "❤️", "👍", "🤯", "🙈"):
         assert required in by_emoji
 
     for entry in entries:
-        assert set(entry) == {"emoji", "codepoints", "file"}
+        assert set(entry) == {"emoji", "codepoints", "file", "group"}
+        assert entry["group"] in EMOJI_GROUPS
         expected_parts = [p for p in entry["codepoints"].lower().split("-") if p != "fe0f"]
         assert entry["file"] == f"{'-'.join(expected_parts)}.png"
         png_path = EMOJI_DIR / entry["file"]
         assert png_path.is_file(), f"Missing PNG file: {png_path}"
+        with Image.open(png_path) as im:
+            assert im.size == (512, 512), f"Expected 512x512 for {png_path}, got {im.size}"
         assert emoji_png(entry["emoji"]) == png_path
+
+
+def test_emoji_file_lookup_ignores_fe0f():
+    assert emoji_file("❤️") == "2764.png"
+    assert emoji_file("❤") == "2764.png"
+    assert emoji_file("⚡️") == "26a1.png"
+    assert emoji_file("⚡") == "26a1.png"
+    assert emoji_file("not-an-emoji") is None
 
 
 def test_emoji_png_handles_variation_selector():
@@ -423,3 +435,90 @@ def test_emoji_and_logo_overlay_real_ffmpeg(synthetic_video: Path, tmp_path: Pat
     assert int(((sp_patch[:, :, 0] > 170) & (sp_patch[:, :, 1] < 90)).sum()) > 400
     assert active_frame[sp_cy - 30 : sp_cy + 30, 100:180].max() < 25  # neighboring bottom band stays black
     assert after_frame[sp_cy - 30 : sp_cy + 30, sp_cx - 30 : sp_cx + 30].max() < 25
+
+
+def test_sticker_overlay_emoji_and_asset_ordering(tmp_path: Path):
+    settings = Settings(data_dir=str(tmp_path / "data"))
+    engine = get_engine(settings)
+    init_db(engine)
+    img_path = _write_png(Path(settings.data_dir) / "assets" / "stk1.png", width=400, height=200)
+    with session_scope(engine) as session:
+        session.add(
+            Asset(
+                id="stk1",
+                type="image",
+                path="assets/stk1.png",
+                width=400,
+                height=200,
+                name="foto.png",
+            )
+        )
+        session.commit()
+
+    overlays = [
+        Overlay(
+            id="s_late",
+            type="sticker",
+            start=2.0,
+            end=5.0,
+            x=0.4,
+            y=0.4,
+            rotation=15.0,
+            source={"kind": "asset", "asset_id": "stk1", "aspect": 2.0},
+            style={"size": 300, "opacity": 0.7, "animation": {"in": "pop", "out": "fade"}},
+        ),
+        Overlay(id="em_old", type="emoji", start=3.0, end=6.0, x=0.2, y=0.2, emoji="🔥"),
+        Overlay(
+            id="s_early",
+            type="sticker",
+            start=0.5,
+            end=4.0,
+            x=0.6,
+            y=0.6,
+            rotation=-10.0,
+            source={"kind": "emoji", "emoji": "😂"},
+            style={"size": 180, "opacity": 1.0, "animation": None},
+        ),
+    ]
+    sp_lines = [{"id": 1, "start": 0.0, "end": 3.0, "text": "hai", "speaker_emoji": "❤️"}]
+    res = overlay_pngs(
+        overlays,
+        sp_lines,
+        deep_merge(default_style(), {"subtitle": {"speaker_emoji": True}}),
+        session_or_engine=engine,
+        settings=settings,
+    )
+    assert len(res) == 4
+    # Legacy emoji comes first, then new stickers sorted by start ascending, then speaker emoji on top
+    assert res[0].legacy is True
+    assert res[0].path == EMOJI_DIR / "1f525.png"
+    assert res[1] == PngOverlay(
+        path=EMOJI_DIR / "1f602.png",
+        x=0.6,
+        y=0.6,
+        size=180,
+        height=180,
+        start=0.5,
+        end=4.0,
+        rotation=-10.0,
+        opacity=1.0,
+        in_type="none",
+        out_type="none",
+        legacy=False,
+    )
+    assert res[2] == PngOverlay(
+        path=img_path,
+        x=0.4,
+        y=0.4,
+        size=300,
+        height=150,
+        start=2.0,
+        end=5.0,
+        rotation=15.0,
+        opacity=0.7,
+        in_type="pop",
+        out_type="fade",
+        legacy=False,
+    )
+    assert res[3].legacy is True
+    assert res[3].path == EMOJI_DIR / "2764.png"

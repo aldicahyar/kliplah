@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  MAX_SHAPES,
+  MAX_STICKERS,
+  countShapes,
+  countStickers,
+  newAssetSticker,
+  newEmojiSticker,
   newLabel,
+  newShape,
   nudgePosition,
   parseOverlays,
   removeOverlay,
@@ -97,5 +104,81 @@ describe("overlayEdit", () => {
     expect(index).toBe(1);
     const restored = restoreOverlay(afterRemove, removed!, index);
     expect(restored.map((o) => o.id)).toEqual(["l2", "l1", "e1"]);
+  });
+
+  it("parseOverlays keeps shape and sticker fields and legacy round-trip untouched", () => {
+    const raw = [
+      { id: "e_old", type: "emoji", start: 0, end: 2, x: 0.2, y: 0.2, rotation: 10, emoji: "🔥", style: { size: 160 } },
+      {
+        id: "sh1",
+        type: "shape",
+        start: 1,
+        end: 4,
+        x: 0.5,
+        y: 0.4,
+        rotation: 0,
+        style: { shape: "rect", w: 260, h: 160, fill: null, outline_color: "#FF3B3B", outline_width: 8, opacity: 1 },
+      },
+      {
+        id: "st1",
+        type: "sticker",
+        start: 2,
+        end: 5,
+        x: 0.6,
+        y: 0.5,
+        rotation: 15,
+        source: { kind: "emoji", emoji: "😂" },
+        style: { size: 160, opacity: 0.8 },
+      },
+    ];
+    const parsed = parseOverlays(raw);
+    expect(parsed[0]).toEqual(raw[0]);
+    expect("source" in parsed[0]).toBe(false);
+    expect(parsed[1].type).toBe("shape");
+    expect(parsed[2].type).toBe("sticker");
+  });
+
+  it("newShape, newEmojiSticker, newAssetSticker, and counters follow V15c caps and defaults", () => {
+    const sh = newShape("check", 59, 60);
+    expect(sh.type).toBe("shape");
+    expect(sh.start).toBe(59);
+    expect(sh.end).toBe(60);
+    expect(sh.style).toMatchObject({ shape: "check", w: 220, h: 180, fill: "#22C55E", opacity: 1 });
+
+    const em = newEmojiSticker("🔥", 2, 10);
+    expect(em.type).toBe("sticker");
+    expect(em.source).toEqual({ kind: "emoji", emoji: "🔥" });
+    expect(em.style).toEqual({ size: 160, opacity: 1, animation: null });
+
+    const bigImg = newAssetSticker({ id: "a1", width: 1200, height: 600 }, 1, 10);
+    expect(bigImg.source).toEqual({ kind: "asset", asset_id: "a1", aspect: 2 });
+    expect(bigImg.style).toEqual({ size: 480, opacity: 1, animation: null });
+
+    const smallImg = newAssetSticker({ id: "a2", width: 320, height: 160 }, 1, 10);
+    expect(smallImg.style).toEqual({ size: 320, opacity: 1, animation: null });
+
+    expect(MAX_STICKERS).toBe(20);
+    expect(MAX_SHAPES).toBe(30);
+    const mix: Overlay[] = [
+      { id: "e1", type: "emoji", start: 0, end: 2, x: 0.5, y: 0.5, rotation: 0, emoji: "🔥", style: {} },
+      em,
+      { id: "a_old", type: "arrow", start: 0, end: 2, x: 0.5, y: 0.5, rotation: 0, style: {} },
+      sh,
+      newLabel(0, 5),
+    ];
+    expect(countStickers(mix)).toBe(2);
+    expect(countShapes(mix)).toBe(2);
+  });
+
+  it("places new shapes and stickers at horizontal and vertical center (x=0.5, y=0.5)", () => {
+    const sh = newShape("ellipse", 1, 10);
+    expect(sh.x).toBe(0.5);
+    expect(sh.y).toBe(0.5);
+    const em = newEmojiSticker("😂", 1, 10);
+    expect(em.x).toBe(0.5);
+    expect(em.y).toBe(0.5);
+    const img = newAssetSticker({ id: "a1", width: 400, height: 600 }, 1, 10);
+    expect(img.x).toBe(0.5);
+    expect(img.y).toBe(0.5);
   });
 });

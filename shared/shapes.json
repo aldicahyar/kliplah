@@ -1,0 +1,100 @@
+{
+  "defaults": {
+    "rect": {
+      "w": 400,
+      "h": 260,
+      "fill": null,
+      "outline_color": "#FF3B3B",
+      "outline_width": 10
+    },
+    "ellipse": {
+      "w": 320,
+      "h": 320,
+      "fill": null,
+      "outline_color": "#FF3B3B",
+      "outline_width": 10
+    },
+    "line": {
+      "w": 400,
+      "h": 12,
+      "fill": "#FF3B3B",
+      "outline_color": "#FFFFFF",
+      "outline_width": 0
+    },
+    "arrow": {
+      "w": 192,
+      "h": 160,
+      "fill": "#FF3B3B",
+      "outline_color": "#FFFFFF",
+      "outline_width": 6
+    },
+    "check": {
+      "w": 220,
+      "h": 180,
+      "fill": "#22C55E",
+      "outline_color": "#FFFFFF",
+      "outline_width": 6
+    },
+    "cross": {
+      "w": 200,
+      "h": 200,
+      "fill": "#FF3B3B",
+      "outline_color": "#FFFFFF",
+      "outline_width": 6
+    },
+    "star": {
+      "w": 240,
+      "h": 240,
+      "fill": "#FFD400",
+      "outline_color": "#FFFFFF",
+      "outline_width": 6
+    }
+  },
+  "polygons": {
+    "arrow": [
+      [0.0, 0.32],
+      [0.52, 0.32],
+      [0.52, 0.0],
+      [1.0, 0.5],
+      [0.52, 1.0],
+      [0.52, 0.68],
+      [0.0, 0.68]
+    ],
+    "check": [
+      [0.0, 0.56],
+      [0.14, 0.42],
+      [0.36, 0.66],
+      [0.86, 0.0],
+      [1.0, 0.14],
+      [0.36, 1.0]
+    ],
+    "cross": [
+      [0.1556, 0.0],
+      [0.5, 0.3444],
+      [0.8444, 0.0],
+      [1.0, 0.1556],
+      [0.6556, 0.5],
+      [1.0, 0.8444],
+      [0.8444, 1.0],
+      [0.5, 0.6556],
+      [0.1556, 1.0],
+      [0.0, 0.8444],
+      [0.3444, 0.5],
+      [0.0, 0.1556]
+    ],
+    "star": [
+      [0.5, 0.0],
+      [0.6236, 0.3739],
+      [1.0, 0.382],
+      [0.7, 0.6211],
+      [0.809, 1.0],
+      [0.5, 0.7739],
+      [0.191, 1.0],
+      [0.3, 0.6211],
+      [0.0, 0.382],
+      [0.3764, 0.3739]
+    ]
+  },
+  "ellipse_kappa": 0.5522847498,
+  "note": "Normalized 0..1 coordinates in screen space (+x right, +y down); rounded half-up to integers on 0..w x 0..h."
+}

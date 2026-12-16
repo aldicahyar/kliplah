@@ -336,7 +336,7 @@ describe("editor/PropertiesPanel", () => {
 
   it("Other overlay (arrow/emoji): shows display times and Hapus button", () => {
     const { dispatch, onSelect } = renderProps({ kind: "overlay", id: "arr-1" });
-    expect(screen.getByRole("heading", { name: "Panah" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Panah lama" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Hapus/i }));
     expect(dispatch).toHaveBeenCalledWith({ type: "removeOverlay", id: "arr-1" });
     expect(onSelect).toHaveBeenCalledWith(null);
