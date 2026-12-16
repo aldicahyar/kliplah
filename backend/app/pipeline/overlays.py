@@ -1,23 +1,20 @@
 """Bundled Twemoji PNG lookup, emoji/speaker-emoji overlay conversion, and logo asset resolution (S4)."""
-import json
 import math
-from functools import lru_cache
 from pathlib import Path
 
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session as SASession
 from sqlmodel import Session
 
-from app.core.config import BACKEND_DIR, Settings
+from app.core.config import Settings
 from app.core.errors import AppError
-from app.db.engine import session_scope
+from app.db.engine import get_engine, session_scope
 from app.db.tables import Asset
-from app.domain.clip_doc import Overlay, SubtitleLineV2
+from app.domain.clip_doc import Overlay, StickerSource, StickerStyle, SubtitleLineV2
+from app.domain.emoji_set import EMOJI_DIR, EMOJI_SET_PATH, emoji_file
 from app.pipeline.render import OUT_H
 from app.pipeline.render_v2 import LOGO_ANCHORS, LogoInput, PngOverlay
 
-EMOJI_SET_PATH = BACKEND_DIR / "app" / "data" / "emoji_set.json"
-EMOJI_DIR = BACKEND_DIR / "assets" / "emoji"
 SPEAKER_EMOJI_SIZE = 96
 DEFAULT_EMOJI_SIZE = 160
 SPEAKER_EMOJI_DISTANCE_FACTOR = 1.2
@@ -38,28 +35,9 @@ def _positive_int(value: object, name: str) -> int:
     return value
 
 
-@lru_cache
-def _load_emoji_maps(set_path: str) -> tuple[dict[str, str], dict[str, str]]:
-    raw = json.loads(Path(set_path).read_text(encoding="utf-8"))
-    by_emoji: dict[str, str] = {}
-    by_codepoints: dict[str, str] = {}
-    for entry in raw:
-        filename = entry["file"]
-        norm_emoji = entry["emoji"].replace("\ufe0f", "")
-        norm_cp = "-".join(part for part in entry["codepoints"].lower().split("-") if part != "fe0f")
-        by_emoji[norm_emoji] = filename
-        by_codepoints[norm_cp] = filename
-    return by_emoji, by_codepoints
-
-
 def emoji_png(emoji: str) -> Path:
     """Resolve an emoji character (with or without U+FE0F) to its bundled Twemoji PNG path."""
-    if not isinstance(emoji, str) or not emoji.strip():
-        raise AppError("VALIDATION", f"Emoji '{emoji}' belum tersedia.", status=422)
-    cleaned = emoji.strip().replace("\ufe0f", "")
-    codepoints = "-".join(f"{ord(ch):x}" for ch in cleaned)
-    by_emoji, by_codepoints = _load_emoji_maps(str(EMOJI_SET_PATH))
-    filename = by_emoji.get(cleaned) or by_codepoints.get(codepoints)
+    filename = emoji_file(emoji)
     if filename is None:
         raise AppError("VALIDATION", f"Emoji '{emoji}' belum tersedia.", status=422)
     path = EMOJI_DIR / filename
@@ -86,11 +64,65 @@ def _speaker_emoji_y(sub_cfg: dict) -> float:
     return clamped / OUT_H
 
 
-def overlay_pngs(overlays: list[Overlay], lines: list[dict], style: dict) -> list[PngOverlay]:
-    """Build ``PngOverlay`` inputs from emoji overlays and enabled per-line ``speaker_emoji`` entries."""
+def _resolve_sticker_asset(
+    asset_id: str,
+    session_or_engine: Engine | Session | SASession | None,
+    settings: Settings | None,
+    resolver: object | None,
+) -> Path:
+    asset_fn = getattr(resolver, "asset", None) if resolver is not None else None
+    if callable(asset_fn):
+        resolved = Path(asset_fn(asset_id))
+        if not resolved.is_file():
+            raise AppError("VALIDATION", "Gambar stiker tidak ditemukan; hapus atau ganti unsurnya", status=422)
+        return resolved
+
+    db = session_or_engine
+    if db is None and settings is not None:
+        db = get_engine(settings)
+    if db is None:
+        raise AppError("VALIDATION", "Gambar stiker tidak ditemukan; hapus atau ganti unsurnya", status=422)
+
+    if isinstance(db, SASession):
+        asset = db.get(Asset, asset_id, populate_existing=True)
+    elif isinstance(db, Engine):
+        with session_scope(db) as session:
+            asset = session.get(Asset, asset_id, populate_existing=True)
+    else:
+        raise TypeError("session_or_engine harus berupa sqlalchemy.Engine atau sqlmodel.Session")
+
+    if asset is None or asset.type != "image" or not asset.path:
+        raise AppError("VALIDATION", "Gambar stiker tidak ditemukan; hapus atau ganti unsurnya", status=422)
+
+    raw_path = Path(asset.path)
+    if raw_path.is_absolute():
+        path = raw_path
+    elif settings is not None:
+        path = Path(settings.data_dir) / raw_path
+    else:
+        raise AppError("VALIDATION", "Gambar stiker tidak ditemukan; hapus atau ganti unsurnya", status=422)
+
+    if not path.is_file():
+        raise AppError("VALIDATION", "Gambar stiker tidak ditemukan; hapus atau ganti unsurnya", status=422)
+    return path
+
+
+def overlay_pngs(
+    overlays: list[Overlay],
+    lines: list[dict],
+    style: dict,
+    *,
+    session_or_engine: Engine | Session | SASession | None = None,
+    settings: Settings | None = None,
+    resolver: object | None = None,
+) -> list[PngOverlay]:
+    """Build ``PngOverlay`` inputs from legacy emoji overlays, speaker emojis, and V15c stickers."""
     out: list[PngOverlay] = []
-    for raw_ov in overlays:
-        ov = raw_ov if isinstance(raw_ov, Overlay) else Overlay.model_validate(raw_ov)
+    parsed: list[Overlay] = [
+        raw_ov if isinstance(raw_ov, Overlay) else Overlay.model_validate(raw_ov)
+        for raw_ov in overlays
+    ]
+    for ov in parsed:
         if ov.type != "emoji":
             continue
         start = _finite_float(ov.start, "overlay.start")
@@ -114,6 +146,45 @@ def overlay_pngs(overlays: list[Overlay], lines: list[dict], style: dict) -> lis
                 start=start,
                 end=end,
                 rotation=rotation,
+            )
+        )
+
+    sticker_ovs = [(idx, ov) for idx, ov in enumerate(parsed) if ov.type == "sticker"]
+    sticker_ovs.sort(key=lambda pair: (pair[1].start, pair[0]))
+    for _, ov in sticker_ovs:
+        start = _finite_float(ov.start, "overlay.start")
+        end = _finite_float(ov.end, "overlay.end")
+        if end <= start:
+            raise AppError("VALIDATION", "Rentang waktu stiker tidak valid.", status=422)
+        x = _finite_float(ov.x, "overlay.x")
+        y = _finite_float(ov.y, "overlay.y")
+        rotation = _finite_float(ov.rotation, "overlay.rotation")
+        st = StickerStyle.model_validate(ov.style or {})
+        src = StickerSource.model_validate(ov.source)
+        if src.kind == "emoji":
+            assert src.emoji is not None
+            path = emoji_png(src.emoji)
+            height = max(1, round(st.size / src.aspect)) if src.aspect else st.size
+        else:
+            assert src.asset_id is not None
+            assert src.aspect is not None
+            path = _resolve_sticker_asset(src.asset_id, session_or_engine, settings, resolver)
+            height = max(1, round(st.size / src.aspect))
+        anim = st.animation
+        out.append(
+            PngOverlay(
+                path=path,
+                x=x,
+                y=y,
+                size=st.size,
+                height=height,
+                start=start,
+                end=end,
+                rotation=rotation,
+                opacity=st.opacity,
+                in_type=anim.in_ if anim else "none",
+                out_type=anim.out if anim else "none",
+                legacy=False,
             )
         )
 

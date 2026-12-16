@@ -6,17 +6,29 @@ can render it unchanged. Until S4 only single-piece clips, the ``face_crop``/``f
 layouts and the bundled font are supported; style fields the M1 renderer cannot express
 are ignored with one warning.
 """
-from typing import Literal
+import math
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    StrictInt,
+    model_serializer,
+    model_validator,
+)
 
 from app.core.errors import AppError
 from app.core.models import Candidate, ClipPlan, Materials, PlatformCaption, SubtitleLine, Word
 from app.db.tables import Clip
+from app.domain.emoji_set import emoji_file
 from app.domain.fonts import load_fonts
 from app.domain.layouts import LayoutSegment, to_reframe_segments
+from app.domain.shapes import HOLLOW_KINDS, SHAPE_KINDS
 from app.domain.style import CaptionAnimation, InOutAnimation, effective_style
 from app.domain.subtitle_words import words_match_text
+from app.domain.text_animation import IN_TYPES, OUT_TYPES
 from app.domain.timeline import Piece, output_duration
 
 CANVAS = {"width": 1080, "height": 1920}
@@ -45,9 +57,102 @@ class SubtitleLineV2(BaseModel):
     animation: CaptionAnimation | None = None
 
 
+MAX_STICKERS = 20
+MAX_SHAPES = 30
+NEW_IN_TYPES: tuple[str, ...] = tuple(t for t in IN_TYPES if t != "typewriter")
+_ColorHex = Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")]
+
+
+class NewInOutAnimation(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    in_: Literal[NEW_IN_TYPES] = Field("none", alias="in")
+    out: Literal[OUT_TYPES] = "none"
+
+
+class ShapeStyle(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    shape: Literal[SHAPE_KINDS]
+    w: StrictInt = Field(ge=8, le=1920)
+    h: StrictInt = Field(ge=2, le=1920)
+    fill: _ColorHex | None = None
+    outline_color: _ColorHex
+    outline_width: StrictInt = Field(ge=0, le=40)
+    opacity: float = Field(1.0, ge=0.0, le=1.0)
+    animation: NewInOutAnimation | None = None
+
+    @model_validator(mode="after")
+    def _check_shape_rules(self) -> "ShapeStyle":
+        if not math.isfinite(self.opacity):
+            raise ValueError("Transparansi bentuk harus angka valid.")
+        if self.shape == "line":
+            if not 2 <= self.h <= 80:
+                raise ValueError("Tebal garis harus antara 2 dan 80 px.")
+        elif not 8 <= self.h <= 1920:
+            raise ValueError("Tinggi bentuk harus antara 8 dan 1920 px.")
+        if self.fill is None:
+            if self.shape not in HOLLOW_KINDS:
+                raise ValueError(f"Bentuk '{self.shape}' harus memiliki warna isi.")
+            if self.outline_width < 2:
+                raise ValueError("Bentuk tanpa isi memerlukan tebal tepi minimal 2 px.")
+        return self
+
+
+class StickerSource(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["emoji", "asset"]
+    emoji: str | None = None
+    asset_id: str | None = None
+    aspect: float | None = None
+
+    @model_validator(mode="after")
+    def _check_source(self) -> "StickerSource":
+        if self.kind == "emoji":
+            if not isinstance(self.emoji, str) or not self.emoji.strip() or emoji_file(self.emoji) is None:
+                raise ValueError(f"Emoji '{self.emoji}' tidak tersedia di set bawaan.")
+            if self.asset_id is not None:
+                raise ValueError("Sumber emoji tidak boleh memiliki asset_id.")
+            if self.aspect is not None and (isinstance(self.aspect, bool) or not math.isfinite(self.aspect) or self.aspect <= 0):
+                raise ValueError("Rasio aspek harus lebih dari nol.")
+        else:
+            if not isinstance(self.asset_id, str) or not self.asset_id.strip():
+                raise ValueError("Sumber aset wajib memiliki asset_id.")
+            if self.emoji is not None:
+                raise ValueError("Sumber aset tidak boleh memiliki emoji.")
+            if (
+                self.aspect is None
+                or isinstance(self.aspect, bool)
+                or not math.isfinite(self.aspect)
+                or self.aspect <= 0
+            ):
+                raise ValueError("Sumber aset wajib memiliki rasio aspek lebih dari nol.")
+        return self
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data = handler(self)
+        return {k: v for k, v in data.items() if v is not None}
+
+
+class StickerStyle(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    size: StrictInt = Field(ge=24, le=1080)
+    opacity: float = Field(1.0, ge=0.0, le=1.0)
+    animation: NewInOutAnimation | None = None
+
+    @model_validator(mode="after")
+    def _check_sticker_opacity(self) -> "StickerStyle":
+        if not math.isfinite(self.opacity):
+            raise ValueError("Transparansi stiker harus angka valid.")
+        return self
+
+
 class Overlay(BaseModel):
     id: str
-    type: Literal["label", "arrow", "emoji"]
+    type: Literal["label", "arrow", "emoji", "shape", "sticker"]
     start: float
     end: float
     x: float  # normalised to the 1080x1920 canvas
@@ -55,14 +160,36 @@ class Overlay(BaseModel):
     rotation: float = 0.0
     text: str | None = None
     emoji: str | None = None
+    source: StickerSource | None = None
     style: dict = {}
 
     @model_validator(mode="after")
-    def _validate_label_animation(self) -> "Overlay":
-        if self.type == "label" and "animation" in self.style and self.style["animation"] is not None:
-            validated = InOutAnimation.model_validate(self.style["animation"]).model_dump(by_alias=True)
-            self.style = {**self.style, "animation": validated}
+    def _validate_overlay(self) -> "Overlay":
+        if self.type == "label":
+            if self.source is not None:
+                raise ValueError("Overlay 'label' tidak boleh memiliki 'source'.")
+            if "animation" in self.style and self.style["animation"] is not None:
+                validated = InOutAnimation.model_validate(self.style["animation"]).model_dump(by_alias=True)
+                self.style = {**self.style, "animation": validated}
+        elif self.type in ("arrow", "emoji"):
+            if self.source is not None:
+                raise ValueError(f"Overlay '{self.type}' tidak boleh memiliki 'source'.")
+        elif self.type == "shape":
+            if self.source is not None:
+                raise ValueError("Overlay 'shape' tidak boleh memiliki 'source'.")
+            self.style = ShapeStyle.model_validate(self.style).model_dump(by_alias=True)
+        elif self.type == "sticker":
+            if self.source is None:
+                raise ValueError("Overlay 'sticker' wajib memiliki 'source'.")
+            self.style = StickerStyle.model_validate(self.style).model_dump(by_alias=True)
         return self
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data = handler(self)
+        if self.source is None:
+            data.pop("source", None)
+        return data
 
 
 def subtitles_from_m1(lines: list[SubtitleLine]) -> list[dict]:

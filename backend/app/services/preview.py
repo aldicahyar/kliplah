@@ -38,7 +38,7 @@ from app.services.clips import _ensure_sources
 from app.services.styles import clip_base_style
 
 PREVIEW_LEN = 8.0
-PREVIEW_FORMAT_VERSION = 2
+PREVIEW_FORMAT_VERSION = 3
 PREVIEW_KEEP = 3
 PREVIEW_STALL_TIMEOUT_SEC = 60.0
 

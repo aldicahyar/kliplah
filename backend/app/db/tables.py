@@ -172,6 +172,10 @@ class Asset(SQLModel, table=True):
     id: str = Field(default_factory=_uuid, primary_key=True)
     type: str = "logo"
     path: str
+    width: int | None = None
+    height: int | None = None
+    name: str | None = None
+    hidden_at: datetime | None = _ts_opt()
     created_at: datetime = _ts()
 
 

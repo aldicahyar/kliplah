@@ -1,3 +1,5 @@
+Source: https://github.com/jdecked/twemoji (release v17.0.3, SVG rasterized at 512x512 via resvg-py)
+
 Attribution 4.0 International
 
 =======================================================================

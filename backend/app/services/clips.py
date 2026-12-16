@@ -17,8 +17,8 @@ from app.core.errors import AppError
 from app.core.fs import project_dir, read_json
 from app.core.models import PlatformCaption, Transcript, VideoMeta
 from app.db.engine import session_scope
-from app.db.tables import Clip, Job, Project, utcnow
-from app.domain.clip_doc import Overlay, SubtitleLineV2
+from app.db.tables import Asset, Clip, Job, Project, utcnow
+from app.domain.clip_doc import MAX_SHAPES, MAX_STICKERS, Overlay, SubtitleLineV2
 from app.domain.layouts import (
     LayoutSegment,
     check_layout_requirements,
@@ -455,6 +455,24 @@ def _validated_captions(value: Any, current: dict) -> dict:
     return out
 
 
+def _validate_overlay_refs_and_caps(session: Session, overlays: list[dict]) -> None:
+    stickers = sum(1 for o in overlays if o.get("type") in ("sticker", "emoji"))
+    if stickers > MAX_STICKERS:
+        raise err("VALIDATION", f"Batas {MAX_STICKERS} stiker per klip.")
+    shapes = sum(1 for o in overlays if o.get("type") in ("shape", "arrow"))
+    if shapes > MAX_SHAPES:
+        raise err("VALIDATION", f"Batas {MAX_SHAPES} bentuk per klip.")
+    for o in overlays:
+        if o.get("type") != "sticker":
+            continue
+        src = o.get("source") or {}
+        if src.get("kind") == "asset":
+            aid = src.get("asset_id")
+            asset = session.get(Asset, aid) if isinstance(aid, str) else None
+            if asset is None or asset.type != "image":
+                raise err("VALIDATION", "Gambar stiker tidak ditemukan; hapus atau ganti unsurnya")
+
+
 def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings | None = None) -> Clip:
     """Apply a partial clip document. Items sent together with new `pieces` are taken as already on the new
     output timeline; items not sent are remapped. Rendered clips that really changed get `needs_rerender`."""
@@ -490,6 +508,8 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
                              ("layout_segments", LayoutSegment)):
             if field in patch:
                 new[field] = _validated_list(patch, field, model)
+        if "overlays" in patch:
+            _validate_overlay_refs_and_caps(s, new["overlays"])
         if "pieces" in patch:
             new["pieces"] = _validated_pieces(patch, clip, s, settings)
 

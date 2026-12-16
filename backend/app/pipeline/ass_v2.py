@@ -3,8 +3,9 @@ import re
 
 from app.core.errors import AppError
 from app.core.models import SubtitleLine
-from app.domain.clip_doc import Overlay
+from app.domain.clip_doc import Overlay, ShapeStyle
 from app.domain.fonts import ass_font_spec
+from app.domain.shapes import ass_drawing, shape_contours
 from app.domain.text_animation import fit_in_out, state_at
 from app.pipeline.ass_caption_anim import (
     _anim_table,
@@ -140,13 +141,21 @@ def _keyframe_t_tags(
     anim_type: str,
     dur_sec: float,
     base_box_opacity: float = 1.0,
+    base_fill_opacity: float = 1.0,
 ) -> tuple[str, str]:
     """Return ``(init_tags, t_blocks)`` for a non-move keyframe animation."""
     dur_ms = max(1, round(dur_sec * 1000))
     spec = _anim_table()[kind][anim_type]
     kfs = spec.get("keyframes") or []
     s0 = state_at(kind, anim_type, 0.0, gap=dur_sec)
-    init_tags = _state_tags(s0.scale, s0.opacity, s0.blur, s0.rotate, base_box_opacity)
+    init_tags = _state_tags(
+        s0.scale,
+        s0.opacity,
+        s0.blur,
+        s0.rotate,
+        base_box_opacity,
+        base_fill_opacity,
+    )
     ats = sorted({float(kf["at"]) for kf in kfs})
     if len(ats) < 2:
         ats = [0.0, 1.0]
@@ -165,7 +174,7 @@ def _keyframe_t_tags(
             pct = round(st_end.scale * 100)
             seg_tags.append(f"\\fscx{pct}\\fscy{pct}")
         if any("opacity" in kf for kf in kfs):
-            seg_tags.append(f"\\1a{_ass_alpha(st_end.opacity)}")
+            seg_tags.append(f"\\1a{_ass_alpha(base_fill_opacity * st_end.opacity)}")
             if base_box_opacity > 0.0:
                 box_a = _ass_alpha(base_box_opacity * st_end.opacity)
                 seg_tags.append(f"\\3a{box_a}\\4a{box_a}")
@@ -190,6 +199,7 @@ def _segment_anim_events(
     base_tags: str,
     text: str,
     base_box_opacity: float = 1.0,
+    base_fill_opacity: float = 1.0,
 ) -> list[str]:
     dur_sec = t_end - t_start
     if dur_sec <= 1e-4:
@@ -213,7 +223,9 @@ def _segment_anim_events(
         ]
 
     if not _anim_has_move(kind, anim_type):
-        init_tags, t_blocks = _keyframe_t_tags(kind, anim_type, dur_sec, base_box_opacity)
+        init_tags, t_blocks = _keyframe_t_tags(
+            kind, anim_type, dur_sec, base_box_opacity, base_fill_opacity
+        )
         return [
             f"Dialogue: {layer},{ass_timestamp(t_start)},{ass_timestamp(t_end)},{style_name},,0,0,0,,"
             f"{{\\an5\\pos({round(cx)},{round(cy)}){base_tags}{init_tags}{t_blocks}}}{text}"
@@ -232,8 +244,8 @@ def _segment_anim_events(
         st1 = state_at(kind, anim_type, dur_sec if s_idx == steps - 1 else u1 * dur_sec * 0.9999, gap=dur_sec)
         x0, y0 = round(cx + st0.dx), round(cy + st0.dy)
         x1, y1 = round(cx + st1.dx), round(cy + st1.dy)
-        a0_1 = _ass_alpha(st0.opacity)
-        a1_1 = _ass_alpha(st1.opacity)
+        a0_1 = _ass_alpha(base_fill_opacity * st0.opacity)
+        a1_1 = _ass_alpha(base_fill_opacity * st1.opacity)
         if base_box_opacity > 0.0:
             a0_3 = _ass_alpha(base_box_opacity * st0.opacity)
             a1_3 = _ass_alpha(base_box_opacity * st1.opacity)
@@ -263,6 +275,7 @@ def _in_out_events(
     in_type: str,
     out_type: str,
     base_box_opacity: float = 1.0,
+    base_fill_opacity: float = 1.0,
 ) -> list[str]:
     shown = max(0.0, end - start)
     if shown <= 1e-4:
@@ -274,7 +287,7 @@ def _in_out_events(
     events: list[str] = []
 
     if d_in > 1e-4 and d_out <= 1e-4 and not _anim_has_move("in", in_type) and in_type != "typewriter":
-        init_tags, t_blocks = _keyframe_t_tags("in", in_type, d_in, base_box_opacity)
+        init_tags, t_blocks = _keyframe_t_tags("in", in_type, d_in, base_box_opacity, base_fill_opacity)
         return [
             f"Dialogue: {layer},{ass_timestamp(start)},{ass_timestamp(end)},{style_name},,0,0,0,,"
             f"{{\\an5\\pos({round(cx)},{round(cy)}){base_tags}{init_tags}{t_blocks}}}{text}"
@@ -282,7 +295,7 @@ def _in_out_events(
 
     if d_in > 1e-4:
         if not _anim_has_move("in", in_type) and in_type != "typewriter":
-            init_tags, t_blocks = _keyframe_t_tags("in", in_type, d_in, base_box_opacity)
+            init_tags, t_blocks = _keyframe_t_tags("in", in_type, d_in, base_box_opacity, base_fill_opacity)
             events.append(
                 f"Dialogue: {layer},{ass_timestamp(start)},{ass_timestamp(t_out_start)},{style_name},,0,0,0,,"
                 f"{{\\an5\\pos({round(cx)},{round(cy)}){base_tags}{init_tags}{t_blocks}}}{text}"
@@ -290,7 +303,18 @@ def _in_out_events(
         else:
             events.extend(
                 _segment_anim_events(
-                    layer, style_name, "in", in_type, start, t_in_end, cx, cy, base_tags, text, base_box_opacity
+                    layer,
+                    style_name,
+                    "in",
+                    in_type,
+                    start,
+                    t_in_end,
+                    cx,
+                    cy,
+                    base_tags,
+                    text,
+                    base_box_opacity,
+                    base_fill_opacity,
                 )
             )
             if t_out_start - t_in_end > 1e-4:
@@ -307,7 +331,18 @@ def _in_out_events(
     if d_out > 1e-4:
         events.extend(
             _segment_anim_events(
-                layer, style_name, "out", out_type, t_out_start, end, cx, cy, base_tags, text, base_box_opacity
+                layer,
+                style_name,
+                "out",
+                out_type,
+                t_out_start,
+                end,
+                cx,
+                cy,
+                base_tags,
+                text,
+                base_box_opacity,
+                base_fill_opacity,
             )
         )
 
@@ -426,6 +461,56 @@ def _arrow_event(ov: Overlay) -> str:
     )
 
 
+def _shape_events(ov: Overlay) -> list[str]:
+    sh = ShapeStyle.model_validate(ov.style or {})
+    hollow = sh.fill is None
+    if hollow and sh.outline_width <= 0:
+        return []
+    contours = shape_contours(sh.shape, sh.w, sh.h, hollow=hollow, outline_width=sh.outline_width)
+    drawing = ass_drawing(contours)
+    px, py = round(ov.x * PLAY_RES_X), round(ov.y * PLAY_RES_Y)
+
+    tags: list[str] = [f"\\frz{_fmt_num(ov.rotation)}"]
+    fill_color = sh.outline_color if hollow else sh.fill
+    assert fill_color is not None
+    tags.append(f"\\1c{ass_color(fill_color)}&")
+    if hollow or sh.outline_width == 0:
+        tags.append("\\bord0\\3a&HFF&")
+    else:
+        tags.append(f"\\3c{ass_color(sh.outline_color)}&\\bord{sh.outline_width}")
+
+    alpha_hex = _ass_alpha(sh.opacity)
+    if sh.opacity < 1.0:
+        tags.append(f"\\1a{alpha_hex}")
+        if not hollow and sh.outline_width > 0:
+            tags.append(f"\\3a{alpha_hex}")
+
+    anim = sh.animation
+    in_type = anim.in_ if anim else "none"
+    out_type = anim.out if anim else "none"
+    base_box_opacity = sh.opacity if (not hollow and sh.outline_width > 0) else 0.0
+
+    if in_type == "none" and out_type == "none":
+        return [
+            f"Dialogue: 0,{ass_timestamp(ov.start)},{ass_timestamp(ov.end)},Shape,,0,0,0,,"
+            f"{{\\an5\\pos({px},{py}){''.join(tags)}\\p1}}{drawing}{{\\p0}}"
+        ]
+    return _in_out_events(
+        0,
+        "Shape",
+        ov.start,
+        ov.end,
+        float(px),
+        float(py),
+        f"{{\\p1}}{drawing}{{\\p0}}",
+        "".join(tags),
+        in_type,
+        out_type,
+        base_box_opacity=base_box_opacity,
+        base_fill_opacity=sh.opacity,
+    )
+
+
 def build_ass_v2(
     lines: list[SubtitleLine],
     hook: str,
@@ -436,7 +521,7 @@ def build_ass_v2(
     *,
     language: str | None = None,
 ) -> str:
-    """Build complete v2 ASS script from effective style, subtitle lines, hook, and label/arrow overlays."""
+    """Build complete v2 ASS script from effective style, subtitle lines, hook, and label/arrow/shape overlays."""
     ass_family, ass_bold = ass_font_spec(style["font_family"])
     hook_cfg, sub_cfg = style["hook"], style["subtitle"]
 
@@ -445,6 +530,19 @@ def build_ass_v2(
 
     styles = [hook_style_line, sub_style_line]
     events: list[str] = []
+
+    parsed_overlays = [
+        raw_ov if isinstance(raw_ov, Overlay) else Overlay.model_validate(raw_ov)
+        for raw_ov in overlays
+    ]
+    shape_ovs = [(idx, ov) for idx, ov in enumerate(parsed_overlays) if ov.type == "shape"]
+    shape_ovs.sort(key=lambda pair: (pair[1].start, pair[0]))
+    has_shape = False
+    for _, ov in shape_ovs:
+        s_evs = _shape_events(ov)
+        if s_evs:
+            has_shape = True
+            events.extend(s_evs)
 
     hook_text = sanitize_ass_text(hook).strip()
     if hook_cfg.get("enabled", True) and hook_text:
@@ -521,9 +619,8 @@ def build_ass_v2(
 
     has_label = False
     has_arrow = False
-    for raw_ov in overlays:
-        ov = raw_ov if isinstance(raw_ov, Overlay) else Overlay.model_validate(raw_ov)
-        if ov.type == "emoji":
+    for ov in parsed_overlays:
+        if ov.type in ("emoji", "sticker", "shape"):
             continue
         if ov.type == "label":
             evs = _label_events(ov)
@@ -534,6 +631,21 @@ def build_ass_v2(
             has_arrow = True
             events.append(_arrow_event(ov))
 
+    if has_shape:
+        styles.append(
+            format_ass_style(
+                "Shape",
+                ass_family,
+                ARROW_DEFAULT_SIZE,
+                ass_color("#FFFFFF"),
+                ass_color("#FFFFFF"),
+                0,
+                5,
+                0,
+                bold=0,
+                border_style=1,
+            )
+        )
     if has_label:
         styles.append(
             format_ass_style(

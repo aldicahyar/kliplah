@@ -500,10 +500,27 @@ class EmojiItemOut(BaseModel):
     codepoints: str
     file: str
     file_url: str
+    group: str
 
 
 class EmojiListOut(BaseModel):
     emoji: list[EmojiItemOut]
+
+
+class AssetOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    type: str
+    url: str
+    width: int | None = None
+    height: int | None = None
+    name: str | None = None
+    created_at: datetime | None = None
+
+
+class AssetListOut(BaseModel):
+    assets: list[AssetOut]
 
 
 class FacecamDetectOut(BaseModel):

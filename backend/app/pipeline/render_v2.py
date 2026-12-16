@@ -16,6 +16,7 @@ from app.pipeline.render import (
     finalize_output,
     run_ffmpeg,
 )
+from app.pipeline.sticker_anim import bounded_image_loop_filters, sticker_filter_chain
 
 TARGET_FPS = 30
 AUDIO_RATE = 48000
@@ -89,6 +90,11 @@ class PngOverlay:
     start: float
     end: float
     rotation: float = 0.0
+    height: int | None = None
+    opacity: float = 1.0
+    in_type: str = "none"
+    out_type: str = "none"
+    legacy: bool = True
 
 
 @dataclass(frozen=True)
@@ -323,6 +329,27 @@ def _segment_video_filters(
     return filters
 
 
+def _overlay_time_window(
+    ov: PngOverlay,
+    win_start: float | None,
+    win_end: float | None,
+    *,
+    fps: int = TARGET_FPS,
+) -> tuple[float, float, int, float]:
+    """Return ``(eff_start, eff_dur, frame_offset, grid_origin)`` aligned to video frame grid."""
+    origin = 0.0 if win_start is None else win_start
+    # [vc] has TB=1/fps, so [vc]setpts=PTS+w_start/TB truncates w_start*fps ticks toward zero.
+    base_ticks = 0 if win_start is None else int(math.floor(win_start * fps + 1e-6))
+    t_lo = ov.start if win_start is None or win_end is None else max(ov.start, win_start)
+    t_hi = ov.end if win_start is None or win_end is None else min(ov.end, win_end)
+    if t_hi <= t_lo:
+        return origin, 0.04, 0, origin
+    frame_offset = max(0, math.ceil(t_lo * fps - base_ticks - 1e-6))
+    t_first = (base_ticks + frame_offset) / fps
+    eff_dur = max(0.04, _r(t_hi - t_first + 0.05))
+    return t_first, eff_dur, frame_offset, origin
+
+
 def _overlay_filters(
     spec: RenderSpec,
     cur_v: str,
@@ -331,6 +358,8 @@ def _overlay_filters(
     total_dur_s: str,
     *,
     pts_shift_s: str | None = None,
+    win_start: float | None = None,
+    win_end: float | None = None,
 ) -> tuple[list[str], str]:
     parts: list[str] = []
     shift = f",setpts=PTS+{pts_shift_s}/TB" if pts_shift_s is not None else ""
@@ -346,17 +375,38 @@ def _overlay_filters(
 
     for ov_i, ov in enumerate(spec.png_overlays):
         in_idx = overlay_start_idx + ov_i
-        ov_chain = f"[{in_idx}:v]scale={ov.size}:-1,format=rgba"
-        if ov.rotation != 0.0:
-            rad = _fmt(math.radians(ov.rotation), 6)
-            ov_chain += f",rotate={rad}:c=none:ow='rotw({rad})':oh='roth({rad})'"
-        parts.append(f"{ov_chain}{shift}[ov{ov_i}]")
-        cx, cy = round(ov.x * OUT_W), round(ov.y * OUT_H)
         next_v = f"vov{ov_i}"
-        parts.append(
-            f"[{cur_v}][ov{ov_i}]overlay=x={cx}-w/2:y={cy}-h/2:"
-            f"enable='between(t,{_fmt(ov.start)},{_fmt(ov.end)})'{shortest}[{next_v}]"
-        )
+        eff_start, eff_dur, frame_offset, grid_origin = _overlay_time_window(ov, win_start, win_end)
+        if ov.legacy:
+            ov_chain = f"[{in_idx}:v]scale={ov.size}:-1,format=rgba"
+            if ov.rotation != 0.0:
+                rad = _fmt(math.radians(ov.rotation), 6)
+                ov_chain += f",rotate={rad}:c=none:ow='rotw({rad})':oh='roth({rad})'"
+            ov_chain += (
+                f",{bounded_image_loop_filters(eff_start, eff_dur, fps=TARGET_FPS, frame_offset=frame_offset, grid_origin=grid_origin)}"
+            )
+            parts.append(f"{ov_chain}[ov{ov_i}]")
+            cx, cy = round(ov.x * OUT_W), round(ov.y * OUT_H)
+            parts.append(
+                f"[{cur_v}][ov{ov_i}]overlay=x={cx}-w/2:y={cy}-h/2:"
+                f"enable='between(t,{_fmt(ov.start)},{_fmt(ov.end)})':eof_action=pass[{next_v}]"
+            )
+        else:
+            stk_parts, out_label, x_expr, y_expr = sticker_filter_chain(
+                in_idx,
+                ov_i,
+                ov,
+                eff_start=eff_start,
+                eff_dur=eff_dur,
+                fps=TARGET_FPS,
+                frame_offset=frame_offset,
+                grid_origin=grid_origin,
+            )
+            parts.extend(stk_parts)
+            parts.append(
+                f"[{cur_v}][{out_label}]overlay=x='{x_expr}':y='{y_expr}':"
+                f"enable='between(t,{_fmt(ov.start)},{_fmt(ov.end)})':eof_action=pass[{next_v}]"
+            )
         cur_v = next_v
 
     return parts, cur_v
@@ -435,7 +485,7 @@ def _build_preview_command_v2(
 
     overlay_start_idx = next_idx
     for ov in spec.png_overlays:
-        cmd.extend(["-loop", "1", "-t", img_loop_dur_s, "-i", str(ov.path)])
+        cmd.extend(["-i", str(ov.path)])
         next_idx += 1
 
     parts: list[str] = []
@@ -468,6 +518,8 @@ def _build_preview_command_v2(
         overlay_start_idx,
         _fmt(total_dur),
         pts_shift_s=w_start_s,
+        win_start=w_start,
+        win_end=w_end,
     )
     parts.extend(ov_parts)
 
@@ -527,7 +579,7 @@ def build_render_command_v2(
 
     overlay_start_idx = next_idx
     for ov in spec.png_overlays:
-        cmd.extend(["-loop", "1", "-t", total_dur_s, "-i", str(ov.path)])
+        cmd.extend(["-i", str(ov.path)])
         next_idx += 1
 
     first_in_piece, last_in_piece = _piece_join_bounds(segments)

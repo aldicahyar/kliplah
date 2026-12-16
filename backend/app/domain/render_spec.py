@@ -351,7 +351,14 @@ def compose_render_spec(
         clip_dur,
         language=language,
     )
-    png_overlays = overlay_pngs(overlays, clip.subtitles, style)
+    png_overlays = overlay_pngs(
+        overlays,
+        clip.subtitles,
+        style,
+        session_or_engine=db,
+        settings=settings,
+        resolver=resolver,
+    )
     logo = _resolve_logo_input(style, resolver, settings, db)
 
     target_ass = ass_path or (clip_output_dir(clip, settings) / "subs.ass")

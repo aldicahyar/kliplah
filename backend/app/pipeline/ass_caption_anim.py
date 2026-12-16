@@ -97,6 +97,7 @@ def _state_tags(
     blur: float,
     rotate: float,
     base_box_opacity: float = 1.0,
+    base_fill_opacity: float = 1.0,
 ) -> str:
     parts: list[str] = []
     if abs(scale - 1.0) > 1e-3:
@@ -104,7 +105,7 @@ def _state_tags(
         parts.append(f"\\fscx{pct}\\fscy{pct}")
     else:
         parts.append("\\fscx100\\fscy100")
-    parts.append(f"\\1a{_ass_alpha(opacity)}")
+    parts.append(f"\\1a{_ass_alpha(base_fill_opacity * opacity)}")
     if base_box_opacity > 0.0:
         box_a = _ass_alpha(base_box_opacity * opacity)
         parts.append(f"\\3a{box_a}\\4a{box_a}")
