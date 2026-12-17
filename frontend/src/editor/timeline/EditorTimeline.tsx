@@ -10,6 +10,9 @@ import type { Selection } from "../selection";
 import { canApplyAction, duplicateCommand, splitCommand } from "../timelineCommands";
 import type { TrimResult } from "../useEditorDoc";
 import { BlockMenu, type BlockMenuItem } from "./BlockMenu";
+import { buildEfekBlocks, EffectTrackDecorations, efekTrackProps } from "./EffectLane";
+import { ZoomMotionIcon } from "../effectIcons";
+import type { ZoomMotion } from "../videoEffects";
 import {
   clampZoom,
   fitPxPerSec,
@@ -32,7 +35,7 @@ import {
   type SourceContextResult,
 } from "../timelineDrag";
 
-export type LaneId = "teks" | "stiker" | "subtitel" | "bingkai" | "video" | "logo";
+export type LaneId = "teks" | "stiker" | "subtitel" | "efek" | "bingkai" | "video" | "logo";
 export type TimelineMode = "sederhana" | "lengkap";
 
 export const TIMELINE_MODE_KEY = "kliplah:editor-timeline-mode";
@@ -118,6 +121,7 @@ interface TimelineBlock {
   selection: Selection;
   row?: number;
   hasAnimation?: boolean;
+  motion?: ZoomMotion;
   colorLabel?: "Filter sendiri" | "Tanpa filter";
 }
 
@@ -125,6 +129,7 @@ const LANE_LABELS: Record<LaneId, string> = {
   teks: "Teks",
   stiker: "Stiker",
   subtitel: "Subtitel",
+  efek: "Efek",
   bingkai: "Bingkai",
   video: "Video",
   logo: "Logo",
@@ -133,6 +138,8 @@ const LANE_LABELS: Record<LaneId, string> = {
 function isSelectionMatch(a: Selection, b: Selection): boolean {
   if (!a || !b || a.kind !== b.kind) return false;
   if (a.kind === "overlay" && b.kind === "overlay") return a.id === b.id;
+  if (a.kind === "effect" && b.kind === "effect") return a.id === b.id;
+  if (a.kind === "transition" && b.kind === "transition") return a.index === b.index;
   if (a.kind === "line" && b.kind === "line") return a.id === b.id;
   if (a.kind === "part" && b.kind === "part") return a.index === b.index;
   return true;
@@ -206,6 +213,7 @@ const TimelineBlockItem = memo(function TimelineBlockItem({
         <span className="editor-timeline-handle is-start" data-zone="start" aria-hidden="true" />
       ) : null}
       <span className="editor-timeline-block-text" data-zone="body">
+        {blk.motion ? <ZoomMotionIcon motion={blk.motion} size={11} /> : null}
         {blk.label}
       </span>
       {blk.hasAnimation ? (
@@ -257,6 +265,7 @@ export const EditorTimeline = memo(function EditorTimeline({
   imageAssetNames,
 }: EditorTimelineProps) {
   const [fetchedAssetNames, setFetchedAssetNames] = useState<Record<string, string>>({});
+  const [hoverJoinIndex, setHoverJoinIndex] = useState<number | null>(null);
   const hasAssetSticker = useMemo(
     () => doc.overlays.some((o) => o.type === "sticker" && o.source?.kind === "asset"),
     [doc.overlays],
@@ -477,8 +486,8 @@ export const EditorTimeline = memo(function EditorTimeline({
 
   const visibleLanes: LaneId[] =
     mode === "sederhana"
-      ? ["teks", "stiker", "subtitel"]
-      : ["teks", "stiker", "subtitel", "bingkai", "video", "logo"];
+      ? ["teks", "stiker", "subtitel", "efek"]
+      : ["teks", "stiker", "subtitel", "efek", "bingkai", "video", "logo"];
 
   const teksData = useMemo(() => {
     const blocks: TimelineBlock[] = [];
@@ -661,16 +670,22 @@ export const EditorTimeline = memo(function EditorTimeline({
     return [];
   }, [doc.style.logo, duration]);
 
+  const efekBlocks = useMemo<TimelineBlock[]>(
+    () => buildEfekBlocks(doc.effects),
+    [doc.effects],
+  );
+
   const blocksByLane: Record<LaneId, TimelineBlock[]> = useMemo(
     () => ({
       teks: teksData.blocks,
       stiker: stikerData.blocks,
       subtitel: subtitelBlocks,
+      efek: efekBlocks,
       bingkai: bingkaiBlocks,
       video: videoBlocks,
       logo: logoBlocks,
     }),
-    [teksData.blocks, stikerData.blocks, subtitelBlocks, bingkaiBlocks, videoBlocks, logoBlocks],
+    [teksData.blocks, stikerData.blocks, subtitelBlocks, efekBlocks, bingkaiBlocks, videoBlocks, logoBlocks],
   );
   const teksRowCount = teksData.rowCount;
   const stikerRowCount = stikerData.rowCount;
@@ -1006,7 +1021,7 @@ export const EditorTimeline = memo(function EditorTimeline({
       },
     });
 
-    if (blk.kind === "overlay") {
+    if (blk.kind === "overlay" || blk.kind === "effect") {
       const dupId = makeNewOverlayId();
       const dupAct = duplicateCommand(blk.selection, doc, ctx, dupId);
       items.push({
@@ -1016,7 +1031,7 @@ export const EditorTimeline = memo(function EditorTimeline({
         onSelect: () => {
           if (dupAct) {
             dispatch?.(dupAct);
-            onSelect({ kind: "overlay", id: dupId });
+            onSelect({ kind: blk.kind === "effect" ? "effect" : "overlay", id: dupId });
           }
         },
       });
@@ -1059,7 +1074,7 @@ export const EditorTimeline = memo(function EditorTimeline({
       });
     }
 
-    if (blk.kind === "overlay" || blk.kind === "line") {
+    if (blk.kind === "overlay" || blk.kind === "line" || blk.kind === "effect") {
       items.push({
         id: "delete",
         label: "Hapus",
@@ -1067,6 +1082,8 @@ export const EditorTimeline = memo(function EditorTimeline({
         onSelect: () => {
           if (blk.kind === "overlay") {
             dispatch?.({ type: "removeOverlay", id: blk.id });
+          } else if (blk.kind === "effect") {
+            dispatch?.({ type: "removeEffect", id: blk.id });
           } else {
             dispatch?.({ type: "removeLine", id: Number(blk.id) });
           }
@@ -1240,7 +1257,21 @@ export const EditorTimeline = memo(function EditorTimeline({
                         onSelect(null);
                       }
                     }}
+                    {...efekTrackProps(lane, mode, doc, ctx, leadPx, view.pxPerSec, locked, trimPending, dispatch, onSelect, setHoverJoinIndex)}
                   >
+                    <EffectTrackDecorations
+                      lane={lane}
+                      mode={mode}
+                      doc={doc}
+                      leadPx={leadPx}
+                      pxPerSec={view.pxPerSec}
+                      selection={selection}
+                      hoverJoinIndex={hoverJoinIndex}
+                      locked={locked}
+                      trimPending={trimPending}
+                      onSelect={onSelect}
+                      dispatch={dispatch}
+                    />
                     {lane === "video" && mode === "lengkap" && srcCtx.leadSec > 0 ? (
                       <div
                         className="editor-timeline-source-area is-lead"

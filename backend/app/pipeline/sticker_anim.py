@@ -17,20 +17,27 @@ _PROP_DEFAULTS: dict[str, str] = {
 }
 
 
-def _fmt_num(v: float) -> str:
+def fmt_ff_num(v: float) -> str:
     s = f"{v:.6f}".rstrip("0").rstrip(".")
     if s in ("", "-0"):
         return "0"
     return s
 
 
-def _ease_expr(easing: str, u_expr: str) -> str:
+def ease_ff_expr(easing: str, u_expr: str) -> str:
+    """Build an FFmpeg clamped easing expression using the shared curve definitions."""
     s_expr = f"clip({u_expr},0,1)"
+    if easing == "linear":
+        return s_expr
     if easing == "easeOutCubic":
         return f"(1-pow(1-{s_expr},3))"
+    if easing == "easeInCubic":
+        return f"pow({s_expr},3)"
+    if easing == "easeInOutSine":
+        return f"(0.5-cos(PI*{s_expr})/2)"
     if easing == "bounce":
         return f"(1-pow(1-{s_expr},2))"
-    return s_expr
+    raise ValueError(f"Kurva easing '{easing}' tidak dikenal.")
 
 
 def _phase_expr(kind: str, anim_type: str, prop: str, u_expr: str) -> str | None:
@@ -42,31 +49,31 @@ def _phase_expr(kind: str, anim_type: str, prop: str, u_expr: str) -> str | None
     if not pts:
         return None
     if len(pts) == 1:
-        return _fmt_num(pts[0][1])
+        return fmt_ff_num(pts[0][1])
 
     easing = spec["easing"]
-    expr = _fmt_num(pts[-1][1])
+    expr = fmt_ff_num(pts[-1][1])
     for (a0, v0), (a1, v1) in reversed(list(zip(pts, pts[1:]))):
         span = a1 - a0
         if span <= 1e-6:
-            seg_val = _fmt_num(v1)
+            seg_val = fmt_ff_num(v1)
         else:
             raw_u = (
                 u_expr
                 if a0 == 0.0 and a1 == 1.0
                 else (
-                    f"({u_expr}/{_fmt_num(a1)})"
+                    f"({u_expr}/{fmt_ff_num(a1)})"
                     if a0 == 0.0
-                    else f"(({u_expr}-{_fmt_num(a0)})/{_fmt_num(span)})"
+                    else f"(({u_expr}-{fmt_ff_num(a0)})/{fmt_ff_num(span)})"
                 )
             )
-            e = _ease_expr(easing, raw_u)
+            e = ease_ff_expr(easing, raw_u)
             delta = v1 - v0
-            seg_val = _fmt_num(v0) if abs(delta) <= 1e-9 else f"({_fmt_num(v0)}+{_fmt_num(delta)}*{e})"
-        expr = f"if(lt({u_expr},{_fmt_num(a1)}),{seg_val},{expr})"
+            seg_val = fmt_ff_num(v0) if abs(delta) <= 1e-9 else f"({fmt_ff_num(v0)}+{fmt_ff_num(delta)}*{e})"
+        expr = f"if(lt({u_expr},{fmt_ff_num(a1)}),{seg_val},{expr})"
 
     if pts[0][0] > 0.0:
-        expr = f"if(lte({u_expr},{_fmt_num(pts[0][0])}),{_fmt_num(pts[0][1])},{expr})"
+        expr = f"if(lte({u_expr},{fmt_ff_num(pts[0][0])}),{fmt_ff_num(pts[0][1])},{expr})"
     return expr
 
 
@@ -88,21 +95,21 @@ def sticker_prop_expr(
     default = _PROP_DEFAULTS[prop]
 
     in_part = (
-        _phase_expr("in", in_type, prop, f"clip(({time_var}-{_fmt_num(start)})/{_fmt_num(d_in)},0,1)")
+        _phase_expr("in", in_type, prop, f"clip(({time_var}-{fmt_ff_num(start)})/{fmt_ff_num(d_in)},0,1)")
         if d_in > 1e-4
         else None
     )
     out_part = (
-        _phase_expr("out", out_type, prop, f"clip(({time_var}-{_fmt_num(t_out_start)})/{_fmt_num(d_out)},0,1)")
+        _phase_expr("out", out_type, prop, f"clip(({time_var}-{fmt_ff_num(t_out_start)})/{fmt_ff_num(d_out)},0,1)")
         if d_out > 1e-4
         else None
     )
     if in_part is None and out_part is None:
         return None
 
-    tail = f"if(gte({time_var},{_fmt_num(t_out_start)}),{out_part},{default})" if out_part is not None else default
+    tail = f"if(gte({time_var},{fmt_ff_num(t_out_start)}),{out_part},{default})" if out_part is not None else default
     if in_part is not None:
-        return f"if(lt({time_var},{_fmt_num(t_in_end)}),{in_part},{tail})"
+        return f"if(lt({time_var},{fmt_ff_num(t_in_end)}),{in_part},{tail})"
     return tail
 
 
@@ -114,9 +121,9 @@ def sticker_opacity_enable(start: float, end: float, in_type: str, out_type: str
     d_in, d_out = fit_in_out(shown, in_type, out_type)
     spans: list[str] = []
     if d_in > 1e-4 and _phase_expr("in", in_type, "opacity", "u") is not None:
-        spans.append(f"between(t,{_fmt_num(start)},{_fmt_num(start + d_in)})")
+        spans.append(f"between(t,{fmt_ff_num(start)},{fmt_ff_num(start + d_in)})")
     if d_out > 1e-4 and _phase_expr("out", out_type, "opacity", "u") is not None:
-        spans.append(f"between(t,{_fmt_num(end - d_out)},{_fmt_num(end)})")
+        spans.append(f"between(t,{fmt_ff_num(end - d_out)},{fmt_ff_num(end)})")
     return "+".join(spans) if spans else None
 
 
@@ -127,19 +134,25 @@ def bounded_image_loop_filters(
     fps: int = 30,
     frame_offset: int | None = None,
     grid_origin: float = 0.0,
+    grid_ticks: int | None = None,
 ) -> str:
     """Loop one pre-processed RGBA frame into bounded fps timestamps aligned to the video frame grid."""
-    parts = [f"settb=1/{fps},loop=loop=-1:size=1,setpts=N/{fps}/TB,trim=duration={_fmt_num(eff_dur)}"]
-    shift_terms: list[str] = []
-    if frame_offset is not None:
-        if frame_offset > 0:
-            shift_terms.append(str(frame_offset))
-        if grid_origin != 0.0:
-            shift_terms.append(f"{_fmt_num(grid_origin)}/TB")
-    elif eff_start != 0.0:
-        shift_terms.append(f"{_fmt_num(eff_start)}/TB")
-    if shift_terms:
-        parts.append("setpts=PTS+" + "+".join(shift_terms))
+    parts = [f"settb=1/{fps},loop=loop=-1:size=1,setpts=N,trim=duration={fmt_ff_num(eff_dur)}"]
+    if grid_ticks is not None:
+        total_ticks = (frame_offset or 0) + grid_ticks
+        if total_ticks > 0:
+            parts.append(f"setpts=PTS+{total_ticks}")
+    else:
+        shift_terms: list[str] = []
+        if frame_offset is not None:
+            if frame_offset > 0:
+                shift_terms.append(str(frame_offset))
+            if grid_origin != 0.0:
+                shift_terms.append(f"{fmt_ff_num(grid_origin)}/TB")
+        elif eff_start != 0.0:
+            shift_terms.append(f"{fmt_ff_num(eff_start)}/TB")
+        if shift_terms:
+            parts.append("setpts=PTS+" + "+".join(shift_terms))
     return ",".join(parts)
 
 
@@ -153,6 +166,7 @@ def sticker_filter_chain(
     fps: int = 30,
     frame_offset: int | None = None,
     grid_origin: float = 0.0,
+    grid_ticks: int | None = None,
 ) -> tuple[list[str], str, str, str]:
     """Build filter chain and overlay ``(x_expr, y_expr)`` for one non-legacy V15c sticker."""
     w = ov.size
@@ -160,17 +174,17 @@ def sticker_filter_chain(
     chain = f"[{in_idx}:v]scale={w}:{h},format=rgba"
 
     if ov.opacity < 1.0:
-        chain += f",colorchannelmixer=aa={_fmt_num(ov.opacity)}"
+        chain += f",colorchannelmixer=aa={fmt_ff_num(ov.opacity)}"
 
     if ov.rotation != 0.0:
         # Positive editor rotation is CCW (matching ASS \frz); FFmpeg rotate is CW so negate radians.
-        rad = _fmt_num(math.radians(-ov.rotation))
+        rad = fmt_ff_num(math.radians(-ov.rotation))
         chain += f",rotate={rad}:c=none:ow='rotw({rad})':oh='roth({rad})'"
 
     start_s = ov.start if eff_start is None else eff_start
     dur_s = max(0.04, round(ov.end - ov.start + 0.05, 4)) if eff_dur is None else eff_dur
     chain += (
-        f",{bounded_image_loop_filters(start_s, dur_s, fps=fps, frame_offset=frame_offset, grid_origin=grid_origin)}"
+        f",{bounded_image_loop_filters(start_s, dur_s, fps=fps, frame_offset=frame_offset, grid_origin=grid_origin, grid_ticks=grid_ticks)}"
     )
 
     op_expr = sticker_prop_expr("opacity", ov.start, ov.end, ov.in_type, ov.out_type, time_var="T")

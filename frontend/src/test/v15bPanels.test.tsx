@@ -24,6 +24,7 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
       { id: 0, start: 0.5, end: 2.5, text: "baris satu", edited: false, words: [] },
     ],
     overlays: [],
+    effects: [],
     layout_segments: [
       {
         piece_index: 0,
@@ -62,7 +63,7 @@ const ctx: DocContext = {
 describe("V15b FilterLibrary, ColorSliders, PartProps, EditorTimeline", () => {
   it("lists Filter category after Bingkai and parses ?bagian=filter", () => {
     const ids = EDITOR_CATEGORIES.map((c) => c.id);
-    expect(ids).toEqual(["teks", "stiker", "subtitel", "logo", "bingkai", "filter", "gaya"]);
+    expect(ids).toEqual(["teks", "stiker", "efek", "subtitel", "logo", "bingkai", "filter", "gaya"]);
     expect(EDITOR_CATEGORIES.find((c) => c.id === "filter")?.label).toBe("Filter");
     expect(parseEditorCategory("filter")).toBe("filter");
   });

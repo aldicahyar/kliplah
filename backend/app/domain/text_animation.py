@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Literal
@@ -47,10 +48,15 @@ _DEFAULTS: dict[str, float] = {
 }
 
 
-def _ease(name: str, u: float) -> float:
+def ease_curve(name: str, u: float) -> float:
+    """Evaluate a named easing curve clamped to ``[0, 1]`` (unknown names fall back to linear)."""
     u = max(0.0, min(1.0, u))
     if name == "easeOutCubic":
         return 1.0 - (1.0 - u) ** 3
+    if name == "easeInCubic":
+        return u ** 3
+    if name == "easeInOutSine":
+        return 0.5 - math.cos(math.pi * u) / 2.0
     if name == "bounce":
         return 1.0 - (1.0 - u) ** 2
     return u
@@ -146,7 +152,7 @@ def state_at(
             for (a0, v0), (a1, v1) in zip(pts, pts[1:]):
                 if a0 <= u <= a1:
                     seg_u = (u - a0) / (a1 - a0) if a1 > a0 else 1.0
-                    val = v0 + (v1 - v0) * _ease(easing, seg_u)
+                    val = v0 + (v1 - v0) * ease_curve(easing, seg_u)
                     break
             values[prop] = val
     return AnimState(**values)

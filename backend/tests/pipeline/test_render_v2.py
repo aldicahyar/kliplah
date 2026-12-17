@@ -244,7 +244,7 @@ def test_png_overlays_and_logo_use_enable_windows():
     assert "overlay=W-w-48:48:enable='between(t,0,8)'" in fc
 
     # Overlay 0: centered at (0.5*1080, 0.25*1920) = (540, 480), no rotation, decode-once + settb=1/30 + bounded loop
-    assert "[2:v]scale=160:-1,format=rgba,settb=1/30,loop=loop=-1:size=1,setpts=N/30/TB,trim=duration=2.55,setpts=PTS+30[ov0]" in fc
+    assert "[2:v]scale=160:-1,format=rgba,settb=1/30,loop=loop=-1:size=1,setpts=N,trim=duration=2.55,setpts=PTS+30[ov0]" in fc
     assert "overlay=x=540-w/2:y=480-h/2:enable='between(t,1,3.5)':eof_action=pass" in fc
 
     # Overlay 1: centered at (216, 1440), rotated by radians(15) before loop
@@ -645,9 +645,9 @@ def test_window_none_is_byte_identical():
         "[v0][a0]concat=n=1:v=1:a=1[vc][ac];"
         "[1:v]scale=140:-1,format=rgba,colorchannelmixer=aa=0.8[logo];"
         "[vc][logo]overlay=W-w-48:48:enable='between(t,0,8)'[vl];"
-        "[2:v]scale=160:-1,format=rgba,settb=1/30,loop=loop=-1:size=1,setpts=N/30/TB,trim=duration=2.55,setpts=PTS+30[ov0];"
+        "[2:v]scale=160:-1,format=rgba,settb=1/30,loop=loop=-1:size=1,setpts=N,trim=duration=2.55,setpts=PTS+30[ov0];"
         "[vl][ov0]overlay=x=540-w/2:y=480-h/2:enable='between(t,1,3.5)':eof_action=pass[vov0];"
-        "[3:v]scale=120:-1,format=rgba,rotate=0.261799:c=none:ow='rotw(0.261799)':oh='roth(0.261799)',settb=1/30,loop=loop=-1:size=1,setpts=N/30/TB,trim=duration=2.05,setpts=PTS+120[ov1];"
+        "[3:v]scale=120:-1,format=rgba,rotate=0.261799:c=none:ow='rotw(0.261799)':oh='roth(0.261799)',settb=1/30,loop=loop=-1:size=1,setpts=N,trim=duration=2.05,setpts=PTS+120[ov1];"
         "[vov0][ov1]overlay=x=216-w/2:y=1440-h/2:enable='between(t,4,6)':eof_action=pass[vov1];"
         "[vov1]ass=filename=subs.ass:fontsdir=fonts[vo];"
         "[ac]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[ao]",
@@ -1381,13 +1381,13 @@ def test_new_sticker_cmd_decode_once_loop_trim_and_neg_rotation():
     rad30_neg = f"{math.radians(-30.0):.6f}".rstrip("0").rstrip(".")
     assert (
         f"[1:v]scale=100:-1,format=rgba,rotate={rad20}:c=none:ow='rotw({rad20})':oh='roth({rad20})',"
-        f"settb=1/30,loop=loop=-1:size=1,setpts=N/30/TB,trim=duration=4.05,setpts=PTS+30[ov0]"
+        f"settb=1/30,loop=loop=-1:size=1,setpts=N,trim=duration=4.05,setpts=PTS+30[ov0]"
     ) in full_fc
     assert "[vc][ov0]overlay=x=216-w/2:y=384-h/2:enable='between(t,1,5)':eof_action=pass[vov0]" in full_fc
     assert (
         f"[2:v]scale=240:180,format=rgba,colorchannelmixer=aa=0.6,"
         f"rotate={rad30_neg}:c=none:ow='rotw({rad30_neg})':oh='roth({rad30_neg})',"
-        f"settb=1/30,loop=loop=-1:size=1,setpts=N/30/TB,trim=duration=5.05,setpts=PTS+120"
+        f"settb=1/30,loop=loop=-1:size=1,setpts=N,trim=duration=5.05,setpts=PTS+120"
     ) in full_fc
     assert ":eof_action=pass[vov1]" in full_fc
 
@@ -1400,10 +1400,10 @@ def test_new_sticker_cmd_decode_once_loop_trim_and_neg_rotation():
     ]
     prev_fc = _fc(prev_cmd)
     # Preview window [3, 11] clamps legacy [1, 5] to [3, 5] -> frame_offset=0 + 3/TB
-    assert "settb=1/30,loop=loop=-1:size=1,setpts=N/30/TB,trim=duration=2.05,setpts=PTS+3/TB[ov0]" in prev_fc
+    assert "settb=1/30,loop=loop=-1:size=1,setpts=N,trim=duration=2.05,setpts=PTS+3/TB[ov0]" in prev_fc
     assert ":eof_action=pass[vov0]" in prev_fc
     assert ":shortest=1[vov0]" not in prev_fc
-    assert "settb=1/30,loop=loop=-1:size=1,setpts=N/30/TB,trim=duration=5.05,setpts=PTS+30+3/TB" in prev_fc
+    assert "settb=1/30,loop=loop=-1:size=1,setpts=N,trim=duration=5.05,setpts=PTS+30+3/TB" in prev_fc
     assert ":eof_action=pass[vov1]" in prev_fc
     assert ":shortest=1[vov1]" not in prev_fc
 
@@ -1436,7 +1436,7 @@ def test_preview_window_sticker_anim_clip_time():
     in_end = round(3.0 + in_dur, 4)
     out_start = round(6.0 - out_dur, 4)
     # Preview decodes once, sets 1/30 TB, loops, trims to window-clamped [3.1, 6.0] (2.95s), and shifts PTS to 3.1
-    assert "[1:v]scale=200:200,format=rgba,settb=1/30,loop=loop=-1:size=1,setpts=N/30/TB,trim=duration=2.95,setpts=PTS+3.1/TB" in prev_fc
+    assert "[1:v]scale=200:200,format=rgba,settb=1/30,loop=loop=-1:size=1,setpts=N,trim=duration=2.95,setpts=PTS+3.1/TB" in prev_fc
     assert "between(t,3,6)" in prev_fc
     assert ":eof_action=pass" in prev_fc
     assert f"between(t,3,{in_end})+between(t,{out_start},6)" in prev_fc or f"between(t,3,{in_end})" in prev_fc
@@ -1745,5 +1745,57 @@ def test_slow_sticker_anim_frame_aligned(tmp_path: Path):
         assert abs(width_1080 - exp) <= 4.0, (
             f"preview w={w_start} start={prev_start} n={n} t={t:.4f}: measured_1080={width_1080} vs expected {exp:.1f}"
         )
+
+
+@pytest.mark.slow
+def test_slow_sticker_anim_frame123_aligned(tmp_path: Path):
+    import numpy as np
+    from PIL import Image
+    from app.domain.text_animation import state_at
+
+    src = tmp_path / "src123.mp4"
+    subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-y", "-f", "lavfi",
+            "-i", "color=c=black:s=640x360:r=30:d=4.8",
+            "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "4.8",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(src),
+        ],
+        check=True,
+        timeout=60,
+    )
+    png = _write_png(tmp_path / "g123.png", width=200, height=200, rgba=(0, 255, 0, 255))
+    start = 4.1  # frame 123 (under old setpts=N/30/TB got truncated pts=122)
+    out = render_clip_v2(
+        RenderSpec(
+            pieces=[PieceInput(src, 0.0, 4.8, 640, 360, True)],
+            segments=[SegmentSpec(0.0, 4.8, 0, "fit_solid", {"y": 0.0, "scale": 1.0, "color": "#000000"})],
+            png_overlays=[
+                PngOverlay(
+                    path=png, x=0.5, y=0.5, size=360, height=360,
+                    start=start, end=4.7, rotation=0.0, opacity=1.0,
+                    in_type="pop", out_type="none", legacy=False,
+                )
+            ],
+        ),
+        tmp_path / "out_stk123",
+    )
+    for n in (123, 124, 125, 126):
+        f = tmp_path / f"stk_{n}.png"
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-y", "-i", str(out), "-vf", f"select=eq(n\\,{n})", "-frames:v", "1", str(f)],
+            check=True,
+            timeout=30,
+        )
+        arr = np.asarray(Image.open(f).convert("RGB")).astype(int)
+        m = (arr[:, :, 1] > 50) & (arr[:, :, 0] < 100)
+        xs = m.any(0).nonzero()[0]
+        width = int(xs.max() - xs.min() + 1) if len(xs) else 0
+        st = state_at("in", "pop", (n / 30.0) - start)
+        if st.opacity > 0.15:
+            exp = 360.0 * st.scale
+            assert abs(width - exp) <= 4.0, f"n={n}: width={width} exp={exp:.1f}"
+        else:
+            assert width == 0
 
 

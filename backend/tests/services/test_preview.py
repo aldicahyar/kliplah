@@ -815,3 +815,65 @@ def test_preview_format_version_is_3(engine, settings, monkeypatch):
         key_v1 = preview_key(clip, s, settings, win)
     assert key_v3 != key_v2
     assert key_v3 != key_v1
+
+
+def test_preview_key_unchanged_without_effects(engine, settings, monkeypatch):
+    import hashlib
+    import json
+
+    _, cid = _seed(engine, settings)
+    win = preview_window(0.0, 25.0)
+    captured_payloads: list[dict] = []
+    real_dumps = json.dumps
+
+    def spy_dumps(obj, *args, **kwargs):
+        if isinstance(obj, dict) and "layout_segments" in obj and "window_start" in obj:
+            captured_payloads.append(dict(obj))
+        return real_dumps(obj, *args, **kwargs)
+
+    monkeypatch.setattr(preview_svc.json, "dumps", spy_dumps)
+    with Session(engine) as s:
+        clip = s.get(Clip, cid)
+        assert clip.effects == []
+        k_actual = preview_key(clip, s, settings, win)
+    assert len(captured_payloads) == 1
+    payload = captured_payloads[0]
+    expected_keys = {
+        "v",
+        "window_start",
+        "window_end",
+        "pieces",
+        "layout_segments",
+        "overlays",
+        "style_override",
+        "base_style",
+        "hook_text",
+        "subtitles",
+        "logo",
+        "facecam_boxes",
+        "language",
+        "piece_stats",
+        "secondary_stats",
+    }
+    assert set(payload.keys()) == expected_keys
+    assert "effects" not in payload
+    pre_v15d_raw = real_dumps(
+        {k: payload[k] for k in expected_keys},
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    assert k_actual == hashlib.sha1(pre_v15d_raw).hexdigest()[:16]
+
+
+def test_preview_key_changes_with_effects(engine, settings):
+    _, cid = _seed(engine, settings)
+    win = preview_window(0.0, 25.0)
+    with Session(engine) as s:
+        clip = s.get(Clip, cid)
+        k_empty = preview_key(clip, s, settings, win)
+        clip.effects = [{"id": "z1", "type": "zoom", "start": 1.0, "end": 3.0, "scale": 1.3, "x": 0.5, "y": 0.5, "motion": "smooth"}]
+        s.add(clip)
+        s.commit()
+        k_fx = preview_key(s.get(Clip, cid), s, settings, win)
+    assert k_fx != k_empty

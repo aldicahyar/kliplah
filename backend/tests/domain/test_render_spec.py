@@ -700,3 +700,31 @@ def test_hidden_asset_still_renders(tmp_path):
         assert spec.png_overlays[0].path == img_path
         assert spec.png_overlays[0].legacy is False
 
+
+def test_invalid_effects_422(tmp_path):
+    settings = Settings(data_dir=str(tmp_path / "data"))
+    clip = _make_clip(
+        id="c_bad_fx",
+        pieces=[{"project_id": "p1", "start": 0.0, "end": 10.0}],
+        layout_segments=[{"start": 0.0, "end": 10.0, "layout": "fit_blur"}],
+        effects=[{"id": "bad", "type": "zoom", "start": 1.0, "end": 3.0, "scale": 9.9, "x": 0.5, "y": 0.5, "motion": "instant"}],
+    )
+    with pytest.raises(AppError) as exc:
+        compose_render_spec(clip, default_style(), FakeResolver(), settings, ass_path=tmp_path / "subs.ass")
+    assert exc.value.code == "VALIDATION" and exc.value.status == 422
+    assert exc.value.message == "Data efek klip tidak valid."
+
+
+def test_first_segment_transition_ignored_in_compose(tmp_path):
+    settings = Settings(data_dir=str(tmp_path / "data"))
+    clip = _make_clip(
+        id="c_seg0_tr",
+        pieces=[{"project_id": "p1", "start": 0.0, "end": 10.0}],
+        layout_segments=[
+            {"start": 0.0, "end": 10.0, "layout": "fit_blur", "transition": {"type": "dip_black", "duration": 0.4}}
+        ],
+        effects=[],
+    )
+    spec = compose_render_spec(clip, default_style(), FakeResolver(), settings, ass_path=tmp_path / "subs.ass")
+    assert spec.video_fx is None
+

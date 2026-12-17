@@ -883,4 +883,136 @@ describe("editor/useEditorDoc", () => {
     expect(res2.current.doc?.hook_text).toBe("Hasil render ulang");
     expect(res2.current.docRevision).toBeGreaterThan(lockedRev);
   });
+
+  it("opening an old clip sends no patch", async () => {
+    const oldClip = makeClip({
+      layout_segments: [
+        { start: 0, end: 10, layout: "fit_blur", params: { y: 0, scale: 1 }, piece_index: 0, user_override: false },
+        { start: 10, end: 20, layout: "face_crop", params: { x: 0.5, zoom: 1 }, piece_index: 0, user_override: false },
+      ],
+    });
+    fetchMock.mockImplementation(() => jsonResponse(oldClip));
+    const { wrapper } = createWrapper();
+    renderHook(() => useEditorDoc("clip-1", { language: "id", hasFacecam: false }), { wrapper });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    const patchCalls = fetchMock.mock.calls.filter(
+      (c) => String(c[1]?.method ?? "GET").toUpperCase() === "PATCH",
+    );
+    expect(patchCalls).toHaveLength(0);
+  });
+
+  it("removing last transition sends explicit null", async () => {
+    const clip = makeClip({
+      layout_segments: [
+        { start: 0, end: 10, layout: "fit_blur", params: { y: 0, scale: 1 }, piece_index: 0, user_override: false },
+        {
+          start: 10,
+          end: 20,
+          layout: "face_crop",
+          params: { x: 0.5, zoom: 1 },
+          piece_index: 0,
+          user_override: false,
+          transition: { type: "dip_black", duration: 0.4 },
+        },
+      ],
+    });
+    let current = clip;
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+      if ((init?.method ?? "GET").toUpperCase() === "PATCH") {
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        current = { ...current, ...body };
+        return jsonResponse(current);
+      }
+      return jsonResponse(current);
+    });
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useEditorDoc("clip-1", { language: "id", hasFacecam: false }), {
+      wrapper,
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    act(() => {
+      result.current.dispatch({ type: "setTransition", index: 1, transition: null });
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    const patchCall = fetchMock.mock.calls.find(
+      (c) => String(c[1]?.method ?? "GET").toUpperCase() === "PATCH",
+    );
+    expect(patchCall).toBeDefined();
+    const sent = JSON.parse(String(patchCall![1]!.body));
+    expect("transition" in sent.layout_segments[0]).toBe(false);
+    expect(sent.layout_segments[1].transition).toBeNull();
+  });
+
+  it("effects included in patch", async () => {
+    const clip = makeClip();
+    let current = clip;
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+      if ((init?.method ?? "GET").toUpperCase() === "PATCH") {
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        current = { ...current, ...body };
+        return jsonResponse(current);
+      }
+      return jsonResponse(current);
+    });
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useEditorDoc("clip-1", { language: "id", hasFacecam: false }), {
+      wrapper,
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    act(() => {
+      result.current.dispatch({ type: "addZoom", t: 1.0, motion: "smooth", id: "z1" });
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    const patchCall = fetchMock.mock.calls.find(
+      (c) => String(c[1]?.method ?? "GET").toUpperCase() === "PATCH",
+    );
+    expect(patchCall).toBeDefined();
+    const sent = JSON.parse(String(patchCall![1]!.body));
+    expect(sent.effects).toHaveLength(1);
+    expect(sent.effects[0]).toMatchObject({ id: "z1", motion: "smooth", start: 1.0, end: 3.0 });
+  });
+
+  it("Item 17: old clip without effects/transitions edited on hook sends PATCH without layout_segments and effects", async () => {
+    const oldClip = makeClip(); // no effects, no transition keys
+    let current = oldClip;
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+      if ((init?.method ?? "GET").toUpperCase() === "PATCH") {
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        current = { ...current, ...body };
+        return jsonResponse(current);
+      }
+      return jsonResponse(current);
+    });
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useEditorDoc("clip-1", { language: "id", hasFacecam: false }), {
+      wrapper,
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    act(() => {
+      result.current.dispatch({ type: "setHookText", text: "Hook baru" });
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    const patchCall = fetchMock.mock.calls.find(
+      (c) => String(c[1]?.method ?? "GET").toUpperCase() === "PATCH",
+    );
+    expect(patchCall).toBeDefined();
+    const sent = JSON.parse(String(patchCall![1]!.body));
+    expect(sent).toEqual({ hook_text: "Hook baru" });
+    expect("layout_segments" in sent).toBe(false);
+    expect("effects" in sent).toBe(false);
+  });
 });

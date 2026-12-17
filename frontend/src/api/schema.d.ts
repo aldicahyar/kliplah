@@ -1626,6 +1626,10 @@ export interface components {
             overlays: {
                 [key: string]: unknown;
             }[];
+            /** Effects */
+            effects?: {
+                [key: string]: unknown;
+            }[];
             /** Hook Text */
             hook_text: string;
             /** Hook Options */
@@ -1738,6 +1742,10 @@ export interface components {
             } | null;
             /** Overlays */
             overlays: {
+                [key: string]: unknown;
+            }[];
+            /** Effects */
+            effects?: {
                 [key: string]: unknown;
             }[];
             /** Hook Text */
@@ -1868,6 +1876,10 @@ export interface components {
             } | null;
             /** Overlays */
             overlays: {
+                [key: string]: unknown;
+            }[];
+            /** Effects */
+            effects?: {
                 [key: string]: unknown;
             }[];
             /** Hook Text */
@@ -8487,6 +8499,7 @@ export interface operations {
         parameters: {
             query?: {
                 type?: "image" | "logo";
+                include_hidden?: boolean;
             };
             header?: never;
             path?: never;

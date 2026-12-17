@@ -49,6 +49,7 @@ function makeDoc(): EditDoc {
         style: {},
       },
     ],
+    effects: [],
     layout_segments: [{ piece_index: 0, start: 0, end: 10, layout: "fit_blur", user_override: false, params: {} }],
     style: {
       font_family: "Montserrat ExtraBold",

@@ -34,6 +34,7 @@ import { colorMatrix, readClipFilter, resolveFilter } from "../colorFilter";
 import { nextOverlayId } from "../ids";
 import type { Selection } from "../selection";
 import { TEXT_PRESETS } from "../textPresets";
+import { computeStageVideoFx, ZoomCenterOverlay } from "./ZoomCenterOverlay";
 import {
   CANVAS_H,
   faceCropPanX,
@@ -318,6 +319,13 @@ export function EditorStage({
   const [editDraft, setEditDraft] = useState("");
   const [editError, setEditError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [draggingZoomCenter, setDraggingZoomCenter] = useState(false);
+  const fxVisual = useMemo(
+    () => computeStageVideoFx(outTime, doc.effects, doc.layout_segments, draggingZoomCenter),
+    [outTime, doc.effects, doc.layout_segments, draggingZoomCenter],
+  );
+  const selectedZoom =
+    selection?.kind === "effect" ? (doc.effects.find((e) => e.id === selection.id) ?? null) : null;
   const editingRef = useRef(editing);
   editingRef.current = editing;
 
@@ -1293,48 +1301,54 @@ export function EditorStage({
             onSelect({ kind: "overlay", id });
           }}
         >
-          {!isCrop ? (
-            <canvas
-              ref={blurCanvasRef}
-              className={`clip-source-backdrop${layoutName === "fit_solid" ? " is-solid" : ""}`}
-              style={
-                solidColor || (layoutName !== "fit_solid" && svgFilterUrl)
-                  ? {
-                      ...(solidColor ? { backgroundColor: solidColor } : {}),
-                      ...(layoutName !== "fit_solid" && svgFilterUrl
-                        ? { filter: `${svgFilterUrl} blur(14px) brightness(0.7)` }
-                        : {}),
-                    }
-                  : undefined
-              }
-              width={48}
-              height={85}
-              aria-hidden="true"
-            />
-          ) : null}
+          <div data-testid="stage-video-fx" className="editor-stage-video-fx" style={fxVisual.wrapStyle}>
+            {!isCrop ? (
+              <canvas
+                ref={blurCanvasRef}
+                className={`clip-source-backdrop${layoutName === "fit_solid" ? " is-solid" : ""}`}
+                style={
+                  solidColor || (layoutName !== "fit_solid" && svgFilterUrl)
+                    ? {
+                        ...(solidColor ? { backgroundColor: solidColor } : {}),
+                        ...(layoutName !== "fit_solid" && svgFilterUrl
+                          ? { filter: `${svgFilterUrl} blur(14px) brightness(0.7)` }
+                          : {}),
+                      }
+                    : undefined
+                }
+                width={48}
+                height={85}
+                aria-hidden="true"
+              />
+            ) : null}
 
-          {activeSegment ? (
-            <video
-              ref={videoRef}
-              className="clip-source-video"
-              style={
-                isCrop
-                  ? {
-                      objectFit: "cover",
-                      objectPosition: `${cropObjectPositionPct(cropX, videoAspect)}% 50%`,
-                      transform: cropZoom > 1 ? `scale(${cropZoom})` : undefined,
-                      ...(svgFilterUrl ? { filter: svgFilterUrl } : {}),
-                    }
-                  : {
-                      objectFit: "contain",
-                      transform: fitTransform,
-                      ...(svgFilterUrl ? { filter: svgFilterUrl } : {}),
-                    }
-              }
-              preload="metadata"
-              playsInline
-              {...videoProps}
-            />
+            {activeSegment ? (
+              <video
+                ref={videoRef}
+                className="clip-source-video"
+                style={
+                  isCrop
+                    ? {
+                        objectFit: "cover",
+                        objectPosition: `${cropObjectPositionPct(cropX, videoAspect)}% 50%`,
+                        transform: cropZoom > 1 ? `scale(${cropZoom})` : undefined,
+                        ...(svgFilterUrl ? { filter: svgFilterUrl } : {}),
+                      }
+                    : {
+                        objectFit: "contain",
+                        transform: fitTransform,
+                        ...(svgFilterUrl ? { filter: svgFilterUrl } : {}),
+                      }
+                }
+                preload="metadata"
+                playsInline
+                {...videoProps}
+              />
+            ) : null}
+          </div>
+
+          {fxVisual.colorStyle ? (
+            <div data-testid="stage-fx-color" className="editor-stage-fx-color" style={fxVisual.colorStyle} aria-hidden="true" />
           ) : null}
 
           {mediaError ? (
@@ -1837,6 +1851,21 @@ export function EditorStage({
               }}
             />
           ) : null}
+
+          <ZoomCenterOverlay
+            selectedZoom={selectedZoom}
+            fxScale={fxVisual.scale}
+            fxX0={fxVisual.x0}
+            fxY0={fxVisual.y0}
+            dragging={draggingZoomCenter}
+            locked={locked}
+            trimPending={trimPending}
+            canvasRef={canvasRef}
+            previewRef={previewRef}
+            scheduleKbdCommit={scheduleKbdCommit}
+            onDragChange={setDraggingZoomCenter}
+            startPointerSession={startPointerSession}
+          />
 
           <RenderPreviewLayer view={renderPreview.view} />
         </div>

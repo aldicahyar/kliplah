@@ -35,6 +35,13 @@ export function splitCommand(
     };
   } else if (selection.kind === "line") {
     action = { type: "splitLineAt", id: selection.id, t };
+  } else if (selection.kind === "effect") {
+    action = {
+      type: "splitZoomAt",
+      id: selection.id,
+      t,
+      ...(newId ? { newId } : {}),
+    };
   } else {
     return null;
   }
@@ -57,6 +64,16 @@ export function trimEdgeCommand(
       id: selection.id,
       patch: edge === "start" ? { start: r3(t) } : { end: r3(t) },
     };
+    return canApplyAction(doc, action, ctx) ? { action } : null;
+  }
+
+  if (selection.kind === "effect") {
+    const cur = doc.effects.find((e) => e.id === selection.id);
+    if (!cur) return null;
+    const action: EditAction =
+      edge === "start"
+        ? { type: "setZoomTimes", id: selection.id, start: r3(t), end: cur.end }
+        : { type: "setZoomTimes", id: selection.id, start: cur.start, end: r3(t) };
     return canApplyAction(doc, action, ctx) ? { action } : null;
   }
 
@@ -117,7 +134,12 @@ export function duplicateCommand(
   ctx: DocContext,
   newId: string,
 ): EditAction | null {
-  if (!selection || selection.kind !== "overlay") return null;
+  if (!selection) return null;
+  if (selection.kind === "effect") {
+    const action: EditAction = { type: "duplicateZoom", id: selection.id, newId };
+    return canApplyAction(doc, action, ctx) ? action : null;
+  }
+  if (selection.kind !== "overlay") return null;
   const orig = doc.overlays.find((o) => o.id === selection.id);
   if (!orig) return null;
   const len = r3(orig.end - orig.start);

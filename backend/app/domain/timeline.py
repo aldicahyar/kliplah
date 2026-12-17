@@ -6,6 +6,7 @@ pieces must move them with ``remap_output_items`` (the single remapping function
 All times are rounded to 0.001 s.
 """
 import copy
+import math
 from typing import Any
 
 from pydantic import BaseModel, model_validator
@@ -15,8 +16,17 @@ from app.core.errors import AppError
 _EPS = 0.0005  # half a millisecond: two times closer than this are the same time
 
 
-def _r(t: float) -> float:
-    return round(t, 3) + 0.0  # "+ 0.0" turns -0.0 into 0.0
+def round_ms(t: float) -> float:
+    return round(float(t), 3) + 0.0  # "+ 0.0" turns -0.0 into 0.0
+
+
+def strict_num(value: object) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError("harus berupa angka yang valid")
+    return float(value)
+
+
+_r = round_ms
 
 
 class Piece(BaseModel):
@@ -35,7 +45,7 @@ class Piece(BaseModel):
         return self
 
 
-def _offsets(pieces: list[Piece]) -> list[float]:
+def piece_offsets(pieces: list[Piece]) -> list[float]:
     """Output-timeline start of each piece."""
     offsets, acc = [], 0.0
     for p in pieces:
@@ -52,7 +62,7 @@ def output_to_source(pieces: list[Piece], t: float) -> tuple[int, float] | None:
     """(piece index, source time) for output time ``t``; ``None`` outside [0, duration)."""
     if t < 0:
         return None
-    for i, (p, off) in enumerate(zip(pieces, _offsets(pieces))):
+    for i, (p, off) in enumerate(zip(pieces, piece_offsets(pieces))):
         if t < off + (p.end - p.start) - _EPS:
             return i, _r(p.start + (t - off))
     return None
@@ -63,7 +73,7 @@ def source_to_output(pieces: list[Piece], piece_index: int, src_t: float) -> flo
     p = pieces[piece_index]
     if src_t < p.start - _EPS or src_t > p.end + _EPS:
         return None
-    return _r(_offsets(pieces)[piece_index] + (src_t - p.start))
+    return _r(piece_offsets(pieces)[piece_index] + (src_t - p.start))
 
 
 def _map_range(start: float, end: float, old: list[Piece], new: list[Piece]) -> tuple[float, float] | None:
@@ -75,8 +85,8 @@ def _map_range(start: float, end: float, old: list[Piece], new: list[Piece]) -> 
     disjoint ranges remain, the longest one (earliest on a tie) is returned.
     """
     segments: list[tuple[float, float]] = []
-    new_offsets = _offsets(new)
-    for p, off in zip(old, _offsets(old)):
+    new_offsets = piece_offsets(new)
+    for p, off in zip(old, piece_offsets(old)):
         lo, hi = max(start, off), min(end, off + (p.end - p.start))
         if hi - lo <= _EPS:
             continue
@@ -140,7 +150,7 @@ def remap_output_items(
 def newly_covered_output_spans(old: list[Piece], new: list[Piece]) -> list[tuple[float, float]]:
     """Output-timeline spans of ``new`` whose source time was not covered by any piece in ``old``."""
     raw: list[tuple[float, float]] = []
-    for q, qoff in zip(new, _offsets(new)):
+    for q, qoff in zip(new, piece_offsets(new)):
         covered = sorted(
             (max(q.start, o.start), min(q.end, o.end))
             for o in old

@@ -13,17 +13,27 @@ import type {
 import { wholeClipLayout } from "../lib/clipPreview";
 import {
   LAYOUT_PARAM_RANGES,
+  carryTransitionsByTime,
   mergeSegmentWithNext,
   moveBoundary,
+  normalizeSegmentTransition,
   parseLayoutSegments,
   setSegmentLayout,
   setSegmentParam,
   splitSegmentAt,
+  splitSegmentsAtBoundaries,
   canSplitAt,
   type EditableLayout,
   type Layout,
   type LayoutSegment,
 } from "../lib/layoutEdit";
+import {
+  isZoomMotion,
+  TABLE as VIDEO_FX_TABLE,
+  type SegmentTransition,
+  type ZoomEffect,
+  type ZoomMotion,
+} from "./videoEffects";
 import type { ShapeKind } from "./shapes";
 import {
   MAX_SHAPES,
@@ -66,6 +76,7 @@ export interface EditDoc {
   subtitles: SubtitleLine[];
   overlays: Overlay[];
   layout_segments: LayoutSegment[];
+  effects: ZoomEffect[];
   style: Record<string, unknown>;
 }
 
@@ -117,14 +128,22 @@ export type EditAction =
   | { type: "applyPartColorToClip"; index: number }
   | { type: "wholeClipLayout"; kind: "full" | "face" }
   | { type: "restoreAutoLayout" }
+  | { type: "addZoom"; t: number; motion: ZoomMotion; id?: string }
+  | { type: "updateZoom"; id: string; patch: Partial<Pick<ZoomEffect, "scale" | "x" | "y" | "motion">> }
+  | { type: "setZoomTimes"; id: string; start: number; end: number }
+  | { type: "removeEffect"; id: string }
+  | { type: "duplicateZoom"; id: string; newId?: string }
+  | { type: "splitZoomAt"; id: string; t: number; newId?: string }
+  | { type: "setTransition"; index: number; transition: SegmentTransition | null }
+  | { type: "applyTransitionToAll"; transition: SegmentTransition | null }
   | { type: "setLogo"; logo: Record<string, unknown> | null }
   | { type: "replaceDoc"; doc: EditDoc };
 
-function r3(n: number): number {
+export function r3(n: number): number {
   return Math.round(n * 1000) / 1000;
 }
 
-function clamp01(n: number): number {
+export function clamp01(n: number): number {
   return Math.round(Math.max(0, Math.min(1, n)) * 10000) / 10000;
 }
 
@@ -245,6 +264,114 @@ function splitLineAtTime(
   return splitLine(lines, id, cursor, nextId, language);
 }
 
+function clampRange(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+function makeEffectId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `z-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function parseEffects(raw: unknown): ZoomEffect[] {
+  if (!Array.isArray(raw)) return [];
+  const { scale_min, scale_max, default_scale, min_len } = VIDEO_FX_TABLE.zoom;
+  const out: ZoomEffect[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const obj = item as Record<string, unknown>;
+    const start = typeof obj.start === "number" && Number.isFinite(obj.start) ? r3(obj.start) : NaN;
+    const end = typeof obj.end === "number" && Number.isFinite(obj.end) ? r3(obj.end) : NaN;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end - start < min_len - 1e-6) continue;
+    const motionRaw: ZoomMotion =
+      typeof obj.motion === "string" && isZoomMotion(obj.motion) ? obj.motion : "smooth";
+    const scaleRaw = typeof obj.scale === "number" && Number.isFinite(obj.scale) ? obj.scale : default_scale;
+    const xRaw = typeof obj.x === "number" && Number.isFinite(obj.x) ? obj.x : 0.5;
+    const yRaw = typeof obj.y === "number" && Number.isFinite(obj.y) ? obj.y : 0.5;
+    const id = typeof obj.id === "string" && obj.id ? obj.id : makeEffectId();
+    out.push({
+      id,
+      type: "zoom",
+      start: Math.max(0, start),
+      end,
+      scale: r3(clampRange(scaleRaw, scale_min, scale_max)),
+      motion: motionRaw,
+      x: clamp01(xRaw),
+      y: clamp01(yRaw),
+    });
+  }
+  out.sort((a, b) => a.start - b.start);
+  return out;
+}
+
+function inferDocDuration(doc: EditDoc): number {
+  if (doc.layout_segments.length > 0) {
+    return doc.layout_segments.reduce((m, s) => Math.max(m, s.end), 0);
+  }
+  return doc.pieces.reduce((acc, p) => acc + Math.max(0, p.end - p.start), 0);
+}
+
+export function zoomAddability(
+  doc: EditDoc,
+  t: number,
+  duration?: number,
+): { ok: true; start: number; end: number } | { ok: false; reason: "inside" | "noRoom" | "cap" } {
+  const { max_per_clip, min_len, default_len } = VIDEO_FX_TABLE.zoom;
+  const dur = duration ?? inferDocDuration(doc);
+  if (doc.effects.some((e) => t >= e.start - 1e-6 && t < e.end - 1e-6)) {
+    return { ok: false, reason: "inside" };
+  }
+  if (doc.effects.length >= max_per_clip) {
+    return { ok: false, reason: "cap" };
+  }
+  const start = r3(Math.max(0, t));
+  const next = doc.effects.find((e) => e.start > start - 1e-6);
+  const limitEnd = Math.min(dur, next ? next.start : dur);
+  const end = r3(Math.min(limitEnd, start + default_len));
+  if (end - start < min_len - 1e-6) {
+    return { ok: false, reason: "noRoom" };
+  }
+  return { ok: true, start, end };
+}
+
+export function nearestJoinIndex(segments: LayoutSegment[], t: number): number | null {
+  if (segments.length < 2) return null;
+  let bestIdx = 1;
+  let bestDist = Math.abs(segments[1].start - t);
+  for (let i = 2; i < segments.length; i += 1) {
+    const dist = Math.abs(segments[i].start - t);
+    if (dist < bestDist - 1e-9) {
+      bestDist = dist;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+function normalizeSegmentsForDiff(segs: LayoutSegment[]): LayoutSegment[] {
+  return segs.map((s, i) => {
+    const copy: LayoutSegment = { ...s };
+    if (i === 0 || copy.transition == null) {
+      delete copy.transition;
+    }
+    return copy;
+  });
+}
+
+function serializeSegmentsForPatch(segs: LayoutSegment[]): LayoutSegment[] {
+  return segs.map((s, i) => {
+    const copy: LayoutSegment = { ...s };
+    if (i === 0) {
+      delete copy.transition;
+    } else {
+      copy.transition = s.transition ?? null;
+    }
+    return copy;
+  });
+}
+
 export function docFromClip(clip: ClipWithStyleOut): EditDoc {
   const pieces: ClipPiece[] = (clip.pieces ?? []).map((raw) => {
     const rec = raw as Record<string, unknown>;
@@ -281,6 +408,7 @@ export function docFromClip(clip: ClipWithStyleOut): EditDoc {
     subtitles,
     overlays: parseOverlays(clip.overlays ?? []),
     layout_segments: parseLayoutSegments(clip.layout_segments ?? []),
+    effects: parseEffects(clip.effects ?? []),
     style: deepClone(clip.effective_style ?? {}),
   };
 }
@@ -598,23 +726,30 @@ export function reduceDoc(doc: EditDoc, action: EditAction, ctx: DocContext): Ed
       return { ...doc, layout_segments: nextSegs };
     }
     case "wholeClipLayout": {
-      const nextSegs = wholeClipLayout(
+      const baseSegs = wholeClipLayout(
         action.kind,
         doc.layout_segments,
         ctx.duration,
       ) as LayoutSegment[];
-      if (deepEqual(nextSegs, doc.layout_segments)) return doc;
+      const splitSegs = splitSegmentsAtBoundaries(baseSegs, ctx.boundaries);
+      const nextSegs = carryTransitionsByTime(doc.layout_segments, splitSegs);
+      if (deepEqual(normalizeSegmentsForDiff(nextSegs), normalizeSegmentsForDiff(doc.layout_segments))) {
+        return doc;
+      }
       return { ...doc, layout_segments: nextSegs };
     }
     case "restoreAutoLayout": {
       if (!ctx.autoLayout || ctx.autoLayout.length === 0) return doc;
-      const nextSegs = parseLayoutSegments(ctx.autoLayout).map((s) => {
-        if (!("color" in s)) return s;
+      const stripped = parseLayoutSegments(ctx.autoLayout).map((s) => {
         const copy = { ...s };
         delete copy.color;
+        delete copy.transition;
         return copy;
       });
-      if (deepEqual(nextSegs, doc.layout_segments)) return doc;
+      const nextSegs = carryTransitionsByTime(doc.layout_segments, stripped);
+      if (deepEqual(normalizeSegmentsForDiff(nextSegs), normalizeSegmentsForDiff(doc.layout_segments))) {
+        return doc;
+      }
       return { ...doc, layout_segments: nextSegs };
     }
     case "setClipColor": {
@@ -676,6 +811,189 @@ export function reduceDoc(doc: EditDoc, action: EditAction, ctx: DocContext): Ed
       });
       return { ...doc, style: nextStyle, layout_segments: nextSegs };
     }
+    case "addZoom": {
+      const avail = zoomAddability(doc, action.t, ctx.duration);
+      if (!avail.ok) return doc;
+      const newItem: ZoomEffect = {
+        id: action.id ?? makeEffectId(),
+        type: "zoom",
+        start: avail.start,
+        end: avail.end,
+        scale: VIDEO_FX_TABLE.zoom.default_scale,
+        motion: action.motion,
+        x: 0.5,
+        y: 0.5,
+      };
+      const nextEffects = [...doc.effects, newItem].sort((a, b) => a.start - b.start);
+      return { ...doc, effects: nextEffects };
+    }
+    case "updateZoom": {
+      const idx = doc.effects.findIndex((e) => e.id === action.id);
+      if (idx === -1) return doc;
+      const cur = doc.effects[idx];
+      const { scale_min, scale_max } = VIDEO_FX_TABLE.zoom;
+      const nextMotion =
+        action.patch.motion && isZoomMotion(action.patch.motion)
+          ? action.patch.motion
+          : cur.motion;
+      const nextScale =
+        typeof action.patch.scale === "number" && Number.isFinite(action.patch.scale)
+          ? r3(clampRange(action.patch.scale, scale_min, scale_max))
+          : cur.scale;
+      const nextX =
+        typeof action.patch.x === "number" && Number.isFinite(action.patch.x)
+          ? clamp01(action.patch.x)
+          : cur.x;
+      const nextY =
+        typeof action.patch.y === "number" && Number.isFinite(action.patch.y)
+          ? clamp01(action.patch.y)
+          : cur.y;
+      const updated: ZoomEffect = {
+        ...cur,
+        motion: nextMotion,
+        scale: nextScale,
+        x: nextX,
+        y: nextY,
+      };
+      if (deepEqual(updated, cur)) return doc;
+      return {
+        ...doc,
+        effects: doc.effects.map((e, i) => (i === idx ? updated : e)),
+      };
+    }
+    case "setZoomTimes": {
+      const idx = doc.effects.findIndex((e) => e.id === action.id);
+      if (idx === -1) return doc;
+      const cur = doc.effects[idx];
+      const minLen = VIDEO_FX_TABLE.zoom.min_len;
+      const minStart = idx > 0 ? doc.effects[idx - 1].end : 0;
+      const maxEnd = idx < doc.effects.length - 1 ? doc.effects[idx + 1].start : ctx.duration;
+      if (maxEnd - minStart < minLen - 1e-6) return doc;
+
+      let nextStart: number;
+      let nextEnd: number;
+      if (Math.abs(action.end - cur.end) < 1e-6 && Math.abs(action.start - cur.start) >= 1e-6) {
+        nextEnd = Math.min(maxEnd, cur.end);
+        nextStart = r3(clampRange(action.start, minStart, nextEnd - minLen));
+      } else if (Math.abs(action.start - cur.start) < 1e-6 && Math.abs(action.end - cur.end) >= 1e-6) {
+        nextStart = Math.max(minStart, cur.start);
+        nextEnd = r3(clampRange(action.end, nextStart + minLen, maxEnd));
+      } else {
+        nextStart = r3(clampRange(action.start, minStart, maxEnd - minLen));
+        nextEnd = r3(clampRange(action.end, nextStart + minLen, maxEnd));
+      }
+      if (nextEnd - nextStart < minLen - 1e-6) return doc;
+      if (Math.abs(nextStart - cur.start) < 1e-6 && Math.abs(nextEnd - cur.end) < 1e-6) {
+        return doc;
+      }
+      return {
+        ...doc,
+        effects: doc.effects.map((e, i) =>
+          i === idx ? { ...cur, start: nextStart, end: nextEnd } : e,
+        ),
+      };
+    }
+    case "removeEffect": {
+      const nextEffects = doc.effects.filter((e) => e.id !== action.id);
+      if (nextEffects.length === doc.effects.length) return doc;
+      return { ...doc, effects: nextEffects };
+    }
+    case "duplicateZoom": {
+      const idx = doc.effects.findIndex((e) => e.id === action.id);
+      if (idx === -1) return doc;
+      const { max_per_clip, min_len } = VIDEO_FX_TABLE.zoom;
+      if (doc.effects.length >= max_per_clip) return doc;
+      const orig = doc.effects[idx];
+      const len = r3(orig.end - orig.start);
+      const start = orig.end;
+      const maxEnd = idx < doc.effects.length - 1 ? doc.effects[idx + 1].start : ctx.duration;
+      const end = r3(Math.min(maxEnd, start + len));
+      if (end - start < min_len - 1e-6) return doc;
+      const dup: ZoomEffect = {
+        ...orig,
+        id: action.newId ?? makeEffectId(),
+        start,
+        end,
+      };
+      const nextEffects = [
+        ...doc.effects.slice(0, idx + 1),
+        dup,
+        ...doc.effects.slice(idx + 1),
+      ];
+      return { ...doc, effects: nextEffects };
+    }
+    case "splitZoomAt": {
+      const idx = doc.effects.findIndex((e) => e.id === action.id);
+      if (idx === -1) return doc;
+      const { max_per_clip, min_len } = VIDEO_FX_TABLE.zoom;
+      if (doc.effects.length >= max_per_clip) return doc;
+      const orig = doc.effects[idx];
+      const splitT = r3(action.t);
+      if (splitT - orig.start < min_len - 1e-6 || orig.end - splitT < min_len - 1e-6) {
+        return doc;
+      }
+      const left: ZoomEffect = { ...orig, end: splitT };
+      const right: ZoomEffect = {
+        ...orig,
+        id: action.newId ?? makeEffectId(),
+        start: splitT,
+      };
+      const nextEffects = [
+        ...doc.effects.slice(0, idx),
+        left,
+        right,
+        ...doc.effects.slice(idx + 1),
+      ];
+      return { ...doc, effects: nextEffects };
+    }
+    case "setTransition": {
+      if (action.index < 1 || action.index >= doc.layout_segments.length) return doc;
+      const seg = doc.layout_segments[action.index];
+      let nextSeg: LayoutSegment;
+      if (action.transition === null) {
+        if (!("transition" in seg) || seg.transition == null) return doc;
+        nextSeg = { ...seg };
+        delete nextSeg.transition;
+      } else {
+        const norm = normalizeSegmentTransition(action.transition);
+        if (!norm) return doc;
+        if (deepEqual(seg.transition, norm)) return doc;
+        nextSeg = { ...seg, transition: norm };
+      }
+      const nextSegs = doc.layout_segments.map((s, i) => (i === action.index ? nextSeg : s));
+      return { ...doc, layout_segments: nextSegs };
+    }
+    case "applyTransitionToAll": {
+      if (doc.layout_segments.length < 2) return doc;
+      const norm = action.transition === null ? null : normalizeSegmentTransition(action.transition);
+      if (action.transition !== null && !norm) return doc;
+      let changed = false;
+      const nextSegs = doc.layout_segments.map((seg, i) => {
+        if (i === 0) {
+          if ("transition" in seg) {
+            changed = true;
+            const copy = { ...seg };
+            delete copy.transition;
+            return copy;
+          }
+          return seg;
+        }
+        if (norm === null) {
+          if ("transition" in seg && seg.transition != null) {
+            changed = true;
+            const copy = { ...seg };
+            delete copy.transition;
+            return copy;
+          }
+          return seg;
+        }
+        if (deepEqual(seg.transition, norm)) return seg;
+        changed = true;
+        return { ...seg, transition: { ...norm } };
+      });
+      if (!changed) return doc;
+      return { ...doc, layout_segments: nextSegs };
+    }
     case "setLogo": {
       const logoValue = action.logo ? deepClone(action.logo) : null;
       const nextStyle = setAtPath(doc.style, ["logo"], logoValue);
@@ -697,7 +1015,8 @@ export function diffDocToPatch(base: EditDoc, doc: EditDoc): ClipPatch | null {
     patch.pieces = doc.pieces;
     patch.subtitles = doc.subtitles;
     patch.overlays = doc.overlays;
-    patch.layout_segments = doc.layout_segments;
+    patch.effects = doc.effects;
+    patch.layout_segments = serializeSegmentsForPatch(doc.layout_segments);
     hasChanges = true;
   } else {
     if (!deepEqual(base.subtitles, doc.subtitles)) {
@@ -708,8 +1027,17 @@ export function diffDocToPatch(base: EditDoc, doc: EditDoc): ClipPatch | null {
       patch.overlays = doc.overlays;
       hasChanges = true;
     }
-    if (!deepEqual(base.layout_segments, doc.layout_segments)) {
-      patch.layout_segments = doc.layout_segments;
+    if (!deepEqual(base.effects, doc.effects)) {
+      patch.effects = doc.effects;
+      hasChanges = true;
+    }
+    if (
+      !deepEqual(
+        normalizeSegmentsForDiff(base.layout_segments),
+        normalizeSegmentsForDiff(doc.layout_segments),
+      )
+    ) {
+      patch.layout_segments = serializeSegmentsForPatch(doc.layout_segments);
       hasChanges = true;
     }
   }

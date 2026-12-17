@@ -18,11 +18,21 @@ from app.core.fs import project_dir, read_json
 from app.core.models import PlatformCaption, Transcript, VideoMeta
 from app.db.engine import session_scope
 from app.db.tables import Asset, Clip, Job, Project, utcnow
-from app.domain.clip_doc import MAX_SHAPES, MAX_STICKERS, Overlay, SubtitleLineV2
+from app.domain.clip_doc import (
+    MAX_SHAPES,
+    MAX_STICKERS,
+    Overlay,
+    SubtitleLineV2,
+    remap_effects,
+    validate_effects,
+)
 from app.domain.layouts import (
     LayoutSegment,
+    carry_transitions_by_time,
     check_layout_requirements,
+    remap_transitions,
     split_segments_at_pieces,
+    strip_segment_effects,
     validate_layout_params,
 )
 from app.domain.ranges import RangeFile, SourceMap
@@ -37,8 +47,8 @@ from app.services.translation import needs_translation
 from app.worker import queue
 from app.worker.process import transcript_dir
 
-PATCHABLE = ("pieces", "layout_segments", "style_override", "overlays", "subtitles", "hook_text", "captions")
-RERENDER_FIELDS = ("pieces", "layout_segments", "style_override", "overlays", "subtitles", "hook_text")
+PATCHABLE = ("pieces", "layout_segments", "style_override", "overlays", "subtitles", "hook_text", "captions", "effects")
+RERENDER_FIELDS = ("pieces", "layout_segments", "style_override", "overlays", "subtitles", "hook_text", "effects")
 PLATFORMS = ("tiktok", "reels", "shorts")
 CAPTION_FIELDS = ("title", "caption", "hashtags")
 VALID_CLIP_STATUSES = ("proposed", "ready", "approved", "rejected", "rendering", "rendered", "render_failed")
@@ -504,6 +514,11 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
                     raise err("VALIDATION", "Data 'style_override' harus berupa objek.")
                 norm_base = effective_style(base_style, {})
                 new["style_override"] = style_diff(norm_base, effective_style(norm_base, override))
+        has_transition_key = (
+            "layout_segments" in patch
+            and isinstance(patch["layout_segments"], list)
+            and any(isinstance(seg, dict) and "transition" in seg for seg in patch["layout_segments"])
+        )
         for field, model in (("subtitles", SubtitleLineV2), ("overlays", Overlay),
                              ("layout_segments", LayoutSegment)):
             if field in patch:
@@ -515,7 +530,7 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
 
         pieces_changed = new["pieces"] != before["pieces"]
         new_p = [Piece.model_validate(p) for p in new["pieces"]]
-        if not new_p and (pieces_changed or {"subtitles", "overlays", "layout_segments"} & set(patch)):
+        if not new_p and (pieces_changed or {"subtitles", "overlays", "layout_segments", "effects"} & set(patch)):
             raise err("VALIDATION", "Klip tidak punya potongan.")
         duration = output_duration(new_p) if new_p else 0.0
         if pieces_changed:
@@ -523,6 +538,11 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
             for field in ("subtitles", "overlays", "layout_segments"):
                 if field not in patch:
                     new[field] = remap_output_items(before[field], old_p, new_p)
+            if "effects" not in patch:
+                new["effects"] = remap_effects(before["effects"], old_p, new_p, duration)
+        if "effects" in patch:
+            with domain_errors("effects"):
+                new["effects"] = validate_effects(patch["effects"], duration)
         for field in ("subtitles", "overlays"):
             if pieces_changed or field in patch:
                 new[field] = _fit_items(new[field], duration)
@@ -533,6 +553,14 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
             new["subtitles"] = [sync_line_words(line, old_by_id.get(line["id"]), language) for line in new["subtitles"]]
         if pieces_changed or "layout_segments" in patch:
             new["layout_segments"] = _layout_for(new["layout_segments"], new_p)
+            if pieces_changed and not has_transition_key:
+                new["layout_segments"] = remap_transitions(
+                    before["layout_segments"], old_p, new["layout_segments"], new_p
+                )
+            elif "layout_segments" in patch and not has_transition_key:
+                new["layout_segments"] = carry_transitions_by_time(
+                    before["layout_segments"], new["layout_segments"]
+                )
             get_proj = _project_lookup(s)
             facecam_by_piece = [
                 (p.facecam_box if (p := get_proj(piece.project_id)) is not None else None)
@@ -587,7 +615,7 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
             new_is_override = any(seg.get("user_override") for seg in new["layout_segments"])
             old_is_override = any(seg.get("user_override") for seg in before["layout_segments"])
             if new_is_override and not old_is_override and clip.auto_layout_segments is None:
-                clip.auto_layout_segments = _strip_segment_color(before["layout_segments"])
+                clip.auto_layout_segments = strip_segment_effects(before["layout_segments"])
             elif not new_is_override:
                 clip.auto_layout_segments = None
         if clip.status == "rendered" and any(f in RERENDER_FIELDS for f in changed):
@@ -782,23 +810,15 @@ def _is_override(segments: list | None) -> bool:
     return any(isinstance(g, dict) and g.get("user_override") for g in segments or [])
 
 
-def _strip_segment_color(segments: list | None) -> list[dict]:
-    return [
-        {k: v for k, v in seg.items() if k != "color"}
-        for seg in copy.deepcopy(segments or [])
-        if isinstance(seg, dict)
-    ]
-
-
 def _frame_mode_layout(clip: Clip, frame_mode: str) -> list[dict] | None:
     """The new layout for `clip`, or None to leave it as it is (already there, or no face was ever found)."""
     current = list(clip.layout_segments or [])
     auto = clip.auto_layout_segments if _is_override(current) else current
     if frame_mode == "auto":
         if _is_override(current) and clip.auto_layout_segments:
-            return _strip_segment_color(clip.auto_layout_segments)
+            return strip_segment_effects(clip.auto_layout_segments)
         if any(isinstance(g, dict) and g.get("color") is not None for g in current):
-            return _strip_segment_color(current)
+            return strip_segment_effects(current)
         return None
     end = round(max((float(g.get("end", 0.0)) for g in current if isinstance(g, dict)), default=0.0), 3)
     if end <= 0:

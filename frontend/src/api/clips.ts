@@ -1,4 +1,5 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ZoomEffect } from "../editor/videoEffects";
 import { apiFetch } from "./client";
 import { PROJECT_KEYS } from "./projects";
 import type { components } from "./schema";
@@ -60,6 +61,7 @@ export type ClipPatch = Partial<{
   hook_text: string;
   layout_segments: unknown[];
   overlays: unknown[];
+  effects: ZoomEffect[];
 }>;
 
 export type ClipCaptionsPatch = Partial<

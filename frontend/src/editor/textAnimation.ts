@@ -55,10 +55,16 @@ function normalState(extra?: Partial<AnimState>): AnimState {
   };
 }
 
-function ease(name: string, u: number): number {
+export function ease(name: string, u: number): number {
   const clamped = Math.max(0, Math.min(1, u));
   if (name === "easeOutCubic") {
     return 1 - Math.pow(1 - clamped, 3);
+  }
+  if (name === "easeInCubic") {
+    return Math.pow(clamped, 3);
+  }
+  if (name === "easeInOutSine") {
+    return 0.5 - Math.cos(Math.PI * clamped) / 2;
   }
   if (name === "bounce") {
     return 1 - Math.pow(1 - clamped, 2);

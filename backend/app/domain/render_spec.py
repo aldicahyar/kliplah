@@ -16,7 +16,7 @@ from app.core.fs import atomic_write_text, read_json
 from app.core.models import VideoMeta
 from app.db.engine import get_engine, session_scope
 from app.db.tables import Clip, Project
-from app.domain.clip_doc import Overlay, _m1_lines
+from app.domain.clip_doc import Overlay, _m1_lines, validate_effects
 from app.domain.fonts import FONTS_DIR
 from app.domain.layouts import (
     FACECAM_LAYOUTS,
@@ -29,11 +29,12 @@ from app.domain.ranges import RangeFile, SourceMap
 from app.domain.color_filter import resolve_filter
 from app.domain.style import effective_style
 from app.domain.timeline import Piece, output_duration
+from app.domain.video_effects import effective_transitions
 from app.pipeline.ass_v2 import build_ass_v2
 from app.pipeline.layout_filters import _validate_facecam_box
 from app.pipeline.overlays import overlay_pngs, resolve_logo
 from app.pipeline.render import _probe
-from app.pipeline.render_v2 import LogoInput, PieceInput, RenderSpec, SecondaryInput, SegmentSpec
+from app.pipeline.render_v2 import LogoInput, PieceInput, RenderSpec, SecondaryInput, SegmentSpec, VideoFx
 
 _EPS = 0.0005
 _PROBED_DUR_TOL = 0.5
@@ -361,6 +362,13 @@ def compose_render_spec(
     )
     logo = _resolve_logo_input(style, resolver, settings, db)
 
+    try:
+        effects = validate_effects(list(clip.effects or []), clip_dur)
+        transitions = effective_transitions(split_segs, effects)
+    except (AppError, ValidationError, ValueError) as exc:
+        raise AppError("VALIDATION", "Data efek klip tidak valid.", status=422) from exc
+    video_fx = VideoFx(effects=tuple(effects), transitions=tuple(transitions)) if (effects or transitions) else None
+
     target_ass = ass_path or (clip_output_dir(clip, settings) / "subs.ass")
     atomic_write_text(target_ass, ass_text)
 
@@ -372,4 +380,5 @@ def compose_render_spec(
         fonts_dir=FONTS_DIR,
         png_overlays=png_overlays,
         logo=logo,
+        video_fx=video_fx,
     )

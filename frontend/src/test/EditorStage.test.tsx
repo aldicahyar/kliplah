@@ -24,6 +24,7 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
         style: { size: 48, color: "#FFFFFF" },
       },
     ],
+    effects: [],
     layout_segments: [
       {
         start: 0,

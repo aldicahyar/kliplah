@@ -14,6 +14,7 @@ function makeDoc(label: string): EditDoc {
     hook_text: label,
     subtitles: [],
     overlays: [],
+    effects: [],
     layout_segments: [],
     style: {},
   };

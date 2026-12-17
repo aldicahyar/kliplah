@@ -160,6 +160,24 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
   const [selection, setSelection] = useState<Selection>(null);
   const seek = playback.seek;
 
+  useEffect(() => {
+    const docCur = editor.doc;
+    if (!docCur || !selection) return;
+    if (selection.kind === "transition") {
+      if (selection.index < 1 || !docCur.layout_segments[selection.index]?.transition) {
+        setSelection(null);
+      }
+    } else if (selection.kind === "effect") {
+      if (!docCur.effects.some((e) => e.id === selection.id)) {
+        setSelection(null);
+      }
+    } else if (selection.kind === "part") {
+      if (!docCur.layout_segments[selection.index]) {
+        setSelection(null);
+      }
+    }
+  }, [editor.doc, selection]);
+
   const [timelineHeight, setTimelineHeight] = useState(DEFAULT_TIMELINE_H);
   const [timelineMode, setTimelineMode] = useState<TimelineMode>(() => readTimelineMode());
   const [snapEnabled, setSnapEnabled] = useState<boolean>(() => readTimelineSnap());
@@ -306,6 +324,12 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             if (selection.kind === "overlay") {
               editor.dispatch({ type: "removeOverlay", id: selection.id });
               setSelection(null);
+            } else if (selection.kind === "effect") {
+              editor.dispatch({ type: "removeEffect", id: selection.id });
+              setSelection(null);
+            } else if (selection.kind === "transition") {
+              editor.dispatch({ type: "setTransition", index: selection.index, transition: null });
+              setSelection(null);
             } else if (selection.kind === "line") {
               editor.dispatch({ type: "removeLine", id: selection.id });
               setSelection(null);
@@ -357,7 +381,11 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
           const act = duplicateCommand(selection, doc, editor.ctx, newId);
           if (act) {
             editor.dispatch(act);
-            setSelection({ kind: "overlay", id: newId });
+            if (act.type === "duplicateOverlay") {
+              setSelection({ kind: "overlay", id: newId });
+            } else if (act.type === "duplicateZoom") {
+              setSelection({ kind: "effect", id: newId });
+            }
           }
           break;
         }

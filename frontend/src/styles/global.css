@@ -4970,6 +4970,75 @@ textarea:focus-visible {
   border-top: 1px solid var(--ink-soft);
 }
 
+.editor-stage-video-fx {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+  transform-origin: 0 0;
+}
+
+.editor-stage-fx-color {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.editor-stage-zoom-outline {
+  position: absolute;
+  pointer-events: none;
+  z-index: 8;
+  border: 1px dashed var(--ink);
+  box-sizing: border-box;
+}
+
+.editor-stage-zoom-marker {
+  position: absolute;
+  z-index: 9;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  background: transparent;
+  border: none;
+  color: var(--ink);
+  cursor: move;
+  touch-action: none;
+  pointer-events: auto;
+}
+
+.editor-stage-zoom-marker::before,
+.editor-stage-zoom-marker::after {
+  content: "";
+  position: absolute;
+  background: currentColor;
+  pointer-events: none;
+}
+
+.editor-stage-zoom-marker::before {
+  left: 50%;
+  top: 2px;
+  bottom: 2px;
+  width: 1px;
+  transform: translateX(-50%);
+}
+
+.editor-stage-zoom-marker::after {
+  top: 50%;
+  left: 2px;
+  right: 2px;
+  height: 1px;
+  transform: translateY(-50%);
+}
+
+.editor-stage-zoom-marker:focus-visible {
+  outline: 1px solid var(--ink);
+  outline-offset: 2px;
+}
+
 .editor-stage-placeholder-overlay {
   position: absolute;
   border: 1px solid var(--ink);
@@ -5466,6 +5535,94 @@ textarea:focus-visible {
 
 .editor-timeline-handle.is-end {
   right: 0;
+}
+
+.editor-fx-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.editor-fx-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.editor-timeline-transition {
+  position: absolute;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  margin: 0;
+  transform: translate(-50%, -50%) rotate(45deg);
+  background: var(--ink-soft);
+  border: 1px solid var(--surface-main);
+  cursor: pointer;
+  z-index: 4;
+}
+
+.editor-timeline-transition.is-selected {
+  background: var(--ink);
+  outline: 1px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.editor-timeline-transition.is-ghost {
+  background: transparent;
+  border: 1px dashed var(--ink);
+  opacity: 0.85;
+}
+
+.editor-timeline-transition-range {
+  position: absolute;
+  top: 50%;
+  height: 2px;
+  transform: translateY(-50%);
+  background: var(--ink);
+  opacity: 0.45;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.editor-fx-icon {
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+.editor-props-center-inputs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.editor-props-center-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.editor-props-center-field > span {
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.editor-props-center-field > input {
+  min-width: 0;
+  width: 100%;
+}
+
+.editor-timeline-join-tick {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  width: 1px;
+  background: var(--ink-soft);
+  opacity: 0.6;
+  pointer-events: none;
+  z-index: 2;
 }
 
 .editor-timeline-snapline {

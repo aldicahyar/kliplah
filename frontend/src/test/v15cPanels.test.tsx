@@ -20,6 +20,7 @@ function makeDoc(overlays: Overlay[] = []): EditDoc {
     hook_text: "Judul",
     subtitles: [],
     overlays,
+    effects: [],
     layout_segments: [
       { start: 0, end: 20, layout: "fit_blur", params: { y: 0, scale: 1 }, piece_index: 0, user_override: true },
     ],

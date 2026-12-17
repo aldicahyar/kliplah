@@ -45,6 +45,7 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
   return {
     pieces: [{ project_id: "proj-1", start: 10, end: 30 }],
     hook_text: "Judul hook",
+    effects: [],
     subtitles: [
       { id: 1, start: 1.0, end: 4.0, text: "Baris pertama" },
     ],

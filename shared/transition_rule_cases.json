@@ -1,0 +1,50 @@
+{
+  "split": {
+    "segments": [
+      { "start": 0.0, "end": 4.0, "layout": "fit_blur", "params": { "y": 0.0, "scale": 1.0 }, "piece_index": 0, "user_override": false },
+      { "start": 4.0, "end": 10.0, "layout": "face_crop", "params": { "x": 0.5, "zoom": 1.0 }, "piece_index": 0, "user_override": false, "transition": { "type": "dip_black", "duration": 0.4 } }
+    ],
+    "t": 7.0,
+    "expected_transitions": [null, { "type": "dip_black", "duration": 0.4 }, null]
+  },
+  "merge": {
+    "segments": [
+      { "start": 0.0, "end": 4.0, "layout": "fit_blur", "params": { "y": 0.0, "scale": 1.0 }, "piece_index": 0, "user_override": false },
+      { "start": 4.0, "end": 7.0, "layout": "face_crop", "params": { "x": 0.5, "zoom": 1.0 }, "piece_index": 0, "user_override": false, "transition": { "type": "dip_black", "duration": 0.4 } },
+      { "start": 7.0, "end": 10.0, "layout": "fit_blur", "params": { "y": 0.0, "scale": 1.0 }, "piece_index": 0, "user_override": false, "transition": { "type": "flash", "duration": 0.2 } }
+    ],
+    "merge_index": 1,
+    "expected_transitions": [null, { "type": "dip_black", "duration": 0.4 }]
+  },
+  "move_boundary": {
+    "segments": [
+      { "start": 0.0, "end": 4.0, "layout": "fit_blur", "params": { "y": 0.0, "scale": 1.0 }, "piece_index": 0, "user_override": false },
+      { "start": 4.0, "end": 10.0, "layout": "face_crop", "params": { "x": 0.5, "zoom": 1.0 }, "piece_index": 0, "user_override": false, "transition": { "type": "dip_white", "duration": 0.6 } }
+    ],
+    "index": 0,
+    "new_end": 5.2,
+    "expected_start": 5.2,
+    "expected_transition": { "type": "dip_white", "duration": 0.6 }
+  },
+  "whole_clip": {
+    "duration": 10.0,
+    "boundaries": [4.0],
+    "segments": [
+      { "start": 0.0, "end": 4.0, "layout": "face_crop", "params": { "x": 0.5, "zoom": 1.0 }, "piece_index": 0, "user_override": false },
+      { "start": 4.0, "end": 7.0, "layout": "fit_blur", "params": { "y": 0.0, "scale": 1.0 }, "piece_index": 1, "user_override": false, "transition": { "type": "zoom_through", "duration": 0.4 } },
+      { "start": 7.0, "end": 10.0, "layout": "face_crop", "params": { "x": 0.5, "zoom": 1.0 }, "piece_index": 1, "user_override": false, "transition": { "type": "flash", "duration": 0.2 } }
+    ],
+    "expected_transitions": [null, { "type": "zoom_through", "duration": 0.4 }]
+  },
+  "restore_auto": {
+    "auto_segments": [
+      { "start": 0.0, "end": 4.0, "layout": "face_crop", "params": { "x": 0.5, "zoom": 1.0 }, "piece_index": 0, "user_override": false, "color": { "mode": "none" }, "transition": { "type": "flash", "duration": 0.2 } },
+      { "start": 4.0, "end": 10.0, "layout": "fit_blur", "params": { "y": 0.0, "scale": 1.0 }, "piece_index": 1, "user_override": false, "color": { "mode": "none" }, "transition": { "type": "dip_black", "duration": 0.4 } }
+    ],
+    "current_segments": [
+      { "start": 0.0, "end": 4.0, "layout": "fit_blur", "params": { "y": 0.0, "scale": 1.0 }, "piece_index": 0, "user_override": true },
+      { "start": 4.0, "end": 10.0, "layout": "fit_blur", "params": { "y": 0.0, "scale": 1.0 }, "piece_index": 1, "user_override": true, "transition": { "type": "dip_white", "duration": 0.5 } }
+    ],
+    "expected_transitions": [null, { "type": "dip_white", "duration": 0.5 }]
+  }
+}

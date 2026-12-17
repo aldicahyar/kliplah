@@ -1,6 +1,7 @@
 import { memo } from "react";
 import type { DocContext, EditAction, EditDoc } from "../doc";
 import type { Selection } from "../selection";
+import { EffectLibrary } from "./EffectLibrary";
 import { FilterLibrary } from "./FilterLibrary";
 import { LayoutLibrary } from "./LayoutLibrary";
 import { LogoLibrary } from "./LogoLibrary";
@@ -9,11 +10,20 @@ import { StickerLibrary } from "./StickerLibrary";
 import { SubtitleScript } from "./SubtitleScript";
 import { TextLibrary } from "./TextLibrary";
 
-export type EditorCategory = "teks" | "stiker" | "subtitel" | "logo" | "bingkai" | "filter" | "gaya";
+export type EditorCategory =
+  | "teks"
+  | "stiker"
+  | "efek"
+  | "subtitel"
+  | "logo"
+  | "bingkai"
+  | "filter"
+  | "gaya";
 
 export const EDITOR_CATEGORIES: ReadonlyArray<{ id: EditorCategory; label: string }> = [
   { id: "teks", label: "Teks" },
   { id: "stiker", label: "Stiker" },
+  { id: "efek", label: "Efek" },
   { id: "subtitel", label: "Subtitel" },
   { id: "logo", label: "Logo" },
   { id: "bingkai", label: "Bingkai" },
@@ -24,6 +34,7 @@ export const EDITOR_CATEGORIES: ReadonlyArray<{ id: EditorCategory; label: strin
 export function parseEditorCategory(raw: string | null): EditorCategory {
   if (
     raw === "stiker" ||
+    raw === "efek" ||
     raw === "subtitel" ||
     raw === "logo" ||
     raw === "bingkai" ||
@@ -81,6 +92,11 @@ function libraryPropsEqual(prev: EditorLibraryProps, next: EditorLibraryProps): 
       return true;
     case "stiker":
       return prev.doc.overlays === next.doc.overlays;
+    case "efek":
+      return (
+        prev.doc.effects === next.doc.effects &&
+        prev.doc.layout_segments === next.doc.layout_segments
+      );
     case "subtitel":
       return prev.doc.subtitles === next.doc.subtitles;
     case "logo":
@@ -147,6 +163,16 @@ export const EditorLibrary = memo(function EditorLibrary({
             playerTime={playerTime}
             dispatch={dispatch}
             onSelect={onSelect}
+          />
+        ) : category === "efek" ? (
+          <EffectLibrary
+            doc={doc}
+            ctx={ctx}
+            locked={locked}
+            playerTime={playerTime}
+            selection={selection}
+            onSelect={onSelect}
+            dispatch={dispatch}
           />
         ) : category === "subtitel" ? (
           <SubtitleScript

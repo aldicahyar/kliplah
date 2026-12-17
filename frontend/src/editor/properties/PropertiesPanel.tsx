@@ -14,6 +14,8 @@ import { OtherOverlayProps } from "./OtherOverlayProps";
 import { PartProps } from "./PartProps";
 import { ShapeProps } from "./ShapeProps";
 import { StickerProps } from "./StickerProps";
+import { TransitionProps } from "./TransitionProps";
+import { ZoomProps } from "./ZoomProps";
 
 export interface PropertiesPanelProps {
   clip: ClipWithStyleOut;
@@ -146,6 +148,43 @@ export const PropertiesPanel = memo(function PropertiesPanel({
           dispatch={dispatch}
           preview={preview}
           commit={commit}
+        />
+      );
+    }
+  }
+
+  if (selection?.kind === "effect") {
+    const zoom = doc.effects.find((e) => e.id === selection.id);
+    if (zoom) {
+      return (
+        <ZoomProps
+          key={selection.id}
+          zoom={zoom}
+          locked={locked}
+          dispatch={dispatch}
+          preview={preview}
+          commit={commit}
+          onSelect={onSelect}
+        />
+      );
+    }
+  }
+
+  if (selection?.kind === "transition") {
+    const segment = selection.index >= 1 ? doc.layout_segments[selection.index] : undefined;
+    if (segment && segment.transition) {
+      return (
+        <TransitionProps
+          key={`tr-${selection.index}`}
+          index={selection.index}
+          segment={segment}
+          segments={doc.layout_segments}
+          effects={doc.effects}
+          locked={locked}
+          dispatch={dispatch}
+          preview={preview}
+          commit={commit}
+          onSelect={onSelect}
         />
       );
     }

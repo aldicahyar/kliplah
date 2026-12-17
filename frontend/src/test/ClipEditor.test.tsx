@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "../App";
@@ -1061,5 +1061,60 @@ describe("editor/ClipEditor", () => {
     });
     expect(stageLbl.style.left).toBe("50%");
     expect(screen.getByText("00:00,03 / 00:15,00")).toBeInTheDocument();
+  });
+
+  it("V15d Item 6: ClipEditor clears stale transition selection on undo while keeping valid zoom selection across unrelated undo/redo", async () => {
+    const clip = makeClip({
+      effects: [{ id: "z1", type: "zoom", start: 1, end: 4, scale: 1.4, x: 0.5, y: 0.5, motion: "smooth" }],
+      layout_segments: [
+        { start: 0, end: 5, layout: "fit_blur", params: { y: 0, scale: 1 }, piece_index: 0, user_override: false },
+        { start: 5, end: 15, layout: "face_crop", params: { x: 0.5, zoom: 1 }, piece_index: 0, user_override: false },
+      ],
+    });
+    const fetchMock = vi.mocked(globalThis.fetch);
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/api/clips/clip-1")) return jsonResponse(clip);
+      if (url.includes("/api/projects/proj-1/transcript")) {
+        return jsonResponse({ language: "id", duration: 60, sentences: [] });
+      }
+      if (url.includes("/api/projects/proj-1")) {
+        return jsonResponse({
+          project: { id: "proj-1", title: "P", source_language: "id", duration_sec: 60, facecam_box: null, style: {} },
+          active_job: null,
+          ranges: [],
+        });
+      }
+      return jsonResponse({});
+    });
+
+    renderAtEdit();
+    await screen.findByText(/Klip #2/);
+
+    const propsPanel = screen.getByRole("complementary", { name: "Panel properti" });
+
+    // 1) Open Efek tab, add transition -> Transisi panel shows -> Undo clears stale selection and panel
+    fireEvent.click(screen.getByRole("button", { name: "Efek" }));
+    fireEvent.click(screen.getByRole("button", { name: "Celup hitam" }));
+    expect(await within(propsPanel).findByRole("heading", { name: "Transisi" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Urungkan" }));
+    expect(within(propsPanel).queryByRole("heading", { name: "Transisi" })).toBeNull();
+    expect(within(propsPanel).queryByLabelText("Durasi")).toBeNull();
+
+    // Redoing must NOT revive the cleared stale transition selection (fails without ClipEditor stale cleanup)
+    fireEvent.click(screen.getByRole("button", { name: "Ulangi" }));
+    expect(within(propsPanel).queryByRole("heading", { name: "Transisi" })).toBeNull();
+    expect(within(propsPanel).queryByLabelText("Durasi")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Urungkan" }));
+
+    // 2) Select existing zoom -> unrelated redo/undo keeps zoom selection & Zoom panel active
+    fireEvent.click(screen.getByRole("button", { name: "Zoom 1,4x, halus" }));
+    expect(within(propsPanel).getByRole("heading", { name: "Zoom" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Ulangi" }));
+    expect(within(propsPanel).getByRole("heading", { name: "Zoom" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Urungkan" }));
+    expect(within(propsPanel).getByRole("heading", { name: "Zoom" })).toBeInTheDocument();
   });
 });

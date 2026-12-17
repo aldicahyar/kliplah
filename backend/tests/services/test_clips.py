@@ -1457,3 +1457,530 @@ def test_patch_accepts_hidden_asset(engine, settings, make_clip):
         settings=settings,
     )
     assert out.overlays[0]["source"]["asset_id"] == "img-hidden"
+
+
+def _zoom(id="z1", start=1.0, end=3.0, scale=1.3, x=0.5, y=0.5, motion="smooth"):
+    return {"id": id, "type": "zoom", "start": start, "end": end, "scale": scale, "x": x, "y": y, "motion": motion}
+
+
+@pytest.mark.parametrize(
+    "bad_effects,expected_msg",
+    [
+        ([_zoom(scale=1.05)], None),
+        ([_zoom(scale=2.1)], None),
+        ([_zoom(x=-0.1)], None),
+        ([_zoom(motion="bounce")], None),
+        ([_zoom(start=1.0, end=1.1)], None),
+        ([_zoom(id="a", start=1.0, end=3.0), _zoom(id="b", start=2.5, end=4.0)], "Blok zoom tidak boleh bertumpuk."),
+        ([_zoom(id=f"z{i}", start=i * 0.3, end=i * 0.3 + 0.25) for i in range(31)], "Batas 30 zoom per klip."),
+        ([{**_zoom(), "extra": 1}], None),
+    ],
+)
+def test_effects_validation_422(engine, settings, make_clip, bad_effects, expected_msg):
+    c = make_clip(0.0, 20.0)
+    with pytest.raises(clips.AppError) as exc:
+        clips.patch_clip(engine, c.id, {"effects": bad_effects}, settings=settings)
+    assert exc.value.code == "VALIDATION" and exc.value.status == 422
+    if expected_msg is not None:
+        assert exc.value.message == expected_msg
+
+
+def test_effects_patch_round_trip(engine, settings, make_clip):
+    c = make_clip(0.0, 10.0)
+    eff = [
+        _zoom(id="z2", start=5.0, end=7.0, scale=1.5, x=0.25, y=0.75, motion="instant"),
+        _zoom(id="z1", start=1.0, end=3.0, scale=1.3, x=0.5, y=0.5, motion="smooth"),
+    ]
+    out = clips.patch_clip(engine, c.id, {"effects": eff}, settings=settings)
+    assert [e["id"] for e in out.effects] == ["z1", "z2"]
+    got = clips.get_clip(engine, c.id)
+    assert got.effects == out.effects
+
+
+def test_effects_remapped_on_piece_trim(engine, settings, make_clip):
+    c = make_clip(10.0, 22.0)
+    pid = c.project_id
+    eff = [
+        _zoom(id="z1", start=1.0, end=3.0),
+        _zoom(id="z2", start=5.0, end=8.0),
+        _zoom(id="z3", start=11.0, end=11.5),
+    ]
+    clips.patch_clip(engine, c.id, {"effects": eff}, settings=settings)
+    # Trim start by +1s (10->11) and drop middle [14, 16]: pieces [11, 14], [16, 22]
+    # z1: source 11..13 -> out 0..2
+    # z2: source 15..18 -> kept part 16..18 -> out 3..5
+    # z3: source 21..21.5 -> out 8..8.5
+    out = clips.patch_clip(
+        engine,
+        c.id,
+        {
+            "pieces": [
+                {"project_id": pid, "start": 11.0, "end": 14.0},
+                {"project_id": pid, "start": 16.0, "end": 22.0},
+            ]
+        },
+        settings=settings,
+    )
+    assert [(e["id"], e["start"], e["end"]) for e in out.effects] == [
+        ("z1", 0.0, 2.0),
+        ("z2", 3.0, 5.0),
+        ("z3", 8.0, 8.5),
+    ]
+
+
+def test_effects_mark_needs_rerender(engine, settings, make_clip):
+    c = make_clip(0.0, 10.0, status="rendered")
+    out = clips.patch_clip(engine, c.id, {"effects": [_zoom()]}, settings=settings)
+    assert out.needs_rerender is True
+
+
+def test_old_clip_round_trip_no_transition_key(engine, settings, make_clip):
+    from app.services.preview import preview_key, preview_window
+
+    segs = [
+        {"start": 0.0, "end": 5.0, "layout": "fit_blur", "params": {"y": 0.0, "scale": 1.0}, "piece_index": 0, "user_override": False},
+        {"start": 5.0, "end": 10.0, "layout": "face_crop", "params": {"x": 0.5, "zoom": 1.0}, "piece_index": 0, "user_override": False},
+    ]
+    c = make_clip(0.0, 10.0, layout_segments=segs, status="rendered")
+    with Session(engine) as s:
+        win = preview_window(0.0, 10.0)
+        key_before = preview_key(s.get(Clip, c.id), s, settings, win)
+
+    out = clips.patch_clip(engine, c.id, {"layout_segments": segs}, settings=settings)
+    assert out.layout_segments == segs
+    assert all("transition" not in seg for seg in out.layout_segments)
+    assert out.needs_rerender is False
+    with Session(engine) as s:
+        key_after = preview_key(s.get(Clip, c.id), s, settings, win)
+    assert key_after == key_before
+
+
+def test_patch_without_transition_keys_carries_old(engine, settings, make_clip):
+    c = make_clip(0.0, 10.0)
+    with_tr = [
+        _seg(0.0, 5.0, "fit_blur", params={"y": 0.0, "scale": 1.0}),
+        {**_seg(5.0, 10.0, "face_crop", params={"x": 0.5, "zoom": 1.0}), "transition": {"type": "dip_black", "duration": 0.4}},
+    ]
+    clips.patch_clip(engine, c.id, {"layout_segments": with_tr}, settings=settings)
+    # PATCH layout_segments without any "transition" key -> server preserves old transition at 5.0
+    no_key = [
+        _seg(0.0, 5.0, "face_crop", params={"x": 0.4, "zoom": 1.0}),
+        _seg(5.0, 10.0, "fit_blur", params={"y": 0.0, "scale": 1.0}),
+    ]
+    out = clips.patch_clip(engine, c.id, {"layout_segments": no_key}, settings=settings)
+    assert out.layout_segments[1]["transition"] == {"type": "dip_black", "duration": 0.4}
+
+
+def test_explicit_null_removes_transition(engine, settings, make_clip):
+    c = make_clip(0.0, 10.0)
+    with_tr = [
+        _seg(0.0, 5.0, "fit_blur", params={"y": 0.0, "scale": 1.0}),
+        {**_seg(5.0, 10.0, "fit_blur", params={"y": 0.0, "scale": 1.0}), "transition": {"type": "dip_black", "duration": 0.4}},
+    ]
+    clips.patch_clip(engine, c.id, {"layout_segments": with_tr}, settings=settings)
+    explicit_null = [
+        _seg(0.0, 5.0, "fit_blur", params={"y": 0.0, "scale": 1.0}),
+        {**_seg(5.0, 10.0, "fit_blur", params={"y": 0.0, "scale": 1.0}), "transition": None},
+    ]
+    out = clips.patch_clip(engine, c.id, {"layout_segments": explicit_null}, settings=settings)
+    assert "transition" not in out.layout_segments[1]
+
+
+def test_whole_clip_single_segment_carries_piece_join_transitions(engine, settings, ready_project):
+    proj, _ = ready_project
+    with Session(engine, expire_on_commit=False) as s:
+        c = Clip(
+            project_id=proj.id,
+            origin="ai",
+            rank=1,
+            score=70,
+            pieces=[
+                {"project_id": proj.id, "start": 0.0, "end": 5.0},
+                {"project_id": proj.id, "start": 10.0, "end": 15.0},
+            ],
+            layout_segments=[
+                _seg(0.0, 5.0, "face_crop", piece_index=0, params={"x": 0.5, "zoom": 1.0}),
+                {**_seg(5.0, 10.0, "fit_blur", piece_index=1, params={"y": 0.0, "scale": 1.0}), "transition": {"type": "flash", "duration": 0.2}},
+            ],
+            subtitles=[],
+        )
+        s.add(c)
+        s.commit()
+
+    single = [{"start": 0.0, "end": 10.0, "layout": "fit_blur", "params": {}, "piece_index": 0, "user_override": True}]
+    out = clips.patch_clip(engine, c.id, {"layout_segments": single}, settings=settings)
+    assert len(out.layout_segments) == 2
+    assert out.layout_segments[1]["transition"] == {"type": "flash", "duration": 0.2}
+
+
+def test_apply_frame_mode_keeps_transitions(engine, settings, ready_project):
+    proj, _ = ready_project
+    with Session(engine, expire_on_commit=False) as s:
+        c = Clip(
+            project_id=proj.id,
+            origin="ai",
+            rank=1,
+            score=70,
+            pieces=[
+                {"project_id": proj.id, "start": 0.0, "end": 5.0},
+                {"project_id": proj.id, "start": 10.0, "end": 15.0},
+            ],
+            layout_segments=[
+                _seg(0.0, 5.0, "face_crop", piece_index=0, params={"x": 0.5, "zoom": 1.0}),
+                {**_seg(5.0, 10.0, "face_crop", piece_index=1, params={"x": 0.5, "zoom": 1.0}), "transition": {"type": "dip_white", "duration": 0.4}},
+            ],
+            subtitles=[],
+        )
+        s.add(c)
+        s.commit()
+    clips.apply_frame_mode(engine, proj.id, "full", settings=settings)
+    got = clips.get_clip(engine, c.id)
+    assert got.layout_segments[1]["transition"] == {"type": "dip_white", "duration": 0.4}
+    clips.apply_frame_mode(engine, proj.id, "auto", settings=settings)
+    got2 = clips.get_clip(engine, c.id)
+    assert got2.layout_segments[1]["transition"] == {"type": "dip_white", "duration": 0.4}
+
+
+def test_auto_snapshot_strips_transition(engine, settings, make_clip):
+    segs = [
+        _seg(0.0, 5.0, "face_crop", params={"x": 0.5, "zoom": 1.0}),
+        {**_seg(5.0, 10.0, "fit_blur", params={"y": 0.0, "scale": 1.0}), "transition": {"type": "dip_black", "duration": 0.4}},
+    ]
+    c = make_clip(0.0, 10.0, layout_segments=segs)
+    override_segs = [
+        {**_seg(0.0, 5.0, "fit_blur", params={"y": 0.0, "scale": 1.0}), "user_override": True},
+        {**_seg(5.0, 10.0, "fit_blur", params={"y": 0.0, "scale": 1.0}), "user_override": True, "transition": {"type": "dip_black", "duration": 0.4}},
+    ]
+    out = clips.patch_clip(engine, c.id, {"layout_segments": override_segs}, settings=settings)
+    assert out.auto_layout_segments is not None
+    assert all("transition" not in s for s in out.auto_layout_segments)
+
+
+def test_transition_does_not_set_user_override(engine, settings, make_clip):
+    segs = [
+        _seg(0.0, 5.0, "face_crop", params={"x": 0.5, "zoom": 1.0}),
+        {**_seg(5.0, 10.0, "fit_blur", params={"y": 0.0, "scale": 1.0}), "transition": {"type": "dip_black", "duration": 0.4}},
+    ]
+    c = make_clip(0.0, 10.0)
+    out = clips.patch_clip(engine, c.id, {"layout_segments": segs}, settings=settings)
+    assert all(not s["user_override"] for s in out.layout_segments)
+    assert out.auto_layout_segments is None
+
+
+def test_remap_effects_trims_overlap_and_drops_short():
+    from app.domain.clip_doc import remap_effects
+    from app.domain.timeline import Piece
+
+    old_dup = [Piece(project_id="p1", start=0.0, end=5.0), Piece(project_id="p1", start=0.0, end=5.0)]
+    new_single = [Piece(project_id="p1", start=0.0, end=5.0)]
+    effects_clean = [
+        {"id": "z1", "type": "zoom", "start": 1.0, "end": 3.5, "scale": 1.3, "x": 0.5, "y": 0.5, "motion": "instant"},
+        {"id": "z_short", "type": "zoom", "start": 5.0, "end": 5.15, "scale": 1.2, "x": 0.5, "y": 0.5, "motion": "instant"},
+        {"id": "z_drop", "type": "zoom", "start": 7.0, "end": 8.6, "scale": 1.4, "x": 0.5, "y": 0.5, "motion": "smooth"},
+    ]
+    out_drop = remap_effects(effects_clean, old_dup, new_single, 5.0)
+    assert [e["id"] for e in out_drop] == ["z1"]
+
+    effects_trim = [
+        {"id": "z1", "type": "zoom", "start": 1.0, "end": 3.5, "scale": 1.3, "x": 0.5, "y": 0.5, "motion": "instant"},
+        {"id": "z2", "type": "zoom", "start": 7.0, "end": 9.0, "scale": 1.4, "x": 0.5, "y": 0.5, "motion": "smooth"},
+    ]
+    out_trim = remap_effects(effects_trim, old_dup, new_single, 5.0)
+    assert [e["id"] for e in out_trim] == ["z1", "z2"]
+    assert out_trim[0]["start"] == 1.0 and out_trim[0]["end"] == 3.5
+    assert out_trim[1]["start"] == 3.5 and out_trim[1]["end"] == 4.0
+
+
+def test_patch_clip_remap_transitions_overlapping_and_split_merge_pieces(engine, settings, ready_project):
+    proj, _ = ready_project
+    tr = {"type": "dip_black", "duration": 0.4}
+
+    def seed(pieces, segs):
+        with Session(engine, expire_on_commit=False) as s:
+            c = Clip(
+                project_id=proj.id,
+                origin="ai",
+                rank=1,
+                score=70,
+                pieces=pieces,
+                layout_segments=segs,
+            )
+            s.add(c)
+            s.commit()
+            s.refresh(c)
+            return c.id
+
+    # 1) A=[0,5], B=[3,8] with transition at A|B -> PATCH [B, A]: dropped!
+    c1 = seed(
+        [{"project_id": proj.id, "start": 0.0, "end": 5.0}, {"project_id": proj.id, "start": 3.0, "end": 8.0}],
+        [
+            _seg(0.0, 5.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=0),
+            {**_seg(5.0, 10.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=1), "transition": tr},
+        ],
+    )
+    out1 = clips.patch_clip(
+        engine,
+        c1,
+        {"pieces": [{"project_id": proj.id, "start": 3.0, "end": 8.0}, {"project_id": proj.id, "start": 0.0, "end": 5.0}]},
+        settings=settings,
+    )
+    assert all("transition" not in s for s in out1.layout_segments)
+
+    # 2) A=[0,5], B=[2,7], C=[20,25] with transition at B|C -> PATCH [A, C]: dropped!
+    c2 = seed(
+        [
+            {"project_id": proj.id, "start": 0.0, "end": 5.0},
+            {"project_id": proj.id, "start": 2.0, "end": 7.0},
+            {"project_id": proj.id, "start": 20.0, "end": 25.0},
+        ],
+        [
+            _seg(0.0, 5.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=0),
+            _seg(5.0, 10.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=1),
+            {**_seg(10.0, 15.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=2), "transition": tr},
+        ],
+    )
+    out2 = clips.patch_clip(
+        engine,
+        c2,
+        {"pieces": [{"project_id": proj.id, "start": 0.0, "end": 5.0}, {"project_id": proj.id, "start": 20.0, "end": 25.0}]},
+        settings=settings,
+    )
+    assert all("transition" not in s for s in out2.layout_segments)
+
+    # 3) [A, B] -> [A, B, A, B]: only first A|B keeps transition;
+    #    [A, B, A2, B2] with transition at second A2|B2 keeps it on second pair (distinguishes 1-to-1 from plain overlap);
+    #    [A, B] -> [A_short, B_short, A, B] moves transition to second full A|B pair.
+    c3 = seed(
+        [{"project_id": proj.id, "start": 0.0, "end": 5.0}, {"project_id": proj.id, "start": 10.0, "end": 15.0}],
+        [
+            _seg(0.0, 5.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=0),
+            {**_seg(5.0, 10.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=1), "transition": tr},
+        ],
+    )
+    out3 = clips.patch_clip(
+        engine,
+        c3,
+        {
+            "pieces": [
+                {"project_id": proj.id, "start": 0.0, "end": 5.0},
+                {"project_id": proj.id, "start": 10.0, "end": 15.0},
+                {"project_id": proj.id, "start": 0.0, "end": 5.0},
+                {"project_id": proj.id, "start": 10.0, "end": 15.0},
+            ]
+        },
+        settings=settings,
+    )
+    assert [s.get("transition") for s in out3.layout_segments] == [None, tr, None, None]
+
+    c3b = seed(
+        [
+            {"project_id": proj.id, "start": 0.0, "end": 5.0},
+            {"project_id": proj.id, "start": 10.0, "end": 15.0},
+            {"project_id": proj.id, "start": 0.0, "end": 5.0},
+            {"project_id": proj.id, "start": 10.0, "end": 15.0},
+        ],
+        [
+            _seg(0.0, 5.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=0),
+            _seg(5.0, 10.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=1),
+            _seg(10.0, 15.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=2),
+            {**_seg(15.0, 20.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=3), "transition": tr},
+        ],
+    )
+    out3b = clips.patch_clip(
+        engine,
+        c3b,
+        {
+            "pieces": [
+                {"project_id": proj.id, "start": 0.0, "end": 5.0},
+                {"project_id": proj.id, "start": 10.0, "end": 15.0},
+                {"project_id": proj.id, "start": 0.0, "end": 4.5},
+                {"project_id": proj.id, "start": 10.0, "end": 15.0},
+            ]
+        },
+        settings=settings,
+    )
+    assert [s.get("transition") for s in out3b.layout_segments] == [None, None, None, tr]
+
+    c3c = seed(
+        [{"project_id": proj.id, "start": 0.0, "end": 5.0}, {"project_id": proj.id, "start": 10.0, "end": 15.0}],
+        [
+            _seg(0.0, 5.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=0),
+            {**_seg(5.0, 10.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=1), "transition": tr},
+        ],
+    )
+    out3c = clips.patch_clip(
+        engine,
+        c3c,
+        {
+            "pieces": [
+                {"project_id": proj.id, "start": 0.0, "end": 2.0},
+                {"project_id": proj.id, "start": 10.0, "end": 12.0},
+                {"project_id": proj.id, "start": 0.0, "end": 5.0},
+                {"project_id": proj.id, "start": 10.0, "end": 15.0},
+            ]
+        },
+        settings=settings,
+    )
+    assert [s.get("transition") for s in out3c.layout_segments] == [None, None, None, tr, None]
+    assert [(s["start"], s.get("transition")) for s in out3c.layout_segments if s.get("transition")] == [(9.0, tr)]
+
+    # 4) Item 3 via patch_clip: [0, 10] split into [0, 5]+[5, 10] and merged back into [0, 10]
+    c4 = seed(
+        [{"project_id": proj.id, "start": 0.0, "end": 10.0}],
+        [
+            _seg(0.0, 5.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=0),
+            {**_seg(5.0, 10.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=0), "transition": tr},
+        ],
+    )
+    out4_split = clips.patch_clip(
+        engine,
+        c4,
+        {"pieces": [{"project_id": proj.id, "start": 0.0, "end": 5.0}, {"project_id": proj.id, "start": 5.0, "end": 10.0}]},
+        settings=settings,
+    )
+    assert out4_split.layout_segments[1].get("transition") == tr
+    out4_merge = clips.patch_clip(
+        engine,
+        c4,
+        {"pieces": [{"project_id": proj.id, "start": 0.0, "end": 10.0}]},
+        settings=settings,
+    )
+    assert out4_merge.layout_segments[1].get("transition") == tr
+
+
+def test_patch_clip_shared_merge_and_move_boundary_rules(engine, settings, make_clip):
+    import json
+    from app.core.config import REPO_DIR
+    from app.domain.layouts import normalize_layout_segments
+
+    cases = json.loads((REPO_DIR / "shared" / "transition_rule_cases.json").read_text(encoding="utf-8"))
+
+    mg = cases["merge"]
+    c_mg = make_clip(0.0, 10.0, layout_segments=mg["segments"])
+    idx = mg["merge_index"]
+    merged_segments = [
+        *mg["segments"][:idx],
+        {**mg["segments"][idx], "end": mg["segments"][idx + 1]["end"]},
+        *mg["segments"][idx + 2 :],
+    ]
+    merged_no_key = [{k: v for k, v in seg.items() if k != "transition"} for seg in merged_segments]
+    out_mg = clips.patch_clip(engine, c_mg.id, {"layout_segments": normalize_layout_segments(merged_no_key, 10.0)}, settings=settings)
+    assert [s.get("transition") for s in out_mg.layout_segments] == mg["expected_transitions"]
+
+    mb = cases["move_boundary"]
+    c_mb = make_clip(0.0, 10.0, layout_segments=mb["segments"])
+    mv_idx = mb["index"]
+    moved_no_key = [
+        {k: v for k, v in seg.items() if k != "transition"}
+        for seg in (
+            {**mb["segments"][mv_idx], "end": mb["new_end"]},
+            {**mb["segments"][mv_idx + 1], "start": mb["new_end"]},
+        )
+    ]
+    out_mb = clips.patch_clip(engine, c_mb.id, {"layout_segments": normalize_layout_segments(moved_no_key, 10.0)}, settings=settings)
+    assert out_mb.layout_segments[mv_idx + 1]["start"] == mb["expected_start"]
+    assert out_mb.layout_segments[mv_idx + 1].get("transition") is None
+
+
+def test_patch_clip_intra_piece_split_and_merge_keeps_transitions(engine, settings, ready_project):
+    proj, _ = ready_project
+    tr1 = {"type": "flash", "duration": 0.2}
+    tr2 = {"type": "dip_black", "duration": 0.4}
+
+    def run_case(old_ranges, segs, new_ranges):
+        with Session(engine, expire_on_commit=False) as s:
+            c = Clip(
+                project_id=proj.id,
+                origin="ai",
+                rank=1,
+                score=70,
+                pieces=[{"project_id": proj.id, "start": a, "end": b} for a, b in old_ranges],
+                layout_segments=segs,
+            )
+            s.add(c)
+            s.commit()
+            s.refresh(c)
+            cid = c.id
+        out = clips.patch_clip(
+            engine,
+            cid,
+            {"pieces": [{"project_id": proj.id, "start": a, "end": b} for a, b in new_ranges]},
+            settings=settings,
+        )
+        return out.layout_segments
+
+    # 1) [0,10] tr@7 -> [0,5]+[5,10] keeps tr at 7
+    s1 = run_case(
+        [(0.0, 10.0)],
+        [
+            _seg(0.0, 7.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=0),
+            {**_seg(7.0, 10.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=0), "transition": tr1},
+        ],
+        [(0.0, 5.0), (5.0, 10.0)],
+    )
+    assert [(s["start"], s.get("transition")) for s in s1] == [(0.0, None), (5.0, None), (7.0, tr1)]
+
+    # 2) [0,10] tr@7 -> [0,6]+[6,10] keeps tr at 7
+    s2 = run_case(
+        [(0.0, 10.0)],
+        [
+            _seg(0.0, 7.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=0),
+            {**_seg(7.0, 10.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=0), "transition": tr1},
+        ],
+        [(0.0, 6.0), (6.0, 10.0)],
+    )
+    assert [(s["start"], s.get("transition")) for s in s2] == [(0.0, None), (6.0, None), (7.0, tr1)]
+
+    # 3) [0,10] tr@3 & 7 -> [0,5]+[5,10] keeps BOTH 3 and 7
+    s3 = run_case(
+        [(0.0, 10.0)],
+        [
+            _seg(0.0, 3.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=0),
+            {**_seg(3.0, 7.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=0), "transition": tr1},
+            {**_seg(7.0, 10.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=0), "transition": tr2},
+        ],
+        [(0.0, 5.0), (5.0, 10.0)],
+    )
+    assert [(s["start"], s.get("transition")) for s in s3] == [
+        (0.0, None),
+        (3.0, tr1),
+        (5.0, None),
+        (7.0, tr2),
+    ]
+
+    # 4) [0,5]+[5,10] tr@7 -> [0,10] keeps tr at 7 (segment at 5.0 stays segment boundary without transition)
+    s4 = run_case(
+        [(0.0, 5.0), (5.0, 10.0)],
+        [
+            _seg(0.0, 5.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=0),
+            _seg(5.0, 7.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=1),
+            {**_seg(7.0, 10.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=1), "transition": tr1},
+        ],
+        [(0.0, 10.0)],
+    )
+    assert [(s["start"], s.get("transition")) for s in s4] == [(0.0, None), (5.0, None), (7.0, tr1)]
+
+    # 5) [0,4]+[4,10] tr@7 -> [0,10] keeps tr at 7
+    s5 = run_case(
+        [(0.0, 4.0), (4.0, 10.0)],
+        [
+            _seg(0.0, 4.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=0),
+            _seg(4.0, 7.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=1),
+            {**_seg(7.0, 10.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=1), "transition": tr2},
+        ],
+        [(0.0, 10.0)],
+    )
+    assert [(s["start"], s.get("transition")) for s in s5] == [(0.0, None), (4.0, None), (7.0, tr2)]
+
+    # 6) Negative overlapping check: A=[0,5], B=[3,8] with intra-piece tr inside A at 4.0 -> delete A leaving [B=[3,8]]
+    #    must DROP transition even though B overlaps 4.0!
+    s6 = run_case(
+        [(0.0, 5.0), (3.0, 8.0)],
+        [
+            _seg(0.0, 4.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=0),
+            {**_seg(4.0, 5.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=0), "transition": tr1},
+            _seg(5.0, 10.0, "fit_blur", params={"y": 0.0, "scale": 1.0}, piece_index=1),
+        ],
+        [(3.0, 8.0)],
+    )
+    assert all("transition" not in s for s in s6)

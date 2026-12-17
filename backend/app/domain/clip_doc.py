@@ -10,11 +10,14 @@ import math
 from typing import Annotated, Any, Literal
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     SerializerFunctionWrapHandler,
     StrictInt,
+    StrictStr,
     model_serializer,
     model_validator,
 )
@@ -24,16 +27,18 @@ from app.core.models import Candidate, ClipPlan, Materials, PlatformCaption, Sub
 from app.db.tables import Clip
 from app.domain.emoji_set import emoji_file
 from app.domain.fonts import load_fonts
-from app.domain.layouts import LayoutSegment, to_reframe_segments
+from app.domain.layouts import LayoutSegment, check_non_empty_str, to_reframe_segments
+from app.domain.timeline import Piece, output_duration, remap_output_items, round_ms, strict_num
 from app.domain.shapes import HOLLOW_KINDS, SHAPE_KINDS
 from app.domain.style import CaptionAnimation, InOutAnimation, effective_style
 from app.domain.subtitle_words import words_match_text
 from app.domain.text_animation import IN_TYPES, OUT_TYPES
-from app.domain.timeline import Piece, output_duration
+from app.domain.video_effects import CANVAS as FX_CANVAS, TABLE as FX_TABLE, ZOOM_MOTIONS
 
-CANVAS = {"width": 1080, "height": 1920}
+CANVAS = {"width": FX_CANVAS[0], "height": FX_CANVAS[1]}
 FONT_FILES = {f.family: f.file for f in load_fonts() if not f.fallback}
 HOOK_MAX_CHARS_PER_LINE = 18
+ZOOM_EPS_S = 1e-6
 
 
 class WordV2(BaseModel):
@@ -59,8 +64,90 @@ class SubtitleLineV2(BaseModel):
 
 MAX_STICKERS = 20
 MAX_SHAPES = 30
+MAX_ZOOM_EFFECTS = int(FX_TABLE["zoom"]["max_per_clip"])
+MIN_ZOOM_SEC = float(FX_TABLE["zoom"]["min_len"])
 NEW_IN_TYPES: tuple[str, ...] = tuple(t for t in IN_TYPES if t != "typewriter")
 _ColorHex = Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")]
+
+
+_FxNum = Annotated[float, BeforeValidator(strict_num)]
+_FxId = Annotated[StrictStr, AfterValidator(check_non_empty_str)]
+
+
+class ZoomEffect(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    id: _FxId
+    type: Literal["zoom"]
+    start: Annotated[_FxNum, Field(ge=0.0), AfterValidator(round_ms)]
+    end: Annotated[_FxNum, Field(gt=0.0), AfterValidator(round_ms)]
+    scale: Annotated[
+        _FxNum,
+        Field(ge=float(FX_TABLE["zoom"]["scale_min"]), le=float(FX_TABLE["zoom"]["scale_max"])),
+    ]
+    x: Annotated[_FxNum, Field(ge=0.0, le=1.0)]
+    y: Annotated[_FxNum, Field(ge=0.0, le=1.0)]
+    motion: Literal[ZOOM_MOTIONS]
+
+    @model_validator(mode="after")
+    def _check_times(self) -> "ZoomEffect":
+        if self.end <= self.start:
+            raise ValueError("Waktu akhir zoom harus lebih besar dari awal.")
+        return self
+
+
+def validate_effects(raw: list, duration: float) -> list[dict]:
+    """Validate, clamp to ``[0, duration]``, sort by ``start``, and enforce non-overlap & 30-block cap."""
+    if not isinstance(raw, list):
+        raise AppError("VALIDATION", "Data 'effects' harus berupa daftar.", status=422)
+    dur = round_ms(max(0.0, float(duration)))
+    if len(raw) > MAX_ZOOM_EFFECTS:
+        raise AppError("VALIDATION", f"Batas {MAX_ZOOM_EFFECTS} zoom per klip.", status=422)
+
+    items: list[dict] = []
+    for entry in raw:
+        dumped = ZoomEffect.model_validate(entry).model_dump()
+        s = round_ms(max(0.0, dumped["start"]))
+        e = round_ms(min(dur, dumped["end"]))
+        if round_ms(e - s) < MIN_ZOOM_SEC - ZOOM_EPS_S:
+            raise AppError("VALIDATION", "Durasi blok zoom minimal 0,2 detik.", status=422)
+        dumped["start"], dumped["end"] = s, e
+        items.append(dumped)
+
+    items.sort(key=lambda item: (item["start"], item["end"]))
+    for prev, cur in zip(items, items[1:]):
+        if cur["start"] < prev["end"] - ZOOM_EPS_S:
+            raise AppError("VALIDATION", "Blok zoom tidak boleh bertumpuk.", status=422)
+    return items
+
+
+def remap_effects(
+    effects: list[dict],
+    old_pieces: list[Piece],
+    new_pieces: list[Piece],
+    duration: float,
+) -> list[dict]:
+    """Remap zoom blocks on piece changes, trim overlaps on the later block, and drop < 0.2 s."""
+    if not effects:
+        return []
+    remapped = remap_output_items(effects, old_pieces, new_pieces, min_len=MIN_ZOOM_SEC)
+    dur = round_ms(max(0.0, float(duration)))
+    fitted: list[dict] = []
+    for item in remapped:
+        s = round_ms(max(0.0, float(item["start"])))
+        e = round_ms(min(dur, float(item["end"])))
+        if round_ms(e - s) < MIN_ZOOM_SEC - ZOOM_EPS_S:
+            continue
+        fitted.append({**item, "start": s, "end": e})
+    fitted.sort(key=lambda item: (item["start"], item["end"]))
+
+    resolved: list[dict] = []
+    for item in fitted:
+        if resolved and item["start"] < resolved[-1]["end"] - ZOOM_EPS_S:
+            item = {**item, "start": resolved[-1]["end"]}
+        if round_ms(item["end"] - item["start"]) >= MIN_ZOOM_SEC - ZOOM_EPS_S:
+            resolved.append(item)
+    return resolved[:MAX_ZOOM_EFFECTS]
 
 
 class NewInOutAnimation(BaseModel):

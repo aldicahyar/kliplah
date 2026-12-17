@@ -7,6 +7,7 @@ from pathlib import Path
 from app.core.config import BACKEND_DIR
 from app.core.errors import AppError
 from app.domain.color_filter import is_neutral, lutyuv_filter
+from app.domain.video_effects import JoinTransition, frame_index
 from app.pipeline.layout_filters import SegmentGeometry, layout_filter
 from app.pipeline.render import (
     OUT_H,
@@ -17,12 +18,18 @@ from app.pipeline.render import (
     run_ffmpeg,
 )
 from app.pipeline.sticker_anim import bounded_image_loop_filters, sticker_filter_chain
+from app.pipeline.video_effects import video_fx_filters
 
 TARGET_FPS = 30
 AUDIO_RATE = 48000
 JOIN_FADE_SEC = 0.03
 PREVIEW_W, PREVIEW_H = 540, 960
 LOGO_MARGIN_PX = 48
+EXACT_FRAME_PAD_STOP_S = 0.2
+PREVIEW_ZERO_LOCAL_FALLBACK_S = 0.05
+PREVIEW_LOOP_PAD_S = 0.5
+PREVIEW_GRID_EPS_S = 1e-6
+PREVIEW_END_TOL_S = 0.002
 
 
 @dataclass(frozen=True)
@@ -108,6 +115,14 @@ class LogoInput:
 
 
 @dataclass(frozen=True)
+class VideoFx:
+    """Clip-level V15d zoom blocks and resolved join transitions."""
+
+    effects: tuple[dict, ...]
+    transitions: tuple[JoinTransition, ...]
+
+
+@dataclass(frozen=True)
 class RenderSpec:
     """Complete, DB-free specification for rendering one v2 clip."""
 
@@ -118,6 +133,7 @@ class RenderSpec:
     fonts_dir: Path = BACKEND_DIR / "assets" / "fonts"
     png_overlays: list[PngOverlay] = field(default_factory=list)
     logo: LogoInput | None = None
+    video_fx: VideoFx | None = None
 
     @property
     def duration(self) -> float:
@@ -278,6 +294,7 @@ def _segment_video_filters(
     *,
     piece_input_idx: int | None = None,
     fast_blur: bool = False,
+    exact_frames: int | None = None,
 ) -> list[str]:
     filters: list[str] = []
     v_in_idx = seg.piece_index if piece_input_idx is None else piece_input_idx
@@ -325,7 +342,13 @@ def _segment_video_filters(
             fast_blur=fast_blur,
         )
     )
-    filters.append(f"[vraw{seg_idx}]fps={TARGET_FPS},setsar=1[v{seg_idx}]")
+    if exact_frames is not None:
+        filters.append(
+            f"[vraw{seg_idx}]fps={TARGET_FPS},setsar=1,"
+            f"tpad=stop_mode=clone:stop_duration={EXACT_FRAME_PAD_STOP_S},trim=end_frame={exact_frames}[v{seg_idx}]"
+        )
+    else:
+        filters.append(f"[vraw{seg_idx}]fps={TARGET_FPS},setsar=1[v{seg_idx}]")
     return filters
 
 
@@ -335,11 +358,16 @@ def _overlay_time_window(
     win_end: float | None,
     *,
     fps: int = TARGET_FPS,
+    base_ticks_override: int | None = None,
 ) -> tuple[float, float, int, float]:
     """Return ``(eff_start, eff_dur, frame_offset, grid_origin)`` aligned to video frame grid."""
     origin = 0.0 if win_start is None else win_start
     # [vc] has TB=1/fps, so [vc]setpts=PTS+w_start/TB truncates w_start*fps ticks toward zero.
-    base_ticks = 0 if win_start is None else int(math.floor(win_start * fps + 1e-6))
+    base_ticks = (
+        base_ticks_override
+        if base_ticks_override is not None
+        else (0 if win_start is None else int(math.floor(win_start * fps + 1e-6)))
+    )
     t_lo = ov.start if win_start is None or win_end is None else max(ov.start, win_start)
     t_hi = ov.end if win_start is None or win_end is None else min(ov.end, win_end)
     if t_hi <= t_lo:
@@ -360,6 +388,7 @@ def _overlay_filters(
     pts_shift_s: str | None = None,
     win_start: float | None = None,
     win_end: float | None = None,
+    grid_ticks: int | None = None,
 ) -> tuple[list[str], str]:
     parts: list[str] = []
     shift = f",setpts=PTS+{pts_shift_s}/TB" if pts_shift_s is not None else ""
@@ -376,14 +405,16 @@ def _overlay_filters(
     for ov_i, ov in enumerate(spec.png_overlays):
         in_idx = overlay_start_idx + ov_i
         next_v = f"vov{ov_i}"
-        eff_start, eff_dur, frame_offset, grid_origin = _overlay_time_window(ov, win_start, win_end)
+        eff_start, eff_dur, frame_offset, grid_origin = _overlay_time_window(
+            ov, win_start, win_end, base_ticks_override=grid_ticks
+        )
         if ov.legacy:
             ov_chain = f"[{in_idx}:v]scale={ov.size}:-1,format=rgba"
             if ov.rotation != 0.0:
                 rad = _fmt(math.radians(ov.rotation), 6)
                 ov_chain += f",rotate={rad}:c=none:ow='rotw({rad})':oh='roth({rad})'"
             ov_chain += (
-                f",{bounded_image_loop_filters(eff_start, eff_dur, fps=TARGET_FPS, frame_offset=frame_offset, grid_origin=grid_origin)}"
+                f",{bounded_image_loop_filters(eff_start, eff_dur, fps=TARGET_FPS, frame_offset=frame_offset, grid_origin=grid_origin, grid_ticks=grid_ticks)}"
             )
             parts.append(f"{ov_chain}[ov{ov_i}]")
             cx, cy = round(ov.x * OUT_W), round(ov.y * OUT_H)
@@ -401,6 +432,7 @@ def _overlay_filters(
                 fps=TARGET_FPS,
                 frame_offset=frame_offset,
                 grid_origin=grid_origin,
+                grid_ticks=grid_ticks,
             )
             parts.extend(stk_parts)
             parts.append(
@@ -422,9 +454,14 @@ def _build_preview_command_v2(
     w_start = _r(_validate_finite(window.start, "window.start"))
     w_end = _r(_validate_finite(window.end, "window.end"))
     total_dur = spec.duration
-    if w_start < 0 or w_end <= w_start or w_start >= total_dur or w_end > total_dur + 0.002:
+    if w_start < 0 or w_end <= w_start or w_start >= total_dur or w_end > total_dur + PREVIEW_END_TOL_S:
         raise AppError("VALIDATION", "Rentang waktu jendela pratinjau tidak valid.", status=422)
     w_end = min(total_dur, w_end)
+    has_fx = spec.video_fx is not None
+    k_win_start = int(math.floor(w_start * TARGET_FPS + PREVIEW_GRID_EPS_S)) if has_fx else 0
+    k_win_end = max(k_win_start + 1, frame_index(w_end)) if has_fx else 0
+    if has_fx:
+        w_start = k_win_start / TARGET_FPS
     win_dur = _r(w_end - w_start)
     if win_dur <= 0:
         raise AppError("VALIDATION", "Durasi jendela pratinjau harus lebih besar dari nol.", status=422)
@@ -445,28 +482,42 @@ def _build_preview_command_v2(
         piece_map[piece_idx] = (kept_pieces, inter_start, _r(in_end - in_start))
         kept_pieces += 1
 
-    win_segments: list[tuple[SegmentSpec, int, float, float, float]] = []
+    win_segments: list[tuple[SegmentSpec, int, float, float, float, int | None]] = []
     for seg in segments:
-        seg_inter_start = max(w_start, seg.start)
-        seg_inter_end = min(w_end, seg.end)
-        if _r(seg_inter_end - seg_inter_start) <= 0:
-            continue
+        if has_fx:
+            seg_f0 = frame_index(seg.start)
+            seg_f1 = frame_index(seg.end)
+            win_f0 = max(k_win_start, seg_f0)
+            win_f1 = min(k_win_end, seg_f1)
+            if win_f1 <= win_f0:
+                continue
+            seg_inter_start = win_f0 / TARGET_FPS
+            seg_inter_end = win_f1 / TARGET_FPS
+            seg_exact_frames: int | None = win_f1 - win_f0
+        else:
+            seg_inter_start = max(w_start, seg.start)
+            seg_inter_end = min(w_end, seg.end)
+            if _r(seg_inter_end - seg_inter_start) <= 0:
+                continue
+            seg_exact_frames = None
         mapped = piece_map.get(seg.piece_index)
         if mapped is None:
             continue
         in_idx, p_inter_start, p_in_dur = mapped
         local_start = max(0.0, _r(seg_inter_start - p_inter_start))
         local_end = min(p_in_dur, _r(seg_inter_end - p_inter_start))
+        if has_fx and _r(local_end - local_start) <= 0:
+            local_start = max(0.0, _r(local_end - PREVIEW_ZERO_LOCAL_FALLBACK_S))
         if _r(local_end - local_start) <= 0:
             continue
-        win_segments.append((seg, in_idx, local_start, local_end, seg_inter_start))
+        win_segments.append((seg, in_idx, local_start, local_end, seg_inter_start, seg_exact_frames))
 
     if not win_segments:
         raise AppError("VALIDATION", "Tidak ada segmen di dalam jendela pratinjau.", status=422)
 
     next_idx = kept_pieces
     sec_input_by_seg: dict[int, int] = {}
-    for w_idx, (seg, _in_idx, local_start, local_end, seg_inter_start) in enumerate(win_segments):
+    for w_idx, (seg, _in_idx, local_start, local_end, seg_inter_start, _ef) in enumerate(win_segments):
         if seg.secondary_index is not None:
             sec = spec.secondaries[seg.secondary_index]
             sec_offset = max(0.0, _r(seg_inter_start - seg.start))
@@ -476,7 +527,7 @@ def _build_preview_command_v2(
             sec_input_by_seg[w_idx] = next_idx
             next_idx += 1
 
-    img_loop_dur_s = _fmt(win_dur + 0.5)
+    img_loop_dur_s = _fmt(win_dur + PREVIEW_LOOP_PAD_S)
     logo_idx: int | None = None
     if spec.logo is not None:
         cmd.extend(["-loop", "1", "-t", img_loop_dur_s, "-i", str(spec.logo.path)])
@@ -490,7 +541,7 @@ def _build_preview_command_v2(
 
     parts: list[str] = []
     v_labels: list[str] = []
-    for w_idx, (seg, in_idx, local_start, local_end, _seg_inter_start) in enumerate(win_segments):
+    for w_idx, (seg, in_idx, local_start, local_end, _seg_inter_start, seg_exact_frames) in enumerate(win_segments):
         piece = spec.pieces[seg.piece_index]
         sec = spec.secondaries[seg.secondary_index] if seg.secondary_index is not None else None
         parts.extend(
@@ -504,22 +555,48 @@ def _build_preview_command_v2(
                 sec_input_by_seg.get(w_idx),
                 piece_input_idx=in_idx,
                 fast_blur=True,
+                exact_frames=seg_exact_frames,
             )
         )
         v_labels.append(f"[v{w_idx}]")
 
     parts.append(f"{''.join(v_labels)}concat=n={len(win_segments)}:v=1:a=0[vc]")
-    w_start_s = _fmt(w_start)
-    parts.append(f"[vc]setpts=PTS+{w_start_s}/TB[vw]")
+    if has_fx and spec.video_fx is not None:
+        w_start_grid = k_win_start / TARGET_FPS
+        w_end_grid = k_win_end / TARGET_FPS
+        m_frames = sum(ef for *_, ef in win_segments if ef is not None)
+        parts.append(f"[vc]settb=1/{TARGET_FPS},setpts=N+{k_win_start}[vw]")
+        parts.extend(
+            video_fx_filters(
+                "vw",
+                "vfx",
+                spec.video_fx,
+                win=(w_start_grid, w_end_grid),
+                total_frames=m_frames,
+            )
+        )
+        cur_base = "vfx"
+        pts_shift_s = _fmt(w_start_grid, 6)
+        ov_win_start = w_start_grid
+        ov_win_end = w_end_grid
+    else:
+        w_start_s = _fmt(w_start)
+        parts.append(f"[vc]setpts=PTS+{w_start_s}/TB[vw]")
+        cur_base = "vw"
+        pts_shift_s = w_start_s
+        ov_win_start = w_start
+        ov_win_end = w_end
+
     ov_parts, cur_v = _overlay_filters(
         spec,
-        "vw",
+        cur_base,
         logo_idx,
         overlay_start_idx,
         _fmt(total_dur),
-        pts_shift_s=w_start_s,
-        win_start=w_start,
-        win_end=w_end,
+        pts_shift_s=pts_shift_s,
+        win_start=ov_win_start,
+        win_end=ov_win_end,
+        grid_ticks=k_win_start if has_fx else None,
     )
     parts.extend(ov_parts)
 
@@ -582,15 +659,24 @@ def build_render_command_v2(
         cmd.extend(["-i", str(ov.path)])
         next_idx += 1
 
+    has_fx = spec.video_fx is not None
     first_in_piece, last_in_piece = _piece_join_bounds(segments)
     parts: list[str] = []
     pairs: list[str] = []
+    total_frames = 0
     for seg_idx, seg in enumerate(segments):
         piece = spec.pieces[seg.piece_index]
         piece_dur = _r(piece.end - piece.start)
         local_start = max(0.0, _r(seg.start - offsets[seg.piece_index]))
         local_end = min(piece_dur, _r(seg.end - offsets[seg.piece_index]))
         sec = spec.secondaries[seg.secondary_index] if seg.secondary_index is not None else None
+        seg_exact_frames = (
+            max(1, frame_index(seg.end) - frame_index(seg.start))
+            if has_fx
+            else None
+        )
+        if seg_exact_frames is not None:
+            total_frames += seg_exact_frames
         parts.extend(
             _segment_video_filters(
                 seg_idx,
@@ -600,6 +686,7 @@ def build_render_command_v2(
                 local_end,
                 sec,
                 sec_input_by_seg.get(seg_idx),
+                exact_frames=seg_exact_frames,
             )
         )
         parts.append(
@@ -617,7 +704,12 @@ def build_render_command_v2(
         pairs.append(f"[v{seg_idx}][a{seg_idx}]")
 
     parts.append(f"{''.join(pairs)}concat=n={len(segments)}:v=1:a=1[vc][ac]")
-    ov_parts, cur_v = _overlay_filters(spec, "vc", logo_idx, overlay_start_idx, total_dur_s)
+    if has_fx and spec.video_fx is not None:
+        parts.extend(video_fx_filters("vc", "vfx", spec.video_fx, total_frames=total_frames))
+        cur_base = "vfx"
+    else:
+        cur_base = "vc"
+    ov_parts, cur_v = _overlay_filters(spec, cur_base, logo_idx, overlay_start_idx, total_dur_s)
     parts.extend(ov_parts)
 
     if spec.ass_path is not None:

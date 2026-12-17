@@ -29,6 +29,7 @@ function makeDoc(): EditDoc {
         style: {},
       },
     ],
+    effects: [],
     layout_segments: [
       {
         start: 0,
@@ -1251,6 +1252,308 @@ describe("editor/EditorTimeline", () => {
     expect(knownBlock.textContent).toContain("…");
     const unknownBlock = container.querySelector('[data-lane="stiker"][data-id="ast-unknown"]') as HTMLElement;
     expect(unknownBlock.textContent).toContain("Gambar");
+  });
+
+  it("V15d: Efek lane visible in both modes above Bingkai with Zoom 1,3x label", () => {
+    const doc: EditDoc = {
+      ...makeDoc(),
+      effects: [
+        { id: "z1", type: "zoom", start: 1.0, end: 3.0, scale: 1.3, motion: "smooth", x: 0.5, y: 0.5 },
+      ],
+    };
+    const { container, rerender } = render(
+      <EditorTimeline
+        doc={doc}
+        ctx={defaultCtx}
+        view={defaultView}
+        onView={vi.fn()}
+        playerTime={2}
+        playing={false}
+        seek={vi.fn()}
+        selection={null}
+        onSelect={vi.fn()}
+        mode="lengkap"
+        onMode={vi.fn()}
+      />,
+    );
+    const tracks = Array.from(container.querySelectorAll(".editor-timeline-track")).map((el) =>
+      el.getAttribute("data-lane"),
+    );
+    expect(tracks.indexOf("efek")).toBeGreaterThan(-1);
+    expect(tracks.indexOf("efek")).toBeLessThan(tracks.indexOf("bingkai"));
+    expect(screen.getByText("Efek")).toBeInTheDocument();
+    expect(screen.getByText("Zoom 1,3x")).toBeInTheDocument();
+
+    rerender(
+      <EditorTimeline
+        doc={doc}
+        ctx={defaultCtx}
+        view={defaultView}
+        onView={vi.fn()}
+        playerTime={2}
+        playing={false}
+        seek={vi.fn()}
+        selection={null}
+        onSelect={vi.fn()}
+        mode="sederhana"
+        onMode={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("group", { name: "Lajur Efek" })).toBeInTheDocument();
+    expect(screen.getByText("Zoom 1,3x")).toBeInTheDocument();
+  });
+
+  it("V15d: zoom block move and resize stop at neighbours", () => {
+    const doc: EditDoc = {
+      ...makeDoc(),
+      effects: [
+        { id: "z1", type: "zoom", start: 1.0, end: 3.0, scale: 1.3, motion: "smooth", x: 0.5, y: 0.5 },
+        { id: "z2", type: "zoom", start: 4.0, end: 6.0, scale: 1.4, motion: "instant", x: 0.5, y: 0.5 },
+        { id: "z3", type: "zoom", start: 8.0, end: 10.0, scale: 1.5, motion: "slow", x: 0.5, y: 0.5 },
+      ],
+    };
+    const preview = vi.fn();
+    const commit = vi.fn();
+    render(
+      <EditorTimeline
+        doc={doc}
+        ctx={defaultCtx}
+        view={defaultView}
+        onView={vi.fn()}
+        playerTime={5}
+        playing={false}
+        seek={vi.fn()}
+        selection={{ kind: "effect", id: "z2" }}
+        onSelect={vi.fn()}
+        mode="lengkap"
+        onMode={vi.fn()}
+        snapEnabled={false}
+        preview={preview}
+        commit={commit}
+      />,
+    );
+    const z2 = screen.getByRole("button", { name: "Zoom 1,4x, punch-in" });
+    mockRect(z2, 160, 80);
+
+    // Move z2 +200px (+5.0s at 40 px/sec) -> clamps end at z3.start=8.0 -> [6.0, 8.0]
+    fireEvent(z2, new MouseEvent("pointerdown", { bubbles: true, clientX: 200, button: 0 }));
+    fireEvent(window, new MouseEvent("pointermove", { bubbles: true, clientX: 400 }));
+    fireEvent(window, new MouseEvent("pointerup", { bubbles: true, clientX: 400 }));
+    expect(preview).toHaveBeenCalledWith({ type: "setZoomTimes", id: "z2", start: 6, end: 8 });
+    expect(commit).toHaveBeenCalledTimes(1);
+
+    // Resize left edge of z2 leftward (-120px = -3.0s) -> stops at z1.end=3.0
+    preview.mockClear();
+    const startHandle = z2.querySelector<HTMLElement>('[data-zone="start"]');
+    if (!startHandle) throw new Error("Missing start handle");
+    fireEvent(startHandle, new MouseEvent("pointerdown", { bubbles: true, clientX: 162, button: 0 }));
+    fireEvent(window, new MouseEvent("pointermove", { bubbles: true, clientX: 42 }));
+    fireEvent(window, new MouseEvent("pointerup", { bubbles: true, clientX: 42 }));
+    expect(preview).toHaveBeenCalledWith({ type: "setZoomTimes", id: "z2", start: 3, end: 6 });
+  });
+
+  it("V15d: transition markers & ticks, click selects, context menu Hapus, non-draggable & part drag works, drop snaps <= 24px, lengkap tick on Bingkai", () => {
+    const doc: EditDoc = {
+      ...makeDoc(),
+      layout_segments: [
+        { start: 0, end: 5, layout: "fit_blur", params: {}, piece_index: 0, user_override: false },
+        {
+          start: 5,
+          end: 10,
+          layout: "face_crop",
+          params: {},
+          piece_index: 0,
+          user_override: false,
+          transition: { type: "dip_black", duration: 0.4 },
+        },
+        { start: 10, end: 20, layout: "fit_blur", params: {}, piece_index: 1, user_override: false },
+      ],
+    };
+    const onSelect = vi.fn();
+    const dispatch = vi.fn();
+    const preview = vi.fn();
+    render(
+      <EditorTimeline
+        doc={doc}
+        ctx={{ ...defaultCtx, boundaries: [10] }}
+        view={{ width: 800, pxPerSec: 40, scrollLeft: 0 }}
+        onView={vi.fn()}
+        playerTime={2}
+        playing={false}
+        seek={vi.fn()}
+        selection={null}
+        onSelect={onSelect}
+        mode="lengkap"
+        onMode={vi.fn()}
+        dispatch={dispatch}
+        preview={preview}
+        commit={vi.fn()}
+      />,
+    );
+
+    // Join 1 has transition marker at x=5*40=200px; join 2 has plain tick at x=10*40=400px
+    const marker1 = screen.getByTestId("transition-marker-1");
+    expect(marker1.style.left).toBe("200px");
+    const tick2 = screen.getByTestId("join-tick-2");
+    expect(tick2.style.left).toBe("400px");
+
+    // Lengkap mode draws non-interactive tick on Bingkai join ONLY for joins with transition
+    const bTick1 = screen.getByTestId("bingkai-join-tick-1");
+    expect(bTick1.style.left).toBe("200px");
+    expect(bTick1.style.pointerEvents).toBe("none");
+    expect(screen.queryByTestId("bingkai-join-tick-2")).toBeNull();
+
+    // Dragover transition tile shows ghost within 24px and clears on dragleave / drop
+    const efekTrackPre = screen.getByRole("group", { name: "Lajur Efek" });
+    mockRect(efekTrackPre, 0, 800);
+    const dragDt = {
+      types: ["application/x-kliplah-effect"],
+      getData: (t: string) =>
+        t === "application/x-kliplah-effect" ? JSON.stringify({ kind: "transition", type: "flash" }) : "",
+    };
+    fireEvent(
+      efekTrackPre,
+      Object.assign(new MouseEvent("dragover", { bubbles: true, clientX: 392 }), { dataTransfer: dragDt }),
+    );
+    expect(screen.getByTestId("transition-drop-ghost-2")).toBeInTheDocument();
+    fireEvent(
+      efekTrackPre,
+      Object.assign(new MouseEvent("dragleave", { bubbles: true, clientX: 392 }), { dataTransfer: dragDt }),
+    );
+    expect(screen.queryByTestId("transition-drop-ghost-2")).toBeNull();
+
+    // Click marker selects transition
+    fireEvent.click(marker1);
+    expect(onSelect).toHaveBeenCalledWith({ kind: "transition", index: 1 });
+
+    // Markers not draggable; part edge drag still moves boundary
+    fireEvent(marker1, new MouseEvent("pointerdown", { bubbles: true, clientX: 200, button: 0 }));
+    fireEvent(window, new MouseEvent("pointermove", { bubbles: true, clientX: 240 }));
+    fireEvent(window, new MouseEvent("pointerup", { bubbles: true, clientX: 240 }));
+    expect(preview).not.toHaveBeenCalled();
+
+    const part0 = screen.getByRole("button", {
+      name: "Bingkai: Penuh (latar blur), 00:00,00 sampai 00:05,00",
+    });
+    mockRect(part0, 0, 200);
+    const pEnd = part0.querySelector<HTMLElement>('[data-zone="end"]');
+    if (!pEnd) throw new Error("Missing end handle");
+    fireEvent(pEnd, new MouseEvent("pointerdown", { bubbles: true, clientX: 198, button: 0 }));
+    fireEvent(window, new MouseEvent("pointermove", { bubbles: true, clientX: 238 }));
+    fireEvent(window, new MouseEvent("pointerup", { bubbles: true, clientX: 238 }));
+    expect(preview).toHaveBeenCalledWith(expect.objectContaining({ type: "moveBoundary", index: 0 }));
+
+    // Context menu Hapus
+    fireEvent.contextMenu(marker1, { clientX: 200, clientY: 50 });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Hapus" }));
+    expect(dispatch).toHaveBeenCalledWith({ type: "setTransition", index: 1, transition: null });
+
+    // Tile drop snaps within 24px (join at 200px -> drop at 220px = 20px away -> accepted)
+    dispatch.mockClear();
+    const efekTrack = screen.getByRole("group", { name: "Lajur Efek" });
+    mockRect(efekTrack, 0, 800);
+    const goodDt = {
+      types: ["application/x-kliplah-effect"],
+      getData: (t: string) =>
+        t === "application/x-kliplah-effect"
+          ? JSON.stringify({ kind: "transition", type: "flash" })
+          : "",
+    };
+    const dropAt = (x: number, dt: { types: string[]; getData: (t: string) => string }) =>
+      fireEvent(
+        efekTrack,
+        Object.assign(new MouseEvent("drop", { bubbles: true, clientX: x }), { dataTransfer: dt }),
+      );
+
+    dropAt(220, goodDt);
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "setTransition",
+      index: 1,
+      transition: { type: "flash", duration: 0.2 },
+    });
+
+    // Drop beyond 24px rejected (200px + 30px = 230px; join2=400px -> > 24px from both)
+    dispatch.mockClear();
+    dropAt(230, goodDt);
+    expect(dispatch).not.toHaveBeenCalled();
+
+    // Invalid drop payload rejected
+    const badDt = {
+      types: ["application/x-kliplah-effect"],
+      getData: () => "{bad-json",
+    };
+    dropAt(200, badDt);
+    expect(dispatch).not.toHaveBeenCalled();
+
+    // Drop zoom tile onto Efek lane adds block
+    dispatch.mockClear();
+    const zoomDt = {
+      types: ["application/x-kliplah-effect"],
+      getData: (t: string) =>
+        t === "application/x-kliplah-effect" ? JSON.stringify({ kind: "zoom", motion: "smooth" }) : "",
+    };
+    dropAt(120, zoomDt);
+    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: "addZoom", t: 3, motion: "smooth" }));
+
+    // Drop transition tile onto Bingkai lane in lengkap mode
+    dispatch.mockClear();
+    const bingkaiTrack = screen.getByRole("group", { name: "Lajur Bingkai" });
+    mockRect(bingkaiTrack, 0, 800);
+    fireEvent(
+      bingkaiTrack,
+      Object.assign(new MouseEvent("drop", { bubbles: true, clientX: 396 }), { dataTransfer: goodDt }),
+    );
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "setTransition",
+      index: 2,
+      transition: { type: "flash", duration: 0.2 },
+    });
+  });
+
+  it("V15d Item 6 & 12: effective transition range drawn when selected and motion icons distinguish blocks", () => {
+    const doc: EditDoc = {
+      ...makeDoc(),
+      effects: [
+        { id: "z-i", type: "zoom", start: 0.5, end: 2.0, scale: 1.3, motion: "instant", x: 0.5, y: 0.5 },
+        { id: "z-s", type: "zoom", start: 2.5, end: 4.5, scale: 1.4, motion: "smooth", x: 0.5, y: 0.5 },
+        { id: "z-l", type: "zoom", start: 5.5, end: 8.0, scale: 1.5, motion: "slow", x: 0.5, y: 0.5 },
+      ],
+      layout_segments: [
+        { start: 0, end: 5, layout: "fit_blur", params: {}, piece_index: 0, user_override: false },
+        {
+          start: 5,
+          end: 10,
+          layout: "face_crop",
+          params: {},
+          piece_index: 0,
+          user_override: false,
+          transition: { type: "dip_black", duration: 0.6 },
+        },
+      ],
+    };
+    render(
+      <EditorTimeline
+        doc={doc}
+        ctx={defaultCtx}
+        view={{ width: 800, pxPerSec: 40, scrollLeft: 0 }}
+        onView={vi.fn()}
+        playerTime={2}
+        playing={false}
+        seek={vi.fn()}
+        selection={{ kind: "transition", index: 1 }}
+        onSelect={vi.fn()}
+        mode="lengkap"
+        onMode={vi.fn()}
+      />,
+    );
+    const rangeBar = screen.getByTestId("transition-range-1");
+    expect(rangeBar.style.left).toBe(`${(5 - 0.3) * 40}px`);
+    expect(rangeBar.style.width).toBe(`${0.6 * 40}px`);
+    expect(rangeBar.style.pointerEvents).toBe("none");
+
+    for (const name of ["Zoom 1,3x, punch-in", "Zoom 1,4x, halus", "Zoom 1,5x, pelan"]) {
+      expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    }
   });
 });
 

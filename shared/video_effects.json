@@ -1,0 +1,44 @@
+{
+  "fps": 30,
+  "zoom": {
+    "motions": ["instant", "smooth", "slow"],
+    "scale_min": 1.1,
+    "scale_max": 2.0,
+    "scale_step": 0.05,
+    "default_scale": 1.3,
+    "default_len": 2.0,
+    "min_len": 0.2,
+    "max_per_clip": 30,
+    "smooth_ramp": 0.25,
+    "curves": {
+      "smooth_in": "easeOutCubic",
+      "smooth_out": "easeInCubic",
+      "slow": "easeInOutSine"
+    }
+  },
+  "transition": {
+    "types": ["dip_black", "dip_white", "flash", "zoom_through"],
+    "duration_min": 0.2,
+    "duration_max": 1.0,
+    "duration_step": 0.05,
+    "defaults": {
+      "dip_black": 0.4,
+      "dip_white": 0.4,
+      "flash": 0.2,
+      "zoom_through": 0.4
+    },
+    "zoom_through_scale": 1.25,
+    "zoom_through_curves": {
+      "in": "easeInCubic",
+      "out": "easeOutCubic"
+    },
+    "colors": {
+      "dip_black": "#000000",
+      "dip_white": "#FFFFFF",
+      "flash": "#FFFFFF"
+    }
+  },
+  "frame_rounding": "half_up_floor",
+  "frame_rounding_tol": 1e-9,
+  "eases": ["linear", "easeOutCubic", "easeInCubic", "easeInOutSine", "bounce"]
+}

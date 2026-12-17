@@ -347,6 +347,7 @@ class ClipOut(BaseModel):
     style_override: dict[str, Any]
     style: dict[str, Any] | None
     overlays: list[dict[str, Any]]
+    effects: list[dict[str, Any]] = Field(default_factory=list)
     hook_text: str
     hook_options: list[str]
     subtitles: list[dict[str, Any]]

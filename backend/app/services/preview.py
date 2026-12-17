@@ -221,6 +221,8 @@ def preview_key(clip: Clip, session: Session, settings: Settings, window: Previe
         "piece_stats": piece_stats,
         "secondary_stats": sec_stats,
     }
+    if clip.effects:
+        payload["effects"] = clip.effects
     raw = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     return hashlib.sha1(raw).hexdigest()[:16]
 

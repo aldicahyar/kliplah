@@ -6,6 +6,7 @@ import { MIN_OVERLAY_SEC } from "../lib/overlayEdit";
 import { MIN_LINE_SEC } from "../lib/subtitleEdit";
 import { reduceDoc, type DocContext, type EditAction, type EditDoc } from "./doc";
 import type { LaneId } from "./timeline/EditorTimeline";
+import { TABLE as VIDEO_FX_TABLE } from "./videoEffects";
 
 export const SNAP_PX = 8;
 export const DRAG_THRESHOLD_PX = 3;
@@ -15,7 +16,7 @@ const EPS = 1e-6;
 
 export type DragKind = "move" | "start" | "end" | "clipStart" | "clipEnd";
 
-export type DragBlockKind = "hook" | "overlay" | "line" | "part" | "piece";
+export type DragBlockKind = "hook" | "overlay" | "line" | "part" | "piece" | "effect";
 
 export interface DragTarget {
   lane: LaneId;
@@ -74,6 +75,7 @@ export function dragKindsFor(
   switch (blockKind) {
     case "overlay":
     case "line":
+    case "effect":
       return { move: true, start: true, end: true };
     case "hook":
       return { move: false, start: false, end: true };
@@ -151,6 +153,11 @@ export function snapPoints(
   for (const o of doc.overlays) {
     if (target.blockKind === "overlay" && target.id === o.id) continue;
     pts.push(o.start, o.end);
+  }
+
+  for (const ef of doc.effects) {
+    if (target.blockKind === "effect" && target.id === ef.id) continue;
+    pts.push(ef.start, ef.end);
   }
 
   for (const l of doc.subtitles) {
@@ -373,6 +380,46 @@ export function dragToAction(
     const s = snapTime(raw, snap.points, snap.pxPerSec, snap.enabled);
     const t = r3(s.t);
     return wrap({ type: "moveBoundary", index: boundaryIdx, t }, s.snappedTo);
+  }
+
+  if (target.blockKind === "effect") {
+    const idx = startDoc.effects.findIndex((e) => e.id === target.id);
+    if (idx === -1) return null;
+    const orig = startDoc.effects[idx];
+    const minLen = VIDEO_FX_TABLE.zoom.min_len;
+    const prevEnd = idx > 0 ? startDoc.effects[idx - 1].end : 0;
+    const nextStart =
+      idx < startDoc.effects.length - 1 ? startDoc.effects[idx + 1].start : ctx.duration;
+
+    if (target.kind === "move") {
+      const len = r3(orig.end - orig.start);
+      const maxStart = r3(nextStart - len);
+      if (maxStart < prevEnd - EPS) return null;
+      const { start, snappedTo } = snapMoveRange(
+        orig.start + deltaSec,
+        len,
+        prevEnd,
+        maxStart,
+        snap,
+      );
+      const end = r3(Math.min(nextStart, start + len));
+      return wrap({ type: "setZoomTimes", id: orig.id, start, end }, snappedTo);
+    }
+    if (target.kind === "start") {
+      const maxStart = Math.max(prevEnd, r3(orig.end - minLen));
+      const raw = clamp(orig.start + deltaSec, prevEnd, maxStart);
+      const s = snapTime(raw, snap.points, snap.pxPerSec, snap.enabled);
+      const start = r3(clamp(s.t, prevEnd, maxStart));
+      return wrap({ type: "setZoomTimes", id: orig.id, start, end: orig.end }, s.snappedTo);
+    }
+    if (target.kind === "end") {
+      const minEnd = Math.min(nextStart, r3(orig.start + minLen));
+      const raw = clamp(orig.end + deltaSec, minEnd, nextStart);
+      const s = snapTime(raw, snap.points, snap.pxPerSec, snap.enabled);
+      const end = r3(clamp(s.t, minEnd, nextStart));
+      return wrap({ type: "setZoomTimes", id: orig.id, start: orig.start, end }, s.snappedTo);
+    }
+    return null;
   }
 
   return null;

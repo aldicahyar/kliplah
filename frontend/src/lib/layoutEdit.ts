@@ -1,4 +1,9 @@
 import type { SegmentColor } from "../editor/colorFilter";
+import {
+  isTransitionType,
+  TABLE as VIDEO_FX_TABLE,
+  type SegmentTransition,
+} from "../editor/videoEffects";
 
 export type Layout =
   | "face_crop"
@@ -19,6 +24,7 @@ export interface LayoutSegment {
   piece_index: number;
   user_override: boolean;
   color?: SegmentColor;
+  transition?: SegmentTransition | null;
   [key: string]: unknown;
 }
 
@@ -104,6 +110,25 @@ export function defaultParamsForLayout(layout: Layout): Record<string, unknown> 
   return out;
 }
 
+export function normalizeSegmentTransition(raw: unknown): SegmentTransition | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const trType = obj.type;
+  if (typeof trType !== "string" || !isTransitionType(trType)) {
+    return null;
+  }
+  const durRaw =
+    typeof obj.duration === "number" && Number.isFinite(obj.duration)
+      ? obj.duration
+      : VIDEO_FX_TABLE.transition.defaults[trType];
+  const minDur = VIDEO_FX_TABLE.transition.duration_min;
+  const maxDur = VIDEO_FX_TABLE.transition.duration_max;
+  return {
+    type: trType,
+    duration: r3(clamp(durRaw, minDur, maxDur)),
+  };
+}
+
 export function parseLayoutSegments(raw: unknown[]): LayoutSegment[] {
   const out: LayoutSegment[] = [];
   for (const item of raw) {
@@ -116,7 +141,7 @@ export function parseLayoutSegments(raw: unknown[]): LayoutSegment[] {
       obj.params && typeof obj.params === "object" && !Array.isArray(obj.params)
         ? { ...(obj.params as Record<string, unknown>) }
         : {};
-    out.push({
+    const seg: LayoutSegment = {
       ...obj,
       start,
       end,
@@ -124,7 +149,14 @@ export function parseLayoutSegments(raw: unknown[]): LayoutSegment[] {
       params,
       piece_index: typeof obj.piece_index === "number" ? obj.piece_index : 0,
       user_override: Boolean(obj.user_override),
-    });
+    };
+    const normTr = out.length > 0 ? normalizeSegmentTransition(obj.transition) : null;
+    if (normTr) {
+      seg.transition = normTr;
+    } else {
+      delete seg.transition;
+    }
+    out.push(seg);
   }
   return out;
 }
@@ -175,7 +207,68 @@ export function splitSegmentAt(segments: LayoutSegment[], t: number): LayoutSegm
     params: { ...seg.params },
     user_override: true,
   };
+  delete right.transition;
   return [...segments.slice(0, idx), left, right, ...segments.slice(idx + 1)];
+}
+
+export function carryTransitionsByTime(
+  prevSegments: LayoutSegment[],
+  nextSegments: LayoutSegment[],
+): LayoutSegment[] {
+  const byStart: Array<{ t: number; tr: SegmentTransition }> = [];
+  for (let i = 1; i < prevSegments.length; i += 1) {
+    const tr = normalizeSegmentTransition(prevSegments[i].transition);
+    if (tr) {
+      byStart.push({ t: prevSegments[i].start, tr });
+    }
+  }
+  return nextSegments.map((seg, i) => {
+    const copy = { ...seg };
+    delete copy.transition;
+    if (i === 0) return copy;
+    const hit = byStart.find((item) => Math.abs(item.t - seg.start) <= 1e-3);
+    if (hit) {
+      copy.transition = { ...hit.tr };
+    }
+    return copy;
+  });
+}
+
+export function splitSegmentsAtBoundaries(
+  segments: LayoutSegment[],
+  boundaries: number[],
+): LayoutSegment[] {
+  if (segments.length === 0 || boundaries.length === 0) return segments;
+  let out = segments;
+  for (let bIdx = 0; bIdx < boundaries.length; bIdx += 1) {
+    const b = r3(boundaries[bIdx]);
+    const next: LayoutSegment[] = [];
+    for (const seg of out) {
+      if (b > seg.start + 1e-6 && b < seg.end - 1e-6) {
+        const left: LayoutSegment = {
+          ...seg,
+          end: b,
+          params: { ...seg.params },
+        };
+        const right: LayoutSegment = {
+          ...seg,
+          start: b,
+          params: { ...seg.params },
+          piece_index: bIdx + 1,
+        };
+        delete right.transition;
+        next.push(left, right);
+      } else {
+        const copy = { ...seg };
+        if (seg.start >= b - 1e-6) {
+          copy.piece_index = bIdx + 1;
+        }
+        next.push(copy);
+      }
+    }
+    out = next;
+  }
+  return out;
 }
 
 export function canMergeWithNext(segments: LayoutSegment[], index: number): boolean {

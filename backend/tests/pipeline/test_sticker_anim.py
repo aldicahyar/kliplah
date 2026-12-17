@@ -117,7 +117,7 @@ def test_short_duration_squeezes_in_and_out_to_match_fit_in_out():
 def test_bounded_image_loop_filters_has_settb_before_setpts():
     chain = bounded_image_loop_filters(1.0, 2.5, fps=30)
     assert "settb=1/30" in chain
-    assert chain.index("settb=1/30") < chain.index("setpts=N/30/TB")
+    assert chain.index("settb=1/30") < chain.index("setpts=N")
 
 
 def test_sticker_filter_chain_decode_once_loop_trim_and_negative_rot():
@@ -141,7 +141,7 @@ def test_sticker_filter_chain_decode_once_loop_trim_and_negative_rot():
     expected_prefix = (
         f"[3:v]scale=200:150,format=rgba,colorchannelmixer=aa=0.7,"
         f"rotate={rad_neg}:c=none:ow='rotw({rad_neg})':oh='roth({rad_neg})',"
-        f"settb=1/30,loop=loop=-1:size=1,setpts=N/30/TB,trim=duration=4.05,setpts=PTS+4/TB"
+        f"settb=1/30,loop=loop=-1:size=1,setpts=N,trim=duration=4.05,setpts=PTS+4/TB"
     )
     assert chain.startswith(expected_prefix), chain
     assert "geq=" in chain

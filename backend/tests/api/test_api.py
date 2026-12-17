@@ -1992,3 +1992,73 @@ def test_get_clip_includes_active_render_job(client, engine):
     assert r_patch_queued.status_code == 200
     assert r_patch_queued.json()["active_render_job"]["status"] == "queued"
 
+
+def test_patch_clip_api_pieces_and_segments_without_transition_key_uses_remap(client, engine):
+    from app.db.tables import Clip, Project
+
+    p = _add(engine, Project(status="ready", last_completed_stage="prepare", duration_sec=30.0))
+    tr = {"type": "flash", "duration": 0.2}
+    c = _add(
+        engine,
+        Clip(
+            project_id=p.id,
+            origin="ai",
+            rank=1,
+            score=80,
+            pieces=[
+                {"project_id": p.id, "start": 0.0, "end": 5.0},
+                {"project_id": p.id, "start": 10.0, "end": 15.0},
+            ],
+            layout_segments=[
+                {
+                    "start": 0.0,
+                    "end": 5.0,
+                    "layout": "fit_blur",
+                    "params": {"y": 0.0, "scale": 1.0},
+                    "piece_index": 0,
+                    "user_override": False,
+                },
+                {
+                    "start": 5.0,
+                    "end": 10.0,
+                    "layout": "fit_blur",
+                    "params": {"y": 0.0, "scale": 1.0},
+                    "piece_index": 1,
+                    "user_override": False,
+                    "transition": tr,
+                },
+            ],
+        ),
+    )
+
+    r = client.patch(
+        f"/api/clips/{c.id}",
+        json={
+            "pieces": [
+                {"project_id": p.id, "start": 10.0, "end": 15.0},
+                {"project_id": p.id, "start": 0.0, "end": 5.0},
+            ],
+            "layout_segments": [
+                {
+                    "start": 0.0,
+                    "end": 5.0,
+                    "layout": "fit_blur",
+                    "params": {"y": 0.0, "scale": 1.0},
+                    "piece_index": 0,
+                    "user_override": False,
+                },
+                {
+                    "start": 5.0,
+                    "end": 10.0,
+                    "layout": "fit_blur",
+                    "params": {"y": 0.0, "scale": 1.0},
+                    "piece_index": 1,
+                    "user_override": False,
+                },
+            ],
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert all("transition" not in seg for seg in r.json()["layout_segments"])
+
+
