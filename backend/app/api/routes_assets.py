@@ -1,4 +1,4 @@
-"""Asset routes: upload logo/image PNG/JPG/WEBP, list, hide, and serve the file."""
+"""Asset routes: upload logo/image PNG/JPG/WEBP or music/sfx audio, list, hide, and serve the file."""
 import shutil
 import struct
 import subprocess
@@ -17,6 +17,7 @@ from app.core.config import Settings
 from app.core.errors import AppError
 from app.db.engine import session_scope
 from app.db.tables import Asset, utcnow
+from app.services.audio_assets import save_audio_upload
 
 router = APIRouter(prefix="/assets", tags=["assets"], responses=ERROR_RESPONSES)
 
@@ -43,6 +44,8 @@ def _asset_to_out(asset: Asset) -> AssetOut:
         width=asset.width,
         height=asset.height,
         name=asset.name,
+        duration_sec=asset.duration_sec,
+        hidden=asset.hidden_at is not None,
         created_at=asset.created_at,
     )
 
@@ -94,11 +97,16 @@ def _normalize_image_to_png(raw_in: Path, out_png: Path) -> tuple[int, int]:
 @router.post("", status_code=201, response_model=AssetOut)
 async def upload_asset(
     file: UploadFile = File(...),
-    type: Literal["logo", "image"] = Form("logo"),
+    type: Literal["logo", "image", "music", "sfx"] = Form("logo"),
     engine: Engine = Depends(get_engine_dep),
     settings: Settings = Depends(get_settings_dep),
 ) -> AssetOut:
-    """Upload a logo (raw) or sticker image (normalized to single-frame RGBA PNG, max 5 MB / 4096 px)."""
+    """Upload a logo (raw), a sticker image (normalized to single-frame RGBA PNG, max 5 MB / 4096 px),
+    or music / a sound effect (levelled to 48 kHz stereo FLAC, max 100 MB)."""
+    if type in ("music", "sfx"):
+        return _asset_to_out(
+            await run_in_threadpool(save_audio_upload, engine, settings, file.file, file.filename or "", type)
+        )
     ct = (file.content_type or "").lower()
     if ct not in ALLOWED_TYPES:
         suffix = Path(file.filename or "").suffix.lower()
@@ -160,7 +168,7 @@ async def upload_asset(
 
 @router.get("", response_model=AssetListOut)
 def list_assets(
-    type: Literal["image", "logo"] = Query("image"),
+    type: Literal["image", "logo", "music", "sfx"] = Query("image"),
     include_hidden: bool = Query(False),
     engine: Engine = Depends(get_engine_dep),
 ) -> AssetListOut:
@@ -199,7 +207,8 @@ def asset_file(
         raise AppError("NOT_FOUND", f"Aset '{asset_id}' tidak ditemukan.", status=404)
     path = Path(settings.data_dir) / asset.path
     ext = path.suffix.lower()
-    mt = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp"}.get(
+    mt = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp",
+          "flac": "audio/flac"}.get(
         ext.lstrip("."), "application/octet-stream"
     )
     return file_or_404(path, "aset", media_type=mt)

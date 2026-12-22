@@ -2,8 +2,9 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, computed_field
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, computed_field, field_validator
 
+from app.domain.clip_audio import ClipAudio, normalize_audio
 from app.pipeline.ingest import resolution_class
 
 
@@ -348,6 +349,7 @@ class ClipOut(BaseModel):
     style: dict[str, Any] | None
     overlays: list[dict[str, Any]]
     effects: list[dict[str, Any]] = Field(default_factory=list)
+    audio: ClipAudio = Field(default_factory=ClipAudio)
     hook_text: str
     hook_options: list[str]
     subtitles: list[dict[str, Any]]
@@ -364,10 +366,20 @@ class ClipOut(BaseModel):
     created_at: datetime
     updated_at: datetime
 
+    @field_validator("audio", mode="before")
+    @classmethod
+    def _complete_audio(cls, value: dict[str, Any] | ClipAudio | None) -> dict[str, Any] | ClipAudio:
+        return value if isinstance(value, ClipAudio) else normalize_audio(value)
+
     @computed_field
     @property
     def materials_stale(self) -> bool:
         return self.materials_pieces is not None and self.materials_pieces != self.pieces
+
+
+class VoiceLoudnessOut(BaseModel):
+    lufs: float | None  # None: no audio track, or silent
+    gain_db: float
 
 
 class ActiveRenderJobOut(BaseModel):
@@ -508,6 +520,21 @@ class EmojiListOut(BaseModel):
     emoji: list[EmojiItemOut]
 
 
+class SfxItemOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    label: str
+    duration_sec: float
+    file_url: str
+    author: str
+    license: str
+
+
+class SfxListOut(BaseModel):
+    sfx: list[SfxItemOut]
+
+
 class AssetOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -517,6 +544,8 @@ class AssetOut(BaseModel):
     width: int | None = None
     height: int | None = None
     name: str | None = None
+    duration_sec: float | None = None
+    hidden: bool = False
     created_at: datetime | None = None
 
 

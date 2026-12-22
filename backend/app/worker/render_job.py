@@ -1,6 +1,7 @@
 """The `render` job: one approved v2 clip -> ``final.mp4`` + ``captions.txt`` via the v2 renderer."""
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 from sqlalchemy import Engine
@@ -16,6 +17,7 @@ from app.domain.render_spec import DiskSourceResolver, clip_output_dir, compose_
 from app.domain.style import deep_merge, default_style
 from app.pipeline.render import _probe
 from app.pipeline.render_v2 import render_clip_v2
+from app.services.clip_sound import resolve_audio_mix
 from app.services.styles import clip_base_style
 from app.worker import queue
 from app.worker.process import to_app_error
@@ -111,6 +113,7 @@ def run_render_job(
                 session=session,
                 ass_path=out_dir / "subs.ass",
             )
+            spec = replace(spec, audio_mix=resolve_audio_mix(clip, spec, session, settings))
             out = render(spec, out_dir, on_progress=_progress_writer(engine, job_id, spec.duration))
             atomic_write_text(out_dir / "captions.txt", _captions_text(clip.captions))
             _set_clip(session, clip, status="rendered", output_path=str(out), needs_rerender=False)

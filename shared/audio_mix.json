@@ -1,0 +1,30 @@
+{
+  "defaults": {
+    "voice_volume": 100, "music_volume": 20, "sfx_volume": 80, "sfx_item_volume": 100,
+    "fade_in": 0.5, "fade_out": 1.5
+  },
+  "limits": {
+    "volume_max": 100, "fade_max": 5.0, "sfx_max": 60, "sfx_end_margin": 0.1, "music_min_len": 1.0,
+    "song_min_left": 1.0
+  },
+  "upload": {
+    "max_mb": 100,
+    "extensions": ["mp3", "wav", "m4a", "aac", "ogg", "opus", "flac"],
+    "sfx_min_s": 0.05, "sfx_max_s": 30, "music_min_s": 3, "music_max_s": 360
+  },
+  "voice": {"target_lufs": -14.0, "gain_min_db": -12.0, "gain_max_db": 18.0},
+  "step_s": 0.1,
+  "auto": {
+    "gaps_s": {"jarang": 6.0, "sedang": 3.0, "ramai": 1.5},
+    "default_density": "sedang",
+    "sounds": {"hook": "whoosh", "number": "ding", "hook_word": "pop"},
+    "min_word_len": 4,
+    "stop_words": [
+      "yang", "dengan", "untuk", "dari", "pada", "adalah", "akan", "atau", "bisa", "bukan", "dalam", "juga",
+      "karena", "kalau", "kami", "kita", "lebih", "mereka", "oleh", "saat", "saja", "sangat", "seperti", "sudah",
+      "tapi", "tidak", "anda", "kamu", "dia", "ini", "itu", "jadi", "maka", "agar", "bahwa", "harus", "masih",
+      "pernah", "sampai", "semua", "setiap", "tanpa", "telah", "that", "this", "with", "from", "have", "your",
+      "what", "when", "will", "they", "about", "there"
+    ]
+  }
+}

@@ -7,6 +7,8 @@ import {
   rulerTicks,
   secToPx,
   type TimelineView,
+  WHEEL_LINE_PX,
+  wheelDeltaPx,
 } from "../editor/timelineMath";
 
 describe("editor/timelineMath", () => {
@@ -35,5 +37,13 @@ describe("editor/timelineMath", () => {
     const outMajors = zoomedOut.filter((t) => t.major);
     const inMajors = zoomedIn.filter((t) => t.major);
     expect(inMajors[1].t - inMajors[0].t).toBeLessThan(outMajors[1].t - outMajors[0].t);
+  });
+
+  it("wheelDeltaPx converts pixel, line, and page delta modes", () => {
+    expect(wheelDeltaPx(100, 0, 500)).toBe(100);
+    expect(wheelDeltaPx(3, 1, 500)).toBe(3 * WHEEL_LINE_PX);
+    expect(wheelDeltaPx(1, 2, 500)).toBe(500);
+    expect(wheelDeltaPx(-2, 1, 500)).toBe(-2 * WHEEL_LINE_PX);
+    expect(wheelDeltaPx(-1, 2, 640)).toBe(-640);
   });
 });

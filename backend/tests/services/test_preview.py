@@ -877,3 +877,45 @@ def test_preview_key_changes_with_effects(engine, settings):
         s.commit()
         k_fx = preview_key(s.get(Clip, cid), s, settings, win)
     assert k_fx != k_empty
+
+
+def test_audio_never_reaches_the_silent_render_even_when_a_file_is_gone(engine, settings, monkeypatch):
+    _, cid = _seed(engine, settings)
+    monkeypatch.setattr(preview_svc, "_probe", _fake_probe)
+    monkeypatch.setattr("app.pipeline.render._probe", _fake_probe)
+    commands = []
+    for audio in ({}, {"music": {"asset_id": "hilang"}, "voice_volume": 10}):
+        with Session(engine) as s:
+            clip = s.get(Clip, cid)
+            clip.audio = audio
+            s.add(clip)
+            s.commit()
+        _, key, _, state, cmd = PreviewRunner()._build_spec_and_cmd(engine, settings, cid, 0.0)
+        commands.append((key, state, cmd))
+    assert commands[0] == commands[1] and commands[0][1] == "run"
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_long_command_goes_through_a_file(engine, settings, monkeypatch, fails):
+    _, cid = _seed(engine, settings)
+    monkeypatch.setattr(preview_svc, "_probe", _fake_probe)
+    monkeypatch.setattr("app.pipeline.render._probe", _fake_probe)
+    monkeypatch.setattr(preview_svc, "build_render_command_v2",
+                        lambda spec, partial, window: ["ffmpeg", "-filter_complex", "x" * 31_000, str(partial)])
+    seen = []
+
+    def fake_run(cmd, _cb, _ev):
+        seen.append((cmd[1], Path(cmd[2]).read_text(encoding="utf-8")))
+        if fails:
+            raise RenderError("RENDER_FAILED", "gagal")
+        Path(cmd[-1]).write_bytes(b"ok")
+
+    monkeypatch.setattr(preview_svc, "_run", fake_run)
+    monkeypatch.setattr(preview_svc, "finalize_preview_output", lambda partial, final, dur: partial.replace(final))
+    runner = PreviewRunner()
+    runner.request(engine, settings, cid, 0.0)
+    active = runner._active
+    if active is not None:
+        assert active.done_event.wait(timeout=3.0)
+    assert seen == [("-/filter_complex", "x" * 31_000)]
+    assert not list(settings.data_dir.rglob("*.graph.txt"))

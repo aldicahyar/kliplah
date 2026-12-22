@@ -16,12 +16,12 @@ link YouTube / file video (+ opsional: --range, --focus, --source-language, --ta
   -> pilih momen: Claude manual (default, project menunggu balasan Anda)
                   atau Ollama qwen3:4b (otomatis, memakai teks terjemahan bila asing + profil konten + focus_prompt + bonus sinyal)
   -> rapikan batas klip (kata -> kalimat -> jeda), crop 9:16 per adegan (MediaPipe), subtitle dua bahasa (text + text_original), thumbnail, proxy
-  -> setujui klip -> render (hook + subtitle tertanam sesuai language_mode, volume -14 LUFS)
+  -> setujui klip -> render (hook + subtitle tertanam sesuai language_mode, volume -14 LUFS; klip bermusik/ber-SFX dicampur sesuai volume di editor)
 ```
 
 ## Persiapan (Windows)
 
-1. Pasang alat:
+1. Pasang alat (ffmpeg minimal versi 7):
    ```powershell
    winget install --id Gyan.FFmpeg -e
    winget install --id Ollama.Ollama -e    # hanya untuk mode Ollama
@@ -47,7 +47,7 @@ cd backend
 uv run python scripts/dev.py
 ```
 
-Perintah ini menjalankan API di `http://127.0.0.1:8000` (dokumentasi interaktif di `http://127.0.0.1:8000/docs`) dan worker yang memproses job satu per satu. Hentikan keduanya dengan Ctrl+C. Semua data ada di `DATA_DIR/kliplah.db` dan `DATA_DIR/projects/<id>/`.
+Perintah ini menjalankan API di `http://127.0.0.1:8000` (dokumentasi interaktif di `http://127.0.0.1:8000/docs`) dan worker yang memproses job satu per satu. Hentikan keduanya dengan Ctrl+C. Sesudah memperbarui kode, jalankan ulang perintah ini: worker lama tidak mengenal data baru (misalnya musik dan efek suara klip). Semua data ada di `DATA_DIR/kliplah.db` dan `DATA_DIR/projects/<id>/`.
 
 Contoh lewat API (PowerShell, pakai `curl.exe`):
 
@@ -167,4 +167,5 @@ uv run pytest -q -m "slow or not slow" # termasuk test dengan ffmpeg dan MediaPi
 ## Kredit
 
 - Font **Montserrat** (The Montserrat Project Authors), lisensi SIL Open Font License 1.1, lihat `backend/assets/fonts/OFL.txt`.
+- Efek suara bawaan: 9 rekaman dari [BigSoundBank](https://bigsoundbank.com) (CC0) dan 6 buatan sendiri, rincian di `backend/assets/sfx/LICENSES.txt`.
 - Beberapa teknik dan nilai parameter terinspirasi dari project berlisensi MIT: [fralapo/clippyme](https://github.com/fralapo/clippyme) (perapian batas klip, crop per adegan), [ClipsAI/clipsai](https://github.com/ClipsAI/clipsai) (deteksi pergantian topik, pemilihan pembicara), dan [Anil-matcha/AI-Youtube-Shorts-Generator](https://github.com/Anil-matcha/AI-Youtube-Shorts-Generator) (kriteria momen, parsing JSON). Seluruh kode di repo ini ditulis sendiri.

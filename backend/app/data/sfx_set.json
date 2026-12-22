@@ -1,0 +1,167 @@
+[
+  {
+    "id": "whoosh",
+    "label": "Whoosh",
+    "file": "whoosh.flac",
+    "duration_sec": 0.45,
+    "author": "Joseph SARDIN",
+    "source_url": "https://bigsoundbank.com/s1800.html",
+    "license": "CC0-1.0",
+    "license_read_on": "2026-12-22",
+    "sha256": "ea5f2cd04cdce01794afd69cc5a4f642604cfc18184c07b4327d121ea8f01380"
+  },
+  {
+    "id": "pop",
+    "label": "Pop",
+    "file": "pop.flac",
+    "duration_sec": 0.12,
+    "author": "Joseph SARDIN",
+    "source_url": "https://bigsoundbank.com/s1074.html",
+    "license": "CC0-1.0",
+    "license_read_on": "2026-12-22",
+    "sha256": "030f5025837b2d0fd9ae8c6a683e870dfbde04e029264f3af002995f3fa75812"
+  },
+  {
+    "id": "ding",
+    "label": "Ding",
+    "file": "ding.flac",
+    "duration_sec": 1.38,
+    "author": "Joseph SARDIN",
+    "source_url": "https://bigsoundbank.com/s1631.html",
+    "license": "CC0-1.0",
+    "license_read_on": "2026-12-22",
+    "sha256": "407c877051c15dbfc85f0e12bd5ed98c341090585467b330b931dc4d773cb8a5"
+  },
+  {
+    "id": "pukulan",
+    "label": "Pukulan",
+    "file": "pukulan.flac",
+    "duration_sec": 0.44,
+    "author": "Joseph SARDIN",
+    "source_url": "https://bigsoundbank.com/s2460.html",
+    "license": "CC0-1.0",
+    "license_read_on": "2026-12-22",
+    "sha256": "82f27b89286957162623260c0ca6198887e2e99df8406b17a834527b5088cf6e"
+  },
+  {
+    "id": "kamera",
+    "label": "Kamera",
+    "file": "kamera.flac",
+    "duration_sec": 0.354,
+    "author": "DenisChardonnet",
+    "source_url": "https://bigsoundbank.com/s0307.html",
+    "license": "CC0-1.0",
+    "license_read_on": "2026-12-22",
+    "sha256": "e331ac9465c1771d37e9494ab16e57a76a3bb417797792f74b4c9e89a549a4fb"
+  },
+  {
+    "id": "ketikan",
+    "label": "Ketikan",
+    "file": "ketikan.flac",
+    "duration_sec": 1.51,
+    "author": "Joseph SARDIN",
+    "source_url": "https://bigsoundbank.com/s1734.html",
+    "license": "CC0-1.0",
+    "license_read_on": "2026-12-22",
+    "sha256": "d28a380a1479a4c762d3741331d46124a741c7a9ec482796700ca87898167790"
+  },
+  {
+    "id": "tepuk-tangan",
+    "label": "Tepuk tangan",
+    "file": "tepuk-tangan.flac",
+    "duration_sec": 4.18,
+    "author": "Joseph SARDIN",
+    "source_url": "https://bigsoundbank.com/s3519.html",
+    "license": "CC0-1.0",
+    "license_read_on": "2026-12-22",
+    "sha256": "09829008f33e306bce54d5b236458d7ffe4e30f1aa2b7d6ff19043cb432fe08c"
+  },
+  {
+    "id": "gesekan-piringan",
+    "label": "Gesekan piringan",
+    "file": "gesekan-piringan.flac",
+    "duration_sec": 0.88,
+    "author": "Joseph SARDIN",
+    "source_url": "https://bigsoundbank.com/s2868.html",
+    "license": "CC0-1.0",
+    "license_read_on": "2026-12-22",
+    "sha256": "efcbde1bfaf7f5067a28977ea8f2a1bdb403f3cd54e96aff6a500f85594f32c9"
+  },
+  {
+    "id": "tawa",
+    "label": "Tawa",
+    "file": "tawa.flac",
+    "duration_sec": 2.6,
+    "author": "Joseph SARDIN",
+    "source_url": "https://bigsoundbank.com/s2092.html",
+    "license": "CC0-1.0",
+    "license_read_on": "2026-12-22",
+    "sha256": "495ca96ee14607c1afd03498dfca282581b63ece126fd921079306755ea18d35"
+  },
+  {
+    "id": "klik",
+    "label": "Klik",
+    "file": "klik.flac",
+    "duration_sec": 0.045,
+    "author": "Kliplah",
+    "source_url": "backend/scripts/make_sfx.py",
+    "license": "CC0-1.0",
+    "license_read_on": "2026-12-22",
+    "sha256": "7e274e08cfc9536079c52b4e794ac675eea0fbffca96686c337e7a126993c3dc"
+  },
+  {
+    "id": "swipe",
+    "label": "Swipe",
+    "file": "swipe.flac",
+    "duration_sec": 0.24,
+    "author": "Kliplah",
+    "source_url": "backend/scripts/make_sfx.py",
+    "license": "CC0-1.0",
+    "license_read_on": "2026-12-22",
+    "sha256": "86213138608c0c93d0d13414b2d52c60a840ecf062d1a68c597d005ca59af950"
+  },
+  {
+    "id": "notifikasi",
+    "label": "Notifikasi",
+    "file": "notifikasi.flac",
+    "duration_sec": 0.65,
+    "author": "Kliplah",
+    "source_url": "backend/scripts/make_sfx.py",
+    "license": "CC0-1.0",
+    "license_read_on": "2026-12-22",
+    "sha256": "19cae8adabcff1c129ba8c05f45cbe226806b246baf70face0fbe69ca3d84fa1"
+  },
+  {
+    "id": "boom",
+    "label": "Boom",
+    "file": "boom.flac",
+    "duration_sec": 1.6,
+    "author": "Kliplah",
+    "source_url": "backend/scripts/make_sfx.py",
+    "license": "CC0-1.0",
+    "license_read_on": "2026-12-22",
+    "sha256": "2b43bc64b8f3f2c27c961d87a44eed46e98f522bd820ace5fa99e27002ae2ea4"
+  },
+  {
+    "id": "riser",
+    "label": "Riser",
+    "file": "riser.flac",
+    "duration_sec": 1.8,
+    "author": "Kliplah",
+    "source_url": "backend/scripts/make_sfx.py",
+    "license": "CC0-1.0",
+    "license_read_on": "2026-12-22",
+    "sha256": "c60e2c304130c427e776e3e07856cedbc4af998ee82d52df5a80ba02e1b256ba"
+  },
+  {
+    "id": "salah",
+    "label": "Salah",
+    "file": "salah.flac",
+    "duration_sec": 0.5,
+    "author": "Kliplah",
+    "source_url": "backend/scripts/make_sfx.py",
+    "license": "CC0-1.0",
+    "license_read_on": "2026-12-22",
+    "sha256": "f9f319b4e6b8d88a8817761a611d856160fa2ec31acd9cd6805ddc8c7081f39e"
+  }
+]

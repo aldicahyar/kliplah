@@ -103,6 +103,7 @@ class Clip(SQLModel, table=True):
     style: dict | None = Field(default=None, sa_column=_json())
     overlays: list = Field(default_factory=list, sa_column=_json(nullable=False))
     effects: list = Field(default_factory=list, sa_column=_json(nullable=False))
+    audio: dict = Field(default_factory=dict, sa_column=_json(nullable=False))
     hook_text: str = ""
     hook_options: list = Field(default_factory=list, sa_column=_json(nullable=False))
     subtitles: list = Field(default_factory=list, sa_column=_json(nullable=False))
@@ -176,6 +177,7 @@ class Asset(SQLModel, table=True):
     width: int | None = None
     height: int | None = None
     name: str | None = None
+    duration_sec: float | None = None
     hidden_at: datetime | None = _ts_opt()
     created_at: datetime = _ts()
 

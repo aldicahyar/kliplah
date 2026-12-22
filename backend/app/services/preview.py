@@ -30,6 +30,7 @@ from app.domain.render_spec import (
 )
 from app.domain.style import deep_merge, default_style, effective_style
 from app.domain.timeline import Piece, output_duration
+from app.pipeline.command_file import runnable_command
 from app.pipeline.render import RenderError, _probe, finalize_preview_output
 from app.pipeline.render_v2 import PreviewWindow, build_render_command_v2
 from app.services._common import domain_errors, fetch
@@ -466,7 +467,8 @@ class PreviewRunner:
                     self._set_status_locked((clip_id, key), handle.status)
 
         try:
-            _run(cmd, on_progress, handle.stop_event)
+            with runnable_command(cmd, pdir / f"{key}.graph.txt") as runnable:
+                _run(runnable, on_progress, handle.stop_event)
             if handle.stop_event.is_set():
                 raise _PreviewCancelled()
             finalize_preview_output(partial, final, win_dur)

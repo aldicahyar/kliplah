@@ -22,13 +22,14 @@ from app.api.schemas import (
     RejectBelowIn,
     RejectBelowOut,
     StyleTemplateOut,
+    VoiceLoudnessOut,
 )
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.db.engine import session_scope
 from app.db.tables import Clip
 from app.domain.style import effective_style
-from app.services import clips, preview, styles
+from app.services import clip_sound, clips, preview, styles
 from app.services._common import domain_errors
 
 router = APIRouter(prefix="/clips", tags=["clips"], responses=ERROR_RESPONSES)
@@ -120,6 +121,13 @@ def get_clip(clip_id: str, engine: Engine = Depends(get_engine_dep)) -> dict:
 def patch_clip(clip_id: str, patch: dict[str, Any], engine: Engine = Depends(get_engine_dep),
                settings: Settings = Depends(get_settings_dep)) -> dict:
     return _with_style(engine, clips.patch_clip(engine, clip_id, patch, settings=settings))
+
+
+@router.get("/{clip_id}/voice-loudness", response_model=VoiceLoudnessOut,
+            summary="Keras suara asli klip dan penguatannya di editor")
+def voice_loudness(clip_id: str, engine: Engine = Depends(get_engine_dep),
+                   settings: Settings = Depends(get_settings_dep)) -> dict[str, float | None]:
+    return clip_sound.voice_loudness(engine, settings, clip_id)._asdict()
 
 
 @router.post("/{clip_id}/ready", response_model=ClipOut)

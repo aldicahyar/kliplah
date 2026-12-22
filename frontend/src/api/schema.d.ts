@@ -597,6 +597,23 @@ export interface paths {
         patch: operations["patch_clip_api_clips__clip_id__patch"];
         trace?: never;
     };
+    "/api/clips/{clip_id}/voice-loudness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Keras suara asli klip dan penguatannya di editor */
+        get: operations["voice_loudness_api_clips__clip_id__voice_loudness_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/clips/{clip_id}/ready": {
         parameters: {
             query?: never;
@@ -1129,6 +1146,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/sfx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daftar efek suara bawaan */
+        get: operations["list_sfx_api_system_sfx_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/sfx/{file}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Berkas satu efek suara bawaan */
+        get: operations["sfx_file_api_system_sfx__file__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/storage": {
         parameters: {
             query?: never;
@@ -1226,7 +1277,8 @@ export interface paths {
         put?: never;
         /**
          * Upload Asset
-         * @description Upload a logo (raw) or sticker image (normalized to single-frame RGBA PNG, max 5 MB / 4096 px).
+         * @description Upload a logo (raw), a sticker image (normalized to single-frame RGBA PNG, max 5 MB / 4096 px),
+         *     or music / a sound effect (levelled to 48 kHz stereo FLAC, max 100 MB).
          */
         post: operations["upload_asset_api_assets_post"];
         delete?: never;
@@ -1435,6 +1487,13 @@ export interface components {
             height?: number | null;
             /** Name */
             name?: string | null;
+            /** Duration Sec */
+            duration_sec?: number | null;
+            /**
+             * Hidden
+             * @default false
+             */
+            hidden: boolean;
             /** Created At */
             created_at?: string | null;
         };
@@ -1452,7 +1511,7 @@ export interface components {
              * @default logo
              * @enum {string}
              */
-            type: "logo" | "image";
+            type: "logo" | "image" | "music" | "sfx";
         };
         /** Body_upload_project_api_projects_upload_post */
         Body_upload_project_api_projects_upload_post: {
@@ -1554,6 +1613,27 @@ export interface components {
             /** Freed Bytes */
             freed_bytes: number;
         };
+        /** ClipAudio */
+        ClipAudio: {
+            /**
+             * Voice Volume
+             * @default 100
+             */
+            voice_volume: number;
+            /**
+             * Music Volume
+             * @default 20
+             */
+            music_volume: number;
+            /**
+             * Sfx Volume
+             * @default 80
+             */
+            sfx_volume: number;
+            music?: components["schemas"]["ClipMusic"] | null;
+            /** Sfx */
+            sfx?: components["schemas"]["ClipSfx"][];
+        };
         /** ClipBoundsPatchIn */
         ClipBoundsPatchIn: {
             /** Min Clip Sec */
@@ -1630,6 +1710,7 @@ export interface components {
             effects?: {
                 [key: string]: unknown;
             }[];
+            audio?: components["schemas"]["ClipAudio"];
             /** Hook Text */
             hook_text: string;
             /** Hook Options */
@@ -1696,6 +1777,33 @@ export interface components {
             page_size: number;
             status_counts: components["schemas"]["ClipCountsOut"];
         };
+        /** ClipMusic */
+        ClipMusic: {
+            /** Asset Id */
+            asset_id: string;
+            /**
+             * Start
+             * @default 0
+             */
+            start: number;
+            /** End */
+            end?: number | null;
+            /**
+             * Offset
+             * @default 0
+             */
+            offset: number;
+            /**
+             * Fade In
+             * @default 0.5
+             */
+            fade_in: number;
+            /**
+             * Fade Out
+             * @default 1.5
+             */
+            fade_out: number;
+        };
         /** ClipOut */
         ClipOut: {
             /** Id */
@@ -1748,6 +1856,7 @@ export interface components {
             effects?: {
                 [key: string]: unknown;
             }[];
+            audio?: components["schemas"]["ClipAudio"];
             /** Hook Text */
             hook_text: string;
             /** Hook Options */
@@ -1830,6 +1939,30 @@ export interface components {
             /** Message */
             message?: string | null;
         };
+        /** ClipSfx */
+        ClipSfx: {
+            /** Id */
+            id: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "builtin" | "asset";
+            /** Sound Id */
+            sound_id: string;
+            /** Start */
+            start: number;
+            /**
+             * Volume
+             * @default 100
+             */
+            volume: number;
+            /**
+             * Auto
+             * @default false
+             */
+            auto: boolean;
+        };
         /** ClipWithStyleOut */
         ClipWithStyleOut: {
             /** Id */
@@ -1882,6 +2015,7 @@ export interface components {
             effects?: {
                 [key: string]: unknown;
             }[];
+            audio?: components["schemas"]["ClipAudio"];
             /** Hook Text */
             hook_text: string;
             /** Hook Options */
@@ -2834,6 +2968,26 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** SfxItemOut */
+        SfxItemOut: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Duration Sec */
+            duration_sec: number;
+            /** File Url */
+            file_url: string;
+            /** Author */
+            author: string;
+            /** License */
+            license: string;
+        };
+        /** SfxListOut */
+        SfxListOut: {
+            /** Sfx */
+            sfx: components["schemas"]["SfxItemOut"][];
+        };
         /** StageRateOut */
         StageRateOut: {
             /** Stage */
@@ -3133,6 +3287,13 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** VoiceLoudnessOut */
+        VoiceLoudnessOut: {
+            /** Lufs */
+            lufs: number | null;
+            /** Gain Db */
+            gain_db: number;
         };
     };
     responses: never;
@@ -5748,6 +5909,73 @@ export interface operations {
             };
         };
     };
+    voice_loudness_api_clips__clip_id__voice_loudness_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceLoudnessOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
     ready_api_clips__clip_id__ready_post: {
         parameters: {
             query?: never;
@@ -8162,6 +8390,138 @@ export interface operations {
             };
         };
     };
+    list_sfx_api_system_sfx_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SfxListOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    sfx_file_api_system_sfx__file__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
     get_storage_api_system_storage_get: {
         parameters: {
             query?: never;
@@ -8498,7 +8858,7 @@ export interface operations {
     list_assets_api_assets_get: {
         parameters: {
             query?: {
-                type?: "image" | "logo";
+                type?: "image" | "logo" | "music" | "sfx";
                 include_hidden?: boolean;
             };
             header?: never;

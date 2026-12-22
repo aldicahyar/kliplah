@@ -12,6 +12,7 @@ from app.core.errors import AppError
 from app.db.engine import get_engine, init_db
 from app.db.tables import Clip, Job, Project
 from app.pipeline.render import RenderError
+from app.services import clip_sound
 from app.worker import queue
 from app.worker import render_job as render_job_mod
 from app.worker.render_job import FONTS_DIR, run_render_job
@@ -552,3 +553,37 @@ def test_render_uses_patched_pieces_and_subtitles(engine, settings):
     assert spec.pieces[0].end == 12.0
     ass_text = (out_dir / "subs.ass").read_text(encoding="utf-8")
     assert transcript.words[0].w in ass_text
+
+
+def _set_audio(engine, clip_id: str, audio: dict) -> None:
+    with Session(engine) as s:
+        clip = s.get(Clip, clip_id)
+        clip.audio = audio
+        s.add(clip)
+        s.commit()
+
+
+def test_render_job_passes_audio_mix(engine, settings, monkeypatch):
+    monkeypatch.setattr(clip_sound, "measure_voice_lufs", lambda pieces: -20.0)
+    _, cid, jid = _setup(engine, settings)
+    _set_audio(engine, cid, {"sfx": [{"id": "a", "source": "builtin", "sound_id": "pop", "start": 1.0}]})
+    fake = FakeRender()
+    run_render_job(engine, jid, render=fake, settings=settings, probe=_fake_probe)
+    mix = fake.calls[0][0].audio_mix
+    assert mix is not None and [f.name for f in mix.files] == ["pop.flac"]
+
+
+def test_render_job_without_audio_does_not_measure(engine, settings, monkeypatch):
+    monkeypatch.setattr(clip_sound, "measure_voice_lufs", lambda pieces: pytest.fail("tidak perlu diukur"))
+    _, _, jid = _setup(engine, settings)
+    fake = FakeRender()
+    run_render_job(engine, jid, render=fake, settings=settings, probe=_fake_probe)
+    assert fake.calls[0][0].audio_mix is None
+
+
+def test_render_job_missing_sound_fails_with_a_clear_message(engine, settings):
+    _, cid, jid = _setup(engine, settings)
+    _set_audio(engine, cid, {"music": {"asset_id": "hilang"}})
+    run_render_job(engine, jid, render=FakeRender(), settings=settings, probe=_fake_probe)
+    assert _get(engine, Clip, cid).status == "render_failed"
+    assert _get(engine, Job, jid).error_message == "Berkas suara tidak ditemukan; hapus atau ganti musik/efeknya."

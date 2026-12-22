@@ -1,0 +1,470 @@
+{
+  "voice": [
+    {
+      "lufs": -20.0,
+      "db": 6.0
+    },
+    {
+      "lufs": -10.0,
+      "db": -4.0
+    },
+    {
+      "lufs": -40.0,
+      "db": 18.0
+    },
+    {
+      "lufs": 0.0,
+      "db": -12.0
+    },
+    {
+      "lufs": -14.0,
+      "db": 0.0
+    },
+    {
+      "lufs": null,
+      "db": 0.0
+    }
+  ],
+  "music": [
+    {
+      "music": {
+        "start": 2.0,
+        "end": 14.0,
+        "offset": 7.25,
+        "fade_in": 0.5,
+        "fade_out": 1.5
+      },
+      "song_duration": 10.0,
+      "t": 1.999,
+      "expected": null
+    },
+    {
+      "music": {
+        "start": 2.0,
+        "end": 14.0,
+        "offset": 7.25,
+        "fade_in": 0.5,
+        "fade_out": 1.5
+      },
+      "song_duration": 10.0,
+      "t": 2.0,
+      "expected": {
+        "song_t": 7.25,
+        "gain": 0.0
+      }
+    },
+    {
+      "music": {
+        "start": 2.0,
+        "end": 14.0,
+        "offset": 7.25,
+        "fade_in": 0.5,
+        "fade_out": 1.5
+      },
+      "song_duration": 10.0,
+      "t": 2.25,
+      "expected": {
+        "song_t": 7.5,
+        "gain": 0.5
+      }
+    },
+    {
+      "music": {
+        "start": 2.0,
+        "end": 14.0,
+        "offset": 7.25,
+        "fade_in": 0.5,
+        "fade_out": 1.5
+      },
+      "song_duration": 10.0,
+      "t": 2.5,
+      "expected": {
+        "song_t": 7.75,
+        "gain": 1.0
+      }
+    },
+    {
+      "music": {
+        "start": 2.0,
+        "end": 14.0,
+        "offset": 7.25,
+        "fade_in": 0.5,
+        "fade_out": 1.5
+      },
+      "song_duration": 10.0,
+      "t": 4.5,
+      "expected": {
+        "song_t": 9.75,
+        "gain": 1.0
+      }
+    },
+    {
+      "music": {
+        "start": 2.0,
+        "end": 14.0,
+        "offset": 7.25,
+        "fade_in": 0.5,
+        "fade_out": 1.5
+      },
+      "song_duration": 10.0,
+      "t": 4.75,
+      "expected": {
+        "song_t": 7.25,
+        "gain": 1.0
+      }
+    },
+    {
+      "music": {
+        "start": 2.0,
+        "end": 14.0,
+        "offset": 7.25,
+        "fade_in": 0.5,
+        "fade_out": 1.5
+      },
+      "song_duration": 10.0,
+      "t": 7.5,
+      "expected": {
+        "song_t": 7.25,
+        "gain": 1.0
+      }
+    },
+    {
+      "music": {
+        "start": 2.0,
+        "end": 14.0,
+        "offset": 7.25,
+        "fade_in": 0.5,
+        "fade_out": 1.5
+      },
+      "song_duration": 10.0,
+      "t": 12.5,
+      "expected": {
+        "song_t": 9.5,
+        "gain": 1.0
+      }
+    },
+    {
+      "music": {
+        "start": 2.0,
+        "end": 14.0,
+        "offset": 7.25,
+        "fade_in": 0.5,
+        "fade_out": 1.5
+      },
+      "song_duration": 10.0,
+      "t": 13.25,
+      "expected": {
+        "song_t": 7.5,
+        "gain": 0.5
+      }
+    },
+    {
+      "music": {
+        "start": 2.0,
+        "end": 14.0,
+        "offset": 7.25,
+        "fade_in": 0.5,
+        "fade_out": 1.5
+      },
+      "song_duration": 10.0,
+      "t": 13.999,
+      "expected": {
+        "song_t": 8.249,
+        "gain": 0.000667
+      }
+    },
+    {
+      "music": {
+        "start": 2.0,
+        "end": 14.0,
+        "offset": 7.25,
+        "fade_in": 0.5,
+        "fade_out": 1.5
+      },
+      "song_duration": 10.0,
+      "t": 14.0,
+      "expected": null
+    },
+    {
+      "music": {
+        "start": 0.0,
+        "end": 10.0,
+        "offset": 0.0,
+        "fade_in": 0.0,
+        "fade_out": 0.0
+      },
+      "song_duration": 3.0,
+      "t": 0.0,
+      "expected": {
+        "song_t": 0.0,
+        "gain": 1.0
+      }
+    },
+    {
+      "music": {
+        "start": 0.0,
+        "end": 10.0,
+        "offset": 0.0,
+        "fade_in": 0.0,
+        "fade_out": 0.0
+      },
+      "song_duration": 3.0,
+      "t": 2.999,
+      "expected": {
+        "song_t": 2.999,
+        "gain": 1.0
+      }
+    },
+    {
+      "music": {
+        "start": 0.0,
+        "end": 10.0,
+        "offset": 0.0,
+        "fade_in": 0.0,
+        "fade_out": 0.0
+      },
+      "song_duration": 3.0,
+      "t": 3.0,
+      "expected": {
+        "song_t": 0.0,
+        "gain": 1.0
+      }
+    },
+    {
+      "music": {
+        "start": 0.0,
+        "end": 10.0,
+        "offset": 0.0,
+        "fade_in": 0.0,
+        "fade_out": 0.0
+      },
+      "song_duration": 3.0,
+      "t": 5.5,
+      "expected": {
+        "song_t": 2.5,
+        "gain": 1.0
+      }
+    },
+    {
+      "music": {
+        "start": 0.0,
+        "end": 10.0,
+        "offset": 0.0,
+        "fade_in": 0.0,
+        "fade_out": 0.0
+      },
+      "song_duration": 3.0,
+      "t": 9.0,
+      "expected": {
+        "song_t": 0.0,
+        "gain": 1.0
+      }
+    },
+    {
+      "music": {
+        "start": 0.0,
+        "end": 10.0,
+        "offset": 0.0,
+        "fade_in": 0.0,
+        "fade_out": 0.0
+      },
+      "song_duration": 3.0,
+      "t": 9.999,
+      "expected": {
+        "song_t": 0.999,
+        "gain": 1.0
+      }
+    },
+    {
+      "music": {
+        "start": 0.0,
+        "end": 10.0,
+        "offset": 0.0,
+        "fade_in": 0.0,
+        "fade_out": 0.0
+      },
+      "song_duration": 3.0,
+      "t": 10.0,
+      "expected": null
+    },
+    {
+      "music": {
+        "start": 0.0,
+        "end": 2.0,
+        "offset": 0.0,
+        "fade_in": 5.0,
+        "fade_out": 5.0
+      },
+      "song_duration": 9.0,
+      "t": 0.0,
+      "expected": {
+        "song_t": 0.0,
+        "gain": 0.0
+      }
+    },
+    {
+      "music": {
+        "start": 0.0,
+        "end": 2.0,
+        "offset": 0.0,
+        "fade_in": 5.0,
+        "fade_out": 5.0
+      },
+      "song_duration": 9.0,
+      "t": 0.5,
+      "expected": {
+        "song_t": 0.5,
+        "gain": 0.1875
+      }
+    },
+    {
+      "music": {
+        "start": 0.0,
+        "end": 2.0,
+        "offset": 0.0,
+        "fade_in": 5.0,
+        "fade_out": 5.0
+      },
+      "song_duration": 9.0,
+      "t": 1.0,
+      "expected": {
+        "song_t": 1.0,
+        "gain": 0.25
+      }
+    },
+    {
+      "music": {
+        "start": 0.0,
+        "end": 2.0,
+        "offset": 0.0,
+        "fade_in": 5.0,
+        "fade_out": 5.0
+      },
+      "song_duration": 9.0,
+      "t": 1.5,
+      "expected": {
+        "song_t": 1.5,
+        "gain": 0.1875
+      }
+    },
+    {
+      "music": {
+        "start": 0.0,
+        "end": 2.0,
+        "offset": 0.0,
+        "fade_in": 5.0,
+        "fade_out": 5.0
+      },
+      "song_duration": 9.0,
+      "t": 1.999,
+      "expected": {
+        "song_t": 1.999,
+        "gain": 0.0005
+      }
+    },
+    {
+      "music": {
+        "start": 1.5,
+        "end": 8.0,
+        "offset": 30.0,
+        "fade_in": 1.0,
+        "fade_out": 0.0
+      },
+      "song_duration": 180.0,
+      "t": 1.0,
+      "expected": null
+    },
+    {
+      "music": {
+        "start": 1.5,
+        "end": 8.0,
+        "offset": 30.0,
+        "fade_in": 1.0,
+        "fade_out": 0.0
+      },
+      "song_duration": 180.0,
+      "t": 1.5,
+      "expected": {
+        "song_t": 30.0,
+        "gain": 0.0
+      }
+    },
+    {
+      "music": {
+        "start": 1.5,
+        "end": 8.0,
+        "offset": 30.0,
+        "fade_in": 1.0,
+        "fade_out": 0.0
+      },
+      "song_duration": 180.0,
+      "t": 2.0,
+      "expected": {
+        "song_t": 30.5,
+        "gain": 0.5
+      }
+    },
+    {
+      "music": {
+        "start": 1.5,
+        "end": 8.0,
+        "offset": 30.0,
+        "fade_in": 1.0,
+        "fade_out": 0.0
+      },
+      "song_duration": 180.0,
+      "t": 2.5,
+      "expected": {
+        "song_t": 31.0,
+        "gain": 1.0
+      }
+    },
+    {
+      "music": {
+        "start": 1.5,
+        "end": 8.0,
+        "offset": 30.0,
+        "fade_in": 1.0,
+        "fade_out": 0.0
+      },
+      "song_duration": 180.0,
+      "t": 7.999,
+      "expected": {
+        "song_t": 36.499,
+        "gain": 1.0
+      }
+    }
+  ],
+  "sfx": [
+    {
+      "sfx_volume": 80,
+      "volume": 100,
+      "gain": 0.8
+    },
+    {
+      "sfx_volume": 80,
+      "volume": 50,
+      "gain": 0.4
+    },
+    {
+      "sfx_volume": 100,
+      "volume": 100,
+      "gain": 1.0
+    },
+    {
+      "sfx_volume": 0,
+      "volume": 100,
+      "gain": 0.0
+    },
+    {
+      "sfx_volume": 100,
+      "volume": 0,
+      "gain": 0.0
+    },
+    {
+      "sfx_volume": 33,
+      "volume": 67,
+      "gain": 0.2211
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 """System routes: health, style schema, content profiles and app settings."""
 import json
 import logging
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -8,6 +9,7 @@ import threading
 import time
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.responses import FileResponse
 from sqlalchemy import Engine, text
 
 from app.api.deps import file_or_404, get_engine_dep, get_settings_dep
@@ -26,6 +28,7 @@ from app.api.schemas import (
     ProfileItemOut,
     RenderQueueStatusOut,
     SettingsOut,
+    SfxListOut,
     StageRatesOut,
     StorageLimitsIn,
     StorageLimitsOut,
@@ -38,6 +41,7 @@ from app.core.errors import AppError
 from app.db.engine import session_scope
 from app.domain.languages import LOW_CONFIDENCE_PROB, load_languages
 from app.domain.profiles import load_profiles
+from app.domain.sfx_set import SFX_DIR, load_sfx_set
 from app.services import ai_providers, memory, storage
 from app.services.render_queue import render_queue_status
 from app.services.settings_store import (
@@ -280,6 +284,18 @@ def emoji_file(file: str):
     if file not in {e["file"] for e in items}:
         raise AppError("NOT_FOUND", f"File emoji '{file}' tidak ditemukan di katalog.", status=404)
     return file_or_404(BACKEND_DIR / "assets" / "emoji" / file, "emoji", media_type="image/png")
+
+
+@router.get("/sfx", response_model=SfxListOut, summary="Daftar efek suara bawaan")
+def list_sfx() -> dict[str, list[dict[str, Any]]]:
+    return {"sfx": [{**asdict(entry), "file_url": f"/api/system/sfx/{entry.file}"} for entry in load_sfx_set()]}
+
+
+@router.get("/sfx/{file}", summary="Berkas satu efek suara bawaan")
+def sfx_file(file: str) -> FileResponse:
+    if file not in {entry.file for entry in load_sfx_set()}:
+        raise AppError("NOT_FOUND", f"Efek suara '{file}' tidak ditemukan di katalog.", status=404)
+    return file_or_404(SFX_DIR / file, "efek suara", media_type="audio/flac")
 
 
 # ---------- storage (P-21) ----------

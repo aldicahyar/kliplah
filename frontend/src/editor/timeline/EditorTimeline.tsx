@@ -12,6 +12,7 @@ import type { TrimResult } from "../useEditorDoc";
 import { BlockMenu, type BlockMenuItem } from "./BlockMenu";
 import { buildEfekBlocks, EffectTrackDecorations, efekTrackProps } from "./EffectLane";
 import { KeyframeDiamonds } from "./KeyframeDiamonds";
+import { useTimelineScroll } from "./useTimelineScroll";
 import { ZoomMotionIcon, ZoomPanIcon } from "../effectIcons";
 import type { ZoomMotion } from "../videoEffects";
 import {
@@ -293,6 +294,7 @@ export const EditorTimeline = memo(function EditorTimeline({
   const assetNameMap = imageAssetNames ?? fetchedAssetNames;
   const scrollRef = useRef<HTMLDivElement>(null);
   const rulerRef = useRef<HTMLDivElement>(null);
+  const headersInnerRef = useRef<HTMLDivElement>(null);
   const rulerDragRef = useRef(false);
   const playheadDragRef = useRef(false);
   const viewRef = useRef(view);
@@ -444,20 +446,6 @@ export const EditorTimeline = memo(function EditorTimeline({
     return () => ro.disconnect();
   }, [duration, onView]);
 
-  // Native non-passive wheel listener so Ctrl+wheel does not zoom the page (Minor 4)
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey) return;
-      e.preventDefault();
-      const factor = e.deltaY < 0 ? 1.15 : 0.85;
-      setZoom(viewRef.current.pxPerSec * factor);
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, [setZoom]);
-
   // Position scroll so clip start (0s) is at the left edge only on initial load or trim bounds change
   const firstPieceStart = normalizedPieces[0]?.start ?? 0;
   const lastPieceEnd = normalizedPieces[normalizedPieces.length - 1]?.end ?? 0;
@@ -474,18 +462,6 @@ export const EditorTimeline = memo(function EditorTimeline({
     if (!boundsChanged || !el || leadPx <= 0) return;
     el.scrollLeft = leadPx;
   }, [firstPieceStart, lastPieceEnd, leadSec, leadPx]);
-
-  // Follow playhead horizontally while playing
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!playing || !el) return;
-    const playheadX = leadPx + playerTime * view.pxPerSec;
-    if (playheadX < el.scrollLeft || playheadX > el.scrollLeft + el.clientWidth - 40) {
-      const nextLeft = Math.max(0, playheadX - el.clientWidth * 0.25);
-      el.scrollLeft = nextLeft;
-      onView({ ...view, scrollLeft: nextLeft });
-    }
-  }, [playing, playerTime, leadPx, view, onView]);
 
   const visibleLanes: LaneId[] =
     mode === "sederhana"
@@ -692,6 +668,17 @@ export const EditorTimeline = memo(function EditorTimeline({
   );
   const teksRowCount = teksData.rowCount;
   const stikerRowCount = stikerData.rowCount;
+  const handleScroll = useTimelineScroll({
+    scrollRef,
+    headersInnerRef,
+    viewRef,
+    setZoom,
+    onView,
+    playing,
+    playerTime,
+    leadPx,
+    layoutKey: `${mode}:${teksRowCount}:${stikerRowCount}`,
+  });
 
   const seekFromPointer = (clientX: number, target: HTMLElement) => {
     if (!Number.isFinite(clientX)) return;
@@ -1175,26 +1162,26 @@ export const EditorTimeline = memo(function EditorTimeline({
 
       <div className="editor-timeline-body">
         <div className="editor-timeline-headers" aria-hidden="true">
-          <div className="editor-timeline-ruler-spacer" />
-          {visibleLanes.map((lane) => (
-            <div
-              key={lane}
-              className="editor-timeline-lane-label"
-              style={{
-                "--rows": lane === "teks" ? teksRowCount : lane === "stiker" ? stikerRowCount : 1,
-              } as React.CSSProperties}
-            >
-              {LANE_LABELS[lane]}
-            </div>
-          ))}
+          <div ref={headersInnerRef} className="editor-timeline-headers-inner">
+            <div className="editor-timeline-ruler-spacer" />
+            {visibleLanes.map((lane) => (
+              <div
+                key={lane}
+                className="editor-timeline-lane-label"
+                style={{
+                  "--rows": lane === "teks" ? teksRowCount : lane === "stiker" ? stikerRowCount : 1,
+                } as React.CSSProperties}
+              >
+                {LANE_LABELS[lane]}
+              </div>
+            ))}
+          </div>
         </div>
 
         <div
           ref={scrollRef}
           className="editor-timeline-scroll"
-          onScroll={(e) =>
-            onView({ ...view, scrollLeft: e.currentTarget.scrollLeft })
-          }
+          onScroll={(e) => handleScroll(e.currentTarget)}
         >
           <div
             className="editor-timeline-canvas"

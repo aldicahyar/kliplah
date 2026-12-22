@@ -49,7 +49,7 @@ describe("V15c panels (StickerLibrary, ShapeProps, StickerProps, OtherOverlayPro
       isLoading: false,
     } as never);
     vi.spyOn(systemApi, "listImageAssets").mockResolvedValue([
-      { id: "ast-1", type: "image", url: "/api/assets/ast-1/file", width: 800, height: 400, name: "foto.png" },
+      { id: "ast-1", type: "image", url: "/api/assets/ast-1/file", width: 800, height: 400, name: "foto.png", hidden: false },
     ]);
     const uploadSpy = vi.spyOn(systemApi, "uploadAsset").mockResolvedValue({
       id: "ast-2",
@@ -58,6 +58,7 @@ describe("V15c panels (StickerLibrary, ShapeProps, StickerProps, OtherOverlayPro
       width: 600,
       height: 600,
       name: "baru.png",
+      hidden: false,
     });
     const hideSpy = vi.spyOn(systemApi, "hideAsset").mockResolvedValue(undefined);
 
@@ -353,7 +354,7 @@ describe("V15c panels (StickerLibrary, ShapeProps, StickerProps, OtherOverlayPro
       isLoading: false,
     } as never);
     vi.spyOn(systemApi, "listImageAssets").mockResolvedValue([
-      { id: "ast-1", type: "image", url: "/api/assets/ast-1/file", width: 800, height: 400, name: "foto.png" },
+      { id: "ast-1", type: "image", url: "/api/assets/ast-1/file", width: 800, height: 400, name: "foto.png", hidden: false },
     ]);
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const { rerender } = render(
@@ -743,7 +744,7 @@ describe("V15c panels (StickerLibrary, ShapeProps, StickerProps, OtherOverlayPro
       isLoading: false,
     } as never);
     let serverAssets: systemApi.AssetOut[] = [
-      { id: "ast-1", type: "image", url: "/api/assets/ast-1/file", width: 400, height: 400, name: "awal.png" },
+      { id: "ast-1", type: "image", url: "/api/assets/ast-1/file", width: 400, height: 400, name: "awal.png", hidden: false },
     ];
     vi.spyOn(systemApi, "listImageAssets").mockImplementation(async () => [...serverAssets]);
     let resolveUpload!: (v: systemApi.AssetOut) => void;
@@ -797,6 +798,7 @@ describe("V15c panels (StickerLibrary, ShapeProps, StickerProps, OtherOverlayPro
       width: 500,
       height: 500,
       name: "baru.png",
+      hidden: false,
     };
     serverAssets = [addedAsset, ...serverAssets];
     await act(async () => {
@@ -889,7 +891,7 @@ describe("V15c panels (StickerLibrary, ShapeProps, StickerProps, OtherOverlayPro
       status: 200,
       json: async () => ({
         assets: [
-          { id: "hid-1", type: "image", url: "/api/assets/hid-1/file", width: 200, height: 200, name: "rahasia.png" },
+          { id: "hid-1", type: "image", url: "/api/assets/hid-1/file", width: 200, height: 200, name: "rahasia.png", hidden: false },
         ],
       }),
     } as Response);

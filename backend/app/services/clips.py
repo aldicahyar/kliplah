@@ -19,6 +19,7 @@ from app.core.models import PlatformCaption, Transcript, VideoMeta
 from app.db.engine import session_scope
 from app.db.tables import Asset, Clip, Job, Project, utcnow
 from app.domain.caption_language import CaptionLanguages, text_language
+from app.domain.clip_audio import next_clip_audio, normalize_audio
 from app.domain.clip_doc import (
     MAX_SHAPES,
     MAX_STICKERS,
@@ -44,13 +45,16 @@ from app.domain.timeline import Piece, newly_covered_output_spans, output_durati
 from app.domain.translation import Translation, load_translation
 from app.pipeline.subtitle_lines import clip_subtitle_lines, resolve_subtitle_source
 from app.services._common import domain_errors, err, fetch
+from app.services.clip_sound import check_audio_refs
 from app.services.styles import clip_base_style
 from app.services.translation import needs_translation
 from app.worker import queue
 from app.worker.process import transcript_dir
 
-PATCHABLE = ("pieces", "layout_segments", "style_override", "overlays", "subtitles", "hook_text", "captions", "effects")
-RERENDER_FIELDS = ("pieces", "layout_segments", "style_override", "overlays", "subtitles", "hook_text", "effects")
+PATCHABLE = ("pieces", "layout_segments", "style_override", "overlays", "subtitles", "hook_text", "captions", "effects",
+             "audio")
+RERENDER_FIELDS = ("pieces", "layout_segments", "style_override", "overlays", "subtitles", "hook_text", "effects",
+                   "audio")
 PLATFORMS = ("tiktok", "reels", "shorts")
 CAPTION_FIELDS = ("title", "caption", "hashtags")
 VALID_CLIP_STATUSES = ("proposed", "ready", "approved", "rejected", "rendering", "rendered", "render_failed")
@@ -535,7 +539,8 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
 
         pieces_changed = new["pieces"] != before["pieces"]
         new_p = [Piece.model_validate(p) for p in new["pieces"]]
-        if not new_p and (pieces_changed or {"subtitles", "overlays", "layout_segments", "effects"} & set(patch)):
+        timed_fields = {"subtitles", "overlays", "layout_segments", "effects", "audio"}
+        if not new_p and (pieces_changed or timed_fields & set(patch)):
             raise err("VALIDATION", "Klip tidak punya potongan.")
         duration = output_duration(new_p) if new_p else 0.0
         if pieces_changed:
@@ -550,6 +555,10 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
         if "effects" in patch:
             with domain_errors("effects"):
                 new["effects"] = validate_effects(patch["effects"], duration)
+        with domain_errors("audio"):
+            new["audio"] = next_clip_audio(before["audio"], patch, (old_p, new_p) if pieces_changed else None, duration)
+        if "audio" in patch:
+            check_audio_refs(s, normalize_audio(new["audio"]))
         for field in ("subtitles", "overlays"):
             if pieces_changed or field in patch:
                 new[field] = _fit_items(new[field], duration)

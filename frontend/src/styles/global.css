@@ -5407,12 +5407,17 @@ textarea:focus-visible {
 }
 
 .editor-timeline-headers {
-  display: flex;
-  flex-direction: column;
   width: 72px;
   flex-shrink: 0;
+  overflow: hidden;
   border-right: 1px solid var(--rule);
   background: var(--surface-side);
+}
+
+/* Moved with translateY to follow the lanes' scrollTop (useTimelineScroll). */
+.editor-timeline-headers-inner {
+  display: flex;
+  flex-direction: column;
 }
 
 .editor-timeline-ruler-spacer {
@@ -5424,19 +5429,36 @@ textarea:focus-visible {
 .editor-timeline-lane-label {
   display: flex;
   align-items: center;
+  flex-shrink: 0;
   padding: 0 8px;
   height: calc(var(--rows, 1) * 24px + 4px);
   font-size: 11px;
   color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
   border-bottom: 1px solid var(--rule);
 }
 
+/* The global reset hides every scrollbar; the timeline needs visible ones to pan a zoomed view. */
 .editor-timeline-scroll {
   flex: 1 1 0;
   min-width: 0;
   overflow-x: auto;
   overflow-y: auto;
   position: relative;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule-strong) transparent;
+}
+
+/* Fallback for engines without scrollbar-width (they ignore these when it is supported). */
+.editor-timeline-scroll::-webkit-scrollbar {
+  display: block;
+  width: 8px;
+  height: 8px;
+}
+
+.editor-timeline-scroll::-webkit-scrollbar-thumb {
+  background: var(--rule-strong);
 }
 
 .editor-timeline-canvas {

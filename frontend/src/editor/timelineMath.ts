@@ -64,3 +64,14 @@ export function rulerTicks(view: TimelineView, duration: number): RulerTick[] {
   }
   return ticks;
 }
+
+// WheelEvent.deltaMode values (DOM_DELTA_PIXEL / LINE / PAGE). Firefox reports mouse wheels in lines.
+const WHEEL_DELTA_LINE = 1;
+const WHEEL_DELTA_PAGE = 2;
+export const WHEEL_LINE_PX = 16;
+
+export function wheelDeltaPx(delta: number, deltaMode: number, pagePx: number): number {
+  if (deltaMode === WHEEL_DELTA_LINE) return delta * WHEEL_LINE_PX;
+  if (deltaMode === WHEEL_DELTA_PAGE) return delta * pagePx;
+  return delta;
+}

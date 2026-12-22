@@ -1,0 +1,19 @@
+Efek suara bawaan Kliplah
+=========================
+
+Semua berkas di folder ini boleh dipakai bebas, termasuk komersial, tanpa kewajiban menyebut sumber (CC0 1.0,
+https://creativecommons.org/publicdomain/zero/1.0/). Lisensi tiap halaman sumber dibaca 2026-12-22.
+
+Dipotong dan diratakan kerasnya dari rekaman BigSoundBank (https://bigsoundbank.com, CC0):
+- whoosh.flac            Whoosh #7                     Joseph SARDIN     https://bigsoundbank.com/s1800.html
+- pop.flac               Bubbles Burst                 Joseph SARDIN     https://bigsoundbank.com/s1074.html
+- ding.flac              Microwave Bell                Joseph SARDIN     https://bigsoundbank.com/s1631.html
+- pukulan.flac           Punch #5                      Joseph SARDIN     https://bigsoundbank.com/s2460.html
+- kamera.flac            Triggering camera             DenisChardonnet   https://bigsoundbank.com/s0307.html
+- ketikan.flac           Quick Keyboard                Joseph SARDIN     https://bigsoundbank.com/s1734.html
+- tepuk-tangan.flac      Applause from 40 People #3    Joseph SARDIN     https://bigsoundbank.com/s3519.html
+- gesekan-piringan.flac  Vinyl Scratch #11             Joseph SARDIN     https://bigsoundbank.com/s2868.html
+- tawa.flac              Delirious laughter #2         Joseph SARDIN     https://bigsoundbank.com/s2092.html
+
+Dibuat dengan backend/scripts/make_sfx.py, dilepas sebagai CC0:
+klik.flac, swipe.flac, notifikasi.flac, boom.flac, riser.flac, salah.flac

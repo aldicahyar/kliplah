@@ -8,6 +8,8 @@ from app.core.config import BACKEND_DIR
 from app.core.errors import AppError
 from app.domain.color_filter import is_neutral, lutyuv_filter
 from app.domain.video_effects import JoinTransition, frame_index
+from app.pipeline.audio_mix import AUDIO_RATE, AudioMix, audio_mix_filters
+from app.pipeline.command_file import runnable_command
 from app.pipeline.layout_filters import SegmentGeometry, layout_filter
 from app.pipeline.render import (
     OUT_H,
@@ -21,7 +23,6 @@ from app.pipeline.sticker_anim import bounded_image_loop_filters, sticker_filter
 from app.pipeline.video_effects import video_fx_filters
 
 TARGET_FPS = 30
-AUDIO_RATE = 48000
 JOIN_FADE_SEC = 0.03
 PREVIEW_W, PREVIEW_H = 540, 960
 LOGO_MARGIN_PX = 48
@@ -135,6 +136,7 @@ class RenderSpec:
     png_overlays: list[PngOverlay] = field(default_factory=list)
     logo: LogoInput | None = None
     video_fx: VideoFx | None = None
+    audio_mix: AudioMix | None = None
 
     @property
     def duration(self) -> float:
@@ -259,6 +261,8 @@ def _segment_audio_filter(
     piece_count: int,
     first_in_piece: dict[int, int],
     last_in_piece: dict[int, int],
+    *,
+    exact_length: bool = False,
 ) -> str:
     seg_dur = _r(local_end - local_start)
     if piece.has_audio:
@@ -270,6 +274,9 @@ def _segment_audio_filter(
         )
     else:
         chain = f"anullsrc=r={AUDIO_RATE}:cl=stereo,atrim=duration={_fmt(seg_dur)},asetpts=PTS-STARTPTS"
+
+    if exact_length:  # the source's sound can end before its picture; everything after it would move forward
+        chain += f",apad=whole_dur={_fmt(seg_dur)},atrim=duration={_fmt(seg_dur)}"
 
     if piece_count > 1:
         fade_d = min(JOIN_FADE_SEC, _r(seg_dur / 2))
@@ -296,6 +303,7 @@ def _segment_video_filters(
     piece_input_idx: int | None = None,
     fast_blur: bool = False,
     exact_frames: int | None = None,
+    pad_stop_s: float = EXACT_FRAME_PAD_STOP_S,
 ) -> list[str]:
     filters: list[str] = []
     v_in_idx = seg.piece_index if piece_input_idx is None else piece_input_idx
@@ -346,7 +354,7 @@ def _segment_video_filters(
     if exact_frames is not None:
         filters.append(
             f"[vraw{seg_idx}]fps={TARGET_FPS},setsar=1,"
-            f"tpad=stop_mode=clone:stop_duration={EXACT_FRAME_PAD_STOP_S},trim=end_frame={exact_frames}[v{seg_idx}]"
+            f"tpad=stop_mode=clone:stop_duration={_fmt(pad_stop_s)},trim=end_frame={exact_frames}[v{seg_idx}]"
         )
     else:
         filters.append(f"[vraw{seg_idx}]fps={TARGET_FPS},setsar=1[v{seg_idx}]")
@@ -670,6 +678,10 @@ def build_render_command_v2(
         cmd.extend(["-i", str(ov.path)])
         next_idx += 1
 
+    mix = spec.audio_mix
+    for sound_file in mix.files if mix is not None else ():
+        cmd.extend(["-i", str(sound_file)])
+
     has_fx = spec.video_fx is not None
     first_in_piece, last_in_piece = _piece_join_bounds(segments)
     parts: list[str] = []
@@ -683,7 +695,7 @@ def build_render_command_v2(
         sec = spec.secondaries[seg.secondary_index] if seg.secondary_index is not None else None
         seg_exact_frames = (
             max(1, frame_index(seg.end) - frame_index(seg.start))
-            if has_fx
+            if has_fx or mix is not None
             else None
         )
         if seg_exact_frames is not None:
@@ -698,6 +710,7 @@ def build_render_command_v2(
                 sec,
                 sec_input_by_seg.get(seg_idx),
                 exact_frames=seg_exact_frames,
+                pad_stop_s=EXACT_FRAME_PAD_STOP_S if mix is None else _r(local_end - local_start),
             )
         )
         parts.append(
@@ -710,11 +723,18 @@ def build_render_command_v2(
                 len(spec.pieces),
                 first_in_piece,
                 last_in_piece,
+                exact_length=mix is not None,
             )
         )
         pairs.append(f"[v{seg_idx}][a{seg_idx}]")
 
-    parts.append(f"{''.join(pairs)}concat=n={len(segments)}:v=1:a=1[vc][ac]")
+    if mix is None:
+        parts.append(f"{''.join(pairs)}concat=n={len(segments)}:v=1:a=1[vc][ac]")
+    else:
+        # One concat for both pads the sound of every part to whole frames: the voice would fall behind the effects.
+        for kind, spec_args in (("v", "v=1:a=0[vc]"), ("a", "v=0:a=1[ac]")):
+            labels = "".join(f"[{kind}{i}]" for i in range(len(segments)))
+            parts.append(f"{labels}concat=n={len(segments)}:{spec_args}")
     if has_fx and spec.video_fx is not None:
         parts.extend(video_fx_filters("vc", "vfx", spec.video_fx, total_frames=total_frames))
         cur_base = "vfx"
@@ -732,7 +752,10 @@ def build_render_command_v2(
     else:
         v_out = cur_v
 
-    parts.append(f"[ac]loudnorm=I=-14:TP=-1.5:LRA=11,aresample={AUDIO_RATE}[ao]")
+    if mix is None:
+        parts.append(f"[ac]loudnorm=I=-14:TP=-1.5:LRA=11,aresample={AUDIO_RATE}[ao]")
+    else:
+        parts.extend(audio_mix_filters(mix, next_idx, "ac", "ao"))
 
     cmd.extend([
         "-filter_complex", ";".join(parts),
@@ -755,7 +778,8 @@ def render_clip_v2(
     partial, final = out_dir / "final.partial.mp4", out_dir / "final.mp4"
     cmd = build_render_command_v2(spec, partial)
     try:
-        run_ffmpeg(cmd, on_progress=on_progress)
+        with runnable_command(cmd, out_dir / "final.graph.txt") as runnable:
+            run_ffmpeg(runnable, on_progress=on_progress)
         finalize_output(partial, final, spec.duration)
     except Exception:
         partial.unlink(missing_ok=True)
