@@ -104,6 +104,7 @@ class SubtitleLine(BaseModel):
     edited: bool = False
     original: str | None = None
     animation: CaptionAnimation | None = None
+    language: str | None = None  # language of ``text``; None = unknown
 
 
 class ReframeSegment(BaseModel):

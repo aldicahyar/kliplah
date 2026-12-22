@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { readStickerStyle, type Overlay, type StickerStyle } from "../../lib/overlayEdit";
 import { formatClock } from "../../lib/subtitleEdit";
-import { NEW_IN_TYPE_OPTIONS, OUT_TYPE_OPTIONS } from "../animationOptions";
 import type { EditAction } from "../doc";
+import { InOutAnimationPickers } from "../picker/InOutAnimationPickers";
+import { OverlayObjectSample } from "../picker/OverlayObjectSample";
 import type { PlayheadStore } from "../playheadStore";
 import type { Selection } from "../selection";
 import { readStickerKeyframes } from "../stickerKeyframes";
@@ -323,35 +324,16 @@ export function StickerProps({
         commit={commit}
       />
 
-      <label className="editor-field">
-        <span>Masuk</span>
-        <select
-          value={inVal}
-          disabled={locked}
-          onChange={(e) => patchStyle({ animation: { in: e.target.value, out: outVal } }, true)}
-        >
-          {NEW_IN_TYPE_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
-      </label>
-
-      <label className="editor-field">
-        <span>Keluar</span>
-        <select
-          value={outVal}
-          disabled={locked}
-          onChange={(e) => patchStyle({ animation: { in: inVal, out: e.target.value } }, true)}
-        >
-          {OUT_TYPE_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
-      </label>
+      <InOutAnimationPickers
+        subject="sticker"
+        inValue={inVal}
+        outValue={outVal}
+        locked={locked}
+        renderSample={(direction, type, timeS) => (
+          <OverlayObjectSample overlay={overlay} direction={direction} type={type} timeS={timeS} />
+        )}
+        onChange={(animation) => patchStyle({ animation }, true)}
+      />
 
       <button
         type="button"

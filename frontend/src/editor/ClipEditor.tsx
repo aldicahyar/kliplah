@@ -20,6 +20,7 @@ import type { Selection } from "./selection";
 import {
   EDITOR_SHORTCUT_GROUPS,
   editorKeyAction,
+  isModalDialogOpen,
   isTypingTarget,
 } from "./shortcuts";
 import { EditorStage } from "./stage/EditorStage";
@@ -291,7 +292,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isTypingTarget(e.target)) return;
+      if (isTypingTarget(e.target) || isModalDialogOpen()) return;
       if (e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         setShortcutsOpen((v) => !v);

@@ -18,6 +18,7 @@ from app.core.fs import project_dir, read_json
 from app.core.models import PlatformCaption, Transcript, VideoMeta
 from app.db.engine import session_scope
 from app.db.tables import Asset, Clip, Job, Project, utcnow
+from app.domain.caption_language import CaptionLanguages, text_language
 from app.domain.clip_doc import (
     MAX_SHAPES,
     MAX_STICKERS,
@@ -554,9 +555,12 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
                 new[field] = _fit_items(new[field], duration)
         if "subtitles" in patch:
             proj = s.get(Project, clip.project_id)
-            language = proj.source_language if proj is not None else None
+            languages = CaptionLanguages(proj.source_language, proj.target_language) if proj else CaptionLanguages()
             old_by_id = {line["id"]: line for line in before["subtitles"]}
-            new["subtitles"] = [sync_line_words(line, old_by_id.get(line["id"]), language) for line in new["subtitles"]]
+            new["subtitles"] = [
+                sync_line_words(line, old_by_id.get(line["id"]), text_language(line.get("source", "whisper"), languages))
+                for line in new["subtitles"]
+            ]
         if pieces_changed or "layout_segments" in patch:
             new["layout_segments"] = _layout_for(new["layout_segments"], new_p)
             if pieces_changed and not has_transition_key:

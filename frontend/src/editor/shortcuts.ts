@@ -144,3 +144,8 @@ export function editorKeyAction(e: KeyboardEvent): EditorKey | null {
 
   return null;
 }
+
+/** While a modal is open the editor behind it must not react to keys, wherever focus landed. */
+export function isModalDialogOpen(): boolean {
+  return document.querySelector("dialog[open]") !== null;
+}

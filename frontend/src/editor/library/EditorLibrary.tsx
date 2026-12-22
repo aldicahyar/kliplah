@@ -1,4 +1,6 @@
 import { memo } from "react";
+import type { SubtitleLine } from "../../api/clips";
+import { lineCaptionLanguage } from "../captionLanguage";
 import type { DocContext, EditAction, EditDoc } from "../doc";
 import type { Selection } from "../selection";
 import { EffectLibrary } from "./EffectLibrary";
@@ -106,8 +108,18 @@ function libraryPropsEqual(prev: EditorLibraryProps, next: EditorLibraryProps): 
     case "filter":
       return prev.doc.style === next.doc.style && prev.doc.layout_segments === next.doc.layout_segments;
     case "gaya":
-      return prev.doc.style === next.doc.style && prev.doc.hook_text === next.doc.hook_text;
+      return (
+        prev.doc.style === next.doc.style &&
+        prev.doc.hook_text === next.doc.hook_text &&
+        prev.doc.subtitles === next.doc.subtitles
+      );
   }
+}
+
+function sampleLineFor(doc: EditDoc, selection: Selection): SubtitleLine | null {
+  const selected =
+    selection?.kind === "line" ? doc.subtitles.find((l) => l.id === selection.id) : undefined;
+  return selected ?? doc.subtitles[0] ?? null;
 }
 
 export const EditorLibrary = memo(function EditorLibrary({
@@ -129,6 +141,7 @@ export const EditorLibrary = memo(function EditorLibrary({
   getFrameSource,
   onShowOriginal = NOOP_BOOL,
 }: EditorLibraryProps) {
+  const sampleLine = sampleLineFor(doc, selection);
   return (
     <div className="editor-library-inner">
       <nav className="editor-library-rail" aria-label="Kategori pustaka">
@@ -214,6 +227,8 @@ export const EditorLibrary = memo(function EditorLibrary({
           <StyleLibrary
             clipId={clipId}
             doc={doc}
+            sampleLine={sampleLine}
+            language={lineCaptionLanguage(sampleLine, doc.style, ctx)}
             locked={locked}
             projectStyle={projectStyle}
             dispatch={dispatch}

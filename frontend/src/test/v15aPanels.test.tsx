@@ -1,5 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import {
   reduceDoc,
@@ -12,6 +11,7 @@ import { HookProps } from "../editor/properties/HookProps";
 import { LabelProps } from "../editor/properties/LabelProps";
 import { LineProps } from "../editor/properties/LineProps";
 import { EditorTimeline } from "../editor/timeline/EditorTimeline";
+import { openPicker, pickAnimation, renderWithClient } from "./animationPickerHelpers";
 
 function makeDoc(): EditDoc {
   return {
@@ -123,24 +123,21 @@ describe("V15a doc actions", () => {
 
 describe("V15a panels and timeline", () => {
   it("style panel switching mode from word/fade to active coerces type to pop", () => {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const dispatch = vi.fn();
-    render(
-      <QueryClientProvider client={qc}>
-        <StyleLibrary
-          clipId="c1"
-          doc={makeDoc()}
-          locked={false}
-          projectStyle={{}}
-          dispatch={dispatch}
-          preview={vi.fn()}
-          commit={vi.fn()}
-        />
-      </QueryClientProvider>,
+    renderWithClient(
+      <StyleLibrary
+        clipId="c1"
+        doc={makeDoc()}
+        sampleLine={null}
+        language="id"
+        locked={false}
+        projectStyle={{}}
+        dispatch={dispatch}
+        preview={vi.fn()}
+        commit={vi.fn()}
+      />,
     );
-    const modeSelect = screen.getByLabelText("Animasi subtitel") as HTMLSelectElement;
-    expect(modeSelect.value).toBe("word");
-    fireEvent.change(modeSelect, { target: { value: "active" } });
+    pickAnimation("Animasi subtitel: Per kata", "Kata aktif");
     expect(dispatch).toHaveBeenCalledWith({
       type: "setStyle",
       path: ["subtitle", "animation"],
@@ -151,18 +148,19 @@ describe("V15a panels and timeline", () => {
   it("line panel offers Ikuti klip and dispatches setLineAnimation", () => {
     const dispatch = vi.fn();
     const doc = makeDoc();
-    render(
+    renderWithClient(
       <LineProps
         line={doc.subtitles[0]}
+        docStyle={doc.style}
+        language="id"
         locked={false}
         dispatch={dispatch}
         onOpenStyle={vi.fn()}
       />,
     );
-    const modeSelect = screen.getByLabelText("Animasi baris") as HTMLSelectElement;
-    expect(modeSelect.value).toBe("inherit");
-    expect(screen.getByRole("option", { name: "Ikuti klip" })).toBeInTheDocument();
-    fireEvent.change(modeSelect, { target: { value: "word" } });
+    openPicker("Animasi baris: Ikuti klip");
+    expect(screen.getByRole("radio", { name: "Ikuti klip" })).toBeChecked();
+    screen.getByRole("radio", { name: "Per kata" }).click();
     expect(dispatch).toHaveBeenCalledWith({
       type: "setLineAnimation",
       id: 0,
@@ -172,25 +170,24 @@ describe("V15a panels and timeline", () => {
 
   it("hook panel in/out selects dispatch setStyle and respect locked", () => {
     const dispatch = vi.fn();
-    const { rerender } = render(
+    const { rerender } = renderWithClient(
       <HookProps
         doc={makeDoc()}
         hookOptions={[]}
+        language="id"
         locked={false}
         dispatch={dispatch}
         preview={vi.fn()}
         commit={vi.fn()}
       />,
     );
-    const inSel = screen.getByLabelText("Animasi masuk hook") as HTMLSelectElement;
-    const outSel = screen.getByLabelText("Animasi keluar hook") as HTMLSelectElement;
-    fireEvent.change(inSel, { target: { value: "rise" } });
+    pickAnimation("Animasi masuk hook: Tanpa", "Naik");
     expect(dispatch).toHaveBeenCalledWith({
       type: "setStyle",
       path: ["hook", "animation"],
       value: { in: "rise", out: "none" },
     });
-    fireEvent.change(outSel, { target: { value: "fade" } });
+    pickAnimation("Animasi keluar hook: Tanpa", "Pudar");
     expect(dispatch).toHaveBeenCalledWith({
       type: "setStyle",
       path: ["hook", "animation"],
@@ -201,22 +198,25 @@ describe("V15a panels and timeline", () => {
       <HookProps
         doc={makeDoc()}
         hookOptions={[]}
+        language="id"
         locked={true}
         dispatch={dispatch}
         preview={vi.fn()}
         commit={vi.fn()}
       />,
     );
-    expect(screen.getByLabelText("Animasi masuk hook")).toBeDisabled();
-    expect(screen.getByLabelText("Animasi keluar hook")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Animasi masuk hook: Tanpa" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Animasi keluar hook: Tanpa" })).toBeDisabled();
   });
 
   it("label panel in/out selects dispatch updateOverlay and respect locked", () => {
     const dispatch = vi.fn();
     const doc = makeDoc();
-    render(
+    renderWithClient(
       <LabelProps
         overlay={doc.overlays[0]}
+        docStyle={doc.style}
+        language="id"
         duration={10}
         locked={false}
         dispatch={dispatch}
@@ -225,8 +225,7 @@ describe("V15a panels and timeline", () => {
         onSelect={vi.fn()}
       />,
     );
-    const inSel = screen.getByLabelText("Animasi masuk label") as HTMLSelectElement;
-    fireEvent.change(inSel, { target: { value: "pop" } });
+    pickAnimation("Animasi masuk label: Tanpa", "Pop");
     expect(dispatch).toHaveBeenCalledWith({
       type: "updateOverlay",
       id: "ov1",

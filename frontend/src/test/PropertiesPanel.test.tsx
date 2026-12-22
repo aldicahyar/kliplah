@@ -4,6 +4,7 @@ import type { ClipWithStyleOut } from "../api/clips";
 import type { DocContext, EditAction, EditDoc } from "../editor/doc";
 import { PropertiesPanel } from "../editor/properties/PropertiesPanel";
 import type { Selection } from "../editor/selection";
+import { openPicker, renderWithClient } from "./animationPickerHelpers";
 
 function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
   return {
@@ -171,6 +172,35 @@ function renderProps(
     ),
   };
 }
+
+it("line picker samples split the line by its own language", () => {
+  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response("[]"))));
+  const doc = makeDoc({
+    subtitles: [{ id: 1, start: 1, end: 4, text: "Rahasia sukses", source: "translated" }],
+    style: { subtitle: { language_mode: "original" } },
+  });
+  renderWithClient(
+    <PropertiesPanel
+      clip={makeClip()}
+      doc={doc}
+      ctx={{ ...defaultCtx, language: "ja", captionLanguages: { source: "ja", target: "id" } }}
+      locked={false}
+      trimPending={false}
+      selection={{ kind: "line", id: 1 }}
+      onSelect={() => {}}
+      dispatch={() => {}}
+      preview={() => {}}
+      commit={() => {}}
+      trim={async () => ({ status: "ok" })}
+      sentences={[]}
+      sourceDuration={60}
+      onOpenStyle={() => {}}
+    />,
+  );
+  openPicker("Animasi baris: Ikuti klip");
+  expect(screen.getByRole("radio", { name: "Ikuti klip" })).toHaveTextContent("Rahasia sukses");
+  vi.unstubAllGlobals();
+});
 
 describe("editor/PropertiesPanel", () => {
   afterEach(() => {

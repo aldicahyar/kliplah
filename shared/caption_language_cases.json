@@ -1,0 +1,64 @@
+{
+  "line_cases": [
+    {
+      "name": "translated_line_target_mode",
+      "source": "ja", "target": "id", "mode": "target",
+      "line": { "source": "translated", "text": "Rahasia sukses", "text_original": "成功の秘密" },
+      "text_language": "id", "shown_language": "id", "shown_tokens": ["Rahasia", "sukses"]
+    },
+    {
+      "name": "translated_line_bilingual_mode",
+      "source": "zh", "target": "id", "mode": "bilingual",
+      "line": { "source": "translated", "text": "Rahasia sukses", "text_original": "成功的秘诀" },
+      "text_language": "id", "shown_language": "id", "shown_tokens": ["Rahasia", "sukses"]
+    },
+    {
+      "name": "translated_line_original_mode",
+      "source": "ja", "target": "id", "mode": "original",
+      "line": { "source": "translated", "text": "Rahasia sukses", "text_original": "成功の秘密" },
+      "text_language": "id", "shown_language": "ja", "shown_tokens": ["成", "功", "の", "秘", "密"]
+    },
+    {
+      "name": "translated_line_original_mode_without_original_text",
+      "source": "th", "target": "id", "mode": "original",
+      "line": { "source": "translated", "text": "Rahasia sukses", "text_original": " " },
+      "text_language": "id", "shown_language": "id", "shown_tokens": ["Rahasia", "sukses"]
+    },
+    {
+      "name": "untranslated_line_target_mode",
+      "source": "ja", "target": "id", "mode": "target",
+      "line": { "source": "whisper", "text": "成功の", "text_original": null },
+      "text_language": "ja", "shown_language": "ja", "shown_tokens": ["成", "功", "の"]
+    },
+    {
+      "name": "untranslated_line_bilingual_mode",
+      "source": "ja", "target": "id", "mode": "bilingual",
+      "line": { "source": "youtube_auto", "text": "成功の", "text_original": null },
+      "text_language": "ja", "shown_language": "ja", "shown_tokens": ["成", "功", "の"]
+    },
+    {
+      "name": "translated_into_no_space_language",
+      "source": "id", "target": "ja", "mode": "target",
+      "line": { "source": "translated", "text": "成功の", "text_original": "rahasia sukses" },
+      "text_language": "ja", "shown_language": "ja", "shown_tokens": ["成", "功", "の"]
+    },
+    {
+      "name": "no_space_target_original_mode",
+      "source": "id", "target": "ja", "mode": "original",
+      "line": { "source": "translated", "text": "成功の", "text_original": "rahasia sukses" },
+      "text_language": "ja", "shown_language": "id", "shown_tokens": ["rahasia", "sukses"]
+    },
+    {
+      "name": "unknown_source_falls_back_to_target",
+      "source": null, "target": "ja", "mode": "target",
+      "line": { "source": "whisper", "text": "成功の", "text_original": null },
+      "text_language": "ja", "shown_language": "ja", "shown_tokens": ["成", "功", "の"]
+    },
+    {
+      "name": "no_project_languages",
+      "source": null, "target": null, "mode": "target",
+      "line": { "source": "translated", "text": "Rahasia sukses", "text_original": null },
+      "text_language": null, "shown_language": null, "shown_tokens": ["Rahasia", "sukses"]
+    }
+  ]
+}

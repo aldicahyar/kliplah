@@ -1984,3 +1984,21 @@ def test_patch_clip_intra_piece_split_and_merge_keeps_transitions(engine, settin
         [(3.0, 8.0)],
     )
     assert all("transition" not in s for s in s6)
+
+
+def test_patch_subtitles_splits_words_by_line_language(engine, settings, ready_project, make_clip):
+    project, _ = ready_project
+    with Session(engine) as s:
+        row = s.get(Project, project.id)
+        row.source_language, row.target_language = "ja", "id"
+        s.add(row)
+        s.commit()
+    clip = make_clip(0.0, 10.0)
+    subs = [
+        {"id": 0, "start": 0.0, "end": 2.0, "text": "Rahasia sukses besar", "source": "translated",
+         "text_original": "成功の秘密"},
+        {"id": 1, "start": 2.0, "end": 4.0, "text": "成功の", "source": "whisper"},
+    ]
+    out = clips.patch_clip(engine, clip.id, {"subtitles": subs}, settings=settings)
+    assert [w["w"] for w in out.subtitles[0]["words"]] == ["Rahasia", "sukses", "besar"]
+    assert [w["w"] for w in out.subtitles[1]["words"]] == ["成", "功", "の"]

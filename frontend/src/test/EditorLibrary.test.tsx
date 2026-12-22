@@ -72,6 +72,44 @@ const defaultCtx: DocContext = {
   autoLayout: null,
 };
 
+it("gaya samples show the selected line and follow edits to its text", () => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const handlers = {
+    onCategory: vi.fn(),
+    onSelect: vi.fn(),
+    seek: vi.fn(),
+    dispatch: vi.fn(),
+    preview: vi.fn(),
+    commit: vi.fn(),
+  };
+  const selection: Selection = { kind: "line", id: 2 };
+  const projectStyle = {};
+  const ui = (doc: EditDoc) => (
+    <QueryClientProvider client={qc}>
+      <EditorLibrary
+        {...handlers}
+        category="gaya"
+        clipId="clip-1"
+        doc={doc}
+        ctx={defaultCtx}
+        locked={false}
+        playerTime={1}
+        playerPlaying={false}
+        selection={selection}
+        projectStyle={projectStyle}
+      />
+    </QueryClientProvider>
+  );
+  const doc = makeDoc();
+  const { rerender } = render(ui(doc));
+  fireEvent.click(screen.getByRole("button", { name: "Mode subtitel: Per baris" }));
+  const tile = screen.getByRole("radio", { name: "Per baris" });
+  expect(tile).toHaveTextContent("Dunia luas");
+  const subtitles = doc.subtitles.map((l) => (l.id === 2 ? { ...l, text: "Bumi bulat" } : l));
+  rerender(ui({ ...doc, subtitles }));
+  expect(tile).toHaveTextContent("Bumi bulat");
+});
+
 function renderLibrary(
   category: EditorCategory,
   opts: {

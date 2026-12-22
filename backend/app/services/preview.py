@@ -25,7 +25,6 @@ from app.db.tables import Asset, Clip, Project
 from app.domain.ranges import RangeFile, SourceMap
 from app.domain.render_spec import (
     DiskSourceResolver,
-    _clip_language,
     clip_output_dir,
     compose_render_spec,
 )
@@ -197,8 +196,6 @@ def preview_key(clip: Clip, session: Session, settings: Settings, window: Previe
     }
 
     clip_proj = get_proj(clip.project_id)
-    sub_cfg = eff_style.get("subtitle") or {}
-    clip_lang = _clip_language(clip, sub_cfg, session) if "language_mode" in sub_cfg else None
 
     payload = {
         "v": PREVIEW_FORMAT_VERSION,
@@ -214,7 +211,6 @@ def preview_key(clip: Clip, session: Session, settings: Settings, window: Previe
         "logo": _logo_fingerprint(eff_style, session, settings),
         "facecam_boxes": facecam_boxes,
         "language": {
-            "resolved": clip_lang,
             "source": clip_proj.source_language if clip_proj is not None else None,
             "target": clip_proj.target_language if clip_proj is not None else None,
         },

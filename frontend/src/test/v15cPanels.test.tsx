@@ -13,6 +13,7 @@ import { StickerProps } from "../editor/properties/StickerProps";
 import { SHAPE_LABELS } from "../editor/shapes";
 import { EditorTimeline } from "../editor/timeline/EditorTimeline";
 import type { Overlay } from "../lib/overlayEdit";
+import { openPicker } from "./animationPickerHelpers";
 
 function makeDoc(overlays: Overlay[] = []): EditDoc {
   return {
@@ -231,9 +232,10 @@ describe("V15c panels (StickerLibrary, ShapeProps, StickerProps, OtherOverlayPro
       patch: { style: expect.objectContaining({ fill: null, outline_width: 2 }) },
     });
 
-    // Masuk animation select must exclude typewriter ("Ngetik")
-    expect(screen.queryByRole("option", { name: "Ngetik" })).toBeNull();
-    fireEvent.change(screen.getByLabelText("Masuk"), { target: { value: "pop" } });
+    // Masuk animation picker must exclude typewriter ("Ngetik")
+    openPicker("Masuk: Tanpa");
+    expect(screen.queryByRole("radio", { name: "Ngetik" })).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: "Pop" }));
     expect(dispatch).toHaveBeenCalledWith({
       type: "updateOverlay",
       id: "sh-r",
@@ -307,8 +309,8 @@ describe("V15c panels (StickerLibrary, ShapeProps, StickerProps, OtherOverlayPro
     expect(screen.getByLabelText("Ukuran")).toBeInTheDocument();
     expect(screen.getByLabelText("Transparansi")).toBeInTheDocument();
     expect(screen.getByLabelText("Putaran")).toBeInTheDocument();
-    expect(screen.getByLabelText("Masuk")).toBeInTheDocument();
-    expect(screen.getByLabelText("Keluar")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Masuk: / })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Keluar: / })).toBeInTheDocument();
 
     const assetStk: Overlay = {
       ...emojiStk,

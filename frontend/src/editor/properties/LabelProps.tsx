@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import type { Overlay } from "../../lib/overlayEdit";
+import { readInOutAnimation, type Overlay } from "../../lib/overlayEdit";
 import { formatClock } from "../../lib/subtitleEdit";
-import { IN_TYPE_OPTIONS, OUT_TYPE_OPTIONS } from "../animationOptions";
 import type { EditAction } from "../doc";
+import { InOutAnimationPickers } from "../picker/InOutAnimationPickers";
+import { LabelSample } from "../picker/TextOverlaySample";
+import { sampleOverlayText } from "../picker/animationSample";
 import type { Selection } from "../selection";
 
 export interface LabelPropsView {
   overlay: Overlay;
+  docStyle: Record<string, unknown>;
+  language: string | null;
   duration: number;
   locked: boolean;
   dispatch: (a: EditAction) => void;
@@ -19,6 +23,8 @@ const DEBOUNCE_MS = 400;
 
 export function LabelProps({
   overlay,
+  docStyle,
+  language,
   locked,
   dispatch,
   preview,
@@ -28,6 +34,7 @@ export function LabelProps({
   const size = typeof overlay.style?.size === "number" ? overlay.style.size : 56;
   const color = typeof overlay.style?.color === "string" ? overlay.style.color : "#FFFFFF";
   const box = overlay.style?.box ?? {};
+  const anim = readInOutAnimation(overlay.style?.animation);
   const boxEnabled = Boolean(box.enabled);
   const boxColor = typeof box.color === "string" ? box.color : "#000000";
   const boxOpacity = typeof box.opacity === "number" ? box.opacity : 0.6;
@@ -365,66 +372,29 @@ export function LabelProps({
         </div>
       </div>
 
-      {(() => {
-        const lblAnim =
-          (overlay.style?.animation as { in?: string; out?: string } | undefined) ?? {};
-        const inVal = typeof lblAnim.in === "string" ? lblAnim.in : "none";
-        const outVal = typeof lblAnim.out === "string" ? lblAnim.out : "none";
-        return (
-          <>
-            <label className="editor-field">
-              <span>Animasi masuk label</span>
-              <select
-                value={inVal}
-                disabled={locked}
-                onChange={(e) =>
-                  dispatch({
-                    type: "updateOverlay",
-                    id: overlay.id,
-                    patch: {
-                      style: {
-                        ...(overlay.style ?? {}),
-                        animation: { in: e.target.value, out: outVal },
-                      },
-                    },
-                  })
-                }
-              >
-                {IN_TYPE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="editor-field">
-              <span>Animasi keluar label</span>
-              <select
-                value={outVal}
-                disabled={locked}
-                onChange={(e) =>
-                  dispatch({
-                    type: "updateOverlay",
-                    id: overlay.id,
-                    patch: {
-                      style: {
-                        ...(overlay.style ?? {}),
-                        animation: { in: inVal, out: e.target.value },
-                      },
-                    },
-                  })
-                }
-              >
-                {OUT_TYPE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </>
-        );
-      })()}
+      <InOutAnimationPickers
+        subject="label"
+        inValue={anim.in}
+        outValue={anim.out}
+        locked={locked}
+        renderSample={(direction, type, timeS) => (
+          <LabelSample
+            docStyle={docStyle}
+            overlay={overlay}
+            text={sampleOverlayText(overlay.text ?? "", language, "Contoh label")}
+            direction={direction}
+            type={type}
+            timeS={timeS}
+          />
+        )}
+        onChange={(animation) =>
+          dispatch({
+            type: "updateOverlay",
+            id: overlay.id,
+            patch: { style: { ...(overlay.style ?? {}), animation } },
+          })
+        }
+      />
 
       <button
         type="button"

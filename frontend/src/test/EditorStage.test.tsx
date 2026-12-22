@@ -111,6 +111,41 @@ function makePlayback(overrides: Partial<UseClipPlaybackResult> = {}): UseClipPl
 }
 
 describe("editor/EditorStage", () => {
+  it("hook and label boxes sit on the moving text while animating and on the group while editing", () => {
+    const box = { enabled: true, color: "#112233", opacity: 0.5, padding: 20 };
+    const boxColor = "rgba(17, 34, 51, 0.5)";
+    const animation = { in: "pop", out: "none" };
+    const base = makeDoc();
+    const doc = makeDoc({
+      style: { ...base.style, hook: { enabled: true, duration: 5, size: 64, box, animation } },
+      overlays: [{ ...base.overlays[0], style: { size: 48, box, animation } }],
+    });
+    render(
+      <EditorStage
+        doc={doc}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 2.5 })}
+        selection={{ kind: "hook" }}
+        onSelect={vi.fn()}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+        dispatch={vi.fn()}
+      />,
+    );
+    for (const [name, text] of [
+      ["Hook: Judul hook aktif", "Judul hook aktif"],
+      ["Label: Label aktif", "Label aktif"],
+    ]) {
+      const group = screen.getByRole("group", { name });
+      expect(group.style.backgroundColor).toBe("");
+      expect(screen.getByText(text).style.backgroundColor).toBe(boxColor);
+      expect(screen.getByText(text).style.padding).toBe("7px 12px");
+      fireEvent.doubleClick(group);
+      expect(group.style.backgroundColor).toBe(boxColor);
+      fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
+    }
+  });
+
   it("renders hook, active subtitle, active label, logo, and active layout simultaneously", () => {
     const { container } = render(
       <EditorStage

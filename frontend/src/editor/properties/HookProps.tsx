@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { IN_TYPE_OPTIONS, OUT_TYPE_OPTIONS } from "../animationOptions";
+import { readInOutAnimation } from "../../lib/overlayEdit";
 import type { EditAction, EditDoc } from "../doc";
+import { InOutAnimationPickers } from "../picker/InOutAnimationPickers";
+import { HookSample } from "../picker/TextOverlaySample";
+import { sampleOverlayText } from "../picker/animationSample";
 
 export interface HookPropsView {
   doc: EditDoc;
   hookOptions: string[];
+  language: string | null;
   locked: boolean;
   dispatch: (a: EditAction) => void;
   preview: (a: EditAction) => void;
@@ -16,6 +20,7 @@ const DEBOUNCE_MS = 400;
 export function HookProps({
   doc,
   hookOptions,
+  language,
   locked,
   dispatch,
   preview,
@@ -24,6 +29,7 @@ export function HookProps({
   const hook = (doc.style.hook as Record<string, unknown> | undefined) ?? {};
   const pos = (hook.position as Record<string, unknown> | undefined) ?? {};
   const box = (hook.box as Record<string, unknown> | undefined) ?? {};
+  const anim = readInOutAnimation(hook.animation);
   const isFullDuration = hook.duration === "full";
   const durationNum = typeof hook.duration === "number" ? hook.duration : 3;
   const hookSize = typeof hook.size === "number" ? hook.size : 64;
@@ -292,55 +298,22 @@ export function HookProps({
         <span>Kotak latar</span>
       </label>
 
-      {(() => {
-        const hookAnim = (hook.animation as { in?: string; out?: string } | undefined) ?? {};
-        const inVal = typeof hookAnim.in === "string" ? hookAnim.in : "none";
-        const outVal = typeof hookAnim.out === "string" ? hookAnim.out : "none";
-        return (
-          <>
-            <label className="editor-field">
-              <span>Animasi masuk hook</span>
-              <select
-                value={inVal}
-                disabled={locked}
-                onChange={(e) =>
-                  dispatch({
-                    type: "setStyle",
-                    path: ["hook", "animation"],
-                    value: { in: e.target.value, out: outVal },
-                  })
-                }
-              >
-                {IN_TYPE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="editor-field">
-              <span>Animasi keluar hook</span>
-              <select
-                value={outVal}
-                disabled={locked}
-                onChange={(e) =>
-                  dispatch({
-                    type: "setStyle",
-                    path: ["hook", "animation"],
-                    value: { in: inVal, out: e.target.value },
-                  })
-                }
-              >
-                {OUT_TYPE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </>
-        );
-      })()}
+      <InOutAnimationPickers
+        subject="hook"
+        inValue={anim.in}
+        outValue={anim.out}
+        locked={locked}
+        renderSample={(direction, type, timeS) => (
+          <HookSample
+            docStyle={doc.style}
+            text={sampleOverlayText(doc.hook_text, language, "Contoh hook")}
+            direction={direction}
+            type={type}
+            timeS={timeS}
+          />
+        )}
+        onChange={(value) => dispatch({ type: "setStyle", path: ["hook", "animation"], value })}
+      />
     </div>
   );
 }

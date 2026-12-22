@@ -317,6 +317,31 @@ describe("editor/ClipEditor", () => {
     expect(screen.getByRole("heading", { name: "Ringkasan klip" })).toBeInTheDocument();
   });
 
+  it("ignores editor shortcuts while an animation picker is open", async () => {
+    renderAtEdit();
+    await screen.findByText(/Klip #2/);
+    fireEvent.click(screen.getByRole("button", { name: /Subtitel: Halo dunia/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Animasi baris: Ikuti klip" }));
+    const tile = screen.getByRole("radio", { name: "Per kata" });
+
+    for (const target of [tile, document.body]) {
+      fireEvent.keyDown(target, { key: "Delete" });
+      fireEvent.keyDown(target, { key: "Escape" });
+      fireEvent.keyDown(target, { key: "?" });
+    }
+    expect(screen.getByRole("textbox", { name: /Teks subtitel/i })).toHaveValue("Halo dunia");
+    expect(screen.queryByRole("dialog", { name: "Daftar pintasan" })).toBeNull();
+
+    // One pick is one undo step; undo pressed behind an open picker does nothing.
+    fireEvent.click(tile);
+    fireEvent.click(screen.getByRole("button", { name: "Animasi baris: Per kata" }));
+    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+    expect(screen.getByRole("radio", { name: "Per kata" })).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Tutup (Esc)" }));
+    fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+    expect(screen.getByRole("button", { name: "Animasi baris: Ikuti klip" })).toBeInTheDocument();
+  });
+
   it("Penting 4: Render flushes pending edit first, and aborts render if save fails", async () => {
     let failPatch = false;
     fetchMock.mockImplementation((url: string, init?: RequestInit) => {

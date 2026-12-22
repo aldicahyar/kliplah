@@ -3,6 +3,7 @@ import type { ClipPiece, ClipWithStyleOut } from "../../api/clips";
 import type { TranscriptSentence } from "../../lib/clipPreview";
 import type { DocContext, EditAction, EditDoc } from "../doc";
 import type { PlayheadStore } from "../playheadStore";
+import { lineCaptionLanguage } from "../captionLanguage";
 import { readClipFilter } from "../colorFilter";
 import type { Selection } from "../selection";
 import type { TrimResult } from "../useEditorDoc";
@@ -68,6 +69,8 @@ export const PropertiesPanel = memo(function PropertiesPanel({
         return (
           <LabelProps
             overlay={overlay}
+            docStyle={doc.style}
+            language={ctx.language}
             duration={ctx.duration}
             locked={locked}
             dispatch={dispatch}
@@ -120,6 +123,7 @@ export const PropertiesPanel = memo(function PropertiesPanel({
       <HookProps
         doc={doc}
         hookOptions={clip.hook_options ?? []}
+        language={ctx.language}
         locked={locked}
         dispatch={dispatch}
         preview={preview}
@@ -134,6 +138,8 @@ export const PropertiesPanel = memo(function PropertiesPanel({
       return (
         <LineProps
           line={line}
+          docStyle={doc.style}
+          language={lineCaptionLanguage(line, doc.style, ctx)}
           locked={locked}
           dispatch={dispatch}
           onOpenStyle={onOpenStyle}

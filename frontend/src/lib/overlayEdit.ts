@@ -12,6 +12,16 @@ export interface NewInOutAnimation {
   out: string;
 }
 
+/** Stored in and out animation of a hook or label; anything missing or malformed means none. */
+export function readInOutAnimation(value: unknown): NewInOutAnimation {
+  const stored: { in?: unknown; out?: unknown } =
+    typeof value === "object" && value !== null ? value : {};
+  return {
+    in: typeof stored.in === "string" ? stored.in : "none",
+    out: typeof stored.out === "string" ? stored.out : "none",
+  };
+}
+
 export interface ShapeStyle {
   shape: ShapeKind;
   w: number;

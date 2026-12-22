@@ -521,7 +521,10 @@ def build_ass_v2(
     *,
     language: str | None = None,
 ) -> str:
-    """Build complete v2 ASS script from effective style, subtitle lines, hook, and label/arrow/shape overlays."""
+    """Build complete v2 ASS script from effective style, subtitle lines, hook, and label/arrow/shape overlays.
+
+    ``language`` only applies to subtitle lines that carry no ``language`` of their own.
+    """
     ass_family, ass_bold = ass_font_spec(style["font_family"])
     hook_cfg, sub_cfg = style["hook"], style["subtitle"]
 
@@ -589,8 +592,8 @@ def build_ass_v2(
         hl = sub_cfg["highlight_color"] if sub_cfg["mode"] == "highlight_word" else None
         hl_ass = ass_color(hl) if hl else None
         clip_anim = sub_cfg.get("animation") or {"mode": "none", "type": "pop"}
-        word_glue = _word_glue(language)
         for line in lines:
+            line_language = line.language or language
             eff_anim = resolve_line_animation(line, clip_anim)
             if eff_anim.get("mode", "none") == "none":
                 events.extend(
@@ -599,7 +602,7 @@ def build_ass_v2(
                         sub_size=int(sub_cfg["size"]),
                         highlight_color=hl,
                         prefix=sub_prefix,
-                        word_glue=word_glue,
+                        word_glue=_word_glue(line_language),
                     )
                 )
             else:
@@ -613,7 +616,7 @@ def build_ass_v2(
                         ass_bold,
                         hl_ass,
                         sub_prefix,
-                        language,
+                        line_language,
                     )
                 )
 

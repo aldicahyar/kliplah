@@ -1,18 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { useSaveClipAsTemplate } from "../../api/clips";
+import { useSaveClipAsTemplate, type SubtitleLine } from "../../api/clips";
 import { ApiError } from "../../api/client";
 import { useFonts, useStyleTemplates } from "../../api/system";
-import {
-  ACTIVE_TYPE_OPTIONS,
-  CAPTION_MODE_OPTIONS,
-  WORD_TYPE_OPTIONS,
-  coerceCaptionAnimation,
-} from "../animationOptions";
 import type { EditAction, EditDoc } from "../doc";
+import { SubtitleAnimationPickers } from "../picker/CaptionAnimationPickers";
 
 export interface StyleLibraryProps {
   clipId: string;
   doc: EditDoc;
+  /** Line whose words the animation samples show. */
+  sampleLine: SubtitleLine | null;
+  language: string | null;
   locked: boolean;
   projectStyle: Record<string, unknown>;
   dispatch: (action: EditAction) => void;
@@ -56,6 +54,8 @@ function getBool(obj: Record<string, unknown>, path: string[], fallback: boolean
 export function StyleLibrary({
   clipId,
   doc,
+  sampleLine,
+  language,
   locked,
   projectStyle,
   dispatch,
@@ -184,74 +184,13 @@ export function StyleLibrary({
         />
         <span>Tampilkan subtitel</span>
       </label>
-      <label className="editor-field">
-        <span>Mode subtitel</span>
-        <select
-          value={getStr(doc.style, ["subtitle", "mode"], "line")}
-          disabled={locked}
-          onChange={(e) =>
-            dispatch({ type: "setStyle", path: ["subtitle", "mode"], value: e.target.value })
-          }
-        >
-          <option value="line">Per baris</option>
-          <option value="highlight_word">Sorot kata</option>
-        </select>
-      </label>
-      {(() => {
-        const subAnimMode = getStr(doc.style, ["subtitle", "animation", "mode"], "none") as
-          | "none"
-          | "word"
-          | "active";
-        const subAnimType = getStr(doc.style, ["subtitle", "animation", "type"], "pop");
-        const typeOpts = subAnimMode === "active" ? ACTIVE_TYPE_OPTIONS : WORD_TYPE_OPTIONS;
-        return (
-          <>
-            <label className="editor-field">
-              <span>Animasi subtitel</span>
-              <select
-                value={subAnimMode}
-                disabled={locked}
-                onChange={(e) => {
-                  const nextMode = e.target.value as "none" | "word" | "active";
-                  dispatch({
-                    type: "setStyle",
-                    path: ["subtitle", "animation"],
-                    value: coerceCaptionAnimation(nextMode, subAnimType),
-                  });
-                }}
-              >
-                {CAPTION_MODE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {subAnimMode !== "none" ? (
-              <label className="editor-field">
-                <span>Jenis animasi subtitel</span>
-                <select
-                  value={coerceCaptionAnimation(subAnimMode, subAnimType).type}
-                  disabled={locked}
-                  onChange={(e) =>
-                    dispatch({
-                      type: "setStyle",
-                      path: ["subtitle", "animation"],
-                      value: coerceCaptionAnimation(subAnimMode, e.target.value),
-                    })
-                  }
-                >
-                  {typeOpts.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : null}
-          </>
-        );
-      })()}
+      <SubtitleAnimationPickers
+        docStyle={doc.style}
+        sampleLine={sampleLine}
+        language={language}
+        locked={locked}
+        dispatch={dispatch}
+      />
       <label className="editor-field">
         <span>Ukuran subtitel</span>
         <input

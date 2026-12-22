@@ -129,6 +129,33 @@ describe("editor/useEditorDoc", () => {
     expect(result.current.saveState).toBe("saved");
   });
 
+  it("shows captions in the target language, or the source language in original mode", async () => {
+    fetchMock.mockImplementation((url: string) =>
+      url.includes("/api/projects/")
+        ? jsonResponse({ project: { id: "proj-1", source_language: "ja", target_language: "id" } })
+        : jsonResponse(makeClip()),
+    );
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(
+      () => useEditorDoc("clip-1", { language: "ja", hasFacecam: false }),
+      { wrapper },
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(result.current.ctx.language).toBe("id");
+    expect(result.current.ctx.captionLanguages).toEqual({ source: "ja", target: "id" });
+
+    act(() => {
+      result.current.dispatch({
+        type: "setStyle",
+        path: ["subtitle", "language_mode"],
+        value: "original",
+      });
+    });
+    expect(result.current.ctx.language).toBe("ja");
+  });
+
   it("two commits within 800ms send one PATCH", async () => {
     const initial = makeClip();
     const updated = makeClip({ hook_text: "Kedua" });

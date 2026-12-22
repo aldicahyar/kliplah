@@ -37,6 +37,19 @@ export const CAPTION_MODE_OPTIONS: ReadonlyArray<{
   { value: "active", label: "Kata aktif" },
 ];
 
+export const SUBTITLE_MODE_OPTIONS: ReadonlyArray<{
+  value: "line" | "highlight_word";
+  label: string;
+}> = [
+  { value: "line", label: "Per baris" },
+  { value: "highlight_word", label: "Sorot kata" },
+];
+
+export const LINE_ANIMATION_OPTIONS: ReadonlyArray<{
+  value: "inherit" | "none" | "word" | "active";
+  label: string;
+}> = [{ value: "inherit", label: "Ikuti klip" }, ...CAPTION_MODE_OPTIONS];
+
 export const WORD_TYPE_OPTIONS = WORD_TYPES.map((value) => ({
   value,
   label: ANIMATION_LABELS[value] ?? value,

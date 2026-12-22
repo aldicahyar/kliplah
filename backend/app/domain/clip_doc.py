@@ -25,6 +25,7 @@ from pydantic import (
 from app.core.errors import AppError
 from app.core.models import Candidate, ClipPlan, Materials, PlatformCaption, SubtitleLine, Word
 from app.db.tables import Clip
+from app.domain.caption_language import CaptionLanguages, shown_language, text_language
 from app.domain.emoji_set import emoji_file
 from app.domain.fonts import load_fonts
 from app.domain.layouts import LayoutSegment, check_non_empty_str, to_reframe_segments
@@ -370,7 +371,7 @@ def _m1_line(
     line: SubtitleLineV2,
     uppercase: bool,
     language_mode: str,
-    language: str | None = None,
+    languages: CaptionLanguages = CaptionLanguages(),
 ) -> SubtitleLine:
     def up(s: str) -> str:
         return s.upper() if uppercase else s
@@ -393,7 +394,7 @@ def _m1_line(
         if (has_approx or language_mode != "target")
         else [Word(w=up(w.w), start=w.start, end=w.end, approx=w.approx, prob=w.prob) for w in line.words]
     )
-    edited = False if words_match_text(line.words, line.text, language) else line.edited
+    edited = False if words_match_text(line.words, line.text, text_language(line.source, languages)) else line.edited
     return SubtitleLine(
         id=line.id,
         start=line.start,
@@ -403,6 +404,7 @@ def _m1_line(
         edited=edited,
         original=orig,
         animation=line.animation,
+        language=shown_language(line.source, line.text_original, language_mode, languages),
     )
 
 
@@ -410,9 +412,9 @@ def _m1_lines(
     subtitles: list[dict],
     uppercase: bool,
     language_mode: str = "target",
-    language: str | None = None,
+    languages: CaptionLanguages = CaptionLanguages(),
 ) -> list[SubtitleLine]:
-    return [_m1_line(SubtitleLineV2.model_validate(s), uppercase, language_mode, language=language) for s in subtitles]
+    return [_m1_line(SubtitleLineV2.model_validate(s), uppercase, language_mode, languages) for s in subtitles]
 
 
 def _caption(captions: dict, key: str) -> PlatformCaption:

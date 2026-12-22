@@ -11,6 +11,7 @@ import type {
   SubtitleLine,
 } from "../api/clips";
 import { wholeClipLayout } from "../lib/clipPreview";
+import { type CaptionLanguages, textLanguage } from "./captionLanguage";
 import {
   LAYOUT_PARAM_RANGES,
   carryTransitionsByTime,
@@ -91,7 +92,10 @@ export interface EditDoc {
 
 export interface DocContext {
   duration: number;
+  /** Language most captions are shown in; the language of one line comes from `captionLanguages`. */
   language: string | null;
+  /** Both project languages; without them every line counts as `language`. */
+  captionLanguages?: CaptionLanguages;
   boundaries: number[];
   hasFacecam: boolean;
   autoLayout: LayoutSegment[] | null;
@@ -215,6 +219,11 @@ function setAtPath(
   const nextChild = setAtPath(childObj, rest, value);
   if (nextChild === currentChild) return obj;
   return { ...obj, [head]: nextChild };
+}
+
+function lineTextLanguage(doc: EditDoc, id: number, ctx: DocContext): string | null {
+  const line = doc.subtitles.find((l) => l.id === id);
+  return line && ctx.captionLanguages ? textLanguage(line, ctx.captionLanguages) : ctx.language;
 }
 
 function cursorBeforeToken(text: string, tokenIndex: number, language: string | null): number {
@@ -523,7 +532,7 @@ export function reduceDoc(doc: EditDoc, action: EditAction, ctx: DocContext): Ed
         action.id,
         action.cursor,
         nextId,
-        ctx.language,
+        lineTextLanguage(doc, action.id, ctx),
       );
       if (nextLines === doc.subtitles) return doc;
       return { ...doc, subtitles: nextLines };
@@ -535,13 +544,17 @@ export function reduceDoc(doc: EditDoc, action: EditAction, ctx: DocContext): Ed
         action.id,
         action.t,
         nextId,
-        ctx.language,
+        lineTextLanguage(doc, action.id, ctx),
       );
       if (nextLines === doc.subtitles) return doc;
       return { ...doc, subtitles: nextLines };
     }
     case "mergeLine": {
-      const nextLines = mergeWithNext(doc.subtitles, action.id, ctx.language);
+      const nextLines = mergeWithNext(
+        doc.subtitles,
+        action.id,
+        lineTextLanguage(doc, action.id, ctx),
+      );
       if (nextLines === doc.subtitles) return doc;
       return { ...doc, subtitles: nextLines };
     }

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type ClipPiece, type ClipWithStyleOut, useClip } from "../api/clips";
+import { useProjectDetail } from "../api/projects";
 import { normalizeClipPieces } from "../lib/clipPreview";
 import { clipDurationSec } from "../lib/clipTrim";
 import { parseLayoutSegments, pieceBoundaries } from "../lib/layoutEdit";
 import { useClipSaveQueue } from "../lib/useClipSaveQueue";
+import { clipCaptionLanguage, readLanguageMode } from "./captionLanguage";
 import {
   diffDocToPatch,
   docFromClip,
@@ -76,6 +78,7 @@ function piecesEqual(a: ClipPiece[], b: ClipPiece[]): boolean {
   return true;
 }
 
+/** `ctxExtra.language` is the language spoken in the video. */
 export function useEditorDoc(
   clipId: string,
   ctxExtra: { language: string | null; hasFacecam: boolean },
@@ -143,6 +146,10 @@ export function useEditorDoc(
     [],
   );
 
+  const projectQuery = useProjectDetail(clip?.project_id ?? undefined);
+  const targetLanguage = projectQuery.data?.project?.target_language ?? null;
+  const languageMode = readLanguageMode(docState?.style);
+
   const ctx = useMemo<DocContext>(() => {
     const pieces = docState?.pieces ?? clip?.pieces ?? [];
     const projectId = clip?.project_id ?? "";
@@ -152,9 +159,11 @@ export function useEditorDoc(
     const autoLayout = clip?.auto_layout_segments
       ? parseLayoutSegments(clip.auto_layout_segments)
       : null;
+    const captionLanguages = { source: ctxExtra.language, target: targetLanguage };
     return {
       duration,
-      language: ctxExtra.language,
+      language: clipCaptionLanguage(languageMode, captionLanguages),
+      captionLanguages,
       boundaries,
       hasFacecam: ctxExtra.hasFacecam,
       autoLayout,
@@ -166,6 +175,8 @@ export function useEditorDoc(
     clip?.auto_layout_segments,
     ctxExtra.language,
     ctxExtra.hasFacecam,
+    targetLanguage,
+    languageMode,
   ]);
 
   const ctxRef = useRef<DocContext>(ctx);

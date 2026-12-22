@@ -16,6 +16,7 @@ from app.core.fs import atomic_write_text, read_json
 from app.core.models import VideoMeta
 from app.db.engine import get_engine, session_scope
 from app.db.tables import Clip, Project
+from app.domain.caption_language import CaptionLanguages
 from app.domain.clip_doc import Overlay, _m1_lines, validate_effects
 from app.domain.fonts import FONTS_DIR
 from app.domain.layouts import (
@@ -207,19 +208,11 @@ def _get_project(db: Engine | Session | SASession | None, project_id: str) -> Pr
     return None
 
 
-def _clip_language(
-    clip: Clip,
-    sub_style: dict,
-    db: Engine | Session | SASession | None,
-) -> str | None:
-    if clip.project_id is None or db is None:
-        return None
-    project = _get_project(db, clip.project_id)
+def _clip_languages(clip: Clip, db: Engine | Session | SASession | None) -> CaptionLanguages:
+    project = _get_project(db, clip.project_id) if clip.project_id is not None else None
     if project is None:
-        return None
-    if sub_style["language_mode"] == "original":
-        return project.source_language or project.target_language
-    return project.target_language
+        return CaptionLanguages()
+    return CaptionLanguages(source=project.source_language, target=project.target_language)
 
 
 def _validated_split_segments(raw_segments: list, pieces: list[Piece]) -> list[dict]:
@@ -325,10 +318,10 @@ def compose_render_spec(
     sub_style = style["subtitle"]
     hook_style = style["hook"]
     db = session if session is not None else getattr(resolver, "session", None)
-    language = _clip_language(clip, sub_style, db)
+    languages = _clip_languages(clip, db)
     try:
         subtitles = (
-            _m1_lines(clip.subtitles, sub_style["uppercase"], sub_style["language_mode"], language=language)
+            _m1_lines(clip.subtitles, sub_style["uppercase"], sub_style["language_mode"], languages)
             if sub_style["enabled"]
             else []
         )
@@ -350,7 +343,6 @@ def compose_render_spec(
         style,
         overlays,
         clip_dur,
-        language=language,
     )
     png_overlays = overlay_pngs(
         overlays,

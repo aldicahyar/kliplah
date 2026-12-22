@@ -4,15 +4,11 @@ import {
   activeLayoutAt,
   activeSubtitleAt,
   activeSubtitleLineAt,
-  assLineHeightCqh,
-  assSizeToCqh,
-  buildHookTextShadow,
   cropObjectPositionPct,
   hookVisibleAt,
   previewStyleFromEffective,
   SUBTITLE_MARGIN_PCT,
   type PreviewAnchor,
-  type PreviewBoxStyle,
 } from "../../lib/clipPreview";
 import { ensureFontLoaded } from "../../lib/fontLoader";
 import { LAYOUT_PARAM_RANGES } from "../../lib/layoutEdit";
@@ -30,10 +26,12 @@ import { activeLineId, formatClock } from "../../lib/subtitleEdit";
 import type { UseClipPlaybackResult } from "../../lib/useClipPlayback";
 import { hookMaxWidth, wrapText } from "../../lib/wrapText";
 import type { DocContext, EditAction, EditDoc } from "../doc";
+import { lineCaptionLanguage } from "../captionLanguage";
 import { colorMatrix, readClipFilter, resolveFilter } from "../colorFilter";
 import { nextOverlayId } from "../ids";
 import type { Selection } from "../selection";
 import { TEXT_PRESETS } from "../textPresets";
+import { useReducedMotion } from "../useReducedMotion";
 import { computeStageVideoFx, ZoomCenterOverlay } from "./ZoomCenterOverlay";
 import {
   CANVAS_H,
@@ -61,7 +59,17 @@ import {
 } from "../icons";
 import { RenderPreviewLayer } from "./RenderPreviewLayer";
 import { useRenderPreview } from "./useRenderPreview";
-import { AnimatedCaption, animStyle, inOutAnimState } from "./AnimatedCaption";
+import { AnimatedCaption } from "./AnimatedCaption";
+import { AnimatedTextOverlay } from "./AnimatedTextOverlay";
+import {
+  LABEL_DEFAULT_SIZE,
+  boxOverlayStyle,
+  boxPlacement,
+  hookTextStyle,
+  labelBoxStyle,
+  labelTextStyle,
+  subtitleTextStyle,
+} from "./textOverlayStyle";
 import { LegacyArrow, StageShape } from "./StageShape";
 import { StageSticker } from "./StageSticker";
 import { StickerMotionPath } from "./StickerMotionPath";
@@ -150,12 +158,7 @@ export interface EditorStageProps {
 
 const DRAG_THRESHOLD_PX = 3;
 const KBD_DEBOUNCE_MS = 400;
-const LABEL_DEFAULT_SIZE = 56;
 const ARROW_OR_EMOJI_DEFAULT_SIZE = 160;
-const LABEL_DEFAULT_COLOR = "#FFFFFF";
-const LABEL_DEFAULT_BOX_COLOR = "#000000";
-const LABEL_DEFAULT_BOX_OPACITY = 0.6;
-const LABEL_DEFAULT_BOX_PADDING = 16;
 const LOGO_MARGIN_PX = 48;
 const FACECAM_LAYOUT_SET = new Set(["facecam_gameplay", "gameplay_full", "facecam_full"]);
 const CORNERS = ["nw", "ne", "sw", "se"] as const;
@@ -213,17 +216,6 @@ function anchorPositionStyle(anchor: PreviewAnchor, offsetPct: number): Record<s
     };
   }
   return { bottom: `${offsetPct}%`, top: "auto" };
-}
-
-function boxOverlayStyle(box: PreviewBoxStyle): Record<string, string> {
-  const hex = box.color.replace("#", "");
-  const r = Number.parseInt(hex.slice(0, 2), 16) || 0;
-  const g = Number.parseInt(hex.slice(2, 4), 16) || 0;
-  const b = Number.parseInt(hex.slice(4, 6), 16) || 0;
-  return {
-    backgroundColor: `rgba(${r}, ${g}, ${b}, ${box.opacity})`,
-    padding: `${Math.max(2, Math.round(box.padding * 0.35))}px ${Math.max(4, Math.round(box.padding * 0.6))}px`,
-  };
 }
 
 function selectionFromStageKey(key: string): Selection {
@@ -432,19 +424,7 @@ export function EditorStage({
     };
   }, []);
 
-  const [reducedMotion, setReducedMotion] = useState(() =>
-    typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
-      : false,
-  );
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    if (mq.media !== "(prefers-reduced-motion: reduce)") return;
-    const onChange = () => setReducedMotion(mq.matches);
-    mq.addEventListener?.("change", onChange);
-    return () => mq.removeEventListener?.("change", onChange);
-  }, []);
+  const reducedMotion = useReducedMotion();
 
   const effPreview = useMemo(() => previewStyleFromEffective(doc.style, fonts), [doc.style, fonts]);
 
@@ -1396,30 +1376,16 @@ export function EditorStage({
             const hIn = hookAnim.in ?? "none";
             const hOut = hookAnim.out ?? "none";
             const hasHookAnim = !reducedMotion && (hIn !== "none" || hOut !== "none");
-            const hookBoxOnOuter = effPreview.hook.box.enabled && (!hasHookAnim || editing?.kind === "hook");
-            const hookBoxOnInner = effPreview.hook.box.enabled && hasHookAnim && editing?.kind !== "hook";
+            const hookBox = boxPlacement(
+              effPreview.hook.box.enabled,
+              hasHookAnim,
+              editing?.kind === "hook",
+            );
             const hTotal =
               typeof effPreview.hook.durationSec === "number"
                 ? effPreview.hook.durationSec
                 : duration;
             const wrappedHook = wrapText(doc.hook_text, hookMaxWidth(effPreview.hook.assSize));
-            const hState = inOutAnimState(
-              hIn,
-              hOut,
-              outTime,
-              hTotal,
-              wrappedHook.replace(/\n/g, "").length,
-              reducedMotion,
-            );
-            const hookTextNode =
-              hState.chars !== null ? (
-                <>
-                  {wrappedHook.slice(0, hState.chars)}
-                  <span style={{ opacity: 0 }}>{wrappedHook.slice(hState.chars)}</span>
-                </>
-              ) : (
-                wrappedHook
-              );
             return (
               <div
                 role="group"
@@ -1431,17 +1397,8 @@ export function EditorStage({
                 }`}
                 style={{
                   ...anchorPositionStyle(effPreview.hook.anchor, effPreview.hook.offsetPct),
-                  fontSize: `${effPreview.hook.fontPct}cqh`,
-                  lineHeight: `${effPreview.hook.lineHeightPct}cqh`,
-                  fontFamily: effPreview.fontFamily,
-                  whiteSpace: "pre-line",
-                  maxWidth: "none",
-                  ...(hookBoxOnOuter ? boxOverlayStyle(effPreview.hook.box) : {}),
-                  color: effPreview.hook.color,
-                  textShadow: buildHookTextShadow(
-                    effPreview.hook.outlineColor,
-                    effPreview.hook.outlineWidthPx,
-                  ),
+                  ...hookTextStyle(effPreview.hook, effPreview.fontFamily),
+                  ...(hookBox.outer ? boxOverlayStyle(effPreview.hook.box) : {}),
                 }}
                 onKeyDown={(e) => handleElementKeyDown(e, "hook")}
                 onDoubleClick={(e) => {
@@ -1452,17 +1409,16 @@ export function EditorStage({
                 {editing?.kind === "hook" ? (
                   renderInlineTextarea()
                 ) : (
-                  <span
-                    className="editor-anim-inner"
-                    style={{
-                      display: "inline-block",
-                      transformOrigin: "center",
-                      ...(hookBoxOnInner ? boxOverlayStyle(effPreview.hook.box) : {}),
-                      ...animStyle(hState),
-                    }}
-                  >
-                    {hookTextNode}
-                  </span>
+                  <AnimatedTextOverlay
+                    text={wrappedHook}
+                    charCount={wrappedHook.replace(/\n/g, "").length}
+                    inType={hIn}
+                    outType={hOut}
+                    elapsed={outTime}
+                    total={hTotal}
+                    reducedMotion={reducedMotion}
+                    innerBoxStyle={hookBox.inner ? boxOverlayStyle(effPreview.hook.box) : null}
+                  />
                 )}
                 {selection?.kind === "hook" && editing?.kind !== "hook" && !previewVisible ? (
                   <StageHandles
@@ -1505,18 +1461,7 @@ export function EditorStage({
                   left: `${SUBTITLE_MARGIN_PCT}%`,
                   right: `${SUBTITLE_MARGIN_PCT}%`,
                   textWrap: isAnimatedSub ? undefined : "balance",
-                  fontFamily: effPreview.fontFamily,
-                  ...(effPreview.subtitle.box.enabled
-                    ? boxOverlayStyle(effPreview.subtitle.box)
-                    : {}),
-                  color: effPreview.subtitle.color,
-                  fontSize: `${effPreview.subtitle.fontPct}cqh`,
-                  lineHeight: `${effPreview.subtitle.lineHeightPct}cqh`,
-                  textTransform: effPreview.subtitle.uppercase ? "uppercase" : undefined,
-                  textShadow: buildHookTextShadow(
-                    effPreview.subtitle.outlineColor,
-                    effPreview.subtitle.outlineWidthPx,
-                  ),
+                  ...subtitleTextStyle(effPreview),
                 }}
                 onKeyDown={(e) =>
                   handleElementKeyDown(
@@ -1560,7 +1505,7 @@ export function EditorStage({
                           ? subCfg.language_mode
                           : "target",
                     }}
-                    language={ctx.language ?? null}
+                    language={lineCaptionLanguage(fullSubLine, doc.style, ctx)}
                     reducedMotion={reducedMotion}
                   />
                 ) : (
@@ -1586,31 +1531,13 @@ export function EditorStage({
             const stageKey = `overlay:${o.id}`;
             if (o.type === "label") {
               if (!(o.text ?? "").trim()) return null;
-              const lblSize =
-                typeof o.style?.size === "number" ? o.style.size : LABEL_DEFAULT_SIZE;
-              const lblColor =
-                typeof o.style?.color === "string" ? o.style.color : LABEL_DEFAULT_COLOR;
-              const box = o.style?.box;
-              const boxStyle = box?.enabled
-                ? boxOverlayStyle({
-                    enabled: true,
-                    color:
-                      typeof box.color === "string" ? box.color : LABEL_DEFAULT_BOX_COLOR,
-                    opacity:
-                      typeof box.opacity === "number"
-                        ? box.opacity
-                        : LABEL_DEFAULT_BOX_OPACITY,
-                    padding:
-                      typeof box.padding === "number"
-                        ? box.padding
-                        : LABEL_DEFAULT_BOX_PADDING,
-                  })
-                : {};
+              const boxStyle = labelBoxStyle(o);
               const lblAnim = (o.style?.animation as { in?: string; out?: string } | undefined) ?? {};
               const lIn = lblAnim.in ?? "none";
               const lOut = lblAnim.out ?? "none";
               const hasLabelAnim = !reducedMotion && (lIn !== "none" || lOut !== "none");
               const isEditingLabel = editing?.kind === "label" && editing.id === o.id;
+              const labelBox = boxPlacement(boxStyle !== null, hasLabelAnim, isEditingLabel);
               return (
                 <div
                   key={o.id}
@@ -1625,11 +1552,8 @@ export function EditorStage({
                     left: `${o.x * 100}%`,
                     top: `${o.y * 100}%`,
                     transform: `translate(-50%, -50%) rotate(${-o.rotation}deg)`,
-                    fontSize: `${assSizeToCqh(lblSize, effPreview.emScale)}cqh`,
-                    lineHeight: `${assLineHeightCqh(lblSize)}cqh`,
-                    color: lblColor,
-                    fontFamily: effPreview.fontFamily,
-                    ...(!hasLabelAnim || isEditingLabel ? boxStyle : {}),
+                    ...labelTextStyle(o, effPreview.fontFamily, effPreview.emScale),
+                    ...(labelBox.outer ? boxStyle : {}),
                   }}
                   onKeyDown={(e) => handleElementKeyDown(e, stageKey)}
                   onDoubleClick={(e) => {
@@ -1639,37 +1563,18 @@ export function EditorStage({
                 >
                   {isEditingLabel ? (
                     renderInlineTextarea()
-                  ) : (() => {
-                    const lState = inOutAnimState(
-                      lIn,
-                      lOut,
-                      outTime - o.start,
-                      o.end - o.start,
-                      (o.text ?? "").length,
-                      reducedMotion,
-                    );
-                    const lblText = o.text ?? "";
-                    return (
-                      <span
-                        className="editor-anim-inner"
-                        style={{
-                          display: "inline-block",
-                          transformOrigin: "center",
-                          ...(hasLabelAnim ? boxStyle : {}),
-                          ...animStyle(lState),
-                        }}
-                      >
-                        {lState.chars !== null ? (
-                          <>
-                            {lblText.slice(0, lState.chars)}
-                            <span style={{ opacity: 0 }}>{lblText.slice(lState.chars)}</span>
-                          </>
-                        ) : (
-                          lblText
-                        )}
-                      </span>
-                    );
-                  })()}
+                  ) : (
+                    <AnimatedTextOverlay
+                      text={o.text ?? ""}
+                      charCount={(o.text ?? "").length}
+                      inType={lIn}
+                      outType={lOut}
+                      elapsed={outTime - o.start}
+                      total={o.end - o.start}
+                      reducedMotion={reducedMotion}
+                      innerBoxStyle={labelBox.inner ? boxStyle : null}
+                    />
+                  )}
                   {isSelected &&
                   !(editing?.kind === "label" && editing.id === o.id) &&
                   !previewVisible ? (
