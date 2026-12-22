@@ -1,3 +1,5 @@
+import { applyAudioAction, type AudioAction } from "./audio/audioEdit";
+import { audioFromClip, type ClipAudio } from "./audio/clipAudio";
 import {
   NEUTRAL,
   type ColorValues,
@@ -87,6 +89,7 @@ export interface EditDoc {
   overlays: Overlay[];
   layout_segments: LayoutSegment[];
   effects: ZoomEffect[];
+  audio: ClipAudio;
   style: Record<string, unknown>;
 }
 
@@ -152,6 +155,7 @@ export type EditAction =
   | { type: "setTransition"; index: number; transition: SegmentTransition | null }
   | { type: "applyTransitionToAll"; transition: SegmentTransition | null }
   | { type: "setLogo"; logo: Record<string, unknown> | null }
+  | AudioAction
   | { type: "replaceDoc"; doc: EditDoc };
 
 export function r3(n: number): number {
@@ -430,6 +434,7 @@ export function docFromClip(clip: ClipWithStyleOut): EditDoc {
     overlays: parseOverlays(clip.overlays ?? []),
     layout_segments: parseLayoutSegments(clip.layout_segments ?? []),
     effects: parseEffects(clip.effects ?? []),
+    audio: audioFromClip(clip.audio),
     style: deepClone(clip.effective_style ?? {}),
   };
 }
@@ -1041,6 +1046,19 @@ export function reduceDoc(doc: EditDoc, action: EditAction, ctx: DocContext): Ed
       if (nextStyle === doc.style) return doc;
       return { ...doc, style: nextStyle };
     }
+    case "setAudioVolume":
+    case "setMusic":
+    case "updateMusic":
+    case "fitMusic":
+    case "removeMusic":
+    case "addSfx":
+    case "updateSfx":
+    case "duplicateSfx":
+    case "removeSfx":
+    case "replaceAutoSfx": {
+      const nextAudio = applyAudioAction(doc.audio, action, ctx.duration);
+      return nextAudio === doc.audio ? doc : { ...doc, audio: nextAudio };
+    }
     case "replaceDoc": {
       return action.doc;
     }
@@ -1057,6 +1075,7 @@ export function diffDocToPatch(base: EditDoc, doc: EditDoc): ClipPatch | null {
     patch.subtitles = doc.subtitles;
     patch.overlays = doc.overlays;
     patch.effects = doc.effects;
+    patch.audio = doc.audio;
     patch.layout_segments = serializeSegmentsForPatch(doc.layout_segments);
     hasChanges = true;
   } else {
@@ -1070,6 +1089,10 @@ export function diffDocToPatch(base: EditDoc, doc: EditDoc): ClipPatch | null {
     }
     if (!deepEqual(base.effects, doc.effects)) {
       patch.effects = doc.effects;
+      hasChanges = true;
+    }
+    if (!deepEqual(base.audio, doc.audio)) {
+      patch.audio = doc.audio;
       hasChanges = true;
     }
     if (

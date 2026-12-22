@@ -1,4 +1,5 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ClipAudio } from "../editor/audio/clipAudio";
 import type { ZoomEffect } from "../editor/videoEffects";
 import { apiFetch } from "./client";
 import { PROJECT_KEYS } from "./projects";
@@ -14,6 +15,7 @@ export type BulkClipsAction = components["schemas"]["BulkClipsIn"]["action"];
 export type BulkActionResult = components["schemas"]["BulkActionOut"];
 export type RejectBelowResult = components["schemas"]["RejectBelowOut"];
 export type PlatformName = components["schemas"]["PlatformUploadPatchIn"]["platform"];
+export type VoiceLoudnessOut = components["schemas"]["VoiceLoudnessOut"];
 
 export interface ClipPiece {
   project_id: string;
@@ -62,6 +64,7 @@ export type ClipPatch = Partial<{
   layout_segments: unknown[];
   overlays: unknown[];
   effects: ZoomEffect[];
+  audio: ClipAudio;
 }>;
 
 export type ClipCaptionsPatch = Partial<
@@ -83,6 +86,8 @@ export const CLIP_KEYS = {
   all: ["clips"] as const,
   list: (params: FetchClipsParams) => ["clips", "list", params] as const,
   detail: (id: string) => ["clips", "detail", id] as const,
+  voiceLoudness: (id: string, piecesKey: string) =>
+    ["clips", "voice-loudness", id, piecesKey] as const,
 };
 
 function buildClipsQueryString(params: FetchClipsParams): string {
@@ -521,5 +526,37 @@ export function useRegenerateMaterials() {
     onSuccess: (updated) => {
       replaceClipInLists(queryClient, updated);
     },
+  });
+}
+
+export async function fetchVoiceLoudness(
+  clipId: string,
+  signal?: AbortSignal,
+): Promise<VoiceLoudnessOut> {
+  return apiFetch<VoiceLoudnessOut>(`/api/clips/${encodeURIComponent(clipId)}/voice-loudness`, {
+    signal,
+  });
+}
+
+/** Measures fixed voice gain for the SAVED clip's pieces (never the unsaved draft `doc`). */
+export function useVoiceLoudness(clip: ClipWithStyleOut | undefined) {
+  const clipId = clip?.id ?? "";
+  const piecesKey = clip
+    ? (clip.pieces ?? [])
+        .map(
+          (p) =>
+            `${String(p.project_id ?? clip.project_id ?? "")}:${String(p.start ?? p.start_sec ?? 0)}-${String(p.end ?? p.end_sec ?? 0)}`,
+        )
+        .join("|")
+    : "";
+  return useQuery({
+    queryKey: CLIP_KEYS.voiceLoudness(clipId, piecesKey),
+    queryFn: ({ signal }) => fetchVoiceLoudness(clipId, signal),
+    enabled: Boolean(clipId && piecesKey),
+    // Without this the voice jumps to full volume while a trimmed clip is measured again.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2] === clipId ? previous : undefined,
+    staleTime: Infinity,
+    retry: false,
   });
 }

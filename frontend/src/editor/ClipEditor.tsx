@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { ClipPiece } from "../api/clips";
-import { useRenderClip } from "../api/clips";
+import { useRenderClip, useVoiceLoudness } from "../api/clips";
 import { ApiError } from "../api/client";
 import { useProjectDetail, useProjectTranscript } from "../api/projects";
 import { useFonts, useImageAssets, useRenderQueue } from "../api/system";
@@ -9,6 +9,11 @@ import { LoadingRule } from "../components/LoadingRule";
 import { StatusNotice } from "../components/StatusNotice";
 import { useClipPlayback } from "../lib/useClipPlayback";
 import { formatRenderEstimate } from "../pages/ReadyRenderPage";
+import { DEFAULT_AUDIO } from "./audio/clipAudio";
+import { voiceLevel as computeVoiceLevel } from "./audio/mixMath";
+import { useEditorAudio } from "./audio/useEditorAudio";
+import { useSoundAudition } from "./audio/useSoundAudition";
+import { useSoundCatalog } from "./audio/useSoundCatalog";
 import {
   EditorLibrary,
   parseEditorCategory,
@@ -26,6 +31,7 @@ import {
 import { EditorStage } from "./stage/EditorStage";
 import {
   duplicateCommand,
+  removeCommand,
   splitCommand,
   trimEdgeCommand,
 } from "./timelineCommands";
@@ -133,6 +139,11 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
     [projectQuery.data?.ranges],
   );
 
+  const voiceLoudnessQuery = useVoiceLoudness(clip);
+  const gainDb = voiceLoudnessQuery.data?.gain_db ?? 0;
+  const targetVoiceLevel = computeVoiceLevel(gainDb, doc?.audio.voice_volume ?? DEFAULT_AUDIO.voice_volume);
+  const soundCatalog = useSoundCatalog();
+
   const playback = useClipPlayback({
     clipId: clip?.id,
     projectId: clip?.project_id ?? "",
@@ -140,7 +151,26 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
     projectRanges,
     durationSec: editor.ctx.duration,
     autoPlay: false,
+    voiceLevel: targetVoiceLevel,
+    lockRate: true,
+    keepMomentOnTrim: true,
   });
+
+  const editorAudio = useEditorAudio({
+    playback,
+    audio: doc?.audio ?? DEFAULT_AUDIO,
+    clipDuration: editor.ctx.duration,
+    gainDb,
+    sounds: soundCatalog,
+  });
+  const audition = useSoundAudition({
+    prefs: playback.prefs,
+    clipPlaying: playback.playing,
+    pauseClip: playback.pause,
+  });
+  const retryVoiceLoudness = useCallback(() => {
+    void voiceLoudnessQuery.refetch();
+  }, [voiceLoudnessQuery.refetch]);
 
   const dragStartRef = useRef<{ y: number; height: number } | null>(null);
 
@@ -180,6 +210,14 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
       }
     } else if (selection.kind === "part") {
       if (!docCur.layout_segments[selection.index]) {
+        setSelection(null);
+      }
+    } else if (selection.kind === "sfx") {
+      if (!docCur.audio.sfx.some((s) => s.id === selection.id)) {
+        setSelection(null);
+      }
+    } else if (selection.kind === "music") {
+      if (!docCur.audio.music) {
         setSelection(null);
       }
     }
@@ -328,17 +366,9 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
           break;
         case "delete":
           if (!locked && !trimPending && selection) {
-            if (selection.kind === "overlay") {
-              editor.dispatch({ type: "removeOverlay", id: selection.id });
-              setSelection(null);
-            } else if (selection.kind === "effect") {
-              editor.dispatch({ type: "removeEffect", id: selection.id });
-              setSelection(null);
-            } else if (selection.kind === "transition") {
-              editor.dispatch({ type: "setTransition", index: selection.index, transition: null });
-              setSelection(null);
-            } else if (selection.kind === "line") {
-              editor.dispatch({ type: "removeLine", id: selection.id });
+            const removeAct = removeCommand(selection);
+            if (removeAct) {
+              editor.dispatch(removeAct);
               setSelection(null);
             }
           }
@@ -392,6 +422,8 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
               setSelection({ kind: "overlay", id: newId });
             } else if (act.type === "duplicateZoom") {
               setSelection({ kind: "effect", id: newId });
+            } else if (act.type === "duplicateSfx") {
+              setSelection({ kind: "sfx", id: newId });
             }
           }
           break;
@@ -602,7 +634,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
         </div>
       ) : null}
 
-      <div className="editor-workspace">
+      <div className={`editor-workspace${category === "audio" ? " is-audio-open" : ""}`}>
         <aside
           className={`editor-library${isNarrow ? " is-drawer" : ""}${
             isNarrow && libraryDrawerOpen ? " is-open" : ""
@@ -627,6 +659,8 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             projectStyle={projectStyle}
             getFrameSource={getFrameSource}
             onShowOriginal={setShowOriginal}
+            sounds={soundCatalog}
+            audition={audition}
           />
         </aside>
 
@@ -693,6 +727,11 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             projectMaxSec={projectQuery.data?.project?.max_clip_sec ?? null}
             projectStyle={projectStyle}
             onOpenStyle={handleOpenStyle}
+            sounds={soundCatalog}
+            editorAudio={editorAudio}
+            audition={audition}
+            voiceLoudnessError={voiceLoudnessQuery.isError}
+            onRetryVoiceLoudness={retryVoiceLoudness}
           />
         </aside>
       </div>
@@ -747,6 +786,8 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             projectId={clip.project_id ?? ""}
             snapEnabled={snapEnabled}
             onSnapEnabled={handleSnapEnabled}
+            sounds={soundCatalog}
+            editorAudio={editorAudio}
           />
         </section>
       </div>

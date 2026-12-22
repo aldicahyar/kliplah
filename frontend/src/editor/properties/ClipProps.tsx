@@ -4,8 +4,9 @@ import { ClipTrimControls } from "../../components/ClipTrimControls";
 import { normalizeClipPieces, type TranscriptSentence } from "../../lib/clipPreview";
 import { nudgeBound, toPatchPieces, type TrimEdge, type TrimStep } from "../../lib/clipTrim";
 import { formatClock } from "../../lib/subtitleEdit";
-import type { DocContext, EditDoc } from "../doc";
+import type { DocContext, EditAction, EditDoc } from "../doc";
 import type { TrimResult } from "../useEditorDoc";
+import { AudioMixProps } from "./AudioMixProps";
 
 export interface ClipPropsView {
   clip: ClipWithStyleOut;
@@ -19,6 +20,11 @@ export interface ClipPropsView {
   projectMaxSec?: number | null;
   trim: (pieces: ClipPiece[]) => Promise<TrimResult>;
   onOpenStyle: () => void;
+  dispatch?: (a: EditAction) => void;
+  preview?: (a: EditAction) => void;
+  commit?: () => void;
+  voiceLoudnessError?: boolean;
+  onRetryVoiceLoudness?: () => void;
 }
 
 export function ClipProps({
@@ -33,6 +39,10 @@ export function ClipProps({
   projectMaxSec = null,
   trim,
   onOpenStyle,
+  preview,
+  commit,
+  voiceLoudnessError,
+  onRetryVoiceLoudness,
 }: ClipPropsView) {
   const [trimError, setTrimError] = useState<string | null>(null);
   const projectId = clip.project_id ?? "";
@@ -101,6 +111,15 @@ export function ClipProps({
       <button type="button" className="editor-btn" onClick={onOpenStyle}>
         Buka pengaturan Gaya
       </button>
+
+      <AudioMixProps
+        audio={doc.audio}
+        locked={locked}
+        preview={preview}
+        commit={commit}
+        voiceLoudnessError={voiceLoudnessError}
+        onRetryVoiceLoudness={onRetryVoiceLoudness}
+      />
     </div>
   );
 }

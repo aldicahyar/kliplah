@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_AUDIO } from "../editor/audio/clipAudio";
 import { reduceDoc, type DocContext, type EditAction, type EditDoc } from "../editor/doc";
 import { EditorTimeline } from "../editor/timeline/EditorTimeline";
 import type { TimelineView } from "../editor/timelineMath";
@@ -10,6 +11,7 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
     pieces: [{ project_id: "p1", start: 0, end: 15 }],
     hook_text: "Hook",
     subtitles: [],
+    audio: DEFAULT_AUDIO,
     overlays: [
       {
         id: "stk-1",

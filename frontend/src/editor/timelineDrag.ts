@@ -4,6 +4,7 @@ import { MIN_PIECE_SEC, toPatchPieces } from "../lib/clipTrim";
 import { canMergeWithNext } from "../lib/layoutEdit";
 import { MIN_OVERLAY_SEC } from "../lib/overlayEdit";
 import { MIN_LINE_SEC } from "../lib/subtitleEdit";
+import { dragAudio } from "./audio/audioDrag";
 import { reduceDoc, type DocContext, type EditAction, type EditDoc } from "./doc";
 import type { LaneId } from "./timeline/EditorTimeline";
 import { TABLE as VIDEO_FX_TABLE } from "./videoEffects";
@@ -16,13 +17,14 @@ const EPS = 1e-6;
 
 export type DragKind = "move" | "start" | "end" | "clipStart" | "clipEnd";
 
-export type DragBlockKind = "hook" | "overlay" | "line" | "part" | "piece" | "effect";
+export type DragBlockKind = "hook" | "overlay" | "line" | "part" | "piece" | "effect" | "sfx" | "music";
 
 export interface DragTarget {
   lane: LaneId;
   kind: DragKind;
   blockKind: DragBlockKind;
   id: string;
+  songDuration?: number | null;
 }
 
 export interface SnapConfig {
@@ -76,7 +78,10 @@ export function dragKindsFor(
     case "overlay":
     case "line":
     case "effect":
+    case "music":
       return { move: true, start: true, end: true };
+    case "sfx":
+      return { move: true, start: false, end: false };
     case "hook":
       return { move: false, start: false, end: true };
     case "part":
@@ -158,6 +163,15 @@ export function snapPoints(
   for (const ef of doc.effects) {
     if (target.blockKind === "effect" && target.id === ef.id) continue;
     pts.push(ef.start, ef.end);
+  }
+
+  for (const sf of doc.audio.sfx) {
+    if (target.blockKind === "sfx" && target.id === sf.id) continue;
+    pts.push(sf.start);
+  }
+
+  if (doc.audio.music && target.blockKind !== "music") {
+    pts.push(doc.audio.music.start, doc.audio.music.end ?? ctx.duration);
   }
 
   for (const l of doc.subtitles) {
@@ -420,6 +434,10 @@ export function dragToAction(
       return wrap({ type: "setZoomTimes", id: orig.id, start: orig.start, end }, s.snappedTo);
     }
     return null;
+  }
+
+  if (target.blockKind === "sfx" || target.blockKind === "music") {
+    return dragAudio(target, deltaSec, startDoc, ctx, snap);
   }
 
   return null;

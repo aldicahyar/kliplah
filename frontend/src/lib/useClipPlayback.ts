@@ -16,6 +16,9 @@ export interface UseClipPlaybackOptions {
   durationSec?: number;
   autoPlay?: boolean;
   isCrop?: boolean;
+  voiceLevel?: number;
+  lockRate?: boolean;
+  keepMomentOnTrim?: boolean;
   onTimeChange?: (outTime: number, isPlaying: boolean) => void;
 }
 
@@ -51,6 +54,7 @@ export interface UseClipPlaybackResult {
 }
 
 const FRAME_SEC = 1 / 30;
+const MOMENT_EPS_S = 0.001;
 
 export function useClipPlayback({
   clipId,
@@ -60,6 +64,9 @@ export function useClipPlayback({
   durationSec,
   autoPlay = false,
   isCrop = false,
+  voiceLevel = 1,
+  lockRate = false,
+  keepMomentOnTrim = false,
   onTimeChange,
 }: UseClipPlaybackOptions): UseClipPlaybackResult {
   const normalizedPieces = useMemo(
@@ -97,19 +104,59 @@ export function useClipPlayback({
     (video: HTMLVideoElement | null, nextPrefs: PlayerPrefs) => {
       if (!video) return;
       try {
-        video.volume = nextPrefs.volume;
+        const scaled = nextPrefs.volume * Math.max(0, Math.min(1, voiceLevel));
+        video.volume = Math.max(0, Math.min(1, scaled));
         video.muted = nextPrefs.muted;
-        video.playbackRate = nextPrefs.rate;
+        video.playbackRate = lockRate ? 1 : nextPrefs.rate;
       } catch {
         // Ignore media property errors in jsdom
       }
     },
-    [],
+    [voiceLevel, lockRate],
   );
 
   useEffect(() => {
     applyPrefsToVideo(videoRef.current, prefs);
   }, [prefs, applyPrefsToVideo]);
+
+  const segmentsKey = useMemo(
+    () => segments.map((s) => `${s.src}:${s.localStart}-${s.localEnd}`).join("|"),
+    [segments],
+  );
+  const prevMomentRef = useRef({ clipId, segmentsKey, segments });
+
+  useEffect(() => {
+    const prev = prevMomentRef.current;
+    prevMomentRef.current = { clipId, segmentsKey, segments };
+    if (!keepMomentOnTrim || prev.clipId !== clipId || !prev.segmentsKey || prev.segmentsKey === segmentsKey) {
+      return;
+    }
+    const video = videoRef.current;
+    if (!video || segments.length === 0) return;
+    // Local times of different source videos overlap, so only pieces of the video being played can match.
+    const playedSrc = prev.segments[segmentIndex]?.src;
+    const curLocal = pendingSeekTimeRef.current ?? video.currentTime;
+    const holdsMoment = (s: PlaybackSegment | undefined) =>
+      s !== undefined &&
+      s.src === playedSrc &&
+      curLocal >= s.localStart - MOMENT_EPS_S &&
+      curLocal <= s.localEnd + MOMENT_EPS_S;
+    const idx = holdsMoment(segments[segmentIndex]) ? segmentIndex : segments.findIndex(holdsMoment);
+    if (idx !== -1) {
+      setSegmentIndex(idx);
+      setOutTime(outputTimeAt(segments, idx, curLocal));
+      return;
+    }
+    const first = segments[0];
+    pendingSeekTimeRef.current = null;
+    setSegmentIndex(0);
+    setOutTime(0);
+    try {
+      video.currentTime = first.localStart;
+    } catch {
+      // Ignore seek errors on fake media elements
+    }
+  }, [clipId, keepMomentOnTrim, segmentIndex, segments, segmentsKey]);
 
   const updatePrefs = useCallback((nextPrefs: PlayerPrefs) => {
     setPrefs(nextPrefs);

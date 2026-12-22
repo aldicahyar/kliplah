@@ -1,0 +1,272 @@
+/* V17b audio editor styles (editorial dark, 0px radius, no shadows/cards; yellow only for sliders & loop marks). */
+
+.editor-workspace.is-audio-open {
+  grid-template-columns: 316px minmax(0, 1fr) 280px;
+}
+
+@media (max-width: 960px) {
+  .editor-workspace.is-audio-open {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.editor-audio-lib {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.editor-audio-subtabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.editor-audio-search {
+  width: 100%;
+}
+
+.editor-audio-upload {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.editor-audio-upload-btn {
+  display: inline-block;
+  text-align: center;
+  cursor: pointer;
+}
+
+.editor-audio-upload-btn.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.editor-audio-status {
+  margin: 0;
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.editor-audio-error {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.editor-audio-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.editor-audio-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.editor-audio-row-wrap {
+  border: 1px solid var(--rule);
+  background: var(--surface-main);
+  cursor: grab;
+}
+
+.editor-audio-row-wrap + .editor-audio-row-wrap {
+  border-top: 0;
+}
+
+.editor-audio-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+}
+
+.editor-audio-play {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--rule);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.editor-audio-play.is-active {
+  background: var(--ink);
+  color: var(--surface-main);
+  border-color: var(--ink);
+}
+
+.editor-audio-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.editor-audio-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.editor-audio-dur {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.editor-audio-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.editor-audio-confirm {
+  border-top: 1px solid var(--rule);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Auto SFX box */
+.editor-auto-sfx-box {
+  border: 1px solid var(--rule);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.editor-auto-sfx-density {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.editor-auto-sfx-density .editor-btn + .editor-btn {
+  border-left: 0;
+}
+
+.editor-auto-sfx-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* Monitor volume in stage transport bar */
+.editor-stage-controls,
+.editor-stage-toggles {
+  flex-wrap: wrap;
+}
+
+.editor-monitor-volume {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.editor-monitor-volume input[type="range"] {
+  width: 84px;
+  accent-color: var(--accent);
+}
+
+.editor-monitor-volume-label {
+  font-size: 11px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+/* Timeline audio lane */
+.editor-timeline-block[data-lane="audio"].is-auto {
+  border-style: dashed;
+}
+
+.editor-timeline-block[data-lane="audio"].is-music {
+  padding-left: 0;
+}
+
+.editor-timeline-block[data-lane="audio"].is-music .editor-timeline-block-text {
+  position: relative;
+  z-index: 1;
+  background: var(--surface-side);
+  padding: 0 4px;
+}
+
+.editor-timeline-block[data-lane="audio"].is-music.is-selected .editor-timeline-block-text {
+  background: var(--ink);
+  color: var(--surface-main);
+}
+
+.editor-audio-decor {
+  z-index: 2;
+}
+
+.editor-audio-wave-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.editor-audio-wave-path {
+  fill: var(--ink-soft);
+  opacity: 0.45;
+}
+
+.editor-audio-loop-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--accent);
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* A selected music block turns light, so its wave and loop marks turn dark. */
+.editor-timeline-track:has(.is-music.is-selected) .editor-audio-wave-path {
+  fill: var(--surface-main);
+}
+
+.editor-timeline-track:has(.is-music.is-selected) .editor-audio-loop-mark {
+  background: var(--surface-main);
+}
+
+.editor-audio-block-status {
+  position: relative;
+  z-index: 2;
+  font-size: 11px;
+  color: var(--ink-muted);
+  padding: 0 4px;
+  pointer-events: none;
+}
+
+/* Properties audio waveform & sliders */
+.editor-audio-song-wave {
+  width: 100%;
+  height: 44px;
+  border: 1px solid var(--rule);
+  background: var(--surface-main);
+  display: block;
+}
+
+.editor-audio-props-section {
+  border-top: 1px solid var(--rule);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.editor-audio-props-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}

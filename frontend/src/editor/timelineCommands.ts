@@ -1,6 +1,7 @@
 import type { ClipPiece } from "../api/clips";
 import { normalizeClipPieces } from "../lib/clipPreview";
 import { MIN_PIECE_SEC, toPatchPieces } from "../lib/clipTrim";
+import { SFX_END_MARGIN_S } from "./audio/clipAudio";
 import { reduceDoc, type DocContext, type EditAction, type EditDoc } from "./doc";
 import type { Selection } from "./selection";
 
@@ -128,6 +129,21 @@ export function trimEdgeCommand(
   return null;
 }
 
+const DUPLICATE_SFX_OFFSET_S = 0.5;
+
+export function removeCommand(selection: Selection): EditAction | null {
+  if (!selection) return null;
+  if (selection.kind === "overlay") return { type: "removeOverlay", id: selection.id };
+  if (selection.kind === "effect") return { type: "removeEffect", id: selection.id };
+  if (selection.kind === "transition") {
+    return { type: "setTransition", index: selection.index, transition: null };
+  }
+  if (selection.kind === "line") return { type: "removeLine", id: selection.id };
+  if (selection.kind === "sfx") return { type: "removeSfx", id: selection.id };
+  if (selection.kind === "music") return { type: "removeMusic" };
+  return null;
+}
+
 export function duplicateCommand(
   selection: Selection,
   doc: EditDoc,
@@ -137,6 +153,14 @@ export function duplicateCommand(
   if (!selection) return null;
   if (selection.kind === "effect") {
     const action: EditAction = { type: "duplicateZoom", id: selection.id, newId };
+    return canApplyAction(doc, action, ctx) ? action : null;
+  }
+  if (selection.kind === "sfx") {
+    const orig = doc.audio.sfx.find((s) => s.id === selection.id);
+    if (!orig) return null;
+    const maxStart = Math.max(0, r3(ctx.duration - SFX_END_MARGIN_S));
+    const start = r3(Math.min(maxStart, orig.start + DUPLICATE_SFX_OFFSET_S));
+    const action: EditAction = { type: "duplicateSfx", id: orig.id, newId, start };
     return canApplyAction(doc, action, ctx) ? action : null;
   }
   if (selection.kind !== "overlay") return null;

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ClipWithStyleOut } from "../api/clips";
+import { DEFAULT_AUDIO } from "../editor/audio/clipAudio";
 import type { DocContext, EditAction, EditDoc } from "../editor/doc";
 import { PropertiesPanel } from "../editor/properties/PropertiesPanel";
 import type { Selection } from "../editor/selection";
@@ -47,6 +48,7 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
     pieces: [{ project_id: "proj-1", start: 10, end: 30 }],
     hook_text: "Judul hook",
     effects: [],
+    audio: DEFAULT_AUDIO,
     subtitles: [
       { id: 1, start: 1.0, end: 4.0, text: "Baris pertama" },
     ],

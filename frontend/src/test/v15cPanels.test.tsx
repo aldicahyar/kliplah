@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
 import * as systemApi from "../api/system";
+import { DEFAULT_AUDIO } from "../editor/audio/clipAudio";
 import { reduceDoc, type EditAction, type EditDoc } from "../editor/doc";
 import { emptyHistory, pushHistory, undoHistory, type History } from "../editor/history";
 import { EditorLibrary, parseEditorCategory } from "../editor/library/EditorLibrary";
@@ -22,6 +23,7 @@ function makeDoc(overlays: Overlay[] = []): EditDoc {
     subtitles: [],
     overlays,
     effects: [],
+    audio: DEFAULT_AUDIO,
     layout_segments: [
       { start: 0, end: 20, layout: "fit_blur", params: { y: 0, scale: 1 }, piece_index: 0, user_override: true },
     ],

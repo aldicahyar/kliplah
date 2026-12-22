@@ -57,6 +57,7 @@ import {
   IconStepForward,
   IconToStart,
 } from "../icons";
+import { MonitorVolume } from "./MonitorVolume";
 import { RenderPreviewLayer } from "./RenderPreviewLayer";
 import { useRenderPreview } from "./useRenderPreview";
 import { AnimatedCaption } from "./AnimatedCaption";
@@ -1855,6 +1856,7 @@ export function EditorStage({
         </div>
 
         <div className="editor-stage-toggles">
+          <MonitorVolume prefs={playback.prefs} onUpdate={playback.updatePrefs} />
           <button
             type="button"
             className={`editor-btn${safeArea ? " is-active" : ""}`}

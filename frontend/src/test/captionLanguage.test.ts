@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import casesData from "../../../shared/caption_language_cases.json";
 import type { SubtitleLine } from "../api/clips";
+import { DEFAULT_AUDIO } from "../editor/audio/clipAudio";
 import { type CaptionLanguages, shownLanguage, textLanguage } from "../editor/captionLanguage";
 import { effectiveWords, normalizeLine } from "../editor/captionLayout";
 import { type DocContext, type EditDoc, reduceDoc } from "../editor/doc";
@@ -48,6 +49,7 @@ describe("splitting and merging lines of a project spoken in Japanese", () => {
       overlays: [],
       layout_segments: [],
       effects: [],
+      audio: DEFAULT_AUDIO,
       style: { subtitle: { language_mode: "original" } },
     };
   }

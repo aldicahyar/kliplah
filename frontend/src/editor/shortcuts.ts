@@ -62,8 +62,15 @@ export const EDITOR_SHORTCUT_GROUPS: ShortcutGroup[] = [
   },
 ];
 
+function isRangeInput(el: EventTarget | null): boolean {
+  if (!el || typeof el !== "object") return false;
+  const node = el as { tagName?: string; type?: string };
+  return (node.tagName ?? "").toUpperCase() === "INPUT" && (node.type ?? "").toLowerCase() === "range";
+}
+
 export function isTypingTarget(el: EventTarget | null): boolean {
   if (!el || typeof el !== "object") return false;
+  if (isRangeInput(el)) return false;
   const node = el as { tagName?: string; isContentEditable?: boolean; contentEditable?: string };
   const tag = (node.tagName ?? "").toUpperCase();
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
@@ -95,6 +102,19 @@ export function editorKeyAction(e: KeyboardEvent): EditorKey | null {
 
   const mod = e.ctrlKey || e.metaKey;
   const key = e.key;
+
+  // Range sliders keep arrows/Home/End/PageUp/PageDown/Delete, while Space and undo/redo still run.
+  if (isRangeInput(e.target)) {
+    if (mod && !e.altKey) {
+      const lower = key.toLowerCase();
+      if (lower === "z") return e.shiftKey ? "redo" : "undo";
+      if (lower === "y") return "redo";
+    }
+    if (!mod && !e.altKey && (key === " " || e.code === "Space")) {
+      return "toggle";
+    }
+    return null;
+  }
 
   if (mod && !e.altKey) {
     const lower = key.toLowerCase();

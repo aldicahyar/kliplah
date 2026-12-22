@@ -1,6 +1,7 @@
 import { screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SubtitleLine } from "../api/clips";
+import { DEFAULT_AUDIO } from "../editor/audio/clipAudio";
 import type { DocContext, EditDoc } from "../editor/doc";
 import { EditorLibrary } from "../editor/library/EditorLibrary";
 import { EditorStage } from "../editor/stage/EditorStage";
@@ -38,6 +39,7 @@ function makeDoc(line: SubtitleLine, languageMode: LanguageMode, animation: "non
     subtitles: [line],
     overlays: [],
     effects: [],
+    audio: DEFAULT_AUDIO,
     layout_segments: [],
     style: {
       font_family: "Montserrat ExtraBold",

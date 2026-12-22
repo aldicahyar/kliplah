@@ -5,6 +5,8 @@ export type Selection =
   | { kind: "part"; index: number }
   | { kind: "effect"; id: string }
   | { kind: "transition"; index: number }
+  | { kind: "sfx"; id: string }
+  | { kind: "music" }
   | { kind: "logo" }
   | { kind: "video" }
   | null;

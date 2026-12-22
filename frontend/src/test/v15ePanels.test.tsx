@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Profiler, useEffect, useMemo, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { ClipWithStyleOut } from "../api/clips";
+import { DEFAULT_AUDIO } from "../editor/audio/clipAudio";
 import type { DocContext, EditDoc } from "../editor/doc";
 import { createPlayheadStore } from "../editor/playheadStore";
 import { PropertiesPanel } from "../editor/properties/PropertiesPanel";
@@ -416,6 +417,7 @@ function makeTestDoc(): EditDoc {
     pieces: [{ project_id: "proj-1", start: 0, end: 10 }],
     hook_text: "Judul hook",
     effects: [],
+    audio: DEFAULT_AUDIO,
     subtitles: [],
     overlays: [
       {

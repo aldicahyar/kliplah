@@ -1,6 +1,7 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { SubtitleLine } from "../api/clips";
+import { DEFAULT_AUDIO } from "../editor/audio/clipAudio";
 import type { DocContext, EditDoc } from "../editor/doc";
 import { AnimatedCaption } from "../editor/stage/AnimatedCaption";
 import { EditorStage } from "../editor/stage/EditorStage";
@@ -226,6 +227,7 @@ describe("AnimatedCaption", () => {
       subtitles: lines,
       overlays: [],
       effects: [],
+      audio: DEFAULT_AUDIO,
       layout_segments: [{ piece_index: 0, start: 0, end: 60, layout: "fit_blur", user_override: false, params: {} }],
       style: {
         font_family: "Montserrat ExtraBold",
@@ -293,6 +295,7 @@ describe("AnimatedCaption", () => {
       subtitles: [],
       overlays: [],
       effects: [],
+      audio: DEFAULT_AUDIO,
       layout_segments: [{ piece_index: 0, start: 0, end: 10, layout: "fit_blur", user_override: false, params: {} }],
       style: {
         font_family: "Montserrat ExtraBold",

@@ -5,13 +5,26 @@ import type { components } from "./schema";
 export type AssetOut = components["schemas"]["AssetOut"];
 export type UploadedAsset = AssetOut;
 
-export function uploadAsset(file: File, type: "logo" | "image" = "logo"): Promise<AssetOut> {
+export function uploadAsset(
+  file: File,
+  type: "logo" | "image" | "music" | "sfx" = "logo",
+): Promise<AssetOut> {
   const formData = new FormData();
   formData.append("file", file);
   if (type !== "logo") {
     formData.append("type", type);
   }
   return apiUpload<AssetOut>("/api/assets", formData);
+}
+
+export async function listAudioAssets(
+  kind: "music" | "sfx",
+  signal?: AbortSignal,
+  includeHidden = false,
+): Promise<AssetOut[]> {
+  const qs = includeHidden ? `?type=${kind}&include_hidden=1` : `?type=${kind}`;
+  const res = await apiFetch<{ assets?: AssetOut[] }>(`/api/assets${qs}`, { signal });
+  return res.assets ?? [];
 }
 
 export async function listImageAssets(
@@ -58,6 +71,7 @@ export type PlatformLimitsUpdate = components["schemas"]["PlatformLimitsIn"];
 export type StageRate = components["schemas"]["StageRateOut"];
 export type StageRatesResponse = components["schemas"]["StageRatesOut"];
 export type EmojiItem = components["schemas"]["EmojiItemOut"];
+export type SfxItemOut = components["schemas"]["SfxItemOut"];
 
 export const SYSTEM_KEYS = {
   health: ["system", "health"] as const,
@@ -66,6 +80,11 @@ export const SYSTEM_KEYS = {
   styleTemplates: ["styles"] as const,
   fonts: ["system", "fonts"] as const,
   emoji: ["system", "emoji"] as const,
+  sfx: ["system", "sfx"] as const,
+  audioAssets: (kind: "music" | "sfx", includeHidden = false) =>
+    includeHidden
+      ? (["system", "assets", kind, "all"] as const)
+      : (["system", "assets", kind] as const),
   imageAssets: ["system", "assets", "image"] as const,
   imageAssetsAll: ["system", "assets", "image", "all"] as const,
   renderQueue: ["system", "render-queue"] as const,
@@ -289,6 +308,33 @@ export function useImageAssets(enabled = true, includeHidden = false) {
   return useQuery({
     queryKey: includeHidden ? SYSTEM_KEYS.imageAssetsAll : SYSTEM_KEYS.imageAssets,
     queryFn: ({ signal }) => listImageAssets(signal, includeHidden),
+    staleTime: 60_000,
+    enabled,
+  });
+}
+
+export async function listBuiltinSfx(signal?: AbortSignal): Promise<SfxItemOut[]> {
+  const res = await apiFetch<{ sfx?: SfxItemOut[] }>("/api/system/sfx", { signal });
+  return res.sfx ?? [];
+}
+
+export function useBuiltinSfx(enabled = true) {
+  return useQuery({
+    queryKey: SYSTEM_KEYS.sfx,
+    queryFn: ({ signal }) => listBuiltinSfx(signal),
+    staleTime: 5 * 60_000,
+    enabled,
+  });
+}
+
+export function useAudioAssets(
+  kind: "music" | "sfx",
+  enabled = true,
+  includeHidden = false,
+) {
+  return useQuery({
+    queryKey: SYSTEM_KEYS.audioAssets(kind, includeHidden),
+    queryFn: ({ signal }) => listAudioAssets(kind, signal, includeHidden),
     staleTime: 60_000,
     enabled,
   });

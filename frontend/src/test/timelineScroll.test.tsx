@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_AUDIO } from "../editor/audio/clipAudio";
 import type { DocContext, EditDoc } from "../editor/doc";
 import { EditorTimeline } from "../editor/timeline/EditorTimeline";
 import type { TimelineView } from "../editor/timelineMath";
@@ -22,6 +23,7 @@ function makeDoc(): EditDoc {
       { id: "lbl-2", type: "label", start: 2, end: 7, x: 0.5, y: 0.6, rotation: 0, text: "B", style: {} },
     ],
     effects: [],
+    audio: DEFAULT_AUDIO,
     layout_segments: [
       { start: 0, end: 60, layout: "fit_blur", params: { y: 0, scale: 1 }, piece_index: 0, user_override: true },
     ],
@@ -43,12 +45,13 @@ interface RenderOptions {
   playerTime?: number;
   playing?: boolean;
   onView?: (next: TimelineView) => void;
+  doc?: EditDoc;
 }
 
-function timeline({ playerTime = 0, playing = false, onView = vi.fn() }: RenderOptions = {}) {
+function timeline({ playerTime = 0, playing = false, onView = vi.fn(), doc = makeDoc() }: RenderOptions = {}) {
   return (
     <EditorTimeline
-      doc={makeDoc()}
+      doc={doc}
       ctx={ctx}
       view={view}
       onView={onView}
@@ -199,6 +202,28 @@ describe("editor timeline scrolling (V13d-gulir)", () => {
     it("mount does not jump", () => {
       render(timeline({ playerTime: 50 }));
       expect(getScrollEl().scrollLeft).toBe(0);
+    });
+
+    it("label column gets the same rows as the audio track when sfx stack with music", () => {
+      const audioDoc: EditDoc = {
+        ...makeDoc(),
+        audio: {
+          ...DEFAULT_AUDIO,
+          music: { asset_id: "m1", start: 0, end: null, offset: 0, fade_in: 0, fade_out: 0 },
+          sfx: [
+            { id: "s1", source: "builtin", sound_id: "pop", start: 1.0, volume: 100, auto: false },
+            { id: "s2", source: "builtin", sound_id: "pop", start: 1.1, volume: 100, auto: false },
+          ],
+        },
+      };
+      const { container } = render(timeline({ doc: audioDoc }));
+      const labels = Array.from(container.querySelectorAll<HTMLElement>(".editor-timeline-lane-label"));
+      const tracks = Array.from(container.querySelectorAll<HTMLElement>(".editor-timeline-track"));
+      expect(labels).toHaveLength(tracks.length);
+      const audioIdx = tracks.findIndex((t) => t.getAttribute("data-lane") === "audio");
+      expect(audioIdx).toBeGreaterThanOrEqual(0);
+      expect(tracks[audioIdx].style.getPropertyValue("--rows")).toBe("3");
+      expect(labels[audioIdx].style.getPropertyValue("--rows")).toBe("3");
     });
   });
 });

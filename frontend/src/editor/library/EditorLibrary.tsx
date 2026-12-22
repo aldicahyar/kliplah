@@ -3,6 +3,9 @@ import type { SubtitleLine } from "../../api/clips";
 import { lineCaptionLanguage } from "../captionLanguage";
 import type { DocContext, EditAction, EditDoc } from "../doc";
 import type { Selection } from "../selection";
+import type { SoundCatalog } from "../audio/soundCatalog";
+import type { SoundAudition } from "../audio/useSoundAudition";
+import { AudioLibrary } from "./AudioLibrary";
 import { EffectLibrary } from "./EffectLibrary";
 import { FilterLibrary } from "./FilterLibrary";
 import { LayoutLibrary } from "./LayoutLibrary";
@@ -15,6 +18,7 @@ import { TextLibrary } from "./TextLibrary";
 export type EditorCategory =
   | "teks"
   | "stiker"
+  | "audio"
   | "efek"
   | "subtitel"
   | "logo"
@@ -25,6 +29,7 @@ export type EditorCategory =
 export const EDITOR_CATEGORIES: ReadonlyArray<{ id: EditorCategory; label: string }> = [
   { id: "teks", label: "Teks" },
   { id: "stiker", label: "Stiker" },
+  { id: "audio", label: "Audio" },
   { id: "efek", label: "Efek" },
   { id: "subtitel", label: "Subtitel" },
   { id: "logo", label: "Logo" },
@@ -36,6 +41,7 @@ export const EDITOR_CATEGORIES: ReadonlyArray<{ id: EditorCategory; label: strin
 export function parseEditorCategory(raw: string | null): EditorCategory {
   if (
     raw === "stiker" ||
+    raw === "audio" ||
     raw === "efek" ||
     raw === "subtitel" ||
     raw === "logo" ||
@@ -66,6 +72,8 @@ export interface EditorLibraryProps {
   projectStyle: Record<string, unknown>;
   getFrameSource?: () => HTMLVideoElement | null;
   onShowOriginal?: (active: boolean) => void;
+  sounds?: SoundCatalog;
+  audition?: SoundAudition;
 }
 
 function libraryPropsEqual(prev: EditorLibraryProps, next: EditorLibraryProps): boolean {
@@ -85,7 +93,9 @@ function libraryPropsEqual(prev: EditorLibraryProps, next: EditorLibraryProps): 
     prev.projectStyle !== next.projectStyle ||
     prev.ctx !== next.ctx ||
     prev.getFrameSource !== next.getFrameSource ||
-    prev.onShowOriginal !== next.onShowOriginal
+    prev.onShowOriginal !== next.onShowOriginal ||
+    prev.sounds !== next.sounds ||
+    prev.audition !== next.audition
   ) {
     return false;
   }
@@ -94,6 +104,13 @@ function libraryPropsEqual(prev: EditorLibraryProps, next: EditorLibraryProps): 
       return true;
     case "stiker":
       return prev.doc.overlays === next.doc.overlays;
+    case "audio":
+      return (
+        prev.doc.audio === next.doc.audio &&
+        prev.doc.hook_text === next.doc.hook_text &&
+        prev.doc.subtitles === next.doc.subtitles &&
+        prev.doc.style === next.doc.style
+      );
     case "efek":
       return (
         prev.doc.effects === next.doc.effects &&
@@ -140,6 +157,8 @@ export const EditorLibrary = memo(function EditorLibrary({
   projectStyle,
   getFrameSource,
   onShowOriginal = NOOP_BOOL,
+  sounds,
+  audition,
 }: EditorLibraryProps) {
   const sampleLine = sampleLineFor(doc, selection);
   return (
@@ -176,6 +195,17 @@ export const EditorLibrary = memo(function EditorLibrary({
             playerTime={playerTime}
             dispatch={dispatch}
             onSelect={onSelect}
+          />
+        ) : category === "audio" && sounds && audition ? (
+          <AudioLibrary
+            doc={doc}
+            ctx={ctx}
+            locked={locked}
+            playerTime={playerTime}
+            dispatch={dispatch}
+            onSelect={onSelect}
+            sounds={sounds}
+            audition={audition}
           />
         ) : category === "efek" ? (
           <EffectLibrary

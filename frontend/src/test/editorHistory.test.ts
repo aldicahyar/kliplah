@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_AUDIO } from "../editor/audio/clipAudio";
 import type { EditDoc } from "../editor/doc";
 import {
   emptyHistory,
@@ -15,6 +16,7 @@ function makeDoc(label: string): EditDoc {
     subtitles: [],
     overlays: [],
     effects: [],
+    audio: DEFAULT_AUDIO,
     layout_segments: [],
     style: {},
   };

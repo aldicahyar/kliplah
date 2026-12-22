@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_AUDIO } from "../editor/audio/clipAudio";
 import type { DocContext, EditAction, EditDoc } from "../editor/doc";
 import { EditorStage } from "../editor/stage/EditorStage";
 import { videoEffectState } from "../editor/videoEffects";
@@ -24,6 +25,7 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
       },
     ],
     effects: [],
+    audio: DEFAULT_AUDIO,
     layout_segments: [
       {
         start: 0,

@@ -7,7 +7,12 @@ import { formatClock } from "../../lib/subtitleEdit";
 import { SHAPE_LABELS, type ShapeKind } from "../shapes";
 import { reduceDoc, type DocContext, type EditAction, type EditDoc } from "../doc";
 import type { Selection } from "../selection";
-import { canApplyAction, duplicateCommand, splitCommand } from "../timelineCommands";
+import { audioTrackProps, useAudioLaneData } from "./audioTrack";
+import { AudioTrackDecorations } from "./AudioTrackDecorations";
+import { soundKeyOf } from "../audio/clipAudio";
+import type { SoundCatalog } from "../audio/soundCatalog";
+import type { EditorAudioState } from "../audio/useEditorAudio";
+import { canApplyAction, duplicateCommand, removeCommand, splitCommand } from "../timelineCommands";
 import type { TrimResult } from "../useEditorDoc";
 import { BlockMenu, type BlockMenuItem } from "./BlockMenu";
 import { buildEfekBlocks, EffectTrackDecorations, efekTrackProps } from "./EffectLane";
@@ -37,7 +42,7 @@ import {
   type SourceContextResult,
 } from "../timelineDrag";
 
-export type LaneId = "teks" | "stiker" | "subtitel" | "efek" | "bingkai" | "video" | "logo";
+export type LaneId = "teks" | "stiker" | "subtitel" | "efek" | "audio" | "bingkai" | "video" | "logo";
 export type TimelineMode = "sederhana" | "lengkap";
 
 export const TIMELINE_MODE_KEY = "kliplah:editor-timeline-mode";
@@ -102,6 +107,8 @@ export interface EditorTimelineProps {
   snapEnabled?: boolean;
   onSnapEnabled?: (v: boolean) => void;
   imageAssetNames?: Record<string, string>;
+  sounds?: SoundCatalog;
+  editorAudio?: EditorAudioState;
 }
 
 function shortAssetLabel(raw: string | undefined, maxLen = 16): string {
@@ -122,6 +129,7 @@ interface TimelineBlock {
   accessibleName: string;
   selection: Selection;
   row?: number;
+  auto?: boolean;
   hasAnimation?: boolean;
   motion?: ZoomMotion;
   hasPan?: boolean;
@@ -133,6 +141,7 @@ const LANE_LABELS: Record<LaneId, string> = {
   stiker: "Stiker",
   subtitel: "Subtitel",
   efek: "Efek",
+  audio: "Audio",
   bingkai: "Bingkai",
   video: "Video",
   logo: "Logo",
@@ -143,6 +152,7 @@ function isSelectionMatch(a: Selection, b: Selection): boolean {
   if (a.kind === "overlay" && b.kind === "overlay") return a.id === b.id;
   if (a.kind === "effect" && b.kind === "effect") return a.id === b.id;
   if (a.kind === "transition" && b.kind === "transition") return a.index === b.index;
+  if (a.kind === "sfx" && b.kind === "sfx") return a.id === b.id;
   if (a.kind === "line" && b.kind === "line") return a.id === b.id;
   if (a.kind === "part" && b.kind === "part") return a.index === b.index;
   return true;
@@ -188,7 +198,7 @@ const TimelineBlockItem = memo(function TimelineBlockItem({
   return (
     <button
       type="button"
-      className={`editor-timeline-block${selected ? " is-selected" : ""}`}
+      className={`editor-timeline-block${selected ? " is-selected" : ""}${blk.auto ? " is-auto" : ""}${blk.kind === "music" ? " is-music" : ""}`}
       style={
         {
           left: `${left}px`,
@@ -267,6 +277,8 @@ export const EditorTimeline = memo(function EditorTimeline({
   snapEnabled = true,
   onSnapEnabled,
   imageAssetNames,
+  sounds,
+  editorAudio,
 }: EditorTimelineProps) {
   const [fetchedAssetNames, setFetchedAssetNames] = useState<Record<string, string>>({});
   const [hoverJoinIndex, setHoverJoinIndex] = useState<number | null>(null);
@@ -465,8 +477,8 @@ export const EditorTimeline = memo(function EditorTimeline({
 
   const visibleLanes: LaneId[] =
     mode === "sederhana"
-      ? ["teks", "stiker", "subtitel", "efek"]
-      : ["teks", "stiker", "subtitel", "efek", "bingkai", "video", "logo"];
+      ? ["teks", "stiker", "subtitel", "efek", "audio"]
+      : ["teks", "stiker", "subtitel", "efek", "audio", "bingkai", "video", "logo"];
 
   const teksData = useMemo(() => {
     const blocks: TimelineBlock[] = [];
@@ -654,20 +666,27 @@ export const EditorTimeline = memo(function EditorTimeline({
     [doc.effects],
   );
 
+  const audioData = useAudioLaneData(doc.audio, duration, view.pxPerSec, draggingId, sounds, editorAudio);
+  const audioRowCount = audioData.rowCount;
+
   const blocksByLane: Record<LaneId, TimelineBlock[]> = useMemo(
     () => ({
       teks: teksData.blocks,
       stiker: stikerData.blocks,
       subtitel: subtitelBlocks,
       efek: efekBlocks,
+      audio: audioData.blocks,
       bingkai: bingkaiBlocks,
       video: videoBlocks,
       logo: logoBlocks,
     }),
-    [teksData.blocks, stikerData.blocks, subtitelBlocks, efekBlocks, bingkaiBlocks, videoBlocks, logoBlocks],
+    [teksData.blocks, stikerData.blocks, subtitelBlocks, efekBlocks, audioData.blocks, bingkaiBlocks, videoBlocks, logoBlocks],
   );
   const teksRowCount = teksData.rowCount;
   const stikerRowCount = stikerData.rowCount;
+  const rowCounts: Record<LaneId, number> = {
+    teks: teksRowCount, stiker: stikerRowCount, subtitel: 1, efek: 1, audio: audioRowCount, bingkai: 1, video: 1, logo: 1,
+  };
   const handleScroll = useTimelineScroll({
     scrollRef,
     headersInnerRef,
@@ -677,7 +696,7 @@ export const EditorTimeline = memo(function EditorTimeline({
     playing,
     playerTime,
     leadPx,
-    layoutKey: `${mode}:${teksRowCount}:${stikerRowCount}`,
+    layoutKey: `${mode}:${teksRowCount}:${stikerRowCount}:${audioRowCount}`,
   });
 
   const seekFromPointer = (clientX: number, target: HTMLElement) => {
@@ -738,18 +757,23 @@ export const EditorTimeline = memo(function EditorTimeline({
       zone = hitZone(e.clientX - rect.left, rect.width);
     }
 
-    const dragKind = zone === "body" ? "move" : zone;
+    const rawDragKind = zone === "body" ? "move" : zone;
+    const dragKind = !kinds[rawDragKind] && kinds.move ? "move" : rawDragKind;
     if (!kinds[dragKind]) return;
 
     onSelect(blk.selection);
 
     const isTrim = blk.kind === "piece";
     const trimKind = isTrim ? (zone === "start" ? "clipStart" : "clipEnd") : undefined;
+    const musicKey = curDoc.audio.music ? soundKeyOf("music", curDoc.audio.music.asset_id) : null;
+    const songDuration =
+      blk.kind === "music" && musicKey ? (sounds?.find(musicKey)?.duration ?? null) : undefined;
     const target: DragTarget = {
       lane: blk.lane,
       kind: isTrim ? (trimKind as "clipStart" | "clipEnd") : dragKind,
       blockKind: blk.kind,
       id: blk.id,
+      ...(songDuration !== undefined ? { songDuration } : {}),
     };
     const sentTimes = isTrim ? [] : sentenceOutputTimes(curSentences, normalizedPiecesRef.current);
     const points = isTrim ? [] : snapPoints(curDoc, curCtx, playerTimeRef.current, target, sentTimes);
@@ -1011,17 +1035,20 @@ export const EditorTimeline = memo(function EditorTimeline({
       },
     });
 
-    if (blk.kind === "overlay" || blk.kind === "effect") {
+    if (blk.kind === "overlay" || blk.kind === "effect" || blk.kind === "sfx") {
       const dupId = makeNewOverlayId();
       const dupAct = duplicateCommand(blk.selection, doc, ctx, dupId);
       items.push({
         id: "duplicate",
-        label: "Duplikat",
+        label: blk.kind === "sfx" ? "Gandakan" : "Duplikat",
         disabled: locked || trimPending || !dupAct,
         onSelect: () => {
           if (dupAct) {
             dispatch?.(dupAct);
-            onSelect({ kind: blk.kind === "effect" ? "effect" : "overlay", id: dupId });
+            onSelect({
+              kind: blk.kind === "effect" ? "effect" : blk.kind === "sfx" ? "sfx" : "overlay",
+              id: dupId,
+            });
           }
         },
       });
@@ -1064,19 +1091,14 @@ export const EditorTimeline = memo(function EditorTimeline({
       });
     }
 
-    if (blk.kind === "overlay" || blk.kind === "line" || blk.kind === "effect") {
+    const removeAct = removeCommand(blk.selection);
+    if (removeAct) {
       items.push({
         id: "delete",
         label: "Hapus",
         disabled: locked || trimPending,
         onSelect: () => {
-          if (blk.kind === "overlay") {
-            dispatch?.({ type: "removeOverlay", id: blk.id });
-          } else if (blk.kind === "effect") {
-            dispatch?.({ type: "removeEffect", id: blk.id });
-          } else {
-            dispatch?.({ type: "removeLine", id: Number(blk.id) });
-          }
+          dispatch?.(removeAct);
           onSelect(null);
         },
       });
@@ -1169,7 +1191,7 @@ export const EditorTimeline = memo(function EditorTimeline({
                 key={lane}
                 className="editor-timeline-lane-label"
                 style={{
-                  "--rows": lane === "teks" ? teksRowCount : lane === "stiker" ? stikerRowCount : 1,
+                  "--rows": rowCounts[lane],
                 } as React.CSSProperties}
               >
                 {LANE_LABELS[lane]}
@@ -1240,7 +1262,7 @@ export const EditorTimeline = memo(function EditorTimeline({
                     data-lane={lane}
                     data-trim-pending={lane === "video" && trimPending ? "true" : undefined}
                     style={{
-                      "--rows": lane === "teks" ? teksRowCount : lane === "stiker" ? stikerRowCount : 1,
+                      "--rows": rowCounts[lane],
                     } as React.CSSProperties}
                     onClick={(e) => {
                       if (e.target === e.currentTarget) {
@@ -1248,7 +1270,19 @@ export const EditorTimeline = memo(function EditorTimeline({
                       }
                     }}
                     {...efekTrackProps(lane, mode, doc, ctx, leadPx, view.pxPerSec, locked, trimPending, dispatch, onSelect, setHoverJoinIndex)}
+                    {...audioTrackProps(lane, doc, ctx, leadPx, view.pxPerSec, locked, trimPending, dispatch, onSelect)}
                   >
+                    {lane === "audio" ? (
+                      <AudioTrackDecorations
+                        audio={doc.audio}
+                        blocks={audioData.blocks}
+                        clipDuration={duration}
+                        leadPx={leadPx}
+                        pxPerSec={view.pxPerSec}
+                        sounds={sounds}
+                        editorAudio={editorAudio}
+                      />
+                    ) : null}
                     <EffectTrackDecorations
                       lane={lane}
                       mode={mode}

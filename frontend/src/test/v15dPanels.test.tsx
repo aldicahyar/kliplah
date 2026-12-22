@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { ClipWithStyleOut } from "../api/clips";
+import { DEFAULT_AUDIO } from "../editor/audio/clipAudio";
 import { reduceDoc, type DocContext, type EditAction, type EditDoc } from "../editor/doc";
 import { emptyHistory, pushHistory, undoHistory } from "../editor/history";
 import { TransitionProps } from "../editor/properties/TransitionProps";
@@ -63,6 +64,7 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
     subtitles: [],
     overlays: [],
     effects: [],
+    audio: DEFAULT_AUDIO,
     layout_segments: [
       { start: 0, end: 10, layout: "fit_blur", params: { y: 0, scale: 1 }, piece_index: 0, user_override: true },
       { start: 10, end: 20, layout: "face_crop", params: { x: 0.5, zoom: 1 }, piece_index: 0, user_override: true },
@@ -161,6 +163,7 @@ describe("V15d EffectLibrary, ZoomProps, and TransitionProps", () => {
     expect(EDITOR_CATEGORIES.map((c) => c.id)).toEqual([
       "teks",
       "stiker",
+      "audio",
       "efek",
       "subtitel",
       "logo",

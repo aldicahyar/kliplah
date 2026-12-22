@@ -7,13 +7,18 @@ import { lineCaptionLanguage } from "../captionLanguage";
 import { readClipFilter } from "../colorFilter";
 import type { Selection } from "../selection";
 import type { TrimResult } from "../useEditorDoc";
+import type { SoundCatalog } from "../audio/soundCatalog";
+import type { EditorAudioState } from "../audio/useEditorAudio";
+import type { SoundAudition } from "../audio/useSoundAudition";
 import { ClipProps } from "./ClipProps";
 import { HookProps } from "./HookProps";
 import { LabelProps } from "./LabelProps";
 import { LineProps } from "./LineProps";
 import { LogoProps } from "./LogoProps";
+import { MusicProps } from "./MusicProps";
 import { OtherOverlayProps } from "./OtherOverlayProps";
 import { PartProps } from "./PartProps";
+import { SfxProps } from "./SfxProps";
 import { ShapeProps } from "./ShapeProps";
 import { StickerProps } from "./StickerProps";
 import { TransitionProps } from "./TransitionProps";
@@ -39,6 +44,11 @@ export interface PropertiesPanelProps {
   onOpenStyle: () => void;
   playheadStore?: PlayheadStore;
   onSeek?: (t: number) => void;
+  sounds?: SoundCatalog;
+  editorAudio?: EditorAudioState;
+  audition?: SoundAudition;
+  voiceLoudnessError?: boolean;
+  onRetryVoiceLoudness?: () => void;
 }
 
 export const PropertiesPanel = memo(function PropertiesPanel({
@@ -61,6 +71,11 @@ export const PropertiesPanel = memo(function PropertiesPanel({
   onOpenStyle,
   playheadStore,
   onSeek,
+  sounds,
+  editorAudio,
+  audition,
+  voiceLoudnessError,
+  onRetryVoiceLoudness,
 }: PropertiesPanelProps) {
   if (selection?.kind === "overlay") {
     const overlay = doc.overlays.find((o) => o.id === selection.id);
@@ -204,6 +219,43 @@ export const PropertiesPanel = memo(function PropertiesPanel({
     }
   }
 
+  if (selection?.kind === "sfx") {
+    const sfx = doc.audio.sfx.find((s) => s.id === selection.id);
+    if (sfx) {
+      return (
+        <SfxProps
+          sfx={sfx}
+          clipDuration={ctx.duration}
+          locked={locked}
+          dispatch={dispatch}
+          preview={preview}
+          commit={commit}
+          onSelect={onSelect}
+          sounds={sounds}
+          editorAudio={editorAudio}
+          audition={audition}
+        />
+      );
+    }
+  }
+
+  if (selection?.kind === "music" && doc.audio.music) {
+    return (
+      <MusicProps
+        music={doc.audio.music}
+        musicVolume={doc.audio.music_volume}
+        clipDuration={ctx.duration}
+        locked={locked}
+        dispatch={dispatch}
+        preview={preview}
+        commit={commit}
+        onSelect={onSelect}
+        sounds={sounds}
+        editorAudio={editorAudio}
+      />
+    );
+  }
+
   if (selection?.kind === "logo") {
     return (
       <LogoProps
@@ -229,6 +281,11 @@ export const PropertiesPanel = memo(function PropertiesPanel({
       projectMaxSec={projectMaxSec}
       trim={trim}
       onOpenStyle={onOpenStyle}
+      dispatch={dispatch}
+      preview={preview}
+      commit={commit}
+      voiceLoudnessError={voiceLoudnessError}
+      onRetryVoiceLoudness={onRetryVoiceLoudness}
     />
   );
 });

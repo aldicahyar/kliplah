@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_AUDIO } from "../editor/audio/clipAudio";
 import type { DocContext, EditDoc } from "../editor/doc";
 import {
   dragKindsFor,
@@ -39,6 +40,7 @@ function makeDoc(): EditDoc {
       },
     ],
     effects: [],
+    audio: DEFAULT_AUDIO,
     layout_segments: [
       { start: 0, end: 5, layout: "fit_blur", params: { y: 0, scale: 1 }, piece_index: 0, user_override: true },
       { start: 5, end: 10, layout: "face_crop", params: { x: 0.5, zoom: 1 }, piece_index: 0, user_override: true },

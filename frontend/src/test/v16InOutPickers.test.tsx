@@ -5,6 +5,7 @@ import {
   NEW_IN_TYPE_OPTIONS,
   OUT_TYPE_OPTIONS,
 } from "../editor/animationOptions";
+import { DEFAULT_AUDIO } from "../editor/audio/clipAudio";
 import type { EditDoc } from "../editor/doc";
 import { HookProps } from "../editor/properties/HookProps";
 import { LabelProps } from "../editor/properties/LabelProps";
@@ -20,6 +21,7 @@ function makeDoc(hookText: string, animation: { in: string; out: string }): Edit
     subtitles: [],
     overlays: [],
     effects: [],
+    audio: DEFAULT_AUDIO,
     layout_segments: [],
     style: { hook: { size: 84, animation } },
   };

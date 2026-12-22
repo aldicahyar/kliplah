@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_AUDIO } from "../editor/audio/clipAudio";
 import type { DocContext, EditDoc } from "../editor/doc";
 import type { Selection } from "../editor/selection";
 import { EditorTimeline, TIMELINE_MODE_KEY } from "../editor/timeline/EditorTimeline";
@@ -30,6 +31,7 @@ function makeDoc(): EditDoc {
       },
     ],
     effects: [],
+    audio: DEFAULT_AUDIO,
     layout_segments: [
       {
         start: 0,

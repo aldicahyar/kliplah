@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { NEUTRAL, PRESETS } from "../editor/colorFilter";
+import { DEFAULT_AUDIO } from "../editor/audio/clipAudio";
 import { reduceDoc, type DocContext, type EditAction, type EditDoc } from "../editor/doc";
 import { emptyHistory, pushHistory, undoHistory } from "../editor/history";
 import {
@@ -25,6 +26,7 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
     ],
     overlays: [],
     effects: [],
+    audio: DEFAULT_AUDIO,
     layout_segments: [
       {
         piece_index: 0,
@@ -63,7 +65,7 @@ const ctx: DocContext = {
 describe("V15b FilterLibrary, ColorSliders, PartProps, EditorTimeline", () => {
   it("lists Filter category after Bingkai and parses ?bagian=filter", () => {
     const ids = EDITOR_CATEGORIES.map((c) => c.id);
-    expect(ids).toEqual(["teks", "stiker", "efek", "subtitel", "logo", "bingkai", "filter", "gaya"]);
+    expect(ids).toEqual(["teks", "stiker", "audio", "efek", "subtitel", "logo", "bingkai", "filter", "gaya"]);
     expect(EDITOR_CATEGORIES.find((c) => c.id === "filter")?.label).toBe("Filter");
     expect(parseEditorCategory("filter")).toBe("filter");
   });
