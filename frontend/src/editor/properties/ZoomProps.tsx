@@ -9,6 +9,7 @@ import {
 } from "../effectUi";
 import type { Selection } from "../selection";
 import {
+  hasZoomPan,
   isZoomMotion,
   TABLE,
   ZOOM_MOTION_LABELS,
@@ -58,8 +59,11 @@ export function ZoomProps({
   const scaleStep = TABLE.zoom.scale_step;
 
   const dragIdRef = useRef<string | null>(null);
+  const panOn = hasZoomPan(zoom);
   const [xText, setXText] = useState(() => formatCoordComma(zoom.x));
   const [yText, setYText] = useState(() => formatCoordComma(zoom.y));
+  const [endXText, setEndXText] = useState(() => formatCoordComma(zoom.end_x ?? zoom.x));
+  const [endYText, setEndYText] = useState(() => formatCoordComma(zoom.end_y ?? zoom.y));
 
   useEffect(() => {
     setXText(formatCoordComma(zoom.x));
@@ -68,6 +72,14 @@ export function ZoomProps({
   useEffect(() => {
     setYText(formatCoordComma(zoom.y));
   }, [zoom.id, zoom.y]);
+
+  useEffect(() => {
+    setEndXText(formatCoordComma(zoom.end_x ?? zoom.x));
+  }, [zoom.id, zoom.end_x, zoom.x]);
+
+  useEffect(() => {
+    setEndYText(formatCoordComma(zoom.end_y ?? zoom.y));
+  }, [zoom.id, zoom.end_y, zoom.y]);
 
   useEffect(() => {
     const clearDrag = () => {
@@ -81,23 +93,36 @@ export function ZoomProps({
     };
   }, []);
 
-  const commitCoord = (axis: "x" | "y", raw: string) => {
+  type CoordAxis = "x" | "y" | "end_x" | "end_y";
+
+  const axisCurrent = (axis: CoordAxis): number => {
+    if (axis === "x") return zoom.x;
+    if (axis === "y") return zoom.y;
+    if (axis === "end_x") return zoom.end_x ?? zoom.x;
+    return zoom.end_y ?? zoom.y;
+  };
+
+  const setAxisText = (axis: CoordAxis, val: string) => {
+    if (axis === "x") setXText(val);
+    else if (axis === "y") setYText(val);
+    else if (axis === "end_x") setEndXText(val);
+    else setEndYText(val);
+  };
+
+  const commitCoord = (axis: CoordAxis, raw: string) => {
     const parsed = parseCoordComma(raw);
-    const current = axis === "x" ? zoom.x : zoom.y;
+    const current = axisCurrent(axis);
     if (parsed === null) {
-      if (axis === "x") setXText(formatCoordComma(current));
-      else setYText(formatCoordComma(current));
+      setAxisText(axis, formatCoordComma(current));
       return;
     }
-    const formatted = formatCoordComma(parsed);
-    if (axis === "x") setXText(formatted);
-    else setYText(formatted);
+    setAxisText(axis, formatCoordComma(parsed));
     if (Math.abs(parsed - current) > COORD_EQUAL_EPS) {
       dispatch({ type: "updateZoom", id: zoom.id, patch: { [axis]: parsed } });
     }
   };
 
-  const handleCoordKey = (axis: "x" | "y", e: KeyboardEvent<HTMLInputElement>) => {
+  const handleCoordKey = (axis: CoordAxis, e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {
       e.preventDefault();
       commitCoord(axis, e.currentTarget.value);
@@ -105,13 +130,12 @@ export function ZoomProps({
     }
     if (e.key === "ArrowUp" || e.key === "ArrowDown") {
       e.preventDefault();
-      const base = parseCoordComma(e.currentTarget.value) ?? (axis === "x" ? zoom.x : zoom.y);
+      const current = axisCurrent(axis);
+      const base = parseCoordComma(e.currentTarget.value) ?? current;
       const delta = (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? COORD_SHIFT_STEP : COORD_STEP);
       const next = roundCoord(base + delta);
-      const formatted = formatCoordComma(next);
-      if (axis === "x") setXText(formatted);
-      else setYText(formatted);
-      if (Math.abs(next - (axis === "x" ? zoom.x : zoom.y)) > COORD_EQUAL_EPS) {
+      setAxisText(axis, formatCoordComma(next));
+      if (Math.abs(next - current) > COORD_EQUAL_EPS) {
         dispatch({ type: "updateZoom", id: zoom.id, patch: { [axis]: next } });
       }
     }
@@ -257,8 +281,20 @@ export function ZoomProps({
         </div>
       </label>
 
+      <label className="editor-checkbox-row">
+        <input
+          type="checkbox"
+          checked={panOn}
+          disabled={locked}
+          onChange={(e) =>
+            dispatch({ type: "setZoomPan", id: zoom.id, on: e.target.checked })
+          }
+        />
+        <span>Geser pusat</span>
+      </label>
+
       <div className="editor-field">
-        <span>Pusat</span>
+        <span>{panOn ? "Pusat awal" : "Pusat"}</span>
         <div className="editor-props-row-2 editor-props-center-inputs">
           <label className="editor-props-center-field">
             <span>x</span>
@@ -266,7 +302,7 @@ export function ZoomProps({
               type="text"
               inputMode="decimal"
               className="editor-input tabular"
-              aria-label="x"
+              aria-label={panOn ? "Pusat awal x" : "x"}
               data-min="0"
               data-max="1"
               data-step={String(COORD_STEP)}
@@ -283,7 +319,7 @@ export function ZoomProps({
               type="text"
               inputMode="decimal"
               className="editor-input tabular"
-              aria-label="y"
+              aria-label={panOn ? "Pusat awal y" : "y"}
               data-min="0"
               data-max="1"
               data-step={String(COORD_STEP)}
@@ -295,15 +331,63 @@ export function ZoomProps({
             />
           </label>
         </div>
+        {panOn ? (
+          <>
+            <span>Pusat akhir</span>
+            <div className="editor-props-row-2 editor-props-center-inputs">
+              <label className="editor-props-center-field">
+                <span>x</span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  className="editor-input tabular"
+                  aria-label="Pusat akhir x"
+                  data-min="0"
+                  data-max="1"
+                  data-step={String(COORD_STEP)}
+                  value={endXText}
+                  disabled={locked}
+                  onChange={(e) => setEndXText(e.target.value)}
+                  onBlur={(e) => commitCoord("end_x", e.currentTarget.value)}
+                  onKeyDown={(e) => handleCoordKey("end_x", e)}
+                />
+              </label>
+              <label className="editor-props-center-field">
+                <span>y</span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  className="editor-input tabular"
+                  aria-label="Pusat akhir y"
+                  data-min="0"
+                  data-max="1"
+                  data-step={String(COORD_STEP)}
+                  value={endYText}
+                  disabled={locked}
+                  onChange={(e) => setEndYText(e.target.value)}
+                  onBlur={(e) => commitCoord("end_y", e.currentTarget.value)}
+                  onKeyDown={(e) => handleCoordKey("end_y", e)}
+                />
+              </label>
+            </div>
+          </>
+        ) : null}
         <button
           type="button"
           className="editor-btn"
-          disabled={locked || (Math.abs(zoom.x - 0.5) < CENTER_EQUAL_EPS && Math.abs(zoom.y - 0.5) < CENTER_EQUAL_EPS)}
+          disabled={
+            locked ||
+            (Math.abs(zoom.x - 0.5) < CENTER_EQUAL_EPS &&
+              Math.abs(zoom.y - 0.5) < CENTER_EQUAL_EPS &&
+              (!panOn ||
+                (Math.abs((zoom.end_x ?? 0.5) - 0.5) < CENTER_EQUAL_EPS &&
+                  Math.abs((zoom.end_y ?? 0.5) - 0.5) < CENTER_EQUAL_EPS)))
+          }
           onClick={() =>
             dispatch({
               type: "updateZoom",
               id: zoom.id,
-              patch: { x: 0.5, y: 0.5 },
+              patch: panOn ? { x: 0.5, y: 0.5, end_x: 0.5, end_y: 0.5 } : { x: 0.5, y: 0.5 },
             })
           }
         >

@@ -1,4 +1,6 @@
+import stickerKeyframeTable from "../../../shared/sticker_keyframes.json";
 import { SHAPE_DEFAULTS, type ShapeKind } from "../editor/shapes";
+import type { StickerKeyframe } from "../editor/stickerKeyframes";
 
 export type OverlayType = "label" | "arrow" | "emoji" | "shape" | "sticker";
 
@@ -29,6 +31,7 @@ export interface StickerStyle {
   size: number;
   opacity: number;
   animation?: NewInOutAnimation | null;
+  keyframes?: StickerKeyframe[] | null;
 }
 
 export interface OverlayBoxStyle {
@@ -89,12 +92,88 @@ function makeId(): string {
   return `lbl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+export function roundKeyframeT(v: number): number {
+  return r3(clamp(v, stickerKeyframeTable.t_min, stickerKeyframeTable.t_max));
+}
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isOverlayType(value: unknown): value is OverlayType {
+  return typeof value === "string" && KNOWN_TYPES.has(value);
+}
+
+function isStickerKeyframe(value: unknown): value is StickerKeyframe {
+  return (
+    isRecord(value) &&
+    typeof value.t === "number" &&
+    Number.isFinite(value.t) &&
+    typeof value.x === "number" &&
+    Number.isFinite(value.x) &&
+    typeof value.y === "number" &&
+    Number.isFinite(value.y) &&
+    typeof value.scale === "number" &&
+    Number.isFinite(value.scale) &&
+    typeof value.opacity === "number" &&
+    Number.isFinite(value.opacity) &&
+    (value.ease === "linear" || value.ease === "easeInOutSine")
+  );
+}
+
+function readAnimation(value: unknown): NewInOutAnimation | null | undefined {
+  if (value === null) return null;
+  if (!isRecord(value)) return undefined;
+  if (typeof value.in === "string" || typeof value.out === "string") {
+    return {
+      in: typeof value.in === "string" ? value.in : "none",
+      out: typeof value.out === "string" ? value.out : "none",
+    };
+  }
+  return undefined;
+}
+
+export function readStickerStyle(style: unknown): Partial<StickerStyle> {
+  if (!isRecord(style)) return {};
+  const out: Partial<StickerStyle> = {};
+  if (typeof style.size === "number" && Number.isFinite(style.size)) {
+    out.size = style.size;
+  }
+  if (typeof style.opacity === "number" && Number.isFinite(style.opacity)) {
+    out.opacity = style.opacity;
+  }
+  const anim = readAnimation(style.animation);
+  if (anim !== undefined) {
+    out.animation = anim;
+  }
+  if (style.keyframes === null) {
+    out.keyframes = null;
+  } else if (Array.isArray(style.keyframes) && style.keyframes.every(isStickerKeyframe)) {
+    out.keyframes = style.keyframes;
+  }
+  return out;
+}
+
+function shiftStickerKeyframesStyle(
+  style: OverlayStyle,
+  deltaStart: number,
+): OverlayStyle {
+  const kfs = readStickerStyle(style).keyframes;
+  if (!kfs || kfs.length === 0 || Math.abs(deltaStart) <= 1e-9) {
+    return style;
+  }
+  return {
+    ...style,
+    keyframes: kfs.map((kf) => ({ ...kf, t: roundKeyframeT(kf.t - deltaStart) })),
+  };
+}
+
 export function parseOverlays(raw: unknown[]): Overlay[] {
   const out: Overlay[] = [];
   for (const item of raw) {
-    if (!item || typeof item !== "object") continue;
-    const obj = item as Record<string, unknown>;
-    const typeStr = typeof obj.type === "string" && KNOWN_TYPES.has(obj.type) ? obj.type : "label";
+    if (!isRecord(item)) continue;
+    const obj = item;
+    const typeStr: OverlayType = isOverlayType(obj.type) ? obj.type : "label";
     const id = typeof obj.id === "string" && obj.id ? obj.id : makeId();
     if (
       typeStr === "arrow" ||
@@ -102,21 +181,33 @@ export function parseOverlays(raw: unknown[]): Overlay[] {
       typeStr === "shape" ||
       typeStr === "sticker"
     ) {
+      let style = obj.style;
+      if (typeStr === "sticker" && isRecord(style)) {
+        const stCopy: Record<string, unknown> = { ...style };
+        if (Array.isArray(stCopy.keyframes)) {
+          if (stCopy.keyframes.length === 0) {
+            delete stCopy.keyframes;
+          } else {
+            stCopy.keyframes = stCopy.keyframes.map((kf) =>
+              isRecord(kf) ? { ...kf } : kf,
+            );
+          }
+        }
+        style = stCopy;
+      }
       out.push({
         ...obj,
         id,
-        type: typeStr as OverlayType,
+        type: typeStr,
+        ...(style !== undefined ? { style } : {}),
       } as Overlay);
       continue;
     }
-    const style =
-      obj.style && typeof obj.style === "object" && !Array.isArray(obj.style)
-        ? { ...(obj.style as OverlayStyle) }
-        : {};
+    const style = isRecord(obj.style) ? { ...(obj.style as OverlayStyle) } : {};
     out.push({
       ...obj,
       id,
-      type: typeStr as OverlayType,
+      type: typeStr,
       start: typeof obj.start === "number" ? obj.start : 0,
       end: typeof obj.end === "number" ? obj.end : 0,
       x: typeof obj.x === "number" ? clamp01(obj.x) : 0.5,
@@ -211,7 +302,7 @@ export function newShape(
     x: 0.5,
     y: 0.5,
     rotation: 0,
-    style: style as unknown as OverlayStyle,
+    style: { ...style },
   };
 }
 
@@ -228,7 +319,7 @@ export function newEmojiSticker(emoji: string, t: number, duration: number): Ove
     y: 0.5,
     rotation: 0,
     source: { kind: "emoji", emoji },
-    style: { size: 160, opacity: 1, animation: null } as unknown as OverlayStyle,
+    style: { size: 160, opacity: 1, animation: null },
   };
 }
 
@@ -265,7 +356,7 @@ export function newAssetSticker(
     y: 0.5,
     rotation: 0,
     source,
-    style: { size, opacity: 1, animation: null } as unknown as OverlayStyle,
+    style: { size, opacity: 1, animation: null },
   };
 }
 
@@ -280,6 +371,7 @@ export function updateOverlay(
     if (item.id !== id) return item;
     let nextStart = item.start;
     let nextEnd = item.end;
+    let nextStyle = patch.style;
 
     if (typeof patch.start === "number" && typeof patch.end === "number") {
       nextStart = r3(clamp(patch.start, 0, Math.max(0, maxDur - MIN_OVERLAY_SEC)));
@@ -287,6 +379,9 @@ export function updateOverlay(
     } else if (typeof patch.start === "number") {
       const upper = Math.max(0, item.end - MIN_OVERLAY_SEC);
       nextStart = r3(clamp(patch.start, 0, upper));
+      if (item.type === "sticker") {
+        nextStyle = shiftStickerKeyframesStyle(patch.style ?? item.style, r3(nextStart - item.start));
+      }
     } else if (typeof patch.end === "number") {
       const lower = Math.min(maxDur, item.start + MIN_OVERLAY_SEC);
       nextEnd = r3(clamp(patch.end, lower, maxDur));
@@ -298,6 +393,7 @@ export function updateOverlay(
     return {
       ...item,
       ...patch,
+      ...(nextStyle !== undefined ? { style: nextStyle } : {}),
       start: nextStart,
       end: nextEnd,
       x: nextX,

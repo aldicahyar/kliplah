@@ -2,6 +2,7 @@
 import math
 from pathlib import Path
 
+from pydantic import ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session as SASession
 from sqlmodel import Session
@@ -159,7 +160,10 @@ def overlay_pngs(
         x = _finite_float(ov.x, "overlay.x")
         y = _finite_float(ov.y, "overlay.y")
         rotation = _finite_float(ov.rotation, "overlay.rotation")
-        st = StickerStyle.model_validate(ov.style or {})
+        try:
+            st = StickerStyle.model_validate(ov.style or {})
+        except (ValidationError, ValueError) as exc:
+            raise AppError("VALIDATION", "Data keyframe stiker tidak valid.", status=422) from exc
         src = StickerSource.model_validate(ov.source)
         if src.kind == "emoji":
             assert src.emoji is not None
@@ -185,6 +189,7 @@ def overlay_pngs(
                 in_type=anim.in_ if anim else "none",
                 out_type=anim.out if anim else "none",
                 legacy=False,
+                keyframes=tuple(kf.model_dump() for kf in st.keyframes) if st.keyframes else (),
             )
         )
 

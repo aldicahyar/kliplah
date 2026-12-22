@@ -10,9 +10,11 @@ from typing import TYPE_CHECKING
 from app.domain.video_effects import (
     CANVAS,
     FPS,
+    PAN_CURVE,
     TABLE,
     JoinTransition,
     frame_index,
+    has_zoom_pan,
 )
 from app.pipeline.sticker_anim import ease_ff_expr as _ease_expr
 from app.pipeline.sticker_anim import fmt_ff_num as _fmt
@@ -114,6 +116,23 @@ def _frame_gate(start_s: float, end_s: float) -> tuple[float, float]:
     return (f0 - 0.5) / FPS, (f1 - 0.5) / FPS
 
 
+def _block_center_expr(eff: dict, axis: str, time_var: str = "t") -> str:
+    a_val = float(eff[axis])
+    if not has_zoom_pan(eff):
+        return _fmt(a_val)
+    end_key = "end_x" if axis == "x" else "end_y"
+    delta = float(eff[end_key]) - a_val
+    if abs(delta) <= 1e-9:
+        return _fmt(a_val)
+    t0 = float(eff["start"])
+    t1 = float(eff["end"])
+    length = t1 - t0
+    if length <= 0.0:
+        return _fmt(a_val)
+    e_pan = _ease_expr(PAN_CURVE, f"({time_var}-{_fmt(t0)})/{_fmt(length)}")
+    return f"({_fmt(a_val)}+{_fmt(delta)}*{e_pan})"
+
+
 def _zoom_exprs_subset(
     effects: tuple[dict, ...],
     zts: tuple[JoinTransition, ...],
@@ -152,8 +171,8 @@ def _zoom_exprs_subset(
     for eff in reversed(zoom_blocks):
         g0, g1 = _bounds(float(eff["start"]), float(eff["end"]))
         cond = f"gte({time_var},{_fmt(g0)})*lt({time_var},{_fmt(g1)})"
-        cx_expr = f"if({cond},{_fmt(float(eff['x']))},{cx_expr})"
-        cy_expr = f"if({cond},{_fmt(float(eff['y']))},{cy_expr})"
+        cx_expr = f"if({cond},{_block_center_expr(eff, 'x', time_var)},{cx_expr})"
+        cy_expr = f"if({cond},{_block_center_expr(eff, 'y', time_var)},{cy_expr})"
     for tr in reversed(zts):
         g0, g1 = _bounds(tr.j - tr.h, tr.j + tr.h)
         cond = f"gte({time_var},{_fmt(g0)})*lt({time_var},{_fmt(g1)})"

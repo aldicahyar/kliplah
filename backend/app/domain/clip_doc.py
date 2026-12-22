@@ -30,6 +30,13 @@ from app.domain.fonts import load_fonts
 from app.domain.layouts import LayoutSegment, check_non_empty_str, to_reframe_segments
 from app.domain.timeline import Piece, output_duration, remap_output_items, round_ms, strict_num
 from app.domain.shapes import HOLLOW_KINDS, SHAPE_KINDS
+from app.domain.sticker_keyframes import (
+    DEFAULT_EASE as KF_DEFAULT_EASE,
+    KF_TABLE,
+    KEYFRAME_EASES,
+    MAX_KEYFRAMES,
+    MIN_GAP_S as KF_MIN_GAP_S,
+)
 from app.domain.style import CaptionAnimation, InOutAnimation, effective_style
 from app.domain.subtitle_words import words_match_text
 from app.domain.text_animation import IN_TYPES, OUT_TYPES
@@ -87,13 +94,26 @@ class ZoomEffect(BaseModel):
     ]
     x: Annotated[_FxNum, Field(ge=0.0, le=1.0)]
     y: Annotated[_FxNum, Field(ge=0.0, le=1.0)]
+    end_x: Annotated[_FxNum, Field(ge=0.0, le=1.0)] | None = None
+    end_y: Annotated[_FxNum, Field(ge=0.0, le=1.0)] | None = None
     motion: Literal[ZOOM_MOTIONS]
 
     @model_validator(mode="after")
     def _check_times(self) -> "ZoomEffect":
         if self.end <= self.start:
             raise ValueError("Waktu akhir zoom harus lebih besar dari awal.")
+        if (self.end_x is None) != (self.end_y is None):
+            raise ValueError("Pusat akhir zoom harus berisi x dan y.")
         return self
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data = handler(self)
+        if self.end_x is None:
+            data.pop("end_x", None)
+        if self.end_y is None:
+            data.pop("end_y", None)
+        return data
 
 
 def validate_effects(raw: list, duration: float) -> list[dict]:
@@ -223,18 +243,55 @@ class StickerSource(BaseModel):
         return {k: v for k, v in data.items() if v is not None}
 
 
+class StickerKeyframe(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    t: Annotated[
+        _FxNum,
+        Field(ge=float(KF_TABLE["t_min"]), le=float(KF_TABLE["t_max"])),
+        AfterValidator(round_ms),
+    ]
+    x: Annotated[_FxNum, Field(ge=float(KF_TABLE["x_min"]), le=float(KF_TABLE["x_max"]))]
+    y: Annotated[_FxNum, Field(ge=float(KF_TABLE["y_min"]), le=float(KF_TABLE["y_max"]))]
+    scale: Annotated[
+        _FxNum,
+        Field(ge=float(KF_TABLE["scale_min"]), le=float(KF_TABLE["scale_max"])),
+    ]
+    opacity: Annotated[
+        _FxNum,
+        Field(ge=float(KF_TABLE["opacity_min"]), le=float(KF_TABLE["opacity_max"])),
+    ]
+    ease: Literal[KEYFRAME_EASES] = KF_DEFAULT_EASE
+
+
 class StickerStyle(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     size: StrictInt = Field(ge=24, le=1080)
     opacity: float = Field(1.0, ge=0.0, le=1.0)
     animation: NewInOutAnimation | None = None
+    keyframes: list[StickerKeyframe] | None = None
 
     @model_validator(mode="after")
     def _check_sticker_opacity(self) -> "StickerStyle":
         if not math.isfinite(self.opacity):
             raise ValueError("Transparansi stiker harus angka valid.")
+        if self.keyframes is not None:
+            if len(self.keyframes) > MAX_KEYFRAMES:
+                raise ValueError(f"Batas {MAX_KEYFRAMES} keyframe per stiker.")
+            ordered = sorted(self.keyframes, key=lambda kf: kf.t)
+            for k0, k1 in zip(ordered, ordered[1:]):
+                if k1.t - k0.t < KF_MIN_GAP_S - 1e-9:
+                    raise ValueError("Keyframe stiker tidak boleh berdekatan kurang dari satu bingkai.")
+            self.keyframes = ordered
         return self
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data = handler(self)
+        if not data.get("keyframes"):
+            data.pop("keyframes", None)
+        return data
 
 
 class Overlay(BaseModel):
@@ -252,6 +309,8 @@ class Overlay(BaseModel):
 
     @model_validator(mode="after")
     def _validate_overlay(self) -> "Overlay":
+        if self.type != "sticker" and isinstance(self.style, dict) and "keyframes" in self.style:
+            raise ValueError(f"Overlay '{self.type}' tidak boleh memiliki 'keyframes'.")
         if self.type == "label":
             if self.source is not None:
                 raise ValueError("Overlay 'label' tidak boleh memiliki 'source'.")

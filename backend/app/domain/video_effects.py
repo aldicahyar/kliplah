@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from app.core.config import REPO_DIR
-from app.domain.text_animation import ease_curve as _v15a_ease
+from app.domain.text_animation import ease_curve
 
 VIDEO_EFFECTS_PATH = REPO_DIR / "shared" / "video_effects.json"
 CANVAS: tuple[int, int] = (1080, 1920)
@@ -24,6 +24,9 @@ TABLE: dict = _load_table()
 FPS: int = int(TABLE["fps"])
 ALLOWED_EASE_CURVES: tuple[str, ...] = tuple(TABLE["eases"])
 ZOOM_MOTIONS: tuple[str, ...] = tuple(TABLE["zoom"]["motions"])
+PAN_CURVE: str = str(TABLE["zoom"]["pan_curve"])
+if PAN_CURVE not in ALLOWED_EASE_CURVES:
+    raise ValueError(f"Kurva pan zoom '{PAN_CURVE}' tidak dikenal.")
 TRANSITION_TYPES: tuple[str, ...] = tuple(TABLE["transition"]["types"])
 FRAME_ROUNDING: str = str(TABLE["frame_rounding"])
 FRAME_ROUNDING_TOL: float = float(TABLE["frame_rounding_tol"])
@@ -53,7 +56,30 @@ def ease(name: str, u: float) -> float:
     """Evaluate a named easing curve clamped to ``[0, 1]``; raises ``ValueError`` for unknown curves."""
     if name not in ALLOWED_EASE_CURVES:
         raise ValueError(f"Kurva easing '{name}' tidak dikenal.")
-    return _v15a_ease(name, float(u))
+    return ease_curve(name, float(u))
+
+
+def has_zoom_pan(effect: dict) -> bool:
+    """Return True when a zoom block defines both ``end_x`` and ``end_y``."""
+    return effect.get("end_x") is not None and effect.get("end_y") is not None
+
+
+def zoom_center(effect: dict, t: float) -> tuple[float, float]:
+    """Evaluate the normalized zoom center ``(cx, cy)`` at clip time ``t`` (clamped to block span)."""
+    ax = float(effect["x"])
+    ay = float(effect["y"])
+    if not has_zoom_pan(effect):
+        return (ax, ay)
+    t0 = float(effect["start"])
+    t1 = float(effect["end"])
+    length = t1 - t0
+    if length <= 0.0:
+        return (ax, ay)
+    bx = float(effect["end_x"])
+    by = float(effect["end_y"])
+    u = max(0.0, min(1.0, (float(t) - t0) / length))
+    p = ease(PAN_CURVE, u)
+    return (ax + (bx - ax) * p, ay + (by - ay) * p)
 
 
 def frame_index(t: float) -> int:
@@ -86,9 +112,9 @@ def _pick_zoom_through_center(
         return (0.5, 0.5)
     for _, eff in overlapping:
         if float(eff["start"]) <= j < float(eff["end"]):
-            return (float(eff["x"]), float(eff["y"]))
+            return zoom_center(eff, j)
     chosen = max(overlapping, key=lambda pair: (pair[0], -float(pair[1]["start"])))[1]
-    return (float(chosen["x"]), float(chosen["y"]))
+    return zoom_center(chosen, j)
 
 
 def effective_transitions(segments: list[dict], effects: list[dict]) -> list[JoinTransition]:
@@ -169,7 +195,7 @@ def video_effect_state(t: float, effects: list[dict], segments: list[dict]) -> V
             break
 
     block_scale = zoom_block_scale(active_block, t) if active_block is not None else 1.0
-    cx, cy = (float(active_block["x"]), float(active_block["y"])) if active_block is not None else (0.5, 0.5)
+    cx, cy = zoom_center(active_block, t) if active_block is not None else (0.5, 0.5)
 
     zt_scale = 1.0
     zt_max = float(TABLE["transition"]["zoom_through_scale"])

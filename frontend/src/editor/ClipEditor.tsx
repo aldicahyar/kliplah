@@ -15,6 +15,7 @@ import {
   type EditorCategory,
 } from "./library/EditorLibrary";
 import { PropertiesPanel } from "./properties/PropertiesPanel";
+import { createPlayheadStore } from "./playheadStore";
 import type { Selection } from "./selection";
 import {
   EDITOR_SHORTCUT_GROUPS,
@@ -159,6 +160,11 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
 
   const [selection, setSelection] = useState<Selection>(null);
   const seek = playback.seek;
+  const playheadStore = useMemo(() => createPlayheadStore(0), []);
+
+  useEffect(() => {
+    playheadStore.set(playback.outTime);
+  }, [playheadStore, playback.outTime]);
 
   useEffect(() => {
     const docCur = editor.doc;
@@ -666,6 +672,8 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             clip={clip}
             doc={doc}
             ctx={editor.ctx}
+            playheadStore={playheadStore}
+            onSeek={playback.seek}
             locked={locked}
             trimPending={trimPending}
             selection={selection}

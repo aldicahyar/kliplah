@@ -15,6 +15,7 @@ import {
   joinTime,
   videoEffectState,
   zoomBlockScale,
+  zoomCenter,
 } from "../editor/videoEffects";
 
 const TOL = casesData.tolerance;
@@ -35,6 +36,8 @@ function toZoomEffects(raw: RawCase["effects"]): ZoomEffect[] {
       x: e.x,
       y: e.y,
       motion: e.motion,
+      ...("end_x" in e && typeof e.end_x === "number" ? { end_x: e.end_x } : {}),
+      ...("end_y" in e && typeof e.end_y === "number" ? { end_y: e.end_y } : {}),
     };
   });
 }
@@ -127,5 +130,34 @@ describe("editor/videoEffects (shared/video_effect_cases.json)", () => {
     expect(trs[0].h).toBeCloseTo(0.15, 9);
     expect(trs[1].h).toBeCloseTo(0.15, 9);
     expect(trs[0].j + trs[0].h).toBeLessThanOrEqual(trs[1].j - trs[1].h + 1e-9);
+  });
+
+  it("pan cases match shared fixture and zoomCenter handles with/without pan", () => {
+    const panCases = casesData.cases.filter((c) => c.name.startsWith("pan_"));
+    expect(panCases.length).toBeGreaterThan(0);
+    for (const c of panCases) {
+      const st = videoEffectState(c.t, toZoomEffects(c.effects), toSegments(c.segments));
+      expect(Math.abs(st.scale - c.expected.scale)).toBeLessThanOrEqual(TOL);
+      expect(Math.abs(st.x0 - c.expected.x0)).toBeLessThanOrEqual(TOL);
+      expect(Math.abs(st.y0 - c.expected.y0)).toBeLessThanOrEqual(TOL);
+      expect(st.color).toBe(c.expected.color);
+      expect(Math.abs(st.alpha - c.expected.alpha)).toBeLessThanOrEqual(TOL);
+    }
+
+    const base: ZoomEffect = {
+      id: "z",
+      type: "zoom",
+      start: 1,
+      end: 3,
+      scale: 1.4,
+      x: 0.25,
+      y: 0.75,
+      motion: "smooth",
+    };
+    expect(zoomCenter(base, 2)).toEqual([0.25, 0.75]);
+    const panned: ZoomEffect = { ...base, x: 0.3, y: 0.5, end_x: 0.7, end_y: 0.5 };
+    const [cx, cy] = zoomCenter(panned, 2);
+    expect(cx).toBeCloseTo(0.5, 6);
+    expect(cy).toBeCloseTo(0.5, 6);
   });
 });

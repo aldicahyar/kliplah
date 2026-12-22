@@ -10,6 +10,7 @@ import {
 import { nextOverlayId } from "../ids";
 import type { Selection } from "../selection";
 import {
+  hasZoomPan,
   TRANSITION_DEFAULT_DURATION,
   ZOOM_MOTION_LABELS,
   type ZoomEffect,
@@ -29,6 +30,7 @@ export interface EffectTimelineBlock {
   label: string;
   accessibleName: string;
   motion: ZoomMotion;
+  hasPan?: boolean;
   selection: Selection;
 }
 
@@ -37,6 +39,7 @@ export function buildEfekBlocks(effects: ReadonlyArray<ZoomEffect>): EffectTimel
     const scaleStr = formatZoomScale(eff.scale);
     const label = `Zoom ${scaleStr}x`;
     const motionLabel = ZOOM_MOTION_LABELS[eff.motion].toLowerCase();
+    const pan = hasZoomPan(eff);
     return {
       lane: "efek",
       kind: "effect",
@@ -45,8 +48,9 @@ export function buildEfekBlocks(effects: ReadonlyArray<ZoomEffect>): EffectTimel
       start: eff.start,
       end: eff.end,
       label,
-      accessibleName: `${label}, ${motionLabel}`,
+      accessibleName: `${label}, ${motionLabel}${pan ? ", geser pusat" : ""}`,
       motion: eff.motion,
+      hasPan: pan,
       selection: { kind: "effect", id: eff.id },
     };
   });

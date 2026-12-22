@@ -2,6 +2,7 @@ import { memo } from "react";
 import type { ClipPiece, ClipWithStyleOut } from "../../api/clips";
 import type { TranscriptSentence } from "../../lib/clipPreview";
 import type { DocContext, EditAction, EditDoc } from "../doc";
+import type { PlayheadStore } from "../playheadStore";
 import { readClipFilter } from "../colorFilter";
 import type { Selection } from "../selection";
 import type { TrimResult } from "../useEditorDoc";
@@ -35,6 +36,8 @@ export interface PropertiesPanelProps {
   projectMaxSec?: number | null;
   projectStyle?: Record<string, unknown>;
   onOpenStyle: () => void;
+  playheadStore?: PlayheadStore;
+  onSeek?: (t: number) => void;
 }
 
 export const PropertiesPanel = memo(function PropertiesPanel({
@@ -55,6 +58,8 @@ export const PropertiesPanel = memo(function PropertiesPanel({
   projectMaxSec = null,
   projectStyle,
   onOpenStyle,
+  playheadStore,
+  onSeek,
 }: PropertiesPanelProps) {
   if (selection?.kind === "overlay") {
     const overlay = doc.overlays.find((o) => o.id === selection.id);
@@ -87,7 +92,10 @@ export const PropertiesPanel = memo(function PropertiesPanel({
       if (overlay.type === "sticker") {
         return (
           <StickerProps
+            key={selection.id}
             overlay={overlay}
+            playheadStore={playheadStore}
+            onSeek={onSeek}
             locked={locked}
             dispatch={dispatch}
             preview={preview}

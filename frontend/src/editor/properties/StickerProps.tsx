@@ -1,13 +1,19 @@
 import { useEffect, useRef, useState } from "react";
-import type { Overlay, StickerStyle } from "../../lib/overlayEdit";
+import { readStickerStyle, type Overlay, type StickerStyle } from "../../lib/overlayEdit";
 import { formatClock } from "../../lib/subtitleEdit";
 import { NEW_IN_TYPE_OPTIONS, OUT_TYPE_OPTIONS } from "../animationOptions";
 import type { EditAction } from "../doc";
+import type { PlayheadStore } from "../playheadStore";
 import type { Selection } from "../selection";
+import { readStickerKeyframes } from "../stickerKeyframes";
 import { GestureSliderInput } from "./SliderField";
+import { StickerMotionProps } from "./StickerMotionProps";
 
 export interface StickerPropsView {
   overlay: Overlay;
+  playhead?: number;
+  playheadStore?: PlayheadStore;
+  onSeek?: (t: number) => void;
   locked: boolean;
   dispatch: (a: EditAction) => void;
   preview: (a: EditAction) => void;
@@ -19,13 +25,19 @@ const DEBOUNCE_MS = 400;
 
 export function StickerProps({
   overlay,
+  playhead,
+  playheadStore,
+  onSeek,
   locked,
   dispatch,
   preview,
   commit,
   onSelect,
 }: StickerPropsView) {
-  const s = (overlay.style ?? {}) as Partial<StickerStyle>;
+  const s = readStickerStyle(overlay.style);
+  const hasKfs = readStickerKeyframes(overlay).length > 0;
+  const sizeLabel = hasKfs ? "Ukuran dasar" : "Ukuran";
+  const opacityLabel = hasKfs ? "Transparansi dasar" : "Transparansi";
   const size = typeof s.size === "number" ? s.size : 160;
   const opacity = typeof s.opacity === "number" ? s.opacity : 1;
   const title = overlay.source?.kind === "asset" ? "Gambar" : "Stiker";
@@ -123,11 +135,11 @@ export function StickerProps({
       ) : null}
 
       <div className="editor-field">
-        <label htmlFor={`sticker-size-range-${overlay.id}`}>Ukuran</label>
+        <label htmlFor={`sticker-size-range-${overlay.id}`}>{sizeLabel}</label>
         <div className="editor-slider-with-num">
           <GestureSliderInput
             id={`sticker-size-range-${overlay.id}`}
-            aria-label="Ukuran"
+            aria-label={sizeLabel}
             min={24}
             max={1080}
             step={1}
@@ -176,9 +188,9 @@ export function StickerProps({
       </div>
 
       <label className="editor-field">
-        <span>{`Transparansi (${Math.round(opacity * 100)}%)`}</span>
+        <span>{`${opacityLabel} (${Math.round(opacity * 100)}%)`}</span>
         <GestureSliderInput
-          aria-label="Transparansi"
+          aria-label={opacityLabel}
           min={0}
           max={100}
           step={5}
@@ -299,6 +311,17 @@ export function StickerProps({
           </button>
         </div>
       </div>
+
+      <StickerMotionProps
+        overlay={overlay}
+        playhead={playhead}
+        playheadStore={playheadStore}
+        locked={locked}
+        onSeek={onSeek}
+        dispatch={dispatch}
+        preview={preview}
+        commit={commit}
+      />
 
       <label className="editor-field">
         <span>Masuk</span>

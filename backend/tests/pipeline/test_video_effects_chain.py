@@ -370,3 +370,61 @@ def test_effected_preview_sticker_uses_integer_ticks_no_tb():
         assert "/TB" not in ch, f"Effected preview sticker chain used /TB: {ch}"
     assert "setpts=PTS+92" in sticker_chains[0]
     assert "setpts=PTS+91" in sticker_chains[1]
+
+
+def test_pan_center_expr_matches_state():
+    eff = [
+        {
+            "id": "zp1",
+            "type": "zoom",
+            "start": 1.0,
+            "end": 3.0,
+            "scale": 1.4,
+            "x": 0.3,
+            "y": 0.5,
+            "end_x": 0.7,
+            "end_y": 0.2,
+            "motion": "smooth",
+        }
+    ]
+    fx = VideoFx(effects=tuple(eff), transitions=())
+    exprs = zoom_exprs(fx)
+    assert exprs is not None
+    s_e, x_e, y_e = exprs
+    for t in (1.0, 1.25, 1.5, 2.0, 2.5, 2.99):
+        st = video_effect_state(t, eff, [])
+        assert eval_effect_expr(s_e, t) == pytest.approx(st.scale, abs=1e-6)
+        assert eval_effect_expr(x_e, t) == pytest.approx(st.x0, abs=1e-6)
+        assert eval_effect_expr(y_e, t) == pytest.approx(st.y0, abs=1e-6)
+
+
+def test_zoom_through_on_pan_block_uses_locked_center():
+    eff = [
+        {
+            "id": "zp2",
+            "type": "zoom",
+            "start": 2.0,
+            "end": 4.0,
+            "scale": 1.3,
+            "x": 0.2,
+            "y": 0.3,
+            "end_x": 0.8,
+            "end_y": 0.7,
+            "motion": "instant",
+        }
+    ]
+    segs = [
+        {"start": 0.0, "end": 3.0, "layout": "fit_blur"},
+        {"start": 3.0, "end": 6.0, "layout": "fit_blur", "transition": {"type": "zoom_through", "duration": 0.4}},
+    ]
+    trs = effective_transitions(segs, eff)
+    assert trs[0].center == pytest.approx((0.5, 0.5), abs=1e-6)
+    fx = VideoFx(effects=tuple(eff), transitions=tuple(trs))
+    exprs = zoom_exprs(fx)
+    assert exprs is not None
+    _, x_e, y_e = exprs
+    for t in (2.8, 2.9, 3.0, 3.1, 3.19):
+        st = video_effect_state(t, eff, segs)
+        assert eval_effect_expr(x_e, t) == pytest.approx(st.x0, abs=1e-6)
+        assert eval_effect_expr(y_e, t) == pytest.approx(st.y0, abs=1e-6)
+

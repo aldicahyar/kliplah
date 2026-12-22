@@ -10,6 +10,7 @@
     "min_len": 0.2,
     "max_per_clip": 30,
     "smooth_ramp": 0.25,
+    "pan_curve": "easeInOutSine",
     "curves": {
       "smooth_in": "easeOutCubic",
       "smooth_out": "easeInCubic",

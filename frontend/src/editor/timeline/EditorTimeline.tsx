@@ -11,7 +11,8 @@ import { canApplyAction, duplicateCommand, splitCommand } from "../timelineComma
 import type { TrimResult } from "../useEditorDoc";
 import { BlockMenu, type BlockMenuItem } from "./BlockMenu";
 import { buildEfekBlocks, EffectTrackDecorations, efekTrackProps } from "./EffectLane";
-import { ZoomMotionIcon } from "../effectIcons";
+import { KeyframeDiamonds } from "./KeyframeDiamonds";
+import { ZoomMotionIcon, ZoomPanIcon } from "../effectIcons";
 import type { ZoomMotion } from "../videoEffects";
 import {
   clampZoom,
@@ -122,6 +123,7 @@ interface TimelineBlock {
   row?: number;
   hasAnimation?: boolean;
   motion?: ZoomMotion;
+  hasPan?: boolean;
   colorLabel?: "Filter sendiri" | "Tanpa filter";
 }
 
@@ -215,6 +217,7 @@ const TimelineBlockItem = memo(function TimelineBlockItem({
       <span className="editor-timeline-block-text" data-zone="body">
         {blk.motion ? <ZoomMotionIcon motion={blk.motion} size={11} /> : null}
         {blk.label}
+        {blk.hasPan ? <ZoomPanIcon size={11} /> : null}
       </span>
       {blk.hasAnimation ? (
         <span
@@ -1272,6 +1275,24 @@ export const EditorTimeline = memo(function EditorTimeline({
                       onSelect={onSelect}
                       dispatch={dispatch}
                     />
+                    {lane === "stiker" ? (
+                      <KeyframeDiamonds
+                        doc={doc}
+                        blocks={stikerData.blocks}
+                        leadPx={leadPx}
+                        pxPerSec={view.pxPerSec}
+                        playerTime={playerTime}
+                        snapEnabled={snapEnabled}
+                        locked={locked}
+                        trimPending={trimPending}
+                        onSelect={onSelect}
+                        seek={seek}
+                        dispatch={dispatch}
+                        preview={preview}
+                        commit={commit}
+                        cancel={cancel}
+                      />
+                    ) : null}
                     {lane === "video" && mode === "lengkap" && srcCtx.leadSec > 0 ? (
                       <div
                         className="editor-timeline-source-area is-lead"

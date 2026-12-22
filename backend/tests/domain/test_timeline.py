@@ -5,6 +5,8 @@ import pytest
 from app.core.errors import AppError
 from app.domain.timeline import (
     Piece,
+    _map_range,
+    map_range_with_anchor,
     newly_covered_output_spans,
     output_duration,
     output_to_source,
@@ -142,3 +144,33 @@ def test_newly_covered_extend_start():
 
 def test_newly_covered_shrink():
     assert newly_covered_output_spans([P(10, 40)], [P(12, 38)]) == []
+
+
+def test_map_range_anchor_matches_map_range():
+    cases = [
+        (3, 5, [P(10, 20)], [P(12, 20)]),
+        (3, 7, [P(0, 10)], [P(5, 10), P(0, 4)]),
+        (8, 12, [P(10, 20), P(50, 55)], [P(15, 20), P(50, 55)]),
+        (3, 4, [P(0, 10, "a")], [P(0, 10, "b"), P(2, 8, "a"), P(0, 10, "a")]),
+        (5, 6, [P(0, 10)], [P(0, 4)]),
+    ]
+    for start, end, old, new in cases:
+        m = _map_range(start, end, old, new)
+        wa = map_range_with_anchor(start, end, old, new)
+        if m is None:
+            assert wa is None
+        else:
+            assert wa is not None
+            assert (wa[0], wa[1]) == m
+
+
+def test_anchor_uses_chosen_range():
+    # old = [0, 10], item = [2, 8] -> src [2, 8].
+    # new = [0, 3], [9, 10], [4, 8] -> part A: [2, 3] (out [2, 3], len 1.0, old_anchor 2.0);
+    # part B: [4, 8] (out [4, 8], len 4.0, old_anchor 4.0).
+    # Disjoint! Longest chosen is part B (not the earliest), so anchor must be 4.0.
+    old = [P(0, 10)]
+    new = [P(0, 3), P(9, 10), P(4, 8)]
+    wa = map_range_with_anchor(2.0, 8.0, old, new)
+    assert wa == (4.0, 8.0, 4.0)
+

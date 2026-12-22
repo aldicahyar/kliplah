@@ -1261,7 +1261,7 @@ describe("editor/EditorTimeline", () => {
         { id: "z1", type: "zoom", start: 1.0, end: 3.0, scale: 1.3, motion: "smooth", x: 0.5, y: 0.5 },
       ],
     };
-    const { container, rerender } = render(
+    const { rerender } = render(
       <EditorTimeline
         doc={doc}
         ctx={defaultCtx}
@@ -1276,11 +1276,11 @@ describe("editor/EditorTimeline", () => {
         onMode={vi.fn()}
       />,
     );
-    const tracks = Array.from(container.querySelectorAll(".editor-timeline-track")).map((el) =>
-      el.getAttribute("data-lane"),
-    );
-    expect(tracks.indexOf("efek")).toBeGreaterThan(-1);
-    expect(tracks.indexOf("efek")).toBeLessThan(tracks.indexOf("bingkai"));
+    const efekGroup = screen.getByRole("group", { name: "Lajur Efek" });
+    const bingkaiGroup = screen.getByRole("group", { name: "Lajur Bingkai" });
+    expect(
+      efekGroup.compareDocumentPosition(bingkaiGroup) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(screen.getByText("Efek")).toBeInTheDocument();
     expect(screen.getByText("Zoom 1,3x")).toBeInTheDocument();
 
@@ -1342,11 +1342,9 @@ describe("editor/EditorTimeline", () => {
     expect(preview).toHaveBeenCalledWith({ type: "setZoomTimes", id: "z2", start: 6, end: 8 });
     expect(commit).toHaveBeenCalledTimes(1);
 
-    // Resize left edge of z2 leftward (-120px = -3.0s) -> stops at z1.end=3.0
+    // Resize left edge of z2 leftward (-120px = -3.0s) -> stops at z1.end=3.0 (pointerdown near left edge 162 on 160..240)
     preview.mockClear();
-    const startHandle = z2.querySelector<HTMLElement>('[data-zone="start"]');
-    if (!startHandle) throw new Error("Missing start handle");
-    fireEvent(startHandle, new MouseEvent("pointerdown", { bubbles: true, clientX: 162, button: 0 }));
+    fireEvent(z2, new MouseEvent("pointerdown", { bubbles: true, clientX: 162, button: 0 }));
     fireEvent(window, new MouseEvent("pointermove", { bubbles: true, clientX: 42 }));
     fireEvent(window, new MouseEvent("pointerup", { bubbles: true, clientX: 42 }));
     expect(preview).toHaveBeenCalledWith({ type: "setZoomTimes", id: "z2", start: 3, end: 6 });
@@ -1436,9 +1434,7 @@ describe("editor/EditorTimeline", () => {
       name: "Bingkai: Penuh (latar blur), 00:00,00 sampai 00:05,00",
     });
     mockRect(part0, 0, 200);
-    const pEnd = part0.querySelector<HTMLElement>('[data-zone="end"]');
-    if (!pEnd) throw new Error("Missing end handle");
-    fireEvent(pEnd, new MouseEvent("pointerdown", { bubbles: true, clientX: 198, button: 0 }));
+    fireEvent(part0, new MouseEvent("pointerdown", { bubbles: true, clientX: 198, button: 0 }));
     fireEvent(window, new MouseEvent("pointermove", { bubbles: true, clientX: 238 }));
     fireEvent(window, new MouseEvent("pointerup", { bubbles: true, clientX: 238 }));
     expect(preview).toHaveBeenCalledWith(expect.objectContaining({ type: "moveBoundary", index: 0 }));

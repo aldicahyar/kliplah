@@ -374,6 +374,99 @@ def build_cases() -> dict:
         },
     ])
 
+    # 13. Pan cases (V15e Task 1): pan_smooth, pan_near_edge, pan_zoom_through_inside, pan_zoom_through_nearest
+    pan_smooth_eff = [
+        {
+            "id": "zp1",
+            "type": "zoom",
+            "start": 1.0,
+            "end": 3.0,
+            "scale": 1.4,
+            "x": 0.3,
+            "y": 0.5,
+            "end_x": 0.7,
+            "end_y": 0.5,
+            "motion": "smooth",
+        }
+    ]
+    cases.extend(
+        _case_samples(
+            "pan_smooth",
+            pan_smooth_eff,
+            smooth_segs,
+            [1.0 - EPS, 1.0, 1.5, 2.0, 2.5, 3.0 - EPS, 3.0],
+        )
+    )
+
+    pan_edge_eff = [
+        {
+            "id": "zp2",
+            "type": "zoom",
+            "start": 1.0,
+            "end": 3.0,
+            "scale": 1.6,
+            "x": 0.5,
+            "y": 0.5,
+            "end_x": 0.98,
+            "end_y": 0.02,
+            "motion": "slow",
+        }
+    ]
+    cases.extend(
+        _case_samples(
+            "pan_near_edge",
+            pan_edge_eff,
+            smooth_segs,
+            [1.0, 1.5, 2.0, 2.5, 2.999],
+        )
+    )
+
+    pan_zt_inside_eff = [
+        {
+            "id": "zp3",
+            "type": "zoom",
+            "start": 2.0,
+            "end": 4.0,
+            "scale": 1.3,
+            "x": 0.2,
+            "y": 0.3,
+            "end_x": 0.8,
+            "end_y": 0.7,
+            "motion": "instant",
+        }
+    ]
+    cases.extend(
+        _case_samples(
+            "pan_zoom_through_inside",
+            pan_zt_inside_eff,
+            zt_segs,
+            [2.8, 2.9, 3.0, 3.1, 3.199],
+        )
+    )
+
+    pan_zt_nearest_eff = [
+        {
+            "id": "zp4",
+            "type": "zoom",
+            "start": 3.1,
+            "end": 4.1,
+            "scale": 1.3,
+            "x": 0.2,
+            "y": 0.2,
+            "end_x": 0.8,
+            "end_y": 0.8,
+            "motion": "instant",
+        }
+    ]
+    cases.extend(
+        _case_samples(
+            "pan_zoom_through_nearest",
+            pan_zt_nearest_eff,
+            zt_segs,
+            [2.8, 2.9, 3.0, 3.1, 3.199],
+        )
+    )
+
     return {
         "tolerance": 1e-6,
         "anchors": {
@@ -381,6 +474,8 @@ def build_cases() -> dict:
             "easeInCubic_0_5": 0.125,
             "easeOutCubic_0_5": 0.875,
             "smooth_scale_at_half_ramp": 1.0 + 0.3 * 0.875,
+            "pan_smooth_mid_cx": 0.5,
+            "pan_smooth_mid_cy": 0.5,
         },
         "cases": cases,
     }

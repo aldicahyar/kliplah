@@ -28,6 +28,15 @@ import {
   type LayoutSegment,
 } from "../lib/layoutEdit";
 import {
+  applyStickerKeyframeAction,
+  applyZoomPanPatch,
+  parseZoomPanFields,
+  setZoomPan,
+  shiftRightSplitKeyframes,
+  splitZoomPair,
+  type StickerKeyframeAction,
+} from "./stickerKeyframeEdit";
+import {
   isZoomMotion,
   TABLE as VIDEO_FX_TABLE,
   type SegmentTransition,
@@ -129,7 +138,9 @@ export type EditAction =
   | { type: "wholeClipLayout"; kind: "full" | "face" }
   | { type: "restoreAutoLayout" }
   | { type: "addZoom"; t: number; motion: ZoomMotion; id?: string }
-  | { type: "updateZoom"; id: string; patch: Partial<Pick<ZoomEffect, "scale" | "x" | "y" | "motion">> }
+  | { type: "updateZoom"; id: string; patch: Partial<Pick<ZoomEffect, "scale" | "x" | "y" | "motion" | "end_x" | "end_y">> }
+  | { type: "setZoomPan"; id: string; on: boolean }
+  | StickerKeyframeAction
   | { type: "setZoomTimes"; id: string; start: number; end: number }
   | { type: "removeEffect"; id: string }
   | { type: "duplicateZoom"; id: string; newId?: string }
@@ -300,6 +311,7 @@ export function parseEffects(raw: unknown): ZoomEffect[] {
       motion: motionRaw,
       x: clamp01(xRaw),
       y: clamp01(yRaw),
+      ...parseZoomPanFields(obj),
     });
   }
   out.sort((a, b) => a.start - b.start);
@@ -652,11 +664,15 @@ export function reduceDoc(doc: EditDoc, action: EditAction, ctx: DocContext): Ed
         return doc;
       }
       const left: Overlay = { ...item, end: splitT };
-      const right: Overlay = {
-        ...deepClone(item),
-        id: action.newId ?? makeOverlayId(),
-        start: splitT,
-      };
+      const right: Overlay = shiftRightSplitKeyframes(
+        {
+          ...deepClone(item),
+          id: action.newId ?? makeOverlayId(),
+          start: splitT,
+        },
+        item.start,
+        splitT,
+      );
       const nextOverlays = [
         ...doc.overlays.slice(0, idx),
         left,
@@ -854,6 +870,7 @@ export function reduceDoc(doc: EditDoc, action: EditAction, ctx: DocContext): Ed
         scale: nextScale,
         x: nextX,
         y: nextY,
+        ...applyZoomPanPatch(cur, action.patch),
       };
       if (deepEqual(updated, cur)) return doc;
       return {
@@ -932,12 +949,7 @@ export function reduceDoc(doc: EditDoc, action: EditAction, ctx: DocContext): Ed
       if (splitT - orig.start < min_len - 1e-6 || orig.end - splitT < min_len - 1e-6) {
         return doc;
       }
-      const left: ZoomEffect = { ...orig, end: splitT };
-      const right: ZoomEffect = {
-        ...orig,
-        id: action.newId ?? makeEffectId(),
-        start: splitT,
-      };
+      const [left, right] = splitZoomPair(orig, splitT, action.newId ?? makeEffectId());
       const nextEffects = [
         ...doc.effects.slice(0, idx),
         left,
@@ -945,6 +957,22 @@ export function reduceDoc(doc: EditDoc, action: EditAction, ctx: DocContext): Ed
         ...doc.effects.slice(idx + 1),
       ];
       return { ...doc, effects: nextEffects };
+    }
+    case "setZoomPan": {
+      const idx = doc.effects.findIndex((e) => e.id === action.id);
+      if (idx === -1) return doc;
+      const next = setZoomPan(doc.effects[idx], action.on);
+      if (next === doc.effects[idx]) return doc;
+      return { ...doc, effects: doc.effects.map((e, i) => (i === idx ? next : e)) };
+    }
+    case "setStickerKeyframe":
+    case "addStickerKeyframe":
+    case "removeStickerKeyframe":
+    case "moveStickerKeyframe":
+    case "setStickerKeyframeEase":
+    case "clearStickerKeyframes": {
+      const nextOverlays = applyStickerKeyframeAction(doc.overlays, action);
+      return nextOverlays === doc.overlays ? doc : { ...doc, overlays: nextOverlays };
     }
     case "setTransition": {
       if (action.index < 1 || action.index >= doc.layout_segments.length) return doc;

@@ -1,0 +1,3382 @@
+{
+  "tolerance": 1e-06,
+  "anchors": {
+    "easeInOutSine_0_5": 0.5,
+    "two_kf_smooth_mid_x": 0.5,
+    "two_kf_smooth_mid_scale": 1.0
+  },
+  "cases": [
+    {
+      "name": "two_kf_linear__t_1.000000",
+      "t": 1.0,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.3,
+              "scale": 0.5,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 2.0,
+              "x": 0.8,
+              "y": 0.7,
+              "scale": 1.5,
+              "opacity": 0.5,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 216.0,
+        "cy_px": 576.0,
+        "size_px": 100.0,
+        "opacity": 1.0
+      }
+    },
+    {
+      "name": "two_kf_linear__t_3.000000",
+      "t": 3.0,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.3,
+              "scale": 0.5,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 2.0,
+              "x": 0.8,
+              "y": 0.7,
+              "scale": 1.5,
+              "opacity": 0.5,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 864.0,
+        "cy_px": 1344.0,
+        "size_px": 300.0,
+        "opacity": 0.5
+      }
+    },
+    {
+      "name": "two_kf_linear__t_0.999500",
+      "t": 0.9995,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.3,
+              "scale": 0.5,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 2.0,
+              "x": 0.8,
+              "y": 0.7,
+              "scale": 1.5,
+              "opacity": 0.5,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 216.0,
+        "cy_px": 576.0,
+        "size_px": 100.0,
+        "opacity": 1.0
+      }
+    },
+    {
+      "name": "two_kf_linear__t_1.000500",
+      "t": 1.0005,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.3,
+              "scale": 0.5,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 2.0,
+              "x": 0.8,
+              "y": 0.7,
+              "scale": 1.5,
+              "opacity": 0.5,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 216.162,
+        "cy_px": 576.192,
+        "size_px": 100.05,
+        "opacity": 0.999875
+      }
+    },
+    {
+      "name": "two_kf_linear__t_2.999500",
+      "t": 2.9995,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.3,
+              "scale": 0.5,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 2.0,
+              "x": 0.8,
+              "y": 0.7,
+              "scale": 1.5,
+              "opacity": 0.5,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 863.838,
+        "cy_px": 1343.808,
+        "size_px": 299.95,
+        "opacity": 0.500125
+      }
+    },
+    {
+      "name": "two_kf_linear__t_3.000500",
+      "t": 3.0005,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.3,
+              "scale": 0.5,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 2.0,
+              "x": 0.8,
+              "y": 0.7,
+              "scale": 1.5,
+              "opacity": 0.5,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 864.0,
+        "cy_px": 1344.0,
+        "size_px": 300.0,
+        "opacity": 0.5
+      }
+    },
+    {
+      "name": "two_kf_linear__t_2.000000",
+      "t": 2.0,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.3,
+              "scale": 0.5,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 2.0,
+              "x": 0.8,
+              "y": 0.7,
+              "scale": 1.5,
+              "opacity": 0.5,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 540.0,
+        "cy_px": 960.0,
+        "size_px": 200.0,
+        "opacity": 0.75
+      }
+    },
+    {
+      "name": "two_kf_smooth__t_1.000000",
+      "t": 1.0,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.5,
+              "scale": 0.6,
+              "opacity": 1.0,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.8,
+              "y": 0.5,
+              "scale": 1.4,
+              "opacity": 1.0,
+              "ease": "easeInOutSine"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 216.0,
+        "cy_px": 960.0,
+        "size_px": 120.0,
+        "opacity": 1.0
+      }
+    },
+    {
+      "name": "two_kf_smooth__t_3.000000",
+      "t": 3.0,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.5,
+              "scale": 0.6,
+              "opacity": 1.0,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.8,
+              "y": 0.5,
+              "scale": 1.4,
+              "opacity": 1.0,
+              "ease": "easeInOutSine"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 864.0,
+        "cy_px": 960.0,
+        "size_px": 280.0,
+        "opacity": 1.0
+      }
+    },
+    {
+      "name": "two_kf_smooth__t_0.999500",
+      "t": 0.9995,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.5,
+              "scale": 0.6,
+              "opacity": 1.0,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.8,
+              "y": 0.5,
+              "scale": 1.4,
+              "opacity": 1.0,
+              "ease": "easeInOutSine"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 216.0,
+        "cy_px": 960.0,
+        "size_px": 120.0,
+        "opacity": 1.0
+      }
+    },
+    {
+      "name": "two_kf_smooth__t_1.000500",
+      "t": 1.0005,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.5,
+              "scale": 0.6,
+              "opacity": 1.0,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.8,
+              "y": 0.5,
+              "scale": 1.4,
+              "opacity": 1.0,
+              "ease": "easeInOutSine"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 216.0001,
+        "cy_px": 960.0,
+        "size_px": 120.000025,
+        "opacity": 1.0
+      }
+    },
+    {
+      "name": "two_kf_smooth__t_2.999500",
+      "t": 2.9995,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.5,
+              "scale": 0.6,
+              "opacity": 1.0,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.8,
+              "y": 0.5,
+              "scale": 1.4,
+              "opacity": 1.0,
+              "ease": "easeInOutSine"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 863.9999,
+        "cy_px": 960.0,
+        "size_px": 279.999975,
+        "opacity": 1.0
+      }
+    },
+    {
+      "name": "two_kf_smooth__t_3.000500",
+      "t": 3.0005,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.5,
+              "scale": 0.6,
+              "opacity": 1.0,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.8,
+              "y": 0.5,
+              "scale": 1.4,
+              "opacity": 1.0,
+              "ease": "easeInOutSine"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 864.0,
+        "cy_px": 960.0,
+        "size_px": 280.0,
+        "opacity": 1.0
+      }
+    },
+    {
+      "name": "two_kf_smooth__t_2.000000",
+      "t": 2.0,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.5,
+              "scale": 0.6,
+              "opacity": 1.0,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.8,
+              "y": 0.5,
+              "scale": 1.4,
+              "opacity": 1.0,
+              "ease": "easeInOutSine"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 540.0,
+        "cy_px": 960.0,
+        "size_px": 200.0,
+        "opacity": 1.0
+      }
+    },
+    {
+      "name": "single_kf__t_1.000000",
+      "t": 1.0,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.5,
+              "x": 0.25,
+              "y": 0.75,
+              "scale": 1.2,
+              "opacity": 0.8,
+              "ease": "easeInOutSine"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 270.0,
+        "cy_px": 1440.0,
+        "size_px": 240.0,
+        "opacity": 0.8
+      }
+    },
+    {
+      "name": "single_kf__t_3.000000",
+      "t": 3.0,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.5,
+              "x": 0.25,
+              "y": 0.75,
+              "scale": 1.2,
+              "opacity": 0.8,
+              "ease": "easeInOutSine"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 270.0,
+        "cy_px": 1440.0,
+        "size_px": 240.0,
+        "opacity": 0.8
+      }
+    },
+    {
+      "name": "single_kf__t_1.499500",
+      "t": 1.4995,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.5,
+              "x": 0.25,
+              "y": 0.75,
+              "scale": 1.2,
+              "opacity": 0.8,
+              "ease": "easeInOutSine"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 270.0,
+        "cy_px": 1440.0,
+        "size_px": 240.0,
+        "opacity": 0.8
+      }
+    },
+    {
+      "name": "single_kf__t_1.500000",
+      "t": 1.5,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.5,
+              "x": 0.25,
+              "y": 0.75,
+              "scale": 1.2,
+              "opacity": 0.8,
+              "ease": "easeInOutSine"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 270.0,
+        "cy_px": 1440.0,
+        "size_px": 240.0,
+        "opacity": 0.8
+      }
+    },
+    {
+      "name": "single_kf__t_1.500500",
+      "t": 1.5005,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.5,
+              "x": 0.25,
+              "y": 0.75,
+              "scale": 1.2,
+              "opacity": 0.8,
+              "ease": "easeInOutSine"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 270.0,
+        "cy_px": 1440.0,
+        "size_px": 240.0,
+        "opacity": 0.8
+      }
+    },
+    {
+      "name": "before_first_after_last__t_1.000000",
+      "t": 1.0,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.5,
+              "x": 0.3,
+              "y": 0.4,
+              "scale": 0.8,
+              "opacity": 0.6,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 1.5,
+              "x": 0.7,
+              "y": 0.6,
+              "scale": 1.5,
+              "opacity": 1.0,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 324.0,
+        "cy_px": 768.0,
+        "size_px": 160.0,
+        "opacity": 0.6
+      }
+    },
+    {
+      "name": "before_first_after_last__t_3.000000",
+      "t": 3.0,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.5,
+              "x": 0.3,
+              "y": 0.4,
+              "scale": 0.8,
+              "opacity": 0.6,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 1.5,
+              "x": 0.7,
+              "y": 0.6,
+              "scale": 1.5,
+              "opacity": 1.0,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 756.0,
+        "cy_px": 1152.0,
+        "size_px": 300.0,
+        "opacity": 1.0
+      }
+    },
+    {
+      "name": "before_first_after_last__t_1.499500",
+      "t": 1.4995,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.5,
+              "x": 0.3,
+              "y": 0.4,
+              "scale": 0.8,
+              "opacity": 0.6,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 1.5,
+              "x": 0.7,
+              "y": 0.6,
+              "scale": 1.5,
+              "opacity": 1.0,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 324.0,
+        "cy_px": 768.0,
+        "size_px": 160.0,
+        "opacity": 0.6
+      }
+    },
+    {
+      "name": "before_first_after_last__t_1.500000",
+      "t": 1.5,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.5,
+              "x": 0.3,
+              "y": 0.4,
+              "scale": 0.8,
+              "opacity": 0.6,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 1.5,
+              "x": 0.7,
+              "y": 0.6,
+              "scale": 1.5,
+              "opacity": 1.0,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 324.0,
+        "cy_px": 768.0,
+        "size_px": 160.0,
+        "opacity": 0.6
+      }
+    },
+    {
+      "name": "before_first_after_last__t_1.500500",
+      "t": 1.5005,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.5,
+              "x": 0.3,
+              "y": 0.4,
+              "scale": 0.8,
+              "opacity": 0.6,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 1.5,
+              "x": 0.7,
+              "y": 0.6,
+              "scale": 1.5,
+              "opacity": 1.0,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 324.000266,
+        "cy_px": 768.000237,
+        "size_px": 160.000086,
+        "opacity": 0.6
+      }
+    },
+    {
+      "name": "before_first_after_last__t_2.499500",
+      "t": 2.4995,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.5,
+              "x": 0.3,
+              "y": 0.4,
+              "scale": 0.8,
+              "opacity": 0.6,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 1.5,
+              "x": 0.7,
+              "y": 0.6,
+              "scale": 1.5,
+              "opacity": 1.0,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 755.999734,
+        "cy_px": 1151.999763,
+        "size_px": 299.999914,
+        "opacity": 1.0
+      }
+    },
+    {
+      "name": "before_first_after_last__t_2.500000",
+      "t": 2.5,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.5,
+              "x": 0.3,
+              "y": 0.4,
+              "scale": 0.8,
+              "opacity": 0.6,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 1.5,
+              "x": 0.7,
+              "y": 0.6,
+              "scale": 1.5,
+              "opacity": 1.0,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 756.0,
+        "cy_px": 1152.0,
+        "size_px": 300.0,
+        "opacity": 1.0
+      }
+    },
+    {
+      "name": "before_first_after_last__t_2.500500",
+      "t": 2.5005,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.5,
+              "x": 0.3,
+              "y": 0.4,
+              "scale": 0.8,
+              "opacity": 0.6,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 1.5,
+              "x": 0.7,
+              "y": 0.6,
+              "scale": 1.5,
+              "opacity": 1.0,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 756.0,
+        "cy_px": 1152.0,
+        "size_px": 300.0,
+        "opacity": 1.0
+      }
+    },
+    {
+      "name": "before_first_after_last__t_2.000000",
+      "t": 2.0,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.5,
+              "x": 0.3,
+              "y": 0.4,
+              "scale": 0.8,
+              "opacity": 0.6,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 1.5,
+              "x": 0.7,
+              "y": 0.6,
+              "scale": 1.5,
+              "opacity": 1.0,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 540.0,
+        "cy_px": 960.0,
+        "size_px": 230.0,
+        "opacity": 0.8
+      }
+    },
+    {
+      "name": "kf_outside_block_after_trim__t_1.000000",
+      "t": 1.0,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": -0.5,
+              "x": 0.1,
+              "y": 0.5,
+              "scale": 0.5,
+              "opacity": 0.4,
+              "ease": "linear"
+            },
+            {
+              "t": 1.5,
+              "x": 0.9,
+              "y": 0.5,
+              "scale": 1.5,
+              "opacity": 1.0,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 324.0,
+        "cy_px": 960.0,
+        "size_px": 150.0,
+        "opacity": 0.55
+      }
+    },
+    {
+      "name": "kf_outside_block_after_trim__t_1.000500",
+      "t": 1.0005,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": -0.5,
+              "x": 0.1,
+              "y": 0.5,
+              "scale": 0.5,
+              "opacity": 0.4,
+              "ease": "linear"
+            },
+            {
+              "t": 1.5,
+              "x": 0.9,
+              "y": 0.5,
+              "scale": 1.5,
+              "opacity": 1.0,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 324.216,
+        "cy_px": 960.0,
+        "size_px": 150.05,
+        "opacity": 0.55015
+      }
+    },
+    {
+      "name": "kf_outside_block_after_trim__t_1.500000",
+      "t": 1.5,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": -0.5,
+              "x": 0.1,
+              "y": 0.5,
+              "scale": 0.5,
+              "opacity": 0.4,
+              "ease": "linear"
+            },
+            {
+              "t": 1.5,
+              "x": 0.9,
+              "y": 0.5,
+              "scale": 1.5,
+              "opacity": 1.0,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 540.0,
+        "cy_px": 960.0,
+        "size_px": 200.0,
+        "opacity": 0.7
+      }
+    },
+    {
+      "name": "kf_outside_block_after_trim__t_2.000000",
+      "t": 2.0,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": -0.5,
+              "x": 0.1,
+              "y": 0.5,
+              "scale": 0.5,
+              "opacity": 0.4,
+              "ease": "linear"
+            },
+            {
+              "t": 1.5,
+              "x": 0.9,
+              "y": 0.5,
+              "scale": 1.5,
+              "opacity": 1.0,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 756.0,
+        "cy_px": 960.0,
+        "size_px": 250.0,
+        "opacity": 0.85
+      }
+    },
+    {
+      "name": "kf_outside_block_after_trim__t_2.499500",
+      "t": 2.4995,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": -0.5,
+              "x": 0.1,
+              "y": 0.5,
+              "scale": 0.5,
+              "opacity": 0.4,
+              "ease": "linear"
+            },
+            {
+              "t": 1.5,
+              "x": 0.9,
+              "y": 0.5,
+              "scale": 1.5,
+              "opacity": 1.0,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 971.784,
+        "cy_px": 960.0,
+        "size_px": 299.95,
+        "opacity": 0.99985
+      }
+    },
+    {
+      "name": "kf_outside_block_after_trim__t_2.500000",
+      "t": 2.5,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": -0.5,
+              "x": 0.1,
+              "y": 0.5,
+              "scale": 0.5,
+              "opacity": 0.4,
+              "ease": "linear"
+            },
+            {
+              "t": 1.5,
+              "x": 0.9,
+              "y": 0.5,
+              "scale": 1.5,
+              "opacity": 1.0,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 972.0,
+        "cy_px": 960.0,
+        "size_px": 300.0,
+        "opacity": 1.0
+      }
+    },
+    {
+      "name": "kf_outside_block_after_trim__t_3.000000",
+      "t": 3.0,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": -0.5,
+              "x": 0.1,
+              "y": 0.5,
+              "scale": 0.5,
+              "opacity": 0.4,
+              "ease": "linear"
+            },
+            {
+              "t": 1.5,
+              "x": 0.9,
+              "y": 0.5,
+              "scale": 1.5,
+              "opacity": 1.0,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 972.0,
+        "cy_px": 960.0,
+        "size_px": 300.0,
+        "opacity": 1.0
+      }
+    },
+    {
+      "name": "stack_pop_in_fade_out__t_1.000000",
+      "t": 1.0,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 0.9,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.4,
+              "scale": 0.8,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 1.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.2,
+              "opacity": 0.5,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.8,
+              "y": 0.6,
+              "scale": 1.6,
+              "opacity": 0.9,
+              "ease": "easeInOutSine"
+            }
+          ],
+          "animation": {
+            "in": "pop",
+            "out": "fade"
+          }
+        }
+      },
+      "expected": {
+        "cx_px": 216.0,
+        "cy_px": 768.0,
+        "size_px": 96.0,
+        "opacity": 0.0
+      }
+    },
+    {
+      "name": "stack_pop_in_fade_out__t_1.050000",
+      "t": 1.05,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 0.9,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.4,
+              "scale": 0.8,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 1.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.2,
+              "opacity": 0.5,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.8,
+              "y": 0.6,
+              "scale": 1.6,
+              "opacity": 0.9,
+              "ease": "easeInOutSine"
+            }
+          ],
+          "animation": {
+            "in": "pop",
+            "out": "fade"
+          }
+        }
+      },
+      "expected": {
+        "cx_px": 232.2,
+        "cy_px": 777.6,
+        "size_px": 166.752315,
+        "opacity": 0.831226
+      }
+    },
+    {
+      "name": "stack_pop_in_fade_out__t_1.100000",
+      "t": 1.1,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 0.9,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.4,
+              "scale": 0.8,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 1.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.2,
+              "opacity": 0.5,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.8,
+              "y": 0.6,
+              "scale": 1.6,
+              "opacity": 0.9,
+              "ease": "easeInOutSine"
+            }
+          ],
+          "animation": {
+            "in": "pop",
+            "out": "fade"
+          }
+        }
+      },
+      "expected": {
+        "cx_px": 248.4,
+        "cy_px": 787.2,
+        "size_px": 187.755556,
+        "opacity": 0.855
+      }
+    },
+    {
+      "name": "stack_pop_in_fade_out__t_1.200000",
+      "t": 1.2,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 0.9,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.4,
+              "scale": 0.8,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 1.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.2,
+              "opacity": 0.5,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.8,
+              "y": 0.6,
+              "scale": 1.6,
+              "opacity": 0.9,
+              "ease": "easeInOutSine"
+            }
+          ],
+          "animation": {
+            "in": "pop",
+            "out": "fade"
+          }
+        }
+      },
+      "expected": {
+        "cx_px": 280.8,
+        "cy_px": 806.4,
+        "size_px": 176.0,
+        "opacity": 0.81
+      }
+    },
+    {
+      "name": "stack_pop_in_fade_out__t_1.500000",
+      "t": 1.5,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 0.9,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.4,
+              "scale": 0.8,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 1.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.2,
+              "opacity": 0.5,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.8,
+              "y": 0.6,
+              "scale": 1.6,
+              "opacity": 0.9,
+              "ease": "easeInOutSine"
+            }
+          ],
+          "animation": {
+            "in": "pop",
+            "out": "fade"
+          }
+        }
+      },
+      "expected": {
+        "cx_px": 378.0,
+        "cy_px": 864.0,
+        "size_px": 200.0,
+        "opacity": 0.675
+      }
+    },
+    {
+      "name": "stack_pop_in_fade_out__t_2.000000",
+      "t": 2.0,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 0.9,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.4,
+              "scale": 0.8,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 1.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.2,
+              "opacity": 0.5,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.8,
+              "y": 0.6,
+              "scale": 1.6,
+              "opacity": 0.9,
+              "ease": "easeInOutSine"
+            }
+          ],
+          "animation": {
+            "in": "pop",
+            "out": "fade"
+          }
+        }
+      },
+      "expected": {
+        "cx_px": 540.0,
+        "cy_px": 960.0,
+        "size_px": 240.0,
+        "opacity": 0.45
+      }
+    },
+    {
+      "name": "stack_pop_in_fade_out__t_2.500000",
+      "t": 2.5,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 0.9,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.4,
+              "scale": 0.8,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 1.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.2,
+              "opacity": 0.5,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.8,
+              "y": 0.6,
+              "scale": 1.6,
+              "opacity": 0.9,
+              "ease": "easeInOutSine"
+            }
+          ],
+          "animation": {
+            "in": "pop",
+            "out": "fade"
+          }
+        }
+      },
+      "expected": {
+        "cx_px": 702.0,
+        "cy_px": 1056.0,
+        "size_px": 280.0,
+        "opacity": 0.63
+      }
+    },
+    {
+      "name": "stack_pop_in_fade_out__t_2.800000",
+      "t": 2.8,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 0.9,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.4,
+              "scale": 0.8,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 1.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.2,
+              "opacity": 0.5,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.8,
+              "y": 0.6,
+              "scale": 1.6,
+              "opacity": 0.9,
+              "ease": "easeInOutSine"
+            }
+          ],
+          "animation": {
+            "in": "pop",
+            "out": "fade"
+          }
+        }
+      },
+      "expected": {
+        "cx_px": 833.060753,
+        "cy_px": 1133.665631,
+        "size_px": 312.36068,
+        "opacity": 0.397119
+      }
+    },
+    {
+      "name": "stack_pop_in_fade_out__t_2.900000",
+      "t": 2.9,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 0.9,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.4,
+              "scale": 0.8,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 1.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.2,
+              "opacity": 0.5,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.8,
+              "y": 0.6,
+              "scale": 1.6,
+              "opacity": 0.9,
+              "ease": "easeInOutSine"
+            }
+          ],
+          "animation": {
+            "in": "pop",
+            "out": "fade"
+          }
+        }
+      },
+      "expected": {
+        "cx_px": 856.071156,
+        "cy_px": 1147.301426,
+        "size_px": 318.042261,
+        "opacity": 0.051276
+      }
+    },
+    {
+      "name": "stack_pop_in_fade_out__t_2.999000",
+      "t": 2.999,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 0.9,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.4,
+              "scale": 0.8,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 1.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.2,
+              "opacity": 0.5,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.8,
+              "y": 0.6,
+              "scale": 1.6,
+              "opacity": 0.9,
+              "ease": "easeInOutSine"
+            }
+          ],
+          "animation": {
+            "in": "pop",
+            "out": "fade"
+          }
+        }
+      },
+      "expected": {
+        "cx_px": 863.999201,
+        "cy_px": 1151.999526,
+        "size_px": 319.999803,
+        "opacity": 0.0
+      }
+    },
+    {
+      "name": "stack_pop_in_fade_out__t_3.000000",
+      "t": 3.0,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.0,
+        "end": 3.0,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 0.9,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.4,
+              "scale": 0.8,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 1.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.2,
+              "opacity": 0.5,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.8,
+              "y": 0.6,
+              "scale": 1.6,
+              "opacity": 0.9,
+              "ease": "easeInOutSine"
+            }
+          ],
+          "animation": {
+            "in": "pop",
+            "out": "fade"
+          }
+        }
+      },
+      "expected": {
+        "cx_px": 864.0,
+        "cy_px": 1152.0,
+        "size_px": 320.0,
+        "opacity": 0.0
+      }
+    },
+    {
+      "name": "opacity_ramp__t_0.500000",
+      "t": 0.5,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 0.5,
+        "end": 2.5,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 0.8,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 0.0,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 1.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 2.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 0.2,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 540.0,
+        "cy_px": 960.0,
+        "size_px": 200.0,
+        "opacity": 0.0
+      }
+    },
+    {
+      "name": "opacity_ramp__t_2.500000",
+      "t": 2.5,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 0.5,
+        "end": 2.5,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 0.8,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 0.0,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 1.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 2.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 0.2,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 540.0,
+        "cy_px": 960.0,
+        "size_px": 200.0,
+        "opacity": 0.16
+      }
+    },
+    {
+      "name": "opacity_ramp__t_0.499500",
+      "t": 0.4995,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 0.5,
+        "end": 2.5,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 0.8,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 0.0,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 1.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 2.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 0.2,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 540.0,
+        "cy_px": 960.0,
+        "size_px": 200.0,
+        "opacity": 0.0
+      }
+    },
+    {
+      "name": "opacity_ramp__t_0.500500",
+      "t": 0.5005,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 0.5,
+        "end": 2.5,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 0.8,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 0.0,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 1.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 2.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 0.2,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 540.0,
+        "cy_px": 960.0,
+        "size_px": 200.0,
+        "opacity": 0.0
+      }
+    },
+    {
+      "name": "opacity_ramp__t_1.499500",
+      "t": 1.4995,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 0.5,
+        "end": 2.5,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 0.8,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 0.0,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 1.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 2.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 0.2,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 540.0,
+        "cy_px": 960.0,
+        "size_px": 200.0,
+        "opacity": 0.8
+      }
+    },
+    {
+      "name": "opacity_ramp__t_1.500000",
+      "t": 1.5,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 0.5,
+        "end": 2.5,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 0.8,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 0.0,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 1.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 2.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 0.2,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 540.0,
+        "cy_px": 960.0,
+        "size_px": 200.0,
+        "opacity": 0.8
+      }
+    },
+    {
+      "name": "opacity_ramp__t_1.500500",
+      "t": 1.5005,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 0.5,
+        "end": 2.5,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 0.8,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 0.0,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 1.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 2.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 0.2,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 540.0,
+        "cy_px": 960.0,
+        "size_px": 200.0,
+        "opacity": 0.79968
+      }
+    },
+    {
+      "name": "opacity_ramp__t_2.499500",
+      "t": 2.4995,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 0.5,
+        "end": 2.5,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 0.8,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 0.0,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 1.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 2.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 0.2,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 540.0,
+        "cy_px": 960.0,
+        "size_px": 200.0,
+        "opacity": 0.16032
+      }
+    },
+    {
+      "name": "opacity_ramp__t_2.500500",
+      "t": 2.5005,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 0.5,
+        "end": 2.5,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 0.8,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 0.0,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 1.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 2.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 0.2,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 540.0,
+        "cy_px": 960.0,
+        "size_px": 200.0,
+        "opacity": 0.16
+      }
+    },
+    {
+      "name": "opacity_ramp__t_1.000000",
+      "t": 1.0,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 0.5,
+        "end": 2.5,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 0.8,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 0.0,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 1.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 2.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 0.2,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 540.0,
+        "cy_px": 960.0,
+        "size_px": 200.0,
+        "opacity": 0.4
+      }
+    },
+    {
+      "name": "opacity_ramp__t_2.000000",
+      "t": 2.0,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 0.5,
+        "end": 2.5,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 0.8,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 0.0,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 1.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 2.0,
+              "x": 0.5,
+              "y": 0.5,
+              "scale": 1.0,
+              "opacity": 0.2,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "cx_px": 540.0,
+        "cy_px": 960.0,
+        "size_px": 200.0,
+        "opacity": 0.48
+      }
+    },
+    {
+      "name": "off_grid_start__t_1.016000",
+      "t": 1.016,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.016,
+        "end": 3.016,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.5,
+              "scale": 0.7,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 1.0,
+              "x": 0.8,
+              "y": 0.5,
+              "scale": 1.3,
+              "opacity": 0.4,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.4,
+              "y": 0.3,
+              "scale": 1.0,
+              "opacity": 0.9,
+              "ease": "easeInOutSine"
+            }
+          ],
+          "animation": {
+            "in": "pop",
+            "out": "fade"
+          }
+        }
+      },
+      "expected": {
+        "cx_px": 216.0,
+        "cy_px": 960.0,
+        "size_px": 84.0,
+        "opacity": 0.0
+      }
+    },
+    {
+      "name": "off_grid_start__t_3.016000",
+      "t": 3.016,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.016,
+        "end": 3.016,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.5,
+              "scale": 0.7,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 1.0,
+              "x": 0.8,
+              "y": 0.5,
+              "scale": 1.3,
+              "opacity": 0.4,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.4,
+              "y": 0.3,
+              "scale": 1.0,
+              "opacity": 0.9,
+              "ease": "easeInOutSine"
+            }
+          ],
+          "animation": {
+            "in": "pop",
+            "out": "fade"
+          }
+        }
+      },
+      "expected": {
+        "cx_px": 432.0,
+        "cy_px": 576.0,
+        "size_px": 200.0,
+        "opacity": 0.0
+      }
+    },
+    {
+      "name": "off_grid_start__t_1.015500",
+      "t": 1.0155,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.016,
+        "end": 3.016,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.5,
+              "scale": 0.7,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 1.0,
+              "x": 0.8,
+              "y": 0.5,
+              "scale": 1.3,
+              "opacity": 0.4,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.4,
+              "y": 0.3,
+              "scale": 1.0,
+              "opacity": 0.9,
+              "ease": "easeInOutSine"
+            }
+          ],
+          "animation": {
+            "in": "pop",
+            "out": "fade"
+          }
+        }
+      },
+      "expected": {
+        "cx_px": 216.0,
+        "cy_px": 960.0,
+        "size_px": 84.0,
+        "opacity": 0.0
+      }
+    },
+    {
+      "name": "off_grid_start__t_1.016500",
+      "t": 1.0165,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.016,
+        "end": 3.016,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.5,
+              "scale": 0.7,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 1.0,
+              "x": 0.8,
+              "y": 0.5,
+              "scale": 1.3,
+              "opacity": 0.4,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.4,
+              "y": 0.3,
+              "scale": 1.0,
+              "opacity": 0.9,
+              "ease": "easeInOutSine"
+            }
+          ],
+          "animation": {
+            "in": "pop",
+            "out": "fade"
+          }
+        }
+      },
+      "expected": {
+        "cx_px": 216.324,
+        "cy_px": 960.0,
+        "size_px": 84.942602,
+        "opacity": 0.018627
+      }
+    },
+    {
+      "name": "off_grid_start__t_2.015500",
+      "t": 2.0155,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.016,
+        "end": 3.016,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.5,
+              "scale": 0.7,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 1.0,
+              "x": 0.8,
+              "y": 0.5,
+              "scale": 1.3,
+              "opacity": 0.4,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.4,
+              "y": 0.3,
+              "scale": 1.0,
+              "opacity": 0.9,
+              "ease": "easeInOutSine"
+            }
+          ],
+          "animation": {
+            "in": "pop",
+            "out": "fade"
+          }
+        }
+      },
+      "expected": {
+        "cx_px": 863.676,
+        "cy_px": 960.0,
+        "size_px": 259.94,
+        "opacity": 0.4003
+      }
+    },
+    {
+      "name": "off_grid_start__t_2.016000",
+      "t": 2.016,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.016,
+        "end": 3.016,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.5,
+              "scale": 0.7,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 1.0,
+              "x": 0.8,
+              "y": 0.5,
+              "scale": 1.3,
+              "opacity": 0.4,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.4,
+              "y": 0.3,
+              "scale": 1.0,
+              "opacity": 0.9,
+              "ease": "easeInOutSine"
+            }
+          ],
+          "animation": {
+            "in": "pop",
+            "out": "fade"
+          }
+        }
+      },
+      "expected": {
+        "cx_px": 864.0,
+        "cy_px": 960.0,
+        "size_px": 260.0,
+        "opacity": 0.4
+      }
+    },
+    {
+      "name": "off_grid_start__t_2.016500",
+      "t": 2.0165,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.016,
+        "end": 3.016,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.5,
+              "scale": 0.7,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 1.0,
+              "x": 0.8,
+              "y": 0.5,
+              "scale": 1.3,
+              "opacity": 0.4,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.4,
+              "y": 0.3,
+              "scale": 1.0,
+              "opacity": 0.9,
+              "ease": "easeInOutSine"
+            }
+          ],
+          "animation": {
+            "in": "pop",
+            "out": "fade"
+          }
+        }
+      },
+      "expected": {
+        "cx_px": 863.999734,
+        "cy_px": 959.999763,
+        "size_px": 259.999963,
+        "opacity": 0.4
+      }
+    },
+    {
+      "name": "off_grid_start__t_3.015500",
+      "t": 3.0155,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.016,
+        "end": 3.016,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.5,
+              "scale": 0.7,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 1.0,
+              "x": 0.8,
+              "y": 0.5,
+              "scale": 1.3,
+              "opacity": 0.4,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.4,
+              "y": 0.3,
+              "scale": 1.0,
+              "opacity": 0.9,
+              "ease": "easeInOutSine"
+            }
+          ],
+          "animation": {
+            "in": "pop",
+            "out": "fade"
+          }
+        }
+      },
+      "expected": {
+        "cx_px": 432.000266,
+        "cy_px": 576.000237,
+        "size_px": 200.000037,
+        "opacity": 0.0
+      }
+    },
+    {
+      "name": "off_grid_start__t_3.016500",
+      "t": 3.0165,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.016,
+        "end": 3.016,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.5,
+              "scale": 0.7,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 1.0,
+              "x": 0.8,
+              "y": 0.5,
+              "scale": 1.3,
+              "opacity": 0.4,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.4,
+              "y": 0.3,
+              "scale": 1.0,
+              "opacity": 0.9,
+              "ease": "easeInOutSine"
+            }
+          ],
+          "animation": {
+            "in": "pop",
+            "out": "fade"
+          }
+        }
+      },
+      "expected": {
+        "cx_px": 432.0,
+        "cy_px": 576.0,
+        "size_px": 200.0,
+        "opacity": 0.0
+      }
+    },
+    {
+      "name": "off_grid_start__t_1.516000",
+      "t": 1.516,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.016,
+        "end": 3.016,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.5,
+              "scale": 0.7,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 1.0,
+              "x": 0.8,
+              "y": 0.5,
+              "scale": 1.3,
+              "opacity": 0.4,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.4,
+              "y": 0.3,
+              "scale": 1.0,
+              "opacity": 0.9,
+              "ease": "easeInOutSine"
+            }
+          ],
+          "animation": {
+            "in": "pop",
+            "out": "fade"
+          }
+        }
+      },
+      "expected": {
+        "cx_px": 540.0,
+        "cy_px": 960.0,
+        "size_px": 200.0,
+        "opacity": 0.7
+      }
+    },
+    {
+      "name": "off_grid_start__t_2.516000",
+      "t": 2.516,
+      "overlay": {
+        "id": "stk1",
+        "type": "sticker",
+        "start": 1.016,
+        "end": 3.016,
+        "x": 0.5,
+        "y": 0.5,
+        "rotation": 0.0,
+        "source": {
+          "kind": "emoji",
+          "emoji": "\ud83d\ude00"
+        },
+        "style": {
+          "size": 200,
+          "opacity": 1.0,
+          "keyframes": [
+            {
+              "t": 0.0,
+              "x": 0.2,
+              "y": 0.5,
+              "scale": 0.7,
+              "opacity": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 1.0,
+              "x": 0.8,
+              "y": 0.5,
+              "scale": 1.3,
+              "opacity": 0.4,
+              "ease": "easeInOutSine"
+            },
+            {
+              "t": 2.0,
+              "x": 0.4,
+              "y": 0.3,
+              "scale": 1.0,
+              "opacity": 0.9,
+              "ease": "easeInOutSine"
+            }
+          ],
+          "animation": {
+            "in": "pop",
+            "out": "fade"
+          }
+        }
+      },
+      "expected": {
+        "cx_px": 648.0,
+        "cy_px": 768.0,
+        "size_px": 230.0,
+        "opacity": 0.65
+      }
+    }
+  ]
+}

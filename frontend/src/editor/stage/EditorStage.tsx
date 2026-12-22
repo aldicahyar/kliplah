@@ -64,6 +64,13 @@ import { useRenderPreview } from "./useRenderPreview";
 import { AnimatedCaption, animStyle, inOutAnimState } from "./AnimatedCaption";
 import { LegacyArrow, StageShape } from "./StageShape";
 import { StageSticker } from "./StageSticker";
+import { StickerMotionPath } from "./StickerMotionPath";
+import {
+  buildStickerKfArrowAction,
+  buildStickerKfDragAction,
+  buildStickerKfResizeAction,
+  captureStickerKeyframeTarget,
+} from "./useStickerKeyframeDrag";
 
 type ValidStickerDropPayload =
   | { kind: "shape"; shape: ShapeKind }
@@ -326,6 +333,12 @@ export function EditorStage({
   );
   const selectedZoom =
     selection?.kind === "effect" ? (doc.effects.find((e) => e.id === selection.id) ?? null) : null;
+  const selectedSticker =
+    selection?.kind === "overlay"
+      ? (doc.overlays.find((o) => o.id === selection.id && o.type === "sticker") ?? null)
+      : null;
+  const outTimeRef = useRef(outTime);
+  outTimeRef.current = outTime;
   const editingRef = useRef(editing);
   editingRef.current = editing;
 
@@ -868,7 +881,14 @@ export function EditorStage({
               : "label";
       const fallbackSize = kind === "label" ? LABEL_DEFAULT_SIZE : ARROW_OR_EMOJI_DEFAULT_SIZE;
       const startSize = typeof ov.style?.size === "number" ? ov.style.size : fallbackSize;
+      const kfTarget = captureStickerKeyframeTarget(ov, outTimeRef.current);
       startPointerSession(e.pointerId, e.clientX, e.clientY, (px, py) => {
+        if (kfTarget) {
+          const r = buildStickerKfResizeAction(kfTarget, startDist, Math.hypot(px - cx, py - cy));
+          if (r.capped) setEditError("Batas 20 keyframe per stiker");
+          else if (r.action) previewRef.current?.(r.action);
+          return r.isNoop;
+        }
         const nextSize = resizeSize(kind, startSize, startDist, Math.hypot(px - cx, py - cy));
         previewRef.current?.({
           type: "updateOverlay",
@@ -962,7 +982,14 @@ export function EditorStage({
       if (!ov) return;
       const startNx = ov.x;
       const startNy = ov.y;
+      const kfTarget = captureStickerKeyframeTarget(ov, outTimeRef.current);
       startPointerSession(e.pointerId, e.clientX, e.clientY, (px, py) => {
+        if (kfTarget) {
+          const r = buildStickerKfDragAction(kfTarget, px - e.clientX, py - e.clientY, canvasBox.width, canvasBox.height);
+          if (r.capped) setEditError("Batas 20 keyframe per stiker");
+          else if (r.action) previewRef.current?.(r.action);
+          return r.isNoop;
+        }
         const dxScreen = px - e.clientX;
         const dyScreen = py - e.clientY;
         let finalDx = dxScreen;
@@ -1080,6 +1107,12 @@ export function EditorStage({
       const id = stageKey.slice("overlay:".length);
       const ov = docRef.current.overlays.find((o) => o.id === id);
       if (!ov) return;
+      if (captureStickerKeyframeTarget(ov, outTimeRef.current)) {
+        const kfRes = buildStickerKfArrowAction(ov, outTimeRef.current, e.key, e.shiftKey, kbdOverlayCacheRef.current);
+        if (kfRes.capped) setEditError("Batas 20 keyframe per stiker");
+        else if (kfRes.action) { previewRef.current?.(kfRes.action); scheduleKbdCommit(); }
+        return;
+      }
       const base = kbdOverlayCacheRef.current[id] ?? { x: ov.x, y: ov.y };
       const step = e.shiftKey ? 0.05 : 0.01;
       const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
@@ -1851,6 +1884,8 @@ export function EditorStage({
               }}
             />
           ) : null}
+
+          <StickerMotionPath overlay={selectedSticker} outTime={outTime} />
 
           <ZoomCenterOverlay
             selectedZoom={selectedZoom}

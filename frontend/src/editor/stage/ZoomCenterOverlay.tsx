@@ -1,7 +1,7 @@
 import { useEffect, useRef, type CSSProperties, type KeyboardEvent, type MutableRefObject, type RefObject } from "react";
 import { clamp01, type EditAction } from "../doc";
 import { COORD_SHIFT_STEP, COORD_STEP } from "../effectUi";
-import { CANVAS, videoEffectState, zoomWindow, type ZoomEffect } from "../videoEffects";
+import { CANVAS, hasZoomPan, videoEffectState, zoomWindow, type ZoomEffect } from "../videoEffects";
 import type { LayoutSegment } from "../../lib/layoutEdit";
 
 export interface StageVideoFxVisual {
@@ -85,27 +85,35 @@ export function ZoomCenterOverlay({
   startPointerSession,
 }: ZoomCenterOverlayProps) {
   const kbdCacheRef = useRef<Record<string, { x: number; y: number }>>({});
+  const dragPointRef = useRef<"start" | "end">("start");
 
   useEffect(() => {
     kbdCacheRef.current = {};
-  }, [selectedZoom?.id, selectedZoom?.x, selectedZoom?.y]);
+  }, [selectedZoom?.id, selectedZoom?.x, selectedZoom?.y, selectedZoom?.end_x, selectedZoom?.end_y]);
 
   if (!selectedZoom) return null;
 
-  const visX =
-    !dragging && fxScale > 1
-      ? (selectedZoom.x - fxX0 / CANVAS[0]) * fxScale
-      : selectedZoom.x;
-  const visY =
-    !dragging && fxScale > 1
-      ? (selectedZoom.y - fxY0 / CANVAS[1]) * fxScale
-      : selectedZoom.y;
+  const panOn = hasZoomPan(selectedZoom);
+  const toVis = (px: number, py: number): [number, number] => [
+    !dragging && fxScale > 1 ? (px - fxX0 / CANVAS[0]) * fxScale : px,
+    !dragging && fxScale > 1 ? (py - fxY0 / CANVAS[1]) * fxScale : py,
+  ];
+  const [visAX, visAY] = toVis(selectedZoom.x, selectedZoom.y);
+  const [visBX, visBY] = panOn
+    ? toVis(selectedZoom.end_x ?? selectedZoom.x, selectedZoom.end_y ?? selectedZoom.y)
+    : [visAX, visAY];
 
+  const activePoint = dragging && panOn ? dragPointRef.current : "start";
+  const outlineCx = activePoint === "end" ? (selectedZoom.end_x ?? selectedZoom.x) : selectedZoom.x;
+  const outlineCy = activePoint === "end" ? (selectedZoom.end_y ?? selectedZoom.y) : selectedZoom.y;
   const [wx0, wy0] = dragging
-    ? zoomWindow(selectedZoom.scale, selectedZoom.x, selectedZoom.y)
+    ? zoomWindow(selectedZoom.scale, outlineCx, outlineCy)
     : [0, 0];
 
-  const handleKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
+  const handleMarkerKeyDown = (
+    point: "start" | "end",
+    e: KeyboardEvent<HTMLButtonElement>,
+  ) => {
     if (locked || trimPending) return;
     const isArrow =
       e.key === "ArrowLeft" ||
@@ -115,22 +123,57 @@ export function ZoomCenterOverlay({
     if (!isArrow) return;
     e.preventDefault();
     e.stopPropagation();
-    const base = kbdCacheRef.current[selectedZoom.id] ?? {
-      x: selectedZoom.x,
-      y: selectedZoom.y,
-    };
+    const key = `${selectedZoom.id}:${point}`;
+    const curX = point === "end" ? (selectedZoom.end_x ?? selectedZoom.x) : selectedZoom.x;
+    const curY = point === "end" ? (selectedZoom.end_y ?? selectedZoom.y) : selectedZoom.y;
+    const base = kbdCacheRef.current[key] ?? { x: curX, y: curY };
     const step = e.shiftKey ? COORD_SHIFT_STEP : COORD_STEP;
     const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
     const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
-    const next = { x: clamp01(base.x + dx), y: clamp01(base.y + dy) };
-    if (next.x === base.x && next.y === base.y) return;
-    kbdCacheRef.current[selectedZoom.id] = next;
+    const nx = clamp01(base.x + dx);
+    const ny = clamp01(base.y + dy);
+    if (nx === base.x && ny === base.y) return;
+    kbdCacheRef.current[key] = { x: nx, y: ny };
     previewRef.current?.({
       type: "updateZoom",
       id: selectedZoom.id,
-      patch: next,
+      patch: point === "end" ? { end_x: nx, end_y: ny } : { x: nx, y: ny },
     });
     scheduleKbdCommit();
+  };
+
+  const beginMarkerDrag = (
+    point: "start" | "end",
+    e: React.PointerEvent<HTMLButtonElement>,
+  ) => {
+    if (locked || trimPending) return;
+    e.stopPropagation();
+    const canvasBox = canvasRef.current?.getBoundingClientRect();
+    if (!canvasBox || canvasBox.width <= 0 || canvasBox.height <= 0) return;
+    const startX = point === "end" ? (selectedZoom.end_x ?? selectedZoom.x) : selectedZoom.x;
+    const startY = point === "end" ? (selectedZoom.end_y ?? selectedZoom.y) : selectedZoom.y;
+    const downClientX = e.clientX;
+    const downClientY = e.clientY;
+    const targetId = selectedZoom.id;
+    dragPointRef.current = point;
+    delete kbdCacheRef.current[`${targetId}:${point}`];
+    startPointerSession(
+      e.pointerId,
+      downClientX,
+      downClientY,
+      (px, py) => {
+        onDragChange(true);
+        const nx = clamp01(startX + (px - downClientX) / canvasBox.width);
+        const ny = clamp01(startY + (py - downClientY) / canvasBox.height);
+        previewRef.current?.({
+          type: "updateZoom",
+          id: targetId,
+          patch: point === "end" ? { end_x: nx, end_y: ny } : { x: nx, y: ny },
+        });
+        return nx === startX && ny === startY;
+      },
+      () => onDragChange(false),
+    );
   };
 
   return (
@@ -148,50 +191,56 @@ export function ZoomCenterOverlay({
           aria-hidden="true"
         />
       ) : null}
+      {panOn ? (
+        <svg
+          data-testid="zoom-pan-line"
+          className="editor-stage-motion-path"
+          viewBox={`0 0 ${CANVAS[0]} ${CANVAS[1]}`}
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <line
+            x1={visAX * CANVAS[0]}
+            y1={visAY * CANVAS[1]}
+            x2={visBX * CANVAS[0]}
+            y2={visBY * CANVAS[1]}
+            stroke="var(--ink-soft)"
+            strokeWidth="3"
+          />
+        </svg>
+      ) : null}
       <button
         type="button"
-        data-testid="zoom-center-marker"
+        data-testid={panOn ? "zoom-center-marker-a" : "zoom-center-marker"}
         className="editor-stage-zoom-marker"
-        aria-label="Pusat zoom"
+        aria-label={panOn ? "Pusat awal" : "Pusat zoom"}
         disabled={locked || trimPending}
-        style={{
-          left: `${visX * 100}%`,
-          top: `${visY * 100}%`,
-        }}
+        style={{ left: `${visAX * 100}%`, top: `${visAY * 100}%` }}
         onBlur={() => {
-          delete kbdCacheRef.current[selectedZoom.id];
+          delete kbdCacheRef.current[`${selectedZoom.id}:start`];
         }}
-        onKeyDown={handleKeyDown}
-        onPointerDown={(e) => {
-          if (locked || trimPending) return;
-          e.stopPropagation();
-          const canvasBox = canvasRef.current?.getBoundingClientRect();
-          if (!canvasBox || canvasBox.width <= 0 || canvasBox.height <= 0) return;
-          const startX = selectedZoom.x;
-          const startY = selectedZoom.y;
-          const downClientX = e.clientX;
-          const downClientY = e.clientY;
-          const targetId = selectedZoom.id;
-          delete kbdCacheRef.current[targetId];
-          startPointerSession(
-            e.pointerId,
-            downClientX,
-            downClientY,
-            (px, py) => {
-              onDragChange(true);
-              const nx = clamp01(startX + (px - downClientX) / canvasBox.width);
-              const ny = clamp01(startY + (py - downClientY) / canvasBox.height);
-              previewRef.current?.({
-                type: "updateZoom",
-                id: targetId,
-                patch: { x: nx, y: ny },
-              });
-              return nx === startX && ny === startY;
-            },
-            () => onDragChange(false),
-          );
-        }}
-      />
+        onKeyDown={(e) => handleMarkerKeyDown("start", e)}
+        onPointerDown={(e) => beginMarkerDrag("start", e)}
+      >
+        {panOn ? <span className="editor-stage-zoom-marker-label">A</span> : null}
+      </button>
+      {panOn ? (
+        <button
+          type="button"
+          data-testid="zoom-center-marker-b"
+          className="editor-stage-zoom-marker"
+          aria-label="Pusat akhir"
+          disabled={locked || trimPending}
+          style={{ left: `${visBX * 100}%`, top: `${visBY * 100}%` }}
+          onBlur={() => {
+            delete kbdCacheRef.current[`${selectedZoom.id}:end`];
+          }}
+          onKeyDown={(e) => handleMarkerKeyDown("end", e)}
+          onPointerDown={(e) => beginMarkerDrag("end", e)}
+        >
+          <span className="editor-stage-zoom-marker-label">B</span>
+        </button>
+      ) : null}
     </>
   );
 }

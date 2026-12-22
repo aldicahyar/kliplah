@@ -56,6 +56,8 @@ export interface ZoomEffect {
   x: number;
   y: number;
   motion: ZoomMotion;
+  end_x?: number;
+  end_y?: number;
 }
 
 export interface SegmentTransition {
@@ -87,6 +89,10 @@ export interface SegmentWithTransitionLike {
 
 export const TABLE = table;
 export const FPS: number = table.fps;
+export const PAN_CURVE: string = table.zoom.pan_curve;
+if (!ALLOWED_EASE_CURVES.has(PAN_CURVE)) {
+  throw new Error(`Kurva pan zoom '${PAN_CURVE}' tidak dikenal.`);
+}
 export const CANVAS: readonly [number, number] = [CANVAS_W, CANVAS_H];
 
 export function clampUnit(v: number): number {
@@ -140,6 +146,26 @@ export function joinTime(segStart: number): number {
   return frameIndex(segStart) / FPS;
 }
 
+export function hasZoomPan(effect: ZoomEffect): boolean {
+  return typeof effect.end_x === "number" && typeof effect.end_y === "number";
+}
+
+export function zoomCenter(effect: ZoomEffect, t: number): [number, number] {
+  if (typeof effect.end_x !== "number" || typeof effect.end_y !== "number") {
+    return [effect.x, effect.y];
+  }
+  const length = effect.end - effect.start;
+  if (length <= 0) {
+    return [effect.x, effect.y];
+  }
+  const u = clampUnit((t - effect.start) / length);
+  const p = ease(PAN_CURVE, u);
+  return [
+    effect.x + (effect.end_x - effect.x) * p,
+    effect.y + (effect.end_y - effect.y) * p,
+  ];
+}
+
 function pickZoomThroughCenter(
   j: number,
   h: number,
@@ -158,7 +184,7 @@ function pickZoomThroughCenter(
   if (overlapping.length === 0) return [0.5, 0.5];
   for (const { eff } of overlapping) {
     if (eff.start <= j && j < eff.end) {
-      return [eff.x, eff.y];
+      return zoomCenter(eff, j);
     }
   }
   let best = overlapping[0];
@@ -168,7 +194,7 @@ function pickZoomThroughCenter(
       best = cur;
     }
   }
-  return [best.eff.x, best.eff.y];
+  return zoomCenter(best.eff, j);
 }
 
 export function effectiveTransitions(
@@ -254,8 +280,7 @@ export function videoEffectState(
   }
 
   const blockScale = activeBlock ? zoomBlockScale(activeBlock, t) : 1;
-  let cx = activeBlock ? activeBlock.x : 0.5;
-  let cy = activeBlock ? activeBlock.y : 0.5;
+  let [cx, cy] = activeBlock ? zoomCenter(activeBlock, t) : [0.5, 0.5];
 
   let ztScale = 1;
   const ztMax = table.transition.zoom_through_scale;

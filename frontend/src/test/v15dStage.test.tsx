@@ -141,7 +141,7 @@ describe("V15d EditorStage video effects & zoom center", () => {
     const t = 1.125; // mid smooth ramp
     const expected = videoEffectState(t, effects, doc.layout_segments);
 
-    const { container } = render(
+    render(
       <EditorStage
         doc={doc}
         ctx={defaultCtx}
@@ -154,8 +154,8 @@ describe("V15d EditorStage video effects & zoom center", () => {
     );
 
     const wrap = screen.getByTestId("stage-video-fx");
-    expect(wrap.querySelector("canvas.clip-source-backdrop")).not.toBeNull();
-    expect(wrap.querySelector("video.clip-source-video")).not.toBeNull();
+    expect(wrap.firstElementChild?.tagName).toBe("CANVAS");
+    expect(wrap.lastElementChild?.tagName).toBe("VIDEO");
     expect(wrap.style.transformOrigin).toMatch(/^0(px)? 0(px)?$/);
     const m = /translate\(\s*([-\d.]+)%\s*,\s*([-\d.]+)%\s*\)\s*scale\(\s*([-\d.]+)\s*\)/.exec(wrap.style.transform);
     expect(m).not.toBeNull();
@@ -165,7 +165,7 @@ describe("V15d EditorStage video effects & zoom center", () => {
     expect(scaleVal).toBeCloseTo(expected.scale, 4);
     expect(txCanvas).toBeCloseTo(-expected.x0 * expected.scale, 2);
     expect(tyCanvas).toBeCloseTo(-expected.y0 * expected.scale, 2);
-    expect(container.querySelector(".editor-stage-canvas")).not.toBeNull();
+    expect(wrap.parentElement).not.toBeNull();
   });
 
   it("no transform without effects", () => {
@@ -200,7 +200,7 @@ describe("V15d EditorStage video effects & zoom center", () => {
         },
       ],
     });
-    const { container } = render(
+    render(
       <EditorStage
         doc={doc}
         ctx={defaultCtx}
@@ -213,7 +213,7 @@ describe("V15d EditorStage video effects & zoom center", () => {
     );
     const colorLayer = screen.getByTestId("stage-fx-color");
     const wrap = screen.getByTestId("stage-video-fx");
-    const logo = container.querySelector('[data-stage-key="logo"]') as HTMLElement;
+    const logo = screen.getByRole("group", { name: "Logo" });
     expect(colorLayer).not.toBeNull();
     expect(parseFloat(colorLayer.style.opacity)).toBeCloseTo(0.75, 2);
     expect(wrap.compareDocumentPosition(colorLayer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -224,7 +224,7 @@ describe("V15d EditorStage video effects & zoom center", () => {
     const effects = [
       { id: "z1", type: "zoom" as const, start: 0.5, end: 4.0, scale: 1.5, motion: "instant" as const, x: 0.5, y: 0.5 },
     ];
-    const { container } = render(
+    render(
       <EditorStage
         doc={makeDoc({ effects })}
         ctx={defaultCtx}
@@ -236,10 +236,10 @@ describe("V15d EditorStage video effects & zoom center", () => {
       />,
     );
     const wrap = screen.getByTestId("stage-video-fx");
-    const hook = container.querySelector('[data-stage-key="hook"]');
-    const sub = container.querySelector('[data-stage-key="subtitle:1"]');
-    const stk = container.querySelector('[data-stage-key="overlay:stk-1"]');
-    const logo = container.querySelector('[data-stage-key="logo"]');
+    const hook = screen.getByRole("group", { name: /Hook:/ });
+    const sub = screen.getByRole("group", { name: /Subtitel:/ });
+    const stk = screen.getByRole("group", { name: "Stiker 👍" });
+    const logo = screen.getByRole("group", { name: "Logo" });
     expect(hook).not.toBeNull();
     expect(sub).not.toBeNull();
     expect(stk).not.toBeNull();
@@ -256,7 +256,7 @@ describe("V15d EditorStage video effects & zoom center", () => {
     ];
     const preview = vi.fn();
     const commit = vi.fn();
-    const { container, rerender } = render(
+    const { rerender } = render(
       <EditorStage
         doc={makeDoc({ effects })}
         ctx={defaultCtx}
@@ -270,7 +270,8 @@ describe("V15d EditorStage video effects & zoom center", () => {
         cancel={vi.fn()}
       />,
     );
-    const canvas = container.querySelector(".editor-stage-canvas") as HTMLElement;
+    const canvas = screen.getByTestId("stage-video-fx").parentElement;
+    if (!canvas) throw new Error("Missing stage canvas parent");
     Object.defineProperty(canvas, "getBoundingClientRect", {
       configurable: true,
       value: () => ({ left: 0, top: 0, width: 300, height: 500, right: 300, bottom: 500 }),

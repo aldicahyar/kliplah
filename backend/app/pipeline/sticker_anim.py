@@ -169,6 +169,18 @@ def sticker_filter_chain(
     grid_ticks: int | None = None,
 ) -> tuple[list[str], str, str, str]:
     """Build filter chain and overlay ``(x_expr, y_expr)`` for one non-legacy V15c sticker."""
+    if ov.keyframes:
+        return _keyframed_sticker_filter_chain(
+            in_idx,
+            ov_i,
+            ov,
+            eff_start=eff_start,
+            eff_dur=eff_dur,
+            fps=fps,
+            frame_offset=frame_offset,
+            grid_origin=grid_origin,
+            grid_ticks=grid_ticks,
+        )
     w = ov.size
     h = ov.height if ov.height is not None else ov.size
     chain = f"[{in_idx}:v]scale={w}:{h},format=rgba"
@@ -202,4 +214,93 @@ def sticker_filter_chain(
     dy_expr = sticker_prop_expr("dy", ov.start, ov.end, ov.in_type, ov.out_type, time_var="t")
     x_expr = f"{cx}-w/2+({dx_expr})" if dx_expr is not None else f"{cx}-w/2"
     y_expr = f"{cy}-h/2+({dy_expr})" if dy_expr is not None else f"{cy}-h/2"
+    return [f"{chain}[{out_label}]"], out_label, x_expr, y_expr
+
+
+def _keyframed_sticker_filter_chain(
+    in_idx: int,
+    ov_i: int,
+    ov: "PngOverlay",
+    *,
+    eff_start: float | None = None,
+    eff_dur: float | None = None,
+    fps: int = 30,
+    frame_offset: int | None = None,
+    grid_origin: float = 0.0,
+    grid_ticks: int | None = None,
+) -> tuple[list[str], str, str, str]:
+    from app.pipeline.sticker_keyframe_exprs import (
+        keyframe_prop_expr,
+        opacity_changing_spans,
+        padded_enable_terms,
+        validate_render_keyframes,
+    )
+
+    ordered = validate_render_keyframes(ov.keyframes)
+    kf_x_expr = keyframe_prop_expr("x", ov, time_var="t")
+    kf_y_expr = keyframe_prop_expr("y", ov, time_var="t")
+    kf_s_expr = keyframe_prop_expr("scale", ov, time_var="t")
+    kf_o_expr = keyframe_prop_expr("opacity", ov, time_var="T")
+
+    base_h = ov.height if ov.height is not None else ov.size
+    if kf_s_expr is None:
+        const_s = float(ordered[0]["scale"])
+        w = max(2, round(ov.size * const_s))
+        h = max(2, round(base_h * const_s))
+    else:
+        w = ov.size
+        h = base_h
+    chain = f"[{in_idx}:v]scale={w}:{h},format=rgba"
+
+    max_kf_op = max(float(kf["opacity"]) for kf in ordered)
+    base_op = ov.opacity * max_kf_op
+    if base_op < 1.0 - 1e-9:
+        chain += f",colorchannelmixer=aa={fmt_ff_num(max(0.0, base_op))}"
+
+    if ov.rotation != 0.0:
+        rad = fmt_ff_num(math.radians(-ov.rotation))
+        chain += f",rotate={rad}:c=none:ow='rotw({rad})':oh='roth({rad})'"
+
+    start_s = ov.start if eff_start is None else eff_start
+    dur_s = max(0.04, round(ov.end - ov.start + 0.05, 4)) if eff_dur is None else eff_dur
+    # Use integer ticks (0 for full render) so FFmpeg never truncates PTS+{start}/TB.
+    eff_grid_ticks = 0 if grid_ticks is None else grid_ticks
+    eff_offset = (
+        max(0, math.ceil(start_s * fps - eff_grid_ticks - 1e-6))
+        if frame_offset is None
+        else frame_offset
+    )
+    chain += (
+        f",{bounded_image_loop_filters(start_s, dur_s, fps=fps, frame_offset=eff_offset, grid_origin=grid_origin, grid_ticks=eff_grid_ticks)}"
+    )
+
+    anim_op_expr = sticker_prop_expr("opacity", ov.start, ov.end, ov.in_type, ov.out_type, time_var="T")
+    anim_op_enable = sticker_opacity_enable(ov.start, ov.end, ov.in_type, ov.out_type)
+    if kf_o_expr is not None and max_kf_op > 1e-9:
+        kf_norm = kf_o_expr if max_kf_op >= 1.0 - 1e-9 else f"({kf_o_expr})/{fmt_ff_num(max_kf_op)}"
+        full_op = f"({kf_norm})*({anim_op_expr})" if anim_op_expr is not None else kf_norm
+        terms = padded_enable_terms(opacity_changing_spans(ov))
+        if anim_op_enable is not None:
+            terms.append(anim_op_enable)
+        if terms:
+            en_str = "+".join(terms)
+            chain += f",geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*({full_op})':enable='{en_str}'"
+    elif anim_op_expr is not None and anim_op_enable is not None and max_kf_op > 1e-9:
+        chain += f",geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*({anim_op_expr})':enable='{anim_op_enable}'"
+
+    anim_s_expr = sticker_prop_expr("scale", ov.start, ov.end, ov.in_type, ov.out_type, time_var="t")
+    if kf_s_expr is not None and anim_s_expr is not None:
+        combined_s = f"({kf_s_expr})*({anim_s_expr})"
+    else:
+        combined_s = kf_s_expr if kf_s_expr is not None else anim_s_expr
+    if combined_s is not None:
+        chain += f",scale=w='max(2,round(iw*({combined_s})))':h='max(2,round(ih*({combined_s})))':eval=frame"
+
+    out_label = f"ov{ov_i}"
+    x_base = f"({kf_x_expr})*{OUT_W}" if kf_x_expr is not None else fmt_ff_num(float(ordered[0]["x"]) * OUT_W)
+    y_base = f"({kf_y_expr})*{OUT_H}" if kf_y_expr is not None else fmt_ff_num(float(ordered[0]["y"]) * OUT_H)
+    dx_expr = sticker_prop_expr("dx", ov.start, ov.end, ov.in_type, ov.out_type, time_var="t")
+    dy_expr = sticker_prop_expr("dy", ov.start, ov.end, ov.in_type, ov.out_type, time_var="t")
+    x_expr = f"round({x_base}+({dx_expr})-w/2)" if dx_expr is not None else f"round({x_base}-w/2)"
+    y_expr = f"round({y_base}+({dy_expr})-h/2)" if dy_expr is not None else f"round({y_base}-h/2)"
     return [f"{chain}[{out_label}]"], out_label, x_expr, y_expr

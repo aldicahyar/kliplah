@@ -27,3 +27,26 @@ export function ZoomMotionIcon({ motion, size = 12 }: { motion: ZoomMotion; size
     </svg>
   );
 }
+
+/**
+ * Monochrome inline arrow icon marking zoom blocks that pan from A to B.
+ */
+export function ZoomPanIcon({ size = 11 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="square"
+      strokeLinejoin="miter"
+      className="editor-fx-icon"
+      data-testid="zoom-pan-icon"
+      aria-label="Geser pusat"
+    >
+      <path d="M2 8 H13 M9 4 L13 8 L9 12" />
+    </svg>
+  );
+}

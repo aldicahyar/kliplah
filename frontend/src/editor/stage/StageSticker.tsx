@@ -1,5 +1,7 @@
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import { emojiFileUrl, type Overlay, type StickerSource, type StickerStyle } from "../../lib/overlayEdit";
+import { CANVAS_H, CANVAS_W } from "../stageGeometry";
+import { readStickerKeyframes, stickerState } from "../stickerKeyframes";
 import { screenSpaceInnerStyle } from "./StageShape";
 
 export interface StageStickerProps {
@@ -57,7 +59,14 @@ export function StageSticker({
   children,
 }: StageStickerProps) {
   const st = readStickerStyle(overlay);
-  const { url, h, label } = stickerMediaInfo(overlay.source, st.size);
+  const hasKf = readStickerKeyframes(overlay).length > 0;
+  // Keyframe motion is video content, so skipAnimation keeps keyframes active under reduced-motion.
+  const kfVisual = hasKf ? stickerState(overlay, outTime, { skipAnimation: true }) : null;
+  const drawX = kfVisual ? kfVisual.cxPx / CANVAS_W : overlay.x;
+  const drawY = kfVisual ? kfVisual.cyPx / CANVAS_H : overlay.y;
+  const drawSize = kfVisual ? kfVisual.sizePx : st.size;
+  const drawOpacity = kfVisual ? kfVisual.opacity : st.opacity;
+  const { url, h, label } = stickerMediaInfo(overlay.source, drawSize);
   const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
   useEffect(() => {
     if (brokenUrl && brokenUrl !== url) setBrokenUrl(null);
@@ -68,7 +77,7 @@ export function StageSticker({
   const outType = st.animation?.out ?? "none";
   const innerStyle = screenSpaceInnerStyle(
     overlay.rotation,
-    st.opacity,
+    drawOpacity,
     inType,
     outType,
     outTime - overlay.start,
@@ -86,10 +95,10 @@ export function StageSticker({
         isSelected && !previewVisible ? " is-selected" : ""
       }`}
       style={{
-        left: `${overlay.x * 100}%`,
-        top: `${overlay.y * 100}%`,
-        width: `${(st.size / 1080) * 100}%`,
-        height: `${(h / 1920) * 100}%`,
+        left: `${drawX * 100}%`,
+        top: `${drawY * 100}%`,
+        width: `${(drawSize / CANVAS_W) * 100}%`,
+        height: `${(h / CANVAS_H) * 100}%`,
         transform: `translate(-50%, -50%) rotate(${-overlay.rotation}deg)`,
       }}
       onKeyDown={onKeyDown}

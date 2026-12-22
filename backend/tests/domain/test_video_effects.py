@@ -15,6 +15,7 @@ from app.domain.video_effects import (
     join_time,
     video_effect_state,
     zoom_block_scale,
+    zoom_center,
     zoom_window,
 )
 
@@ -145,3 +146,29 @@ def test_effective_h_uses_grid_lengths_so_adjacent_off_grid_never_overlap():
     assert trs[0].h == pytest.approx(0.15, abs=1e-9)
     assert trs[1].h == pytest.approx(0.15, abs=1e-9)
     assert trs[0].j + trs[0].h <= trs[1].j - trs[1].h + 1e-9
+
+
+def test_pan_cases_match_fixture():
+    pan_cases = [c for c in CASES_DATA["cases"] if c["name"].startswith("pan_")]
+    assert len(pan_cases) > 0
+    for case in pan_cases:
+        st = video_effect_state(case["t"], case["effects"], case["segments"])
+        exp = case["expected"]
+        assert st.scale == pytest.approx(exp["scale"], abs=TOL), case["name"]
+        assert st.x0 == pytest.approx(exp["x0"], abs=TOL), case["name"]
+        assert st.y0 == pytest.approx(exp["y0"], abs=TOL), case["name"]
+        assert st.color == exp["color"], case["name"]
+        assert st.alpha == pytest.approx(exp["alpha"], abs=TOL), case["name"]
+
+
+def test_zoom_without_pan_unchanged():
+    eff = {"id": "z", "type": "zoom", "start": 1.0, "end": 3.0, "scale": 1.4, "x": 0.25, "y": 0.75, "motion": "smooth"}
+    assert zoom_center(eff, 1.0) == (0.25, 0.75)
+    assert zoom_center(eff, 2.0) == (0.25, 0.75)
+    assert zoom_center(eff, 2.99) == (0.25, 0.75)
+    # Pan smooth midpoint hand-calculated: easeInOutSine(0.5) = 0.5 -> (0.5, 0.5)
+    pan_eff = {**eff, "x": 0.3, "y": 0.5, "end_x": 0.7, "end_y": 0.5}
+    cx, cy = zoom_center(pan_eff, 2.0)
+    assert cx == pytest.approx(0.5, abs=1e-6)
+    assert cy == pytest.approx(0.5, abs=1e-6)
+

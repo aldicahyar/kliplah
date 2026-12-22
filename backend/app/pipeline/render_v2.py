@@ -102,6 +102,7 @@ class PngOverlay:
     in_type: str = "none"
     out_type: str = "none"
     legacy: bool = True
+    keyframes: tuple[dict, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -458,9 +459,11 @@ def _build_preview_command_v2(
         raise AppError("VALIDATION", "Rentang waktu jendela pratinjau tidak valid.", status=422)
     w_end = min(total_dur, w_end)
     has_fx = spec.video_fx is not None
-    k_win_start = int(math.floor(w_start * TARGET_FPS + PREVIEW_GRID_EPS_S)) if has_fx else 0
-    k_win_end = max(k_win_start + 1, frame_index(w_end)) if has_fx else 0
-    if has_fx:
+    has_kf = any(bool(ov.keyframes) for ov in spec.png_overlays)
+    use_grid = has_fx or has_kf
+    k_win_start = int(math.floor(w_start * TARGET_FPS + PREVIEW_GRID_EPS_S)) if use_grid else 0
+    k_win_end = max(k_win_start + 1, frame_index(w_end)) if use_grid else 0
+    if use_grid:
         w_start = k_win_start / TARGET_FPS
     win_dur = _r(w_end - w_start)
     if win_dur <= 0:
@@ -579,6 +582,14 @@ def _build_preview_command_v2(
         pts_shift_s = _fmt(w_start_grid, 6)
         ov_win_start = w_start_grid
         ov_win_end = w_end_grid
+    elif has_kf:
+        w_start_grid = k_win_start / TARGET_FPS
+        w_end_grid = k_win_end / TARGET_FPS
+        parts.append(f"[vc]settb=1/{TARGET_FPS},setpts=N+{k_win_start}[vw]")
+        cur_base = "vw"
+        pts_shift_s = _fmt(w_start_grid, 6)
+        ov_win_start = w_start_grid
+        ov_win_end = w_end_grid
     else:
         w_start_s = _fmt(w_start)
         parts.append(f"[vc]setpts=PTS+{w_start_s}/TB[vw]")
@@ -596,7 +607,7 @@ def _build_preview_command_v2(
         pts_shift_s=pts_shift_s,
         win_start=ov_win_start,
         win_end=ov_win_end,
-        grid_ticks=k_win_start if has_fx else None,
+        grid_ticks=k_win_start if use_grid else None,
     )
     parts.extend(ov_parts)
 

@@ -36,6 +36,7 @@ from app.domain.layouts import (
     validate_layout_params,
 )
 from app.domain.ranges import RangeFile, SourceMap
+from app.domain.sticker_keyframe_remap import adjust_after_remap, shift_keyframes
 from app.domain.style import effective_style, style_diff
 from app.domain.subtitle_words import sync_line_words
 from app.domain.timeline import Piece, newly_covered_output_spans, output_duration, remap_output_items
@@ -349,9 +350,12 @@ def _fit_items(items: list[dict], duration: float) -> list[dict]:
     """Round output-timeline items (and their words) to 0.001 s, clip them to [0, duration], drop empty ones."""
     out = []
     for item in copy.deepcopy(items):
-        start, end = _r(max(item["start"], 0.0)), _r(min(item["end"], duration))
+        orig_start = float(item["start"])
+        start, end = _r(max(orig_start, 0.0)), _r(min(item["end"], duration))
         if end - start <= _EPS:
             continue
+        if orig_start < 0.0 and start - orig_start > _EPS:
+            item = shift_keyframes(item, start - orig_start)
         item["start"], item["end"] = start, end
         if "words" in item:
             words = []
@@ -538,6 +542,8 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
             for field in ("subtitles", "overlays", "layout_segments"):
                 if field not in patch:
                     new[field] = remap_output_items(before[field], old_p, new_p)
+            if "overlays" not in patch:
+                new["overlays"] = adjust_after_remap(before["overlays"], new["overlays"], old_p, new_p)
             if "effects" not in patch:
                 new["effects"] = remap_effects(before["effects"], old_p, new_p, duration)
         if "effects" in patch:

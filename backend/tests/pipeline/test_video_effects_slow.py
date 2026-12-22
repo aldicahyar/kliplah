@@ -12,6 +12,8 @@ from PIL import Image, ImageDraw
 
 from app.domain.video_effects import FPS, JoinTransition, effective_transitions, frame_index, join_time, video_effect_state
 from app.pipeline.render_v2 import (
+    PREVIEW_H,
+    PREVIEW_W,
     PieceInput,
     PreviewWindow,
     RenderSpec,
@@ -853,3 +855,169 @@ def test_slow_effected_preview_sticker_frame91_matches_full(tmp_path: Path):
         assert abs(prev_w[fidx] - full_w[fidx] * scale_ratio) <= 4.0, (
             f"Frame {fidx} sticker width mismatch: prev={prev_w[fidx]}, full*r={full_w[fidx] * scale_ratio:.1f}"
         )
+
+
+def _find_bright_dot_center(frame: np.ndarray) -> tuple[float, float] | None:
+    # White dot (255,255,255) over dark blue bg (40,64,96)
+    mask = (frame[:, :, 0] > 180) & (frame[:, :, 1] > 180) & (frame[:, :, 2] > 180)
+    if not mask.any():
+        return None
+    ys, xs = np.where(mask)
+    return float(xs.mean()), float(ys.mean())
+
+
+def test_pan_per_frame(tmp_path: Path):
+    dot_xy = (680, 620)
+    src = _make_25fps_pattern_source(
+        tmp_path / "pan_src_25.mp4",
+        4.0,
+        bg_rgb=(40, 64, 96),
+        dot_xy=dot_xy,
+        dot_radius=12,
+    )
+    eff = [
+        {
+            "id": "zp",
+            "type": "zoom",
+            "start": 0.8,
+            "end": 3.0,
+            "scale": 1.6,
+            "x": 0.3,
+            "y": 0.5,
+            "end_x": 0.95,
+            "end_y": 0.05,
+            "motion": "smooth",
+        }
+    ]
+    spec = RenderSpec(
+        pieces=[PieceInput(src, 0.0, 4.0, 1080, 1920, True)],
+        segments=[SegmentSpec(0.0, 4.0, 0, "face_crop", {"x": 0.5, "zoom": 1.0})],
+        video_fx=VideoFx(effects=tuple(eff), transitions=()),
+    )
+    out = render_clip_v2(spec, tmp_path / "pan_full")
+    checked = 0
+    max_err = 0.0
+    for _idx, pts, frame in _iter_rgb_frames(out, 1080, 1920):
+        # Border rows/cols must never be black/empty
+        assert frame[0, :, 2].min() > 40 and frame[-1, :, 2].min() > 40
+        assert frame[:, 0, 2].min() > 40 and frame[:, -1, 2].min() > 40
+        st = video_effect_state(pts, eff, [])
+        exp_x = (dot_xy[0] - st.x0) * st.scale
+        exp_y = (dot_xy[1] - st.y0) * st.scale
+        if not (40 <= exp_x <= 1040 and 40 <= exp_y <= 1880):
+            continue
+        found = _find_bright_dot_center(frame)
+        assert found is not None, f"Dot lost at pts={pts:.6f} exp=({exp_x:.1f},{exp_y:.1f})"
+        err = max(abs(found[0] - exp_x), abs(found[1] - exp_y))
+        max_err = max(max_err, err)
+        assert err <= 1.5, f"pts={pts:.6f} err={err:.3f}px got={found} exp=({exp_x:.2f},{exp_y:.2f})"
+        checked += 1
+    assert checked >= 30
+    print(f"pan checked={checked} max_err={max_err:.3f}px")
+
+
+def test_pan_preview_window_matches_full(tmp_path: Path):
+    dot_xy = (540, 960)
+    src = _make_25fps_pattern_source(
+        tmp_path / "pan_prev_src.mp4",
+        4.0,
+        bg_rgb=(40, 64, 96),
+        dot_xy=dot_xy,
+        dot_radius=12,
+    )
+    eff = [
+        {
+            "id": "zp",
+            "type": "zoom",
+            "start": 0.5,
+            "end": 3.5,
+            "scale": 1.5,
+            "x": 0.3,
+            "y": 0.4,
+            "end_x": 0.7,
+            "end_y": 0.6,
+            "motion": "smooth",
+        }
+    ]
+    spec = RenderSpec(
+        pieces=[PieceInput(src, 0.0, 4.0, 1080, 1920, True)],
+        segments=[SegmentSpec(0.0, 4.0, 0, "face_crop", {"x": 0.5, "zoom": 1.0})],
+        video_fx=VideoFx(effects=tuple(eff), transitions=()),
+    )
+    out_full = render_clip_v2(spec, tmp_path / "full")
+    win = PreviewWindow(1.517, 3.217)
+    out_prev = tmp_path / "prev.partial.mp4"
+    subprocess.run(build_render_command_v2(spec, out_prev, window=win), check=True, timeout=60)
+    k0 = int(math.floor(win.start * FPS + 1e-6))
+
+    full_dots = {}
+    for idx, _pts, frame in _iter_rgb_frames(out_full, 1080, 1920):
+        if k0 <= idx <= k0 + 40:
+            full_dots[idx] = _find_bright_dot_center(frame)
+
+    scale_up = 1080.0 / PREVIEW_W
+    checked = 0
+    for idx, _pts, frame in _iter_rgb_frames(out_prev, PREVIEW_W, PREVIEW_H):
+        fidx = k0 + idx
+        if fidx not in full_dots or full_dots[fidx] is None:
+            continue
+        found = _find_bright_dot_center(frame)
+        assert found is not None
+        fx, fy = full_dots[fidx]
+        assert abs(found[0] * scale_up - fx) <= 2.0
+        assert abs(found[1] * scale_up - fy) <= 2.0
+        checked += 1
+    assert checked >= 25
+
+
+def test_zoom_through_in_pan_block_slow(tmp_path: Path):
+    dot_xy = (540, 960)
+    src = _make_25fps_pattern_source(
+        tmp_path / "pan_zt_src.mp4",
+        4.0,
+        bg_rgb=(40, 64, 96),
+        dot_xy=dot_xy,
+        dot_radius=12,
+    )
+    eff = [
+        {
+            "id": "zp",
+            "type": "zoom",
+            "start": 1.0,
+            "end": 3.0,
+            "scale": 1.3,
+            "x": 0.2,
+            "y": 0.3,
+            "end_x": 0.8,
+            "end_y": 0.7,
+            "motion": "instant",
+        }
+    ]
+    segs_raw = [
+        {"start": 0.0, "end": 2.0, "layout": "face_crop"},
+        {"start": 2.0, "end": 4.0, "layout": "face_crop", "transition": {"type": "zoom_through", "duration": 0.4}},
+    ]
+    trs = effective_transitions(segs_raw, eff)
+    assert trs[0].center == pytest.approx((0.5, 0.5), abs=1e-6)
+    spec = RenderSpec(
+        pieces=[PieceInput(src, 0.0, 4.0, 1080, 1920, True)],
+        segments=[
+            SegmentSpec(0.0, 2.0, 0, "face_crop", {"x": 0.5, "zoom": 1.0}),
+            SegmentSpec(2.0, 4.0, 0, "face_crop", {"x": 0.5, "zoom": 1.0}),
+        ],
+        video_fx=VideoFx(effects=tuple(eff), transitions=tuple(trs)),
+    )
+    out = render_clip_v2(spec, tmp_path / "zt_pan")
+    checked = 0
+    for _idx, pts, frame in _iter_rgb_frames(out, 1080, 1920):
+        if not (1.8 <= pts < 2.2):
+            continue
+        st = video_effect_state(pts, eff, segs_raw)
+        exp_x = (dot_xy[0] - st.x0) * st.scale
+        exp_y = (dot_xy[1] - st.y0) * st.scale
+        found = _find_bright_dot_center(frame)
+        assert found is not None
+        assert max(abs(found[0] - exp_x), abs(found[1] - exp_y)) <= 1.5
+        checked += 1
+    assert checked >= 10
+

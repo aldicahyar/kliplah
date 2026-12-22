@@ -76,15 +76,11 @@ def source_to_output(pieces: list[Piece], piece_index: int, src_t: float) -> flo
     return _r(piece_offsets(pieces)[piece_index] + (src_t - p.start))
 
 
-def _map_range(start: float, end: float, old: list[Piece], new: list[Piece]) -> tuple[float, float] | None:
-    """Map an output range of ``old`` onto the output timeline of ``new``.
-
-    The range is split per old piece; each source part is cut into elementary segments at
-    the boundaries of ``new`` pieces and every segment goes to the first new piece with the
-    same project that contains it. Contiguous output segments are merged; if several
-    disjoint ranges remain, the longest one (earliest on a tie) is returned.
-    """
-    segments: list[tuple[float, float]] = []
+def map_range_with_anchor(
+    start: float, end: float, old: list[Piece], new: list[Piece]
+) -> tuple[float, float, float] | None:
+    """Map an output range of ``old`` onto ``new``, also returning the old output time at the chosen start."""
+    segments: list[tuple[float, float, float]] = []
     new_offsets = piece_offsets(new)
     for p, off in zip(old, piece_offsets(old)):
         lo, hi = max(start, off), min(end, off + (p.end - p.start))
@@ -97,20 +93,33 @@ def _map_range(start: float, end: float, old: list[Piece], new: list[Piece]) -> 
             mid = (x + y) / 2
             for q, qoff in zip(new, new_offsets):
                 if q.project_id == p.project_id and q.start <= mid <= q.end:
-                    segments.append((_r(qoff + x - q.start), _r(qoff + y - q.start)))
+                    old_anchor = _r(off + x - p.start)
+                    segments.append((_r(qoff + x - q.start), _r(qoff + y - q.start), old_anchor))
                     break
     segments = [s for s in segments if s[1] - s[0] > _EPS]
     if not segments:
         return None
     segments.sort()
     merged = [segments[0]]
-    for s, e in segments[1:]:
-        ms, me = merged[-1]
+    for s, e, s_old in segments[1:]:
+        ms, me, m_old = merged[-1]
         if s <= me + _EPS:
-            merged[-1] = (ms, max(me, e))
+            merged[-1] = (ms, max(me, e), m_old)
         else:
-            merged.append((s, e))
+            merged.append((s, e, s_old))
     return max(merged, key=lambda r: (r[1] - r[0], -r[0]))
+
+
+def _map_range(start: float, end: float, old: list[Piece], new: list[Piece]) -> tuple[float, float] | None:
+    """Map an output range of ``old`` onto the output timeline of ``new``.
+
+    The range is split per old piece; each source part is cut into elementary segments at
+    the boundaries of ``new`` pieces and every segment goes to the first new piece with the
+    same project that contains it. Contiguous output segments are merged; if several
+    disjoint ranges remain, the longest one (earliest on a tie) is returned.
+    """
+    mapped = map_range_with_anchor(start, end, old, new)
+    return None if mapped is None else (mapped[0], mapped[1])
 
 
 def remap_output_items(

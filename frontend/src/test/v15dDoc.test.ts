@@ -17,7 +17,7 @@ import { parseEffectDragPayload } from "../editor/effectUi";
 import { duplicateCommand, splitCommand } from "../editor/timelineCommands";
 import { useEditorDoc } from "../editor/useEditorDoc";
 import { TABLE } from "../editor/videoEffects";
-import type { LayoutSegment } from "../lib/layoutEdit";
+import { parseLayoutSegments, type LayoutSegment } from "../lib/layoutEdit";
 
 function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
   return {
@@ -302,9 +302,11 @@ describe("V15d document model & actions", () => {
   });
 
   it("shared transition rules: splitPartAt, mergePart, moveBoundary, wholeClipLayout, restoreAutoLayout", () => {
+    const toSegs = (raw: unknown): LayoutSegment[] =>
+      parseLayoutSegments(Array.isArray(raw) ? raw : []);
     // 1. split
     const splitDoc = docFromClip(
-      makeClip({ layout_segments: sharedCases.split.segments as LayoutSegment[] }),
+      makeClip({ layout_segments: toSegs(sharedCases.split.segments) }),
     );
     const afterSplit = reduceDoc(
       splitDoc,
@@ -317,7 +319,7 @@ describe("V15d document model & actions", () => {
 
     // 2. merge
     const mergeDoc = docFromClip(
-      makeClip({ layout_segments: sharedCases.merge.segments as LayoutSegment[] }),
+      makeClip({ layout_segments: toSegs(sharedCases.merge.segments) }),
     );
     const afterMerge = reduceDoc(
       mergeDoc,
@@ -330,7 +332,7 @@ describe("V15d document model & actions", () => {
 
     // 3. move_boundary
     const moveDoc = docFromClip(
-      makeClip({ layout_segments: sharedCases.move_boundary.segments as LayoutSegment[] }),
+      makeClip({ layout_segments: toSegs(sharedCases.move_boundary.segments) }),
     );
     const afterMove = reduceDoc(
       moveDoc,
@@ -351,7 +353,7 @@ describe("V15d document model & actions", () => {
           { project_id: "proj-1", start: 0, end: 4 },
           { project_id: "proj-1", start: 4, end: 10 },
         ],
-        layout_segments: sharedCases.whole_clip.segments as LayoutSegment[],
+        layout_segments: toSegs(sharedCases.whole_clip.segments),
       }),
     );
     const afterWhole = reduceDoc(
@@ -369,7 +371,7 @@ describe("V15d document model & actions", () => {
     // 5. restore_auto strips auto transition & color then reattaches current join transitions
     const restoreDoc = docFromClip(
       makeClip({
-        layout_segments: sharedCases.restore_auto.current_segments as LayoutSegment[],
+        layout_segments: toSegs(sharedCases.restore_auto.current_segments),
         auto_layout_segments: sharedCases.restore_auto.auto_segments.map((seg) => ({ ...seg })),
       }),
     );
@@ -379,7 +381,7 @@ describe("V15d document model & actions", () => {
       makeCtx({
         duration: 10,
         boundaries: [4.0],
-        autoLayout: sharedCases.restore_auto.auto_segments as LayoutSegment[],
+        autoLayout: toSegs(sharedCases.restore_auto.auto_segments),
       }),
     );
     expect(afterRestore.layout_segments.map((s) => s.transition ?? null)).toEqual(
