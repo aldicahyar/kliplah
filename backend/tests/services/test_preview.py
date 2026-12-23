@@ -730,7 +730,10 @@ def test_prune_ignores_locked_file_and_cleans_status_entries(engine, settings, m
             time.sleep(0.005)
         assert runner.status(cid, st.key).state == "ready"
 
-    # Oldest status entry should have been pruned along with its file
+    # Oldest status entry should have been pruned along with its file; the runner prunes after it reports "ready".
+    deadline = time.monotonic() + 3.0
+    while runner.status(cid, keys[0]) is not None and time.monotonic() < deadline:
+        time.sleep(0.005)
     assert runner.status(cid, keys[0]) is None
     assert runner.status(cid, keys[-1]) is not None
 

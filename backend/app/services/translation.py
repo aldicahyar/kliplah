@@ -14,6 +14,7 @@ from app.db.engine import session_scope
 from app.db.tables import Clip, Project, utcnow
 from app.domain.languages import language_name, safe_normalize_language
 from app.domain.style import effective_style
+from app.domain.subtitle_groups import mark_split_groups
 from app.domain.translation import (
     Translation,
     load_translation,
@@ -270,9 +271,12 @@ def _rebuild_clip_subtitles(
 
 
 def _subs_equal(a: list[dict], b: list[dict]) -> bool:
-    """Compare subtitle payloads ignoring line `id` numbering (0-based manual/gap-fill vs 1-based)."""
-    return [{k: v for k, v in x.items() if k != "id"} for x in a] == [
-        {k: v for k, v in x.items() if k != "id"} for x in b
+    """Compare subtitle payloads ignoring line `id` numbering (0-based manual/gap-fill vs 1-based).
+
+    Empty fields are ignored too: lines stored before a field existed lack it.
+    """
+    return [{k: v for k, v in x.items() if k != "id" and v is not None} for x in a] == [
+        {k: v for k, v in x.items() if k != "id" and v is not None} for x in b
     ]
 
 
@@ -293,6 +297,7 @@ def refresh_clip_subtitles(
             else None
         )
         source = resolve_subtitle_source(project.transcript_source)
+        project_words = effective_style(project.style or {}, {})["subtitle"]["words_per_line"]
         clips = list(
             session.exec(
                 select(Clip).where(Clip.project_id == project_id).order_by(Clip.rank, Clip.created_at)
@@ -318,6 +323,9 @@ def refresh_clip_subtitles(
             new_subs = _rebuild_clip_subtitles(
                 t, tr, project_id, pieces, words_per_line, source
             )
+            if words_per_line < project_words:
+                longer = _rebuild_clip_subtitles(t, tr, project_id, pieces, project_words, source)
+                new_subs = mark_split_groups(new_subs, longer, first_group=1)
             if not _subs_equal(old_subs, new_subs):
                 clip.subtitles = new_subs
                 if clip.status == "rendered":

@@ -573,3 +573,22 @@ def test_refresh_skips_clip_with_subtitles_edited_field(engine, settings):
     assert refreshed == []
     assert skipped == [cid]
 
+
+def test_refresh_keeps_preset_split_lines_joinable(engine, settings):
+    t = _english_transcript(4, each=6.0)
+    pid, tdir = _setup_project(engine, settings, t, transcript_source="whisper")
+    save_translation(tdir, Translation(language="id", source_language="en", lines={"0": "terjemahan nol"}))
+    subs = clip_subtitle_lines(t, None, 0.0, 6.0, max_words=1, source="whisper")
+    cid = _add_clip(engine, pid, [{"project_id": pid, "start": 0.0, "end": 6.0}], subs)
+    with Session(engine) as s:
+        clip = s.get(Clip, cid)
+        clip.style_override = {"subtitle": {"words_per_line": 1}}
+        s.add(clip)
+        s.commit()
+
+    refreshed, _ = refresh_clip_subtitles(engine, pid, settings=settings)
+    assert refreshed == [cid]
+    with Session(engine) as s:
+        lines = s.get(Clip, cid).subtitles
+    assert [line["text"] for line in lines] == ["terjemahan", "nol"]
+    assert lines[0]["split_group"] == lines[1]["split_group"] is not None

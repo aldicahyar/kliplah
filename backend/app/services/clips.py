@@ -40,6 +40,7 @@ from app.domain.layouts import (
 from app.domain.ranges import RangeFile, SourceMap
 from app.domain.sticker_keyframe_remap import adjust_after_remap, shift_keyframes
 from app.domain.style import effective_style, style_diff
+from app.domain.subtitle_groups import keep_edited_flags, same_joined_lines
 from app.domain.subtitle_words import sync_line_words
 from app.domain.timeline import Piece, newly_covered_output_spans, output_duration, remap_output_items
 from app.domain.translation import Translation, load_translation
@@ -570,6 +571,7 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
                 sync_line_words(line, old_by_id.get(line["id"]), text_language(line.get("source", "whisper"), languages))
                 for line in new["subtitles"]
             ]
+            new["subtitles"] = keep_edited_flags(new["subtitles"], before["subtitles"])
         if pieces_changed or "layout_segments" in patch:
             new["layout_segments"] = _layout_for(new["layout_segments"], new_p)
             if pieces_changed and not has_transition_key:
@@ -621,7 +623,7 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
                             edited.discard(key)
                         else:
                             edited.add(key)
-        if "subtitles" in patch and "subtitles" in changed:
+        if "subtitles" in patch and not same_joined_lines(new["subtitles"], before["subtitles"]):
             edited.add("subtitles")
         clip.edited_fields = sorted(edited)
         if pieces_changed and clip.materials_pieces is None:

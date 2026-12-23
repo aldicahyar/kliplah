@@ -34,6 +34,7 @@ from app.api.schemas import (
     StorageLimitsOut,
     StorageReportOut,
     StorageSummaryOut,
+    StylePresetsOut,
     StyleSchemaOut,
 )
 from app.core.config import BACKEND_DIR, REPO_DIR, Settings
@@ -42,6 +43,7 @@ from app.db.engine import session_scope
 from app.domain.languages import LOW_CONFIDENCE_PROB, load_languages
 from app.domain.profiles import load_profiles
 from app.domain.sfx_set import SFX_DIR, load_sfx_set
+from app.domain.style_presets import StylePreset, load_presets
 from app.services import ai_providers, memory, storage
 from app.services.render_queue import render_queue_status
 from app.services.settings_store import (
@@ -296,6 +298,11 @@ def sfx_file(file: str) -> FileResponse:
     if file not in {entry.file for entry in load_sfx_set()}:
         raise AppError("NOT_FOUND", f"Efek suara '{file}' tidak ditemukan di katalog.", status=404)
     return file_or_404(SFX_DIR / file, "efek suara", media_type="audio/flac")
+
+
+@router.get("/style-presets", response_model=StylePresetsOut, summary="Daftar preset gaya bawaan")
+def list_style_presets() -> dict[str, list[StylePreset]]:
+    return {"presets": load_presets()}
 
 
 # ---------- storage (P-21) ----------

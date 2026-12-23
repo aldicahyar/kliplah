@@ -535,6 +535,19 @@ class SfxListOut(BaseModel):
     sfx: list[SfxItemOut]
 
 
+class StylePresetOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    name: str
+    description: str
+    style: dict[str, Any]
+
+
+class StylePresetsOut(BaseModel):
+    presets: list[StylePresetOut]
+
+
 class AssetOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

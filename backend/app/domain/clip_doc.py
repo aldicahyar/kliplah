@@ -68,6 +68,8 @@ class SubtitleLineV2(BaseModel):
     speaker_emoji: str | None = None
     words: list[WordV2] = []
     animation: CaptionAnimation | None = None
+    # Shared by the parts a style preset cut out of one line; see app/domain/subtitle_groups.py.
+    split_group: int | None = None
 
 
 MAX_STICKERS = 20

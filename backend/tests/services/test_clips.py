@@ -2002,3 +2002,41 @@ def test_patch_subtitles_splits_words_by_line_language(engine, settings, ready_p
     out = clips.patch_clip(engine, clip.id, {"subtitles": subs}, settings=settings)
     assert [w["w"] for w in out.subtitles[0]["words"]] == ["Rahasia", "sukses", "besar"]
     assert [w["w"] for w in out.subtitles[1]["words"]] == ["成", "功", "の"]
+
+
+def _split_like_a_preset(lines: list[dict]) -> list[dict]:
+    """First line cut into two parts, as the editor sends it after a preset click."""
+    first, *rest = [dict(line) for line in lines]
+    cut = first["words"][1]["start"]
+    next_id = max(line["id"] for line in lines) + 1
+    head, tail = first["text"].split(maxsplit=1)
+    return [
+        {**first, "end": cut, "text": head, "words": first["words"][:1], "split_group": next_id},
+        {**first, "id": next_id, "start": cut, "text": tail, "words": first["words"][1:], "split_group": next_id},
+        *rest,
+    ]
+
+
+def test_preset_split_and_its_undo_do_not_count_as_edited(engine, settings, make_clip):
+    c = make_clip(0.0, 10.0)
+    before = [dict(line) for line in c.subtitles]
+    parts = _split_like_a_preset(before)
+
+    split = clips.patch_clip(engine, c.id, {"subtitles": parts}, settings=settings)
+    assert len(split.subtitles) == len(before) + 1
+    assert split.subtitles[0]["split_group"] == split.subtitles[1]["split_group"] is not None
+    assert not any(line["edited"] for line in split.subtitles)
+    assert "subtitles" not in (split.edited_fields or [])
+
+    undone = clips.patch_clip(engine, c.id, {"subtitles": before}, settings=settings)
+    assert not any(line["edited"] for line in undone.subtitles)
+    assert "subtitles" not in (undone.edited_fields or [])
+
+
+def test_text_changed_in_a_preset_part_counts_as_edited(engine, settings, make_clip):
+    c = make_clip(0.0, 10.0)
+    parts = _split_like_a_preset([dict(line) for line in c.subtitles])
+    parts[0]["text"] = "KOREKSI"
+    out = clips.patch_clip(engine, c.id, {"subtitles": parts}, settings=settings)
+    assert out.subtitles[0]["edited"] is True
+    assert "subtitles" in out.edited_fields
