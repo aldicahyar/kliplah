@@ -19,12 +19,16 @@ import {
   SUBTITLE_MARGIN_PCT,
   wholeClipLayout,
   type HookOverlayStyle,
-  type PreviewAnchor,
   type SubtitleOverlayStyle,
 } from "../lib/clipPreview";
 import { TextBoxLayer, resolveStageSubtitleBox } from "../editor/stage/TextBoxLayer";
 import { AnimatedCaption } from "../editor/stage/AnimatedCaption";
-import { labelBoxData, labelTextStyle } from "../editor/stage/textOverlayStyle";
+import {
+  anchorPositionStyle,
+  hookTextStyle,
+  labelBoxData,
+  labelTextStyle,
+} from "../editor/stage/textOverlayStyle";
 import {
   clipCaptionLanguage,
   readLanguageMode,
@@ -121,12 +125,6 @@ function formatSecShort(sec: number): string {
   const mm = String(m).padStart(2, "0");
   const ss = String(s).padStart(2, "0");
   return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
-}
-
-function anchorPositionStyle(anchor: PreviewAnchor, offsetPct: number): Record<string, string> {
-  if (anchor === "top") return { top: `${offsetPct}%`, bottom: "auto" };
-  if (anchor === "center") return { top: "50%", bottom: "auto", transform: "translateY(-50%)" };
-  return { bottom: `${offsetPct}%`, top: "auto" };
 }
 
 /** Inline 480p source proxy preview player for `/tinjau` with multi-piece & transcript support. */
@@ -440,22 +438,18 @@ export function ClipSourcePlayer({
                 aria-hidden="true"
                 style={{
                   ...(effPreview
-                    ? anchorPositionStyle(effPreview.hook.anchor, effPreview.hook.offsetPct)
-                    : { top: `${resolvedHookStyle.topPct}%` }),
-                  ...(effPreview
                     ? {
-                        fontSize: `${effPreview.hook.fontPct}cqh`,
-                        lineHeight: `${effPreview.hook.lineHeightPct}cqh`,
-                        fontFamily: effPreview.fontFamily,
-                        whiteSpace: "pre-line",
-                        maxWidth: "none",
+                        ...anchorPositionStyle(effPreview.hook.anchor, effPreview.hook.offsetPct),
+                        ...hookTextStyle(effPreview.hook, effPreview.fontFamily),
                       }
-                    : {}),
-                  color: resolvedHookStyle.color,
-                  textShadow:
-                    resolvedHookStyle.outlineWidthPx > 0
-                      ? buildHookTextShadow(resolvedHookStyle.outlineColor, resolvedHookStyle.outlineWidthPx)
-                      : undefined,
+                    : {
+                        top: `${resolvedHookStyle.topPct}%`,
+                        color: resolvedHookStyle.color,
+                        textShadow: buildHookTextShadow(
+                          resolvedHookStyle.outlineColor,
+                          resolvedHookStyle.outlineWidthPx,
+                        ),
+                      }),
                 }}
               >
                 {effPreview && hkRects.length > 0 ? <TextBoxLayer rects={hkRects} box={effPreview.hook.box} local /> : null}

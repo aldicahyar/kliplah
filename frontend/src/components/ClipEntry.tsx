@@ -13,9 +13,10 @@ import {
 } from "../lib/clipPreview";
 import { clipDurationSec, type TrimEdge, type TrimStep } from "../lib/clipTrim";
 import { CaptionEditor, type CaptionField } from "./CaptionEditor";
-import { ClipSourcePlayer, type PlayerCommand } from "./ClipSourcePlayer";
+import type { PlayerCommand } from "./ClipSourcePlayer";
 import { ClipTrimControls } from "./ClipTrimControls";
 import { HookEditor } from "./HookEditor";
+import { ReviewClipPlayer } from "./ReviewClipPlayer";
 
 export interface ClipEntryProps {
   variant: "lead" | "compact";
@@ -364,7 +365,7 @@ export function ClipEntry({
         ) : null}
 
         {previewEnabled && isPreviewOpen && clip.project_id ? (
-          <ClipSourcePlayer
+          <ReviewClipPlayer
             clipId={clip.id}
             projectId={clip.project_id}
             pieces={effectivePieces}
@@ -375,6 +376,7 @@ export function ClipEntry({
             autoLayoutSegments={(clip as { auto_layout_segments?: unknown }).auto_layout_segments}
             subtitles={clip.subtitles}
             captionLanguages={projectLanguages}
+            overlays={clip.overlays}
             subtitleStyle={resolveSubtitleOverlayStyle(
               projectStyle,
               (clip.style_override as Record<string, unknown> | undefined) ?? null,
