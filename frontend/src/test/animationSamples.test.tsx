@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { textWidth } from "../editor/captionLayout";
 import { CaptionSample } from "../editor/picker/CaptionSample";
 import { OverlayObjectSample } from "../editor/picker/OverlayObjectSample";
 import { HookSample, LabelSample } from "../editor/picker/TextOverlaySample";
@@ -11,7 +12,6 @@ import { stateAt } from "../editor/textAnimation";
 import type { Overlay } from "../lib/overlayEdit";
 
 const BOX = { enabled: true, color: "#112233", opacity: 0.5, padding: 20 };
-const BOX_COLOR = "rgba(17, 34, 51, 0.5)";
 const DOC_STYLE = {
   font: { family: "Poppins" },
   subtitle: { size: 104, highlight_color: "#00FF00", language_mode: "bilingual" },
@@ -75,6 +75,30 @@ describe("CaptionSample", () => {
     expect(screen.getByText("dua").style.transform).toMatch(/scale/);
     expect(screen.getByText("tiga")).toHaveStyle({ opacity: "0" });
   });
+
+  it("draws the box around the same rows as the wrapped text", () => {
+    const family = "Montserrat ExtraBold";
+    const { container } = draw(
+      <CaptionSample
+        docStyle={{ font_family: family, subtitle: { size: 104, uppercase: false, box: BOX } }}
+        text="ini itu sembilan lima tiga sekali enam"
+        language="id"
+        animation={{ mode: "none", type: "pop" }}
+        styleMode="line"
+        timeS={null}
+      />,
+    );
+    const rows = Array.from(container.querySelectorAll("[data-boxed-row]"));
+    expect(rows.length).toBeGreaterThan(1);
+    const widths = rows.map((row) => textWidth(row.textContent ?? "", family, 104) + 2 * BOX.padding);
+    const contours = (container.querySelector("svg.editor-text-box-layer path")?.getAttribute("d") ?? "")
+      .split("M")
+      .slice(1)
+      .map((part) => (part.match(/-?[0-9.]+/g) ?? []).map(Number).filter((_, i) => i % 2 === 0));
+    const boxWidths = contours.map((xs) => Math.max(...xs) - Math.min(...xs));
+    expect(boxWidths).toHaveLength(rows.length);
+    boxWidths.forEach((width, i) => expect(Math.abs(width - widths[i])).toBeLessThanOrEqual(1));
+  });
 });
 
 describe("HookSample and LabelSample", () => {
@@ -89,14 +113,25 @@ describe("HookSample and LabelSample", () => {
       />,
     );
 
-  it("moves the box with animated text and keeps it outside for Tanpa", () => {
+  it("renders the vector box with animated text and without CSS background", () => {
     const animated = hook("pop", 0.05);
-    expect(screen.getByText("Judul").style.backgroundColor).toBe(BOX_COLOR);
-    expect(screen.getByText("Judul").parentElement?.style.backgroundColor).toBe("");
-    animated.unmount();
-    hook("none", 0.05);
+    const animInner = screen.getByText("Judul").parentElement;
+    expect(animInner?.style.transform).not.toBe("");
+    const animPath = animInner?.querySelector("svg path");
+    expect(animPath?.getAttribute("fill")).toBe("#112233");
+    expect(animPath?.getAttribute("fill-opacity")).toBe("0.5");
     expect(screen.getByText("Judul").style.backgroundColor).toBe("");
-    expect(screen.getByText("Judul").parentElement?.style.backgroundColor).toBe(BOX_COLOR);
+    expect(animInner?.style.backgroundColor).toBe("");
+    animated.unmount();
+
+    hook("none", 0.05);
+    const staticInner = screen.getByText("Judul").parentElement;
+    expect(staticInner?.style.transform).toBe("");
+    const staticPath = staticInner?.querySelector("svg path");
+    expect(staticPath?.getAttribute("fill")).toBe("#112233");
+    expect(staticPath?.getAttribute("fill-opacity")).toBe("0.5");
+    expect(screen.getByText("Judul").style.backgroundColor).toBe("");
+    expect(staticInner?.style.backgroundColor).toBe("");
   });
 
   it("typewriter still frame shows half the letters", () => {

@@ -335,7 +335,9 @@ describe("AnimatedCaption", () => {
     expect(hookEl.style.backgroundColor).toBe("");
     expect(hookEl.style.transform).toBe("");
     const animInner = hookEl.querySelector(".editor-anim-inner") as HTMLElement;
-    expect(animInner.style.backgroundColor).toContain("rgba(0, 0, 0, 0.6)");
+    const boxPath = animInner.querySelector("svg.editor-text-box-layer path");
+    expect(boxPath).not.toBeNull();
+    expect(boxPath?.getAttribute("fill-opacity")).toBe("0.6");
     expect(animInner.style.transform).toContain("scale(");
   });
 });

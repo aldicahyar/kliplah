@@ -211,6 +211,7 @@ export function resolveHookOverlayStyle(
 
 /** Build a crisp 8-directional outline text-shadow approximating ASS/render outline. */
 export function buildHookTextShadow(outlineColor: string, widthPx: number): string {
+  if (widthPx <= 0) return "none";
   const w = Math.max(1, widthPx);
   return [
     `-${w}px -${w}px 0 ${outlineColor}`,
@@ -389,11 +390,16 @@ export interface PreviewBoxStyle {
   color: string;
   opacity: number;
   padding: number;
+  radius: number;
+  width: "text" | "full";
+  filled: boolean;
+  outlineWidth: number;
 }
 
 export interface EffectiveHookPreviewStyle extends HookOverlayStyle {
   anchor: PreviewAnchor;
   offsetPct: number;
+  offsetY: number;
   fontPct: number;
   lineHeightPct: number;
   assSize: number;
@@ -405,7 +411,9 @@ export interface EffectiveSubtitlePreviewStyle extends SubtitleOverlayStyle {
   highlightColor: string;
   anchor: PreviewAnchor;
   offsetPct: number;
+  offsetY: number;
   lineHeightPct: number;
+  assSize: number;
   box: PreviewBoxStyle;
 }
 
@@ -461,6 +469,8 @@ export interface SubtitleWordLike {
 
 export interface ActiveSubtitleLine extends SubtitleLineLike {
   words?: SubtitleWordLike[];
+  /** Only kept for translated lines, whose text is in the target language. */
+  source?: "translated";
 }
 
 function asAnchor(v: unknown, fallback: PreviewAnchor): PreviewAnchor {
@@ -474,8 +484,12 @@ function readBox(raw: unknown): PreviewBoxStyle {
   return {
     enabled: isBool(rec.enabled) ? rec.enabled : false,
     color: isStr(rec.color) ? rec.color : "#000000",
-    opacity: isNum(rec.opacity) ? rec.opacity : 0.65,
-    padding: isNum(rec.padding) ? rec.padding : 14,
+    opacity: isNum(rec.opacity) ? rec.opacity : 0.6,
+    padding: isNum(rec.padding) ? rec.padding : 16,
+    radius: isNum(rec.radius) ? rec.radius : 12,
+    width: rec.width === "full" ? "full" : "text",
+    filled: isBool(rec.filled) ? rec.filled : true,
+    outlineWidth: isNum(rec.outline_width) ? rec.outline_width : 4,
   };
 }
 
@@ -504,12 +518,14 @@ export function previewStyleFromEffective(
   const hkSize = isNum(hk.size) ? hk.size : 84;
   const hkOutline = isNum(hk.outline_width) ? hk.outline_width : 7;
   const hkDur = hk.duration === "full" ? "full" : isNum(hk.duration) && hk.duration > 0 ? hk.duration : 3;
+  const hkBox = readBox(hk.box);
 
   const subAnchor = asAnchor(subPos.anchor, "bottom");
   const subOffsetY = isNum(subPos.offset_y) ? subPos.offset_y : 420;
   const subOffsetPct = (subOffsetY / OUTPUT_H) * 100;
   const subSize = isNum(sub.size) ? sub.size : 104;
   const subOutline = isNum(sub.outline_width) ? sub.outline_width : 8;
+  const subBox = readBox(sub.box);
 
   return {
     fontFamily,
@@ -518,30 +534,38 @@ export function previewStyleFromEffective(
       enabled: isBool(hk.enabled) ? hk.enabled : true,
       color: isStr(hk.color) ? hk.color : "#FFFFFF",
       outlineColor: isStr(hk.outline_color) ? hk.outline_color : "#000000",
-      outlineWidthPx: Math.max(1, Math.min(3, Math.round(hkOutline / 3.5))),
+      // Filled vector box hides the text outline, matching the ASS renderer.
+      outlineWidthPx:
+        hkBox.enabled && hkBox.filled ? 0 : Math.max(1, Math.min(3, Math.round(hkOutline / 3.5))),
       topPct: hkTopPct,
       durationSec: hkDur,
       anchor: hkAnchor,
       offsetPct: hkOffsetPct,
+      offsetY: hkOffsetY,
       fontPct: assSizeToCqh(hkSize, emScale),
       lineHeightPct: assLineHeightCqh(hkSize),
       assSize: hkSize,
-      box: readBox(hk.box),
+      box: hkBox,
     },
     subtitle: {
       enabled: isBool(sub.enabled) ? sub.enabled : true,
       mode: sub.mode === "highlight_word" ? "highlight_word" : "line",
       color: isStr(sub.color) ? sub.color : "#FFFFFF",
       outlineColor: isStr(sub.outline_color) ? sub.outline_color : "#000000",
-      outlineWidthPx: Math.max(1, Math.min(3, Math.round(subOutline / 3.5))),
+      outlineWidthPx:
+        subBox.enabled && subBox.filled
+          ? 0
+          : Math.max(1, Math.min(3, Math.round(subOutline / 3.5))),
       highlightColor: isStr(sub.highlight_color) ? sub.highlight_color : "#FFE14D",
       uppercase: isBool(sub.uppercase) ? sub.uppercase : false,
       bottomPct: subAnchor === "bottom" ? subOffsetPct : subAnchor === "center" ? 50 : 100 - subOffsetPct,
       fontPct: assSizeToCqh(subSize, emScale),
       lineHeightPct: assLineHeightCqh(subSize),
+      assSize: subSize,
       anchor: subAnchor,
       offsetPct: subOffsetPct,
-      box: readBox(sub.box),
+      offsetY: subOffsetY,
+      box: subBox,
     },
   };
 }
@@ -558,6 +582,7 @@ export function activeSubtitleLineAt(subtitles: unknown, t: number): ActiveSubti
         end: line.end,
         text: line.text,
         words: Array.isArray(line.words) ? (line.words as SubtitleWordLike[]) : undefined,
+        source: line.source === "translated" ? "translated" : undefined,
       };
     }
   }

@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
+import balanceCasesData from "../../../shared/balance_wrap_cases.json";
 import casesData from "../../../shared/caption_layout_cases.json";
 import type { SubtitleLine } from "../api/clips";
 import {
+  balanceBreakLines,
   breakLines,
   effectiveWords,
+  lineHeight,
   normalizeLine,
   textWidth,
 } from "../editor/captionLayout";
@@ -36,13 +39,27 @@ describe("editor/captionLayout (shared/caption_layout_cases.json)", () => {
         language: c.language,
       });
       const got = effectiveWords(norm, c.language);
-      expect(
+        expect(
         got.map((w) => ({
           text: w.text,
           start: Number(w.start.toFixed(4)),
           end: Number(w.end.toFixed(4)),
         })),
       ).toEqual(c.expected);
+    });
+  }
+
+  for (const c of casesData.line_height_cases) {
+    it(`lineHeight: ${c.name}`, () => {
+      expect(Number(lineHeight(c.family, c.size).toFixed(3))).toBe(c.expected);
+    });
+  }
+
+  for (const c of balanceCasesData.cases) {
+    it(`balanceBreakLines: ${c.name}`, () => {
+      expect(
+        balanceBreakLines(c.tokens, c.family, c.size, c.max_width, c.glue),
+      ).toEqual(c.expected_rows);
     });
   }
 });

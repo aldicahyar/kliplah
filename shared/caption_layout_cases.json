@@ -189,5 +189,25 @@
         }
       ]
     }
+  ],
+  "line_height_cases": [
+    {
+      "name": "montserrat_104",
+      "family": "Montserrat ExtraBold",
+      "size": 104,
+      "expected": 104.0
+    },
+    {
+      "name": "poppins_104_with_gap",
+      "family": "Poppins Black",
+      "size": 104,
+      "expected": 111.429
+    },
+    {
+      "name": "noto_jp_90",
+      "family": "Noto Sans JP",
+      "size": 90,
+      "expected": 90.0
+    }
   ]
 }

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import type { ClipCrossItem, PlatformName } from "../api/clips";
 import { useProjectTranscript } from "../api/projects";
 import type { PlatformLimits } from "../api/system";
+import type { CaptionLanguages } from "../editor/captionLanguage";
 import { formatModelLabel } from "../lib/aiReport";
 import {
   buildHookTextShadow,
@@ -44,6 +45,7 @@ export interface ClipEntryProps {
   previewEnabled?: boolean;
   projectRanges?: number[][] | null;
   projectStyle?: Record<string, unknown> | null;
+  projectLanguages?: CaptionLanguages | null;
   isPreviewOpen?: boolean;
   onTogglePreview?: (clipId: string) => void;
   playerCommand?: PlayerCommand | null;
@@ -158,6 +160,7 @@ export function ClipEntry({
   previewEnabled = false,
   projectRanges = null,
   projectStyle = null,
+  projectLanguages = null,
   isPreviewOpen = false,
   onTogglePreview,
   playerCommand = null,
@@ -371,6 +374,7 @@ export function ClipEntry({
             layoutSegments={clip.layout_segments}
             autoLayoutSegments={(clip as { auto_layout_segments?: unknown }).auto_layout_segments}
             subtitles={clip.subtitles}
+            captionLanguages={projectLanguages}
             subtitleStyle={resolveSubtitleOverlayStyle(
               projectStyle,
               (clip.style_override as Record<string, unknown> | undefined) ?? null,

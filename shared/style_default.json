@@ -15,7 +15,10 @@
       "color": "#000000",
       "opacity": 0.6,
       "padding": 16,
-      "radius": 12
+      "radius": 12,
+      "width": "text",
+      "filled": true,
+      "outline_width": 4
     },
     "speaker_emoji": false,
     "position": {
@@ -44,7 +47,10 @@
       "color": "#000000",
       "opacity": 0.6,
       "padding": 16,
-      "radius": 12
+      "radius": 12,
+      "width": "text",
+      "filled": true,
+      "outline_width": 4
     },
     "animation": {
       "in": "none",

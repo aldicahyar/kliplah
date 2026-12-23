@@ -33,12 +33,12 @@
       "font_family": "Rubik Bold",
       "subtitle": {
         "mode": "line", "color": "#FFFFFF", "words_per_line": 3, "outline_color": "#000000", "outline_width": 0,
-        "box": {"enabled": true, "color": "#000000", "opacity": 1.0, "radius": 28},
+        "box": {"enabled": true, "color": "#000000", "opacity": 1.0, "radius": 60},
         "animation": {"mode": "word", "type": "rise"}
       },
       "hook": {
         "color": "#FFFFFF", "outline_color": "#000000", "outline_width": 0,
-        "box": {"enabled": true, "color": "#000000", "opacity": 1.0, "radius": 28},
+        "box": {"enabled": true, "color": "#000000", "opacity": 1.0, "radius": 60},
         "animation": {"in": "rise", "out": "fade"}
       }
     }
@@ -51,12 +51,12 @@
       "font_family": "Rubik Bold",
       "subtitle": {
         "mode": "line", "color": "#111111", "words_per_line": 3, "outline_color": "#FFFFFF", "outline_width": 0,
-        "box": {"enabled": true, "color": "#FFFFFF", "opacity": 1.0, "radius": 28},
+        "box": {"enabled": true, "color": "#FFFFFF", "opacity": 1.0, "radius": 60},
         "animation": {"mode": "word", "type": "pop"}
       },
       "hook": {
         "color": "#111111", "outline_color": "#FFFFFF", "outline_width": 0,
-        "box": {"enabled": true, "color": "#FFFFFF", "opacity": 1.0, "radius": 28},
+        "box": {"enabled": true, "color": "#FFFFFF", "opacity": 1.0, "radius": 60},
         "animation": {"in": "pop", "out": "fade"}
       }
     }
@@ -147,6 +147,88 @@
         "position": {"anchor": "bottom", "offset_y": 300}, "animation": {"mode": "none", "type": "pop"}
       },
       "hook": {"color": "#FFFFFF", "size": 72, "outline_width": 4, "animation": {"in": "fade", "out": "fade"}}
+    }
+  },
+  {
+    "id": "kotak-tembus",
+    "name": "Kotak Tembus",
+    "description": "Kotak hitam tembus pandang tanpa garis sambungan.",
+    "style": {
+      "font_family": "Montserrat ExtraBold",
+      "subtitle": {
+        "mode": "line", "color": "#FFFFFF", "outline_color": "#000000", "outline_width": 0, "words_per_line": 3,
+        "box": {"enabled": true, "color": "#000000", "opacity": 0.55, "radius": 16},
+        "animation": {"mode": "word", "type": "fade"}
+      },
+      "hook": {
+        "color": "#FFFFFF", "outline_color": "#000000", "outline_width": 0,
+        "box": {"enabled": true, "color": "#000000", "opacity": 0.55, "radius": 16},
+        "animation": {"in": "fade", "out": "fade"}
+      }
+    }
+  },
+  {
+    "id": "hook-bulat",
+    "name": "Hook Bulat",
+    "description": "Teks gelap di kotak kuning bulat dengan pil subtitel.",
+    "style": {
+      "font_family": "Rubik Bold",
+      "subtitle": {
+        "mode": "line", "color": "#1C1D14", "outline_color": "#FFD21F", "outline_width": 0, "words_per_line": 3,
+        "box": {"enabled": true, "color": "#FFD21F", "opacity": 1.0, "radius": 60},
+        "animation": {"mode": "word", "type": "pop"}
+      },
+      "hook": {
+        "color": "#1C1D14", "outline_color": "#FFD21F", "outline_width": 0,
+        "box": {"enabled": true, "color": "#FFD21F", "opacity": 1.0, "radius": 24},
+        "animation": {"in": "pop", "out": "fade"}
+      }
+    }
+  },
+  {
+    "id": "banner-berita",
+    "name": "Banner Berita",
+    "description": "Banner merah selebar layar dengan sorotan kata tegas.",
+    "style": {
+      "font_family": "Anton",
+      "subtitle": {
+        "mode": "highlight_word", "color": "#FFFFFF", "highlight_color": "#FF3B30", "uppercase": true,
+        "words_per_line": 3, "animation": {"mode": "active", "type": "sweep"}
+      },
+      "hook": {
+        "color": "#FFFFFF", "outline_color": "#D7261E", "outline_width": 0,
+        "box": {"enabled": true, "color": "#D7261E", "opacity": 1.0, "width": "full", "radius": 0},
+        "animation": {"in": "slide_left", "out": "slide_left"}
+      }
+    }
+  },
+  {
+    "id": "pita-bawah",
+    "name": "Pita Bawah",
+    "description": "Pita hitam tembus pandang selebar layar di bagian bawah.",
+    "style": {
+      "font_family": "Poppins Black",
+      "subtitle": {
+        "mode": "line", "color": "#FFFFFF", "outline_color": "#000000", "outline_width": 0, "words_per_line": 4,
+        "box": {"enabled": true, "color": "#000000", "opacity": 0.7, "width": "full", "radius": 0},
+        "position": {"anchor": "bottom", "offset_y": 360},
+        "animation": {"mode": "none", "type": "pop"}
+      },
+      "hook": {"color": "#FFFFFF", "outline_width": 6, "animation": {"in": "fade", "out": "fade"}}
+    }
+  },
+  {
+    "id": "bingkai-garis",
+    "name": "Bingkai Garis",
+    "description": "Bingkai kuning tanpa isi dengan tepi teks tegas.",
+    "style": {
+      "font_family": "Montserrat ExtraBold",
+      "subtitle": {
+        "mode": "line", "color": "#FFFFFF", "outline_width": 6, "words_per_line": 3,
+        "box": {"enabled": true, "color": "#FFD21F", "opacity": 1.0, "filled": false, "outline_width": 6, "radius": 60},
+        "animation": {"mode": "word", "type": "rise"}
+      },
+      "hook": {"color": "#FFFFFF", "outline_width": 7, "animation": {"in": "zoom", "out": "fade"}}
     }
   }
 ]

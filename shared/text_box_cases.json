@@ -1,0 +1,919 @@
+{
+  "cases": [
+    {
+      "name": "single_row_montserrat_r12",
+      "family": "Montserrat ExtraBold",
+      "padding": 16,
+      "width_mode": "text",
+      "center_x": 540.0,
+      "radius": 12,
+      "filled": true,
+      "outline_width": 4,
+      "rows": [
+        {
+          "text": "halo semua",
+          "size": 104,
+          "center_y": 1448.0
+        }
+      ],
+      "expected_rects": [
+        {
+          "x": 319.395,
+          "y": 1380.0,
+          "w": 441.211,
+          "h": 136.0
+        }
+      ],
+      "expected_contours": [
+        [
+          [
+            "m",
+            12,
+            0
+          ],
+          [
+            "l",
+            429,
+            0
+          ],
+          [
+            "b",
+            436,
+            0,
+            441,
+            5,
+            441,
+            12
+          ],
+          [
+            "l",
+            441,
+            124
+          ],
+          [
+            "b",
+            441,
+            131,
+            436,
+            136,
+            429,
+            136
+          ],
+          [
+            "l",
+            12,
+            136
+          ],
+          [
+            "b",
+            5,
+            136,
+            0,
+            131,
+            0,
+            124
+          ],
+          [
+            "l",
+            0,
+            12
+          ],
+          [
+            "b",
+            0,
+            5,
+            5,
+            0,
+            12,
+            0
+          ]
+        ]
+      ]
+    },
+    {
+      "name": "two_rows_overlapping",
+      "family": "Montserrat ExtraBold",
+      "padding": 20,
+      "width_mode": "text",
+      "center_x": 540.0,
+      "radius": 16,
+      "filled": true,
+      "outline_width": 4,
+      "rows": [
+        {
+          "text": "baris satu",
+          "size": 104,
+          "center_y": 1344.0
+        },
+        {
+          "text": "dua panjang sekali",
+          "size": 104,
+          "center_y": 1448.0
+        }
+      ],
+      "expected_rects": [
+        {
+          "x": 345.912,
+          "y": 1272.0,
+          "w": 388.175,
+          "h": 144.0
+        },
+        {
+          "x": 184.271,
+          "y": 1376.0,
+          "w": 711.457,
+          "h": 144.0
+        }
+      ],
+      "expected_contours": [
+        [
+          [
+            "m",
+            178,
+            0
+          ],
+          [
+            "l",
+            534,
+            0
+          ],
+          [
+            "b",
+            543,
+            0,
+            550,
+            7,
+            550,
+            16
+          ],
+          [
+            "l",
+            550,
+            128
+          ],
+          [
+            "b",
+            550,
+            137,
+            543,
+            144,
+            534,
+            144
+          ],
+          [
+            "l",
+            178,
+            144
+          ],
+          [
+            "b",
+            169,
+            144,
+            162,
+            137,
+            162,
+            128
+          ],
+          [
+            "l",
+            162,
+            16
+          ],
+          [
+            "b",
+            162,
+            7,
+            169,
+            0,
+            178,
+            0
+          ]
+        ],
+        [
+          [
+            "m",
+            16,
+            104
+          ],
+          [
+            "l",
+            695,
+            104
+          ],
+          [
+            "b",
+            704,
+            104,
+            711,
+            111,
+            711,
+            120
+          ],
+          [
+            "l",
+            711,
+            232
+          ],
+          [
+            "b",
+            711,
+            241,
+            704,
+            248,
+            695,
+            248
+          ],
+          [
+            "l",
+            16,
+            248
+          ],
+          [
+            "b",
+            7,
+            248,
+            0,
+            241,
+            0,
+            232
+          ],
+          [
+            "l",
+            0,
+            120
+          ],
+          [
+            "b",
+            0,
+            111,
+            7,
+            104,
+            16,
+            104
+          ]
+        ]
+      ]
+    },
+    {
+      "name": "pill_clamped_radius",
+      "family": "Rubik Bold",
+      "padding": 16,
+      "width_mode": "text",
+      "center_x": 540.0,
+      "radius": 999,
+      "filled": true,
+      "outline_width": 4,
+      "rows": [
+        {
+          "text": "Pil Bulat",
+          "size": 96,
+          "center_y": 324.0
+        }
+      ],
+      "expected_rects": [
+        {
+          "x": 393.954,
+          "y": 260.0,
+          "w": 292.093,
+          "h": 128.0
+        }
+      ],
+      "expected_contours": [
+        [
+          [
+            "m",
+            64,
+            0
+          ],
+          [
+            "l",
+            228,
+            0
+          ],
+          [
+            "b",
+            263,
+            0,
+            292,
+            29,
+            292,
+            64
+          ],
+          [
+            "l",
+            292,
+            64
+          ],
+          [
+            "b",
+            292,
+            99,
+            263,
+            128,
+            228,
+            128
+          ],
+          [
+            "l",
+            64,
+            128
+          ],
+          [
+            "b",
+            29,
+            128,
+            0,
+            99,
+            0,
+            64
+          ],
+          [
+            "l",
+            0,
+            64
+          ],
+          [
+            "b",
+            0,
+            29,
+            29,
+            0,
+            64,
+            0
+          ]
+        ]
+      ]
+    },
+    {
+      "name": "sharp_radius_zero",
+      "family": "Montserrat ExtraBold",
+      "padding": 16,
+      "width_mode": "text",
+      "center_x": 540.0,
+      "radius": 0,
+      "filled": true,
+      "outline_width": 4,
+      "rows": [
+        {
+          "text": "Label Siku",
+          "size": 56,
+          "center_y": 960.0
+        }
+      ],
+      "expected_rects": [
+        {
+          "x": 425.297,
+          "y": 916.0,
+          "w": 229.407,
+          "h": 88.0
+        }
+      ],
+      "expected_contours": [
+        [
+          [
+            "m",
+            0,
+            0
+          ],
+          [
+            "l",
+            229,
+            0
+          ],
+          [
+            "l",
+            229,
+            88
+          ],
+          [
+            "l",
+            0,
+            88
+          ]
+        ]
+      ]
+    },
+    {
+      "name": "full_width_three_rows",
+      "family": "Anton",
+      "padding": 16,
+      "width_mode": "full",
+      "center_x": 540.0,
+      "radius": 0,
+      "filled": true,
+      "outline_width": 4,
+      "rows": [
+        {
+          "text": "BARIS SATU",
+          "size": 96,
+          "center_y": 308.0
+        },
+        {
+          "text": "BARIS DUA",
+          "size": 96,
+          "center_y": 404.0
+        },
+        {
+          "text": "BARIS TIGA",
+          "size": 96,
+          "center_y": 500.0
+        }
+      ],
+      "expected_rects": [
+        {
+          "x": 0.0,
+          "y": 244.0,
+          "w": 1080.0,
+          "h": 320.0
+        }
+      ],
+      "expected_contours": [
+        [
+          [
+            "m",
+            0,
+            0
+          ],
+          [
+            "l",
+            1080,
+            0
+          ],
+          [
+            "l",
+            1080,
+            320
+          ],
+          [
+            "l",
+            0,
+            320
+          ]
+        ]
+      ]
+    },
+    {
+      "name": "outline_ring_two_rows",
+      "family": "Montserrat ExtraBold",
+      "padding": 16,
+      "width_mode": "text",
+      "center_x": 540.0,
+      "radius": 60,
+      "filled": false,
+      "outline_width": 6,
+      "rows": [
+        {
+          "text": "bingkai",
+          "size": 104,
+          "center_y": 1344.0
+        },
+        {
+          "text": "garis saja",
+          "size": 104,
+          "center_y": 1448.0
+        }
+      ],
+      "expected_rects": [
+        {
+          "x": 389.981,
+          "y": 1276.0,
+          "w": 300.037,
+          "h": 136.0
+        },
+        {
+          "x": 355.936,
+          "y": 1380.0,
+          "w": 368.128,
+          "h": 136.0
+        }
+      ],
+      "expected_contours": [
+        [
+          [
+            "m",
+            60,
+            0
+          ],
+          [
+            "l",
+            308,
+            0
+          ],
+          [
+            "b",
+            341,
+            0,
+            368,
+            27,
+            368,
+            60
+          ],
+          [
+            "l",
+            368,
+            180
+          ],
+          [
+            "b",
+            368,
+            213,
+            341,
+            240,
+            308,
+            240
+          ],
+          [
+            "l",
+            60,
+            240
+          ],
+          [
+            "b",
+            27,
+            240,
+            0,
+            213,
+            0,
+            180
+          ],
+          [
+            "l",
+            0,
+            60
+          ],
+          [
+            "b",
+            0,
+            27,
+            27,
+            0,
+            60,
+            0
+          ]
+        ],
+        [
+          [
+            "m",
+            60,
+            6
+          ],
+          [
+            "b",
+            30,
+            6,
+            6,
+            30,
+            6,
+            60
+          ],
+          [
+            "l",
+            6,
+            180
+          ],
+          [
+            "b",
+            6,
+            210,
+            30,
+            234,
+            60,
+            234
+          ],
+          [
+            "l",
+            308,
+            234
+          ],
+          [
+            "b",
+            338,
+            234,
+            362,
+            210,
+            362,
+            180
+          ],
+          [
+            "l",
+            362,
+            60
+          ],
+          [
+            "b",
+            362,
+            30,
+            338,
+            6,
+            308,
+            6
+          ]
+        ]
+      ]
+    },
+    {
+      "name": "bilingual_mixed_sizes",
+      "family": "Montserrat ExtraBold",
+      "padding": 16,
+      "width_mode": "text",
+      "center_x": 540.0,
+      "radius": 16,
+      "filled": true,
+      "outline_width": 4,
+      "rows": [
+        {
+          "text": "hello everyone",
+          "size": 75,
+          "center_y": 1358.5
+        },
+        {
+          "text": "halo semua",
+          "size": 104,
+          "center_y": 1448.0
+        }
+      ],
+      "expected_rects": [
+        {
+          "x": 334.592,
+          "y": 1305.0,
+          "w": 410.816,
+          "h": 107.0
+        },
+        {
+          "x": 319.395,
+          "y": 1380.0,
+          "w": 441.211,
+          "h": 136.0
+        }
+      ],
+      "expected_contours": [
+        [
+          [
+            "m",
+            31,
+            0
+          ],
+          [
+            "l",
+            410,
+            0
+          ],
+          [
+            "b",
+            419,
+            0,
+            426,
+            7,
+            426,
+            16
+          ],
+          [
+            "l",
+            426,
+            91
+          ],
+          [
+            "b",
+            426,
+            100,
+            419,
+            107,
+            410,
+            107
+          ],
+          [
+            "l",
+            31,
+            107
+          ],
+          [
+            "b",
+            22,
+            107,
+            15,
+            100,
+            15,
+            91
+          ],
+          [
+            "l",
+            15,
+            16
+          ],
+          [
+            "b",
+            15,
+            7,
+            22,
+            0,
+            31,
+            0
+          ]
+        ],
+        [
+          [
+            "m",
+            16,
+            75
+          ],
+          [
+            "l",
+            425,
+            75
+          ],
+          [
+            "b",
+            434,
+            75,
+            441,
+            82,
+            441,
+            91
+          ],
+          [
+            "l",
+            441,
+            195
+          ],
+          [
+            "b",
+            441,
+            204,
+            434,
+            211,
+            425,
+            211
+          ],
+          [
+            "l",
+            16,
+            211
+          ],
+          [
+            "b",
+            7,
+            211,
+            0,
+            204,
+            0,
+            195
+          ],
+          [
+            "l",
+            0,
+            91
+          ],
+          [
+            "b",
+            0,
+            82,
+            7,
+            75,
+            16,
+            75
+          ]
+        ]
+      ]
+    },
+    {
+      "name": "japanese_noto_sans_jp",
+      "family": "Noto Sans JP",
+      "padding": 16,
+      "width_mode": "text",
+      "center_x": 540.0,
+      "radius": 20,
+      "filled": true,
+      "outline_width": 4,
+      "rows": [
+        {
+          "text": "こんにちは世界",
+          "size": 90,
+          "center_y": 1455.0
+        }
+      ],
+      "expected_rects": [
+        {
+          "x": 306.335,
+          "y": 1394.0,
+          "w": 467.33,
+          "h": 122.0
+        }
+      ],
+      "expected_contours": [
+        [
+          [
+            "m",
+            20,
+            0
+          ],
+          [
+            "l",
+            447,
+            0
+          ],
+          [
+            "b",
+            458,
+            0,
+            467,
+            9,
+            467,
+            20
+          ],
+          [
+            "l",
+            467,
+            102
+          ],
+          [
+            "b",
+            467,
+            113,
+            458,
+            122,
+            447,
+            122
+          ],
+          [
+            "l",
+            20,
+            122
+          ],
+          [
+            "b",
+            9,
+            122,
+            0,
+            113,
+            0,
+            102
+          ],
+          [
+            "l",
+            0,
+            20
+          ],
+          [
+            "b",
+            0,
+            9,
+            9,
+            0,
+            20,
+            0
+          ]
+        ]
+      ]
+    }
+  ],
+  "row_center_ys_cases": [
+    {
+      "name": "bottom_2_montserrat_104",
+      "n_rows": 2,
+      "family": "Montserrat ExtraBold",
+      "size": 104,
+      "anchor": "bottom",
+      "offset_y": 420,
+      "expected": [
+        1344.0,
+        1448.0
+      ]
+    },
+    {
+      "name": "top_3_poppins_104",
+      "n_rows": 3,
+      "family": "Poppins Black",
+      "size": 104,
+      "anchor": "top",
+      "offset_y": 260,
+      "expected": [
+        315.714,
+        427.143,
+        538.571
+      ]
+    },
+    {
+      "name": "middle_2_anton_96",
+      "n_rows": 2,
+      "family": "Anton",
+      "size": 96,
+      "anchor": "middle",
+      "offset_y": -60,
+      "expected": [
+        852.0,
+        948.0
+      ]
+    },
+    {
+      "name": "bottom_1_rubik_72",
+      "n_rows": 1,
+      "family": "Rubik Bold",
+      "size": 72,
+      "anchor": "bottom",
+      "offset_y": 300,
+      "expected": [
+        1584.0
+      ]
+    }
+  ]
+}

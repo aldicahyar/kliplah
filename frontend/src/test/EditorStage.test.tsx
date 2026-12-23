@@ -115,7 +115,6 @@ function makePlayback(overrides: Partial<UseClipPlaybackResult> = {}): UseClipPl
 describe("editor/EditorStage", () => {
   it("hook and label boxes sit on the moving text while animating and on the group while editing", () => {
     const box = { enabled: true, color: "#112233", opacity: 0.5, padding: 20 };
-    const boxColor = "rgba(17, 34, 51, 0.5)";
     const animation = { in: "pop", out: "none" };
     const base = makeDoc();
     const doc = makeDoc({
@@ -134,16 +133,16 @@ describe("editor/EditorStage", () => {
         dispatch={vi.fn()}
       />,
     );
-    for (const [name, text] of [
+    for (const [name] of [
       ["Hook: Judul hook aktif", "Judul hook aktif"],
       ["Label: Label aktif", "Label aktif"],
     ]) {
       const group = screen.getByRole("group", { name });
       expect(group.style.backgroundColor).toBe("");
-      expect(screen.getByText(text).style.backgroundColor).toBe(boxColor);
-      expect(screen.getByText(text).style.padding).toBe("7px 12px");
+      const animInner = group.querySelector(".editor-anim-inner") as HTMLElement;
+      expect(animInner.querySelector("svg.editor-text-box-layer path")?.getAttribute("fill-opacity")).toBe("0.5");
       fireEvent.doubleClick(group);
-      expect(group.style.backgroundColor).toBe(boxColor);
+      expect(group.querySelector("svg.editor-text-box-layer path")?.getAttribute("fill-opacity")).toBe("0.5");
       fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
     }
   });
@@ -456,7 +455,7 @@ describe("editor/EditorStage", () => {
       expect(reactStyle(subEl)?.lineHeight).toBe(`${(104 / 1920) * 100}cqh`);
       expect(reactStyle(lblEl)?.lineHeight).toBe(`${(52 / 1920) * 100}cqh`);
       expect(lblEl.style.transform).toContain("translate(-50%, -50%)");
-      expect(lblEl.style.padding).toBe("6px 10px");
+      expect(lblEl.querySelector("svg.editor-text-box-layer path")).not.toBeNull();
       unmount();
     }
   });
@@ -897,6 +896,9 @@ describe("editor/EditorStage", () => {
     let ta = container.querySelector("textarea.editor-stage-inline-input") as HTMLTextAreaElement | null;
     expect(ta).not.toBeNull();
     expect(ta?.value).toBe("Label aktif");
+    // The box is a positioned sibling, so an unpositioned textarea would be painted underneath it.
+    expect(lbl.querySelector("svg.editor-text-box-layer")).not.toBeNull();
+    expect(ta).toHaveStyle({ position: "relative", zIndex: "1" });
     fireEvent.change(ta!, { target: { value: "Label baru" } });
     fireEvent.keyDown(ta!, { key: "Enter" });
     expect(dispatch).toHaveBeenCalledWith({

@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClipWithStyleOut } from "../api/clips";
 import { ClipSourcePlayer, type ClipSourcePlayerProps } from "../components/ClipSourcePlayer";
+import { CAPTION_MAX_WIDTH, textWidth } from "../editor/captionLayout";
 import { resolveHookOverlayStyle } from "../lib/clipPreview";
 import { PLAYER_PREFS_KEY } from "../lib/playerPrefs";
 
@@ -265,9 +266,11 @@ describe("ClipSourcePlayer", () => {
       subtitles: [{ id: 0, start: 0, end: 5, text: "Pendek" }],
       effectiveStyle: { subtitle: { box: { enabled: true, color: "#000000", opacity: 1, padding: 14 } } },
     });
-    const box = container.querySelector<HTMLElement>(".clip-subtitle-overlay");
-    expect(box?.style.width).toBe("fit-content");
-    expect(box?.style.marginInline).toBe("auto");
+    const sub = container.querySelector<HTMLElement>(".clip-subtitle-overlay");
+    expect(sub?.style.backgroundColor).toBe("");
+    const g = container.querySelector("svg.editor-text-box-layer g");
+    const tx = Number(g?.getAttribute("transform")?.match(/translate\(([-0-9.]+)/)?.[1] ?? "0");
+    expect(tx).toBeGreaterThan(0);
   });
 
   it("layout buttons build segments from the latest clip and are disabled with layoutDisabled", async () => {
@@ -541,8 +544,71 @@ describe("ClipSourcePlayer", () => {
       expect(reactStyle(subEl)?.lineHeight).toBe(`${(104 / 1920) * 100}cqh`);
       expect(reactStyle(lblEl)?.lineHeight).toBe(`${(52 / 1920) * 100}cqh`);
       expect(lblEl.style.transform).toContain("translate(-50%, -50%)");
-      expect(lblEl.style.padding).toBe("6px 10px");
+      expect(lblEl.querySelector("svg.editor-text-box-layer path")).not.toBeNull();
       unmount();
+    }
+  });
+
+  it("review player draws vector box", () => {
+    const { container } = renderPlayer({
+      effectiveStyle: {
+        font_family: "Montserrat ExtraBold",
+        subtitle: {
+          enabled: true,
+          mode: "line",
+          size: 104,
+          color: "#FFFFFF",
+          outline_width: 0,
+          position: { anchor: "bottom", offset_y: 420 },
+          box: { enabled: true, color: "#000000", opacity: 0.55, padding: 16, radius: 20, width: "text", filled: true, outline_width: 4 },
+        },
+        hook: {
+          enabled: true,
+          duration: 3,
+          size: 96,
+          color: "#FFFFFF",
+          outline_width: 0,
+          position: { anchor: "top", offset_y: 260 },
+          box: { enabled: true, color: "#D7261E", opacity: 1.0, padding: 16, radius: 0, width: "full", filled: true, outline_width: 4 },
+        },
+      },
+      subtitles: [{ id: 1, start: 0, end: 5, text: "halo dunia" }],
+    });
+    const subEl = container.querySelector(".clip-subtitle-overlay") as HTMLElement;
+    expect(subEl.style.backgroundColor).toBe("");
+    const paths = container.querySelectorAll("svg.editor-text-box-layer path");
+    expect(paths.length).toBeGreaterThanOrEqual(2);
+    expect(Array.from(paths).some((p) => p.getAttribute("fill-opacity") === "0.55")).toBe(true);
+  });
+
+  it("review player wraps boxed Japanese subtitle into rows", () => {
+    const { container } = renderPlayer({
+      captionLanguages: { source: "id", target: "ja" },
+      effectiveStyle: {
+        font_family: "Noto Sans JP",
+        subtitle: {
+          enabled: true,
+          size: 72,
+          uppercase: false,
+          position: { anchor: "bottom", offset_y: 420 },
+          box: { enabled: true, color: "#000000", opacity: 1, padding: 16 },
+        },
+        hook: { enabled: false },
+      },
+      subtitles: [
+        {
+          id: 1,
+          start: 0,
+          end: 5,
+          source: "translated",
+          text: "今日はとても天気がいいので公園へ散歩に行きましょうと言いました",
+        },
+      ],
+    });
+    const rows = Array.from(container.querySelectorAll("[data-boxed-row]"));
+    expect(rows.length).toBeGreaterThan(1);
+    for (const row of rows) {
+      expect(textWidth(row.textContent ?? "", "Noto Sans JP", 72)).toBeLessThanOrEqual(CAPTION_MAX_WIDTH);
     }
   });
 });

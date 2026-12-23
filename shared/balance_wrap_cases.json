@@ -1,0 +1,209 @@
+{
+  "cases": [
+    {
+      "name": "single_line_fits",
+      "family": "Montserrat ExtraBold",
+      "size": 104,
+      "max_width": 960.0,
+      "glue": " ",
+      "tokens": [
+        "halo",
+        "semua",
+        "kabar"
+      ],
+      "expected_rows": [
+        [
+          "halo",
+          "semua",
+          "kabar"
+        ]
+      ]
+    },
+    {
+      "name": "two_lines_rebalanced",
+      "family": "Montserrat ExtraBold",
+      "size": 104,
+      "max_width": 960.0,
+      "glue": " ",
+      "tokens": [
+        "satu",
+        "dua",
+        "tiga",
+        "empat",
+        "lima",
+        "enam"
+      ],
+      "expected_rows": [
+        [
+          "satu",
+          "dua",
+          "tiga",
+          "empat"
+        ],
+        [
+          "lima",
+          "enam"
+        ]
+      ]
+    },
+    {
+      "name": "three_lines_rebalanced",
+      "family": "Montserrat ExtraBold",
+      "size": 104,
+      "max_width": 960.0,
+      "glue": " ",
+      "tokens": [
+        "satu",
+        "dua",
+        "tiga",
+        "empat",
+        "lima",
+        "enam",
+        "tujuh",
+        "delapan",
+        "sembilan",
+        "sepuluh",
+        "sebelas"
+      ],
+      "expected_rows": [
+        [
+          "satu",
+          "dua",
+          "tiga",
+          "empat",
+          "lima"
+        ],
+        [
+          "enam",
+          "tujuh",
+          "delapan"
+        ],
+        [
+          "sembilan",
+          "sepuluh",
+          "sebelas"
+        ]
+      ]
+    },
+    {
+      "name": "single_token_too_wide",
+      "family": "Montserrat ExtraBold",
+      "size": 104,
+      "max_width": 960.0,
+      "glue": " ",
+      "tokens": [
+        "supercalifragilisticexpialidocious"
+      ],
+      "expected_rows": [
+        [
+          "supercalifragilisticexpialidocious"
+        ]
+      ]
+    },
+    {
+      "name": "japanese_no_space",
+      "family": "Noto Sans JP",
+      "size": 90,
+      "max_width": 960.0,
+      "glue": "",
+      "tokens": [
+        "今",
+        "日",
+        "は",
+        "と",
+        "て",
+        "も",
+        "い",
+        "い",
+        "天",
+        "気",
+        "で",
+        "す",
+        "ね",
+        "明",
+        "日",
+        "も",
+        "晴",
+        "れ",
+        "る",
+        "と",
+        "い",
+        "い",
+        "で",
+        "す"
+      ],
+      "expected_rows": [
+        [
+          "今",
+          "日",
+          "は",
+          "と",
+          "て",
+          "も",
+          "い",
+          "い",
+          "天",
+          "気",
+          "で",
+          "す"
+        ],
+        [
+          "ね",
+          "明",
+          "日",
+          "も",
+          "晴",
+          "れ",
+          "る",
+          "と",
+          "い",
+          "い",
+          "で",
+          "す"
+        ]
+      ]
+    },
+    {
+      "name": "anton_uppercase",
+      "family": "Anton",
+      "size": 104,
+      "max_width": 960.0,
+      "glue": " ",
+      "tokens": [
+        "BERITA",
+        "TERKINI",
+        "HARI",
+        "INI",
+        "LANGSUNG",
+        "DARI",
+        "JAKARTA",
+        "UTARA",
+        "INDONESIA"
+      ],
+      "expected_rows": [
+        [
+          "BERITA",
+          "TERKINI",
+          "HARI",
+          "INI",
+          "LANGSUNG"
+        ],
+        [
+          "DARI",
+          "JAKARTA",
+          "UTARA",
+          "INDONESIA"
+        ]
+      ]
+    },
+    {
+      "name": "empty_tokens",
+      "family": "Montserrat ExtraBold",
+      "size": 104,
+      "max_width": 960.0,
+      "glue": " ",
+      "tokens": [],
+      "expected_rows": []
+    }
+  ]
+}

@@ -163,4 +163,39 @@ describe("StylePresetGallery", () => {
     fireEvent.mouseEnter(await findTile("Satu"));
     expect(request).not.toHaveBeenCalled();
   });
+
+  it("preset tile draws rounded box", async () => {
+    const pilPreset = {
+      id: "pil-hitam",
+      name: "Pil Hitam",
+      description: "Gaya Pil Hitam.",
+      style: {
+        font_family: "Rubik Bold",
+        subtitle: {
+          mode: "line",
+          color: "#FFFFFF",
+          outline_width: 0,
+          words_per_line: 3,
+          box: { enabled: true, color: "#000000", opacity: 1.0, padding: 16, radius: 60 },
+          animation: { mode: "word", type: "rise" },
+        },
+        hook: {
+          color: "#FFFFFF",
+          outline_width: 0,
+          box: { enabled: true, color: "#000000", opacity: 1.0, padding: 16, radius: 60 },
+          animation: { in: "rise", out: "fade" },
+        },
+      },
+    };
+    fetchMock.mockImplementation((url: string) =>
+      url.includes("style-presets") ? json({ presets: [pilPreset] }) : json({ fonts: [] }),
+    );
+    renderGallery();
+    const tile = await screen.findByRole("button", {
+      name: "Terapkan preset Pil Hitam: Gaya Pil Hitam.",
+    });
+    const paths = tile.querySelectorAll("svg.editor-text-box-layer path");
+    expect(paths.length).toBeGreaterThanOrEqual(2);
+    expect(paths[0].getAttribute("d")).toContain("C ");
+  });
 });

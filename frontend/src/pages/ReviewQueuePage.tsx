@@ -25,6 +25,7 @@ import { MaterialsStatusRow } from "../components/MaterialsStatusRow";
 import { ShortcutHelp } from "../components/ShortcutHelp";
 import { StatusNotice } from "../components/StatusNotice";
 import { UndoBar } from "../components/UndoBar";
+import type { CaptionLanguages } from "../editor/captionLanguage";
 import { describeAiReport } from "../lib/aiReport";
 import type { TranscriptSentence } from "../lib/clipPreview";
 import { clipDurationSec, type TrimEdge, type TrimStep } from "../lib/clipTrim";
@@ -160,6 +161,7 @@ export function ReviewQueuePage() {
       {
         ranges: number[][] | null;
         style: Record<string, unknown>;
+        languages: CaptionLanguages;
         duration_sec: number | null;
         min_clip_sec: number | null;
         max_clip_sec: number | null;
@@ -169,6 +171,7 @@ export function ReviewQueuePage() {
       map.set(p.id, {
         ranges: (p.ranges as number[][] | null | undefined) ?? null,
         style: (p.style as Record<string, unknown> | undefined) ?? {},
+        languages: { source: p.source_language, target: p.target_language },
         duration_sec: typeof p.duration_sec === "number" ? p.duration_sec : null,
         min_clip_sec: typeof p.min_clip_sec === "number" ? p.min_clip_sec : null,
         max_clip_sec: typeof p.max_clip_sec === "number" ? p.max_clip_sec : null,
@@ -673,6 +676,7 @@ export function ReviewQueuePage() {
                 previewEnabled
                 projectRanges={projMeta?.ranges ?? null}
                 projectStyle={projMeta?.style ?? null}
+                projectLanguages={projMeta?.languages ?? null}
                 isPreviewOpen={previewClipId === clip.id}
                 playerCommand={previewClipId === clip.id ? playerCommand : null}
                 onTogglePreview={(id) => {

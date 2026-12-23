@@ -8,8 +8,6 @@ import {
   activeLayoutAt,
   activeSubtitleAt,
   activeSubtitleLineAt,
-  assLineHeightCqh,
-  assSizeToCqh,
   buildHookTextShadow,
   cropObjectPositionPct,
   DEFAULT_ASS_EM_SCALE,
@@ -24,7 +22,16 @@ import {
   type PreviewAnchor,
   type SubtitleOverlayStyle,
 } from "../lib/clipPreview";
-import { boxOverlayStyle, subtitleBoxStyle } from "../editor/stage/textOverlayStyle";
+import { TextBoxLayer, resolveStageSubtitleBox } from "../editor/stage/TextBoxLayer";
+import { AnimatedCaption } from "../editor/stage/AnimatedCaption";
+import { labelBoxData, labelTextStyle } from "../editor/stage/textOverlayStyle";
+import {
+  clipCaptionLanguage,
+  readLanguageMode,
+  textLanguage,
+  type CaptionLanguages,
+} from "../editor/captionLanguage";
+import { CANVAS_CENTER_X_PX, CANVAS_CENTER_Y_PX, centeredBoxRects } from "../editor/textBox";
 import { ensureFontLoaded } from "../lib/fontLoader";
 import type { Overlay } from "../lib/overlayEdit";
 import { PLAYBACK_RATES } from "../lib/playerPrefs";
@@ -53,6 +60,8 @@ export interface ClipSourcePlayerProps {
   subtitles?: unknown;
   subtitleStyle?: SubtitleOverlayStyle;
   effectiveStyle?: Record<string, unknown>;
+  /** Project languages; boxed Japanese/Chinese text needs them to wrap like the render. */
+  captionLanguages?: CaptionLanguages | null;
   fontUrl?: string;
   durationSec?: number;
   playerCommand?: PlayerCommand | null;
@@ -79,11 +88,6 @@ export interface ClipSourcePlayerProps {
   onClose?: () => void;
 }
 
-const LABEL_DEFAULT_SIZE = 56;
-const LABEL_DEFAULT_COLOR = "#FFFFFF";
-const LABEL_DEFAULT_BOX_COLOR = "#000000";
-const LABEL_DEFAULT_BOX_OPACITY = 0.6;
-const LABEL_DEFAULT_BOX_PADDING = 16;
 const LOGO_MARGIN_PX = 48;
 const FACECAM_LAYOUT_SET = new Set(["facecam_gameplay", "gameplay_full", "facecam_full"]);
 
@@ -138,6 +142,7 @@ export function ClipSourcePlayer({
   subtitles,
   subtitleStyle,
   effectiveStyle,
+  captionLanguages = null,
   fontUrl,
   durationSec,
   playerCommand = null,
@@ -263,6 +268,11 @@ export function ClipSourcePlayer({
     () => (resolvedSubStyle?.enabled !== false ? activeSubtitleLineAt(subtitles, outTime) : null),
     [resolvedSubStyle?.enabled, subtitles, outTime],
   );
+  const subtitleLanguage =
+    activeSubLine && captionLanguages ? textLanguage(activeSubLine, captionLanguages) : null;
+  const labelLanguage = captionLanguages
+    ? clipCaptionLanguage(readLanguageMode(effectiveStyle), captionLanguages)
+    : null;
   const subtitleText =
     resolvedSubStyle?.enabled !== false ? (activeSubLine?.text ?? activeSubtitleAt(subtitles, outTime)) : null;
 
@@ -419,71 +429,117 @@ export function ClipSourcePlayer({
             {...videoProps}
           />
 
-          {hookVisibleAt(resolvedHookStyle, outTime) && hookText.trim() ? (
-            <div
-              className="clip-hook-overlay"
-              aria-hidden="true"
-              style={{
-                ...(effPreview
-                  ? anchorPositionStyle(effPreview.hook.anchor, effPreview.hook.offsetPct)
-                  : { top: `${resolvedHookStyle.topPct}%` }),
-                ...(effPreview
-                  ? {
-                      fontSize: `${effPreview.hook.fontPct}cqh`,
-                      lineHeight: `${effPreview.hook.lineHeightPct}cqh`,
-                      fontFamily: effPreview.fontFamily,
-                      whiteSpace: "pre-line",
-                      maxWidth: "none",
-                    }
-                  : {}),
-                ...(effPreview?.hook.box.enabled ? boxOverlayStyle(effPreview.hook.box) : {}),
-                color: resolvedHookStyle.color,
-                textShadow: buildHookTextShadow(resolvedHookStyle.outlineColor, resolvedHookStyle.outlineWidthPx),
-              }}
-            >
-              {effPreview ? wrapText(hookText, hookMaxWidth(effPreview.hook.assSize)) : hookText}
-            </div>
-          ) : null}
+          {hookVisibleAt(resolvedHookStyle, outTime) && hookText.trim() ? (() => {
+            const wrapped = effPreview ? wrapText(hookText, hookMaxWidth(effPreview.hook.assSize)) : hookText;
+            const hkRects = effPreview?.hook.box.enabled
+              ? centeredBoxRects(wrapped.split("\n"), effPreview.fontFamily, effPreview.hook.assSize, CANVAS_CENTER_X_PX, CANVAS_CENTER_Y_PX, effPreview.hook.box)
+              : [];
+            return (
+              <div
+                className="clip-hook-overlay"
+                aria-hidden="true"
+                style={{
+                  ...(effPreview
+                    ? anchorPositionStyle(effPreview.hook.anchor, effPreview.hook.offsetPct)
+                    : { top: `${resolvedHookStyle.topPct}%` }),
+                  ...(effPreview
+                    ? {
+                        fontSize: `${effPreview.hook.fontPct}cqh`,
+                        lineHeight: `${effPreview.hook.lineHeightPct}cqh`,
+                        fontFamily: effPreview.fontFamily,
+                        whiteSpace: "pre-line",
+                        maxWidth: "none",
+                      }
+                    : {}),
+                  color: resolvedHookStyle.color,
+                  textShadow:
+                    resolvedHookStyle.outlineWidthPx > 0
+                      ? buildHookTextShadow(resolvedHookStyle.outlineColor, resolvedHookStyle.outlineWidthPx)
+                      : undefined,
+                }}
+              >
+                {effPreview && hkRects.length > 0 ? <TextBoxLayer rects={hkRects} box={effPreview.hook.box} local /> : null}
+                <span style={{ position: "relative", zIndex: 1 }}>{wrapped}</span>
+              </div>
+            );
+          })() : null}
 
-          {subtitleText && resolvedSubStyle ? (
-            <div
-              className="clip-subtitle-overlay"
-              data-testid="clip-subtitle-overlay"
-              style={{
-                ...(effPreview
-                  ? anchorPositionStyle(effPreview.subtitle.anchor, effPreview.subtitle.offsetPct)
-                  : { bottom: `${resolvedSubStyle.bottomPct}%` }),
-                left: `${SUBTITLE_MARGIN_PCT}%`,
-                right: `${SUBTITLE_MARGIN_PCT}%`,
-                textWrap: "balance",
-                ...(effPreview ? { fontFamily: effPreview.fontFamily } : {}),
-                ...(effPreview ? subtitleBoxStyle(effPreview.subtitle.box) : {}),
-                color: resolvedSubStyle.color,
-                fontSize: `${resolvedSubStyle.fontPct}cqh`,
-                lineHeight: `${effPreview ? effPreview.subtitle.lineHeightPct : resolvedSubStyle.fontPct}cqh`,
-                textTransform: resolvedSubStyle.uppercase ? "uppercase" : undefined,
-                textShadow: buildHookTextShadow(resolvedSubStyle.outlineColor, resolvedSubStyle.outlineWidthPx),
-              }}
-            >
-              {effPreview?.subtitle.mode === "highlight_word" &&
-              activeSubLine?.words &&
-              activeSubLine.words.length > 0 &&
-              !activeSubLine.words.some((w) => w.approx)
-                ? activeSubLine.words.map((w, idx) => {
-                    const nextStart = activeSubLine.words![idx + 1]?.start ?? activeSubLine.end;
-                    const isWordActive = outTime >= w.start && outTime < nextStart;
-                    return (
-                      <span
-                        key={`${idx}-${w.w}`}
-                        style={isWordActive ? { color: effPreview.subtitle.highlightColor } : undefined}
-                      >
-                        {idx > 0 ? ` ${w.w}` : w.w}
-                      </span>
-                    );
-                  })
-                : subtitleText}
-            </div>
-          ) : null}
+          {subtitleText && resolvedSubStyle ? (() => {
+            const subLineObj = activeSubLine
+              ? { id: 0, start: activeSubLine.start, end: activeSubLine.end, text: activeSubLine.text, words: activeSubLine.words ?? [] }
+              : null;
+            const subBoxInfo = effPreview && subLineObj
+              ? resolveStageSubtitleBox(subLineObj, effPreview, "target", subtitleLanguage)
+              : null;
+            return (
+              <>
+                {effPreview && subBoxInfo ? (
+                  <TextBoxLayer rects={subBoxInfo.rects} box={effPreview.subtitle.box} style={{ zIndex: 3 }} />
+                ) : null}
+                <div
+                  className="clip-subtitle-overlay"
+                  data-testid="clip-subtitle-overlay"
+                  style={{
+                    ...(subBoxInfo
+                      ? { top: `${subBoxInfo.topPct}%`, bottom: "auto", left: "0%", right: "0%" }
+                      : {
+                          ...(effPreview
+                            ? anchorPositionStyle(effPreview.subtitle.anchor, effPreview.subtitle.offsetPct)
+                            : { bottom: `${resolvedSubStyle.bottomPct}%` }),
+                          left: `${SUBTITLE_MARGIN_PCT}%`,
+                          right: `${SUBTITLE_MARGIN_PCT}%`,
+                          textWrap: "balance",
+                        }),
+                    ...(effPreview ? { fontFamily: effPreview.fontFamily } : {}),
+                    color: resolvedSubStyle.color,
+                    fontSize: `${resolvedSubStyle.fontPct}cqh`,
+                    lineHeight: `${effPreview ? effPreview.subtitle.lineHeightPct : resolvedSubStyle.fontPct}cqh`,
+                    textTransform: resolvedSubStyle.uppercase ? "uppercase" : undefined,
+                    textShadow:
+                      resolvedSubStyle.outlineWidthPx > 0
+                        ? buildHookTextShadow(resolvedSubStyle.outlineColor, resolvedSubStyle.outlineWidthPx)
+                        : undefined,
+                  }}
+                >
+                  {effPreview && subLineObj && subBoxInfo ? (
+                    <AnimatedCaption
+                      line={subLineObj}
+                      clipAnimation={{ mode: "none", type: "pop" }}
+                      outTime={outTime}
+                      style={{
+                        fontFamily: effPreview.fontFamily,
+                        size: effPreview.subtitle.assSize,
+                        color: effPreview.subtitle.color,
+                        highlightColor: effPreview.subtitle.highlightColor,
+                        mode: effPreview.subtitle.mode,
+                        uppercase: effPreview.subtitle.uppercase,
+                        languageMode: "target",
+                      }}
+                      language={subtitleLanguage}
+                      reducedMotion={true}
+                      boxed={true}
+                    />
+                  ) : effPreview?.subtitle.mode === "highlight_word" &&
+                    activeSubLine?.words &&
+                    activeSubLine.words.length > 0 &&
+                    !activeSubLine.words.some((w) => w.approx)
+                    ? activeSubLine.words.map((w, idx) => {
+                        const nextStart = activeSubLine.words![idx + 1]?.start ?? activeSubLine.end;
+                        const isWordActive = outTime >= w.start && outTime < nextStart;
+                        return (
+                          <span
+                            key={`${idx}-${w.w}`}
+                            style={isWordActive ? { color: effPreview.subtitle.highlightColor } : undefined}
+                          >
+                            {idx > 0 ? ` ${w.w}` : w.w}
+                          </span>
+                        );
+                      })
+                    : subtitleText}
+                </div>
+              </>
+            );
+          })() : null}
 
           {Array.isArray(overlays)
             ? overlays
@@ -496,25 +552,9 @@ export function ClipSourcePlayer({
                 )
                 .map((o) => {
                   const isSelected = o.id === selectedOverlayId;
-                  const lblSize = typeof o.style?.size === "number" ? o.style.size : LABEL_DEFAULT_SIZE;
-                  const lblColor =
-                    typeof o.style?.color === "string" ? o.style.color : LABEL_DEFAULT_COLOR;
-                  const box = o.style?.box;
-                  const boxEnabled = Boolean(box?.enabled);
-                  const boxStyle = boxEnabled
-                    ? boxOverlayStyle({
-                        enabled: true,
-                        color: typeof box?.color === "string" ? box.color : LABEL_DEFAULT_BOX_COLOR,
-                        opacity:
-                          typeof box?.opacity === "number"
-                            ? box.opacity
-                            : LABEL_DEFAULT_BOX_OPACITY,
-                        padding:
-                          typeof box?.padding === "number"
-                            ? box.padding
-                            : LABEL_DEFAULT_BOX_PADDING,
-                      })
-                    : {};
+                  const lblFamily = effPreview?.fontFamily ?? "Montserrat ExtraBold";
+                  const lblData = labelBoxData(o, lblFamily, labelLanguage);
+                  const lblText = lblData ? lblData.wrappedText : (o.text ?? "");
 
                   const deltaPos = (
                     drag: NonNullable<typeof dragOverlayRef.current>,
@@ -543,12 +583,8 @@ export function ClipSourcePlayer({
                       style={{
                         left: `${o.x * 100}%`,
                         top: `${o.y * 100}%`,
-                        transform: "translate(-50%, -50%)",
-                        fontSize: `${assSizeToCqh(lblSize, effPreview?.emScale ?? DEFAULT_ASS_EM_SCALE)}cqh`,
-                        lineHeight: `${assLineHeightCqh(lblSize)}cqh`,
-                        color: lblColor,
-                        ...(effPreview ? { fontFamily: effPreview.fontFamily } : {}),
-                        ...boxStyle,
+                        transform: `translate(-50%, -50%) rotate(${-o.rotation}deg)`,
+                        ...labelTextStyle(o, lblFamily, effPreview?.emScale ?? DEFAULT_ASS_EM_SCALE, lblData !== null),
                       }}
                       onPointerDown={
                         isSelected && onOverlayMove
@@ -644,7 +680,8 @@ export function ClipSourcePlayer({
                           : undefined
                       }
                     >
-                      {o.text}
+                      {lblData ? <TextBoxLayer rects={lblData.rects} box={lblData.box} local /> : null}
+                      <span style={{ position: "relative", zIndex: 1 }}>{lblText}</span>
                     </div>
                   );
                 })

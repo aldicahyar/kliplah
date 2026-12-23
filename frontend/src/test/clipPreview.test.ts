@@ -274,7 +274,16 @@ describe("layout-aware preview helpers", () => {
     expect(out.fontFamily).toBe("Geist");
     expect(out.subtitle.anchor).toBe("center");
     expect(out.subtitle.highlightColor).toBe("#FF0000");
-    expect(out.subtitle.box).toEqual({ enabled: true, color: "#111111", opacity: 0.8, padding: 16 });
+    expect(out.subtitle.box).toEqual({
+      enabled: true,
+      color: "#111111",
+      opacity: 0.8,
+      padding: 16,
+      radius: 12,
+      width: "text",
+      filled: true,
+      outlineWidth: 4,
+    });
     expect(out.hook.topPct).toBeCloseTo(50);
     expect(out.hook.fontPct).toBeCloseTo(3.2);
   });

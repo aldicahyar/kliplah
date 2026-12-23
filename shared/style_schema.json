@@ -24,6 +24,7 @@
     },
     "BoxStyle": {
       "additionalProperties": false,
+      "description": "Background box styling; ``radius`` is clamped to ``min(w, h) / 2`` when drawing.",
       "properties": {
         "enabled": {
           "default": false,
@@ -51,8 +52,30 @@
         },
         "radius": {
           "default": 12,
+          "maximum": 200,
           "minimum": 0,
           "title": "Radius",
+          "type": "integer"
+        },
+        "width": {
+          "default": "text",
+          "enum": [
+            "text",
+            "full"
+          ],
+          "title": "Width",
+          "type": "string"
+        },
+        "filled": {
+          "default": true,
+          "title": "Filled",
+          "type": "boolean"
+        },
+        "outline_width": {
+          "default": 4,
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Outline Width",
           "type": "integer"
         }
       },
