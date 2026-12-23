@@ -9,14 +9,14 @@ import { useSamplePreview } from "../picker/SampleStage";
 import { useSampleClock } from "../picker/useSampleClock";
 import { AnimatedCaption } from "../stage/AnimatedCaption";
 import { AnimatedTextOverlay } from "../stage/AnimatedTextOverlay";
+import { TextBoxLayer, resolveStageSubtitleBox } from "../stage/TextBoxLayer";
 import {
   anchorPositionStyle,
-  boxOverlayStyle,
-  boxPlacement,
   hookTextStyle,
   subtitleTextStyle,
 } from "../stage/textOverlayStyle";
 import { CANVAS_H } from "../stageGeometry";
+import { CANVAS_WIDTH_PX, centeredBoxRects } from "../textBox";
 import { presetWordsPerLine } from "../stylePresets";
 import { useReducedMotion } from "../useReducedMotion";
 
@@ -39,9 +39,11 @@ function HookSample({ preset, preview, timeS }: SampleProps) {
   const { hook, fontFamily } = preview;
   const hookStyle = isRecord(preset.style.hook) ? preset.style.hook : {};
   const animation = readInOutAnimation(hookStyle.animation);
-  const isAnimated = animation.in !== "none" || animation.out !== "none";
-  const box = boxPlacement(hook.box.enabled, isAnimated, false);
-  const boxStyle = boxOverlayStyle(hook.box);
+  const wrapped = wrapText(SAMPLE_HOOK, hookMaxWidth(hook.assSize));
+  const boxRects = hook.box.enabled
+    ? centeredBoxRects(wrapped.split("\n"), fontFamily, hook.assSize, CANVAS_WIDTH_PX / 2, CANVAS_H / 2, hook.box)
+    : [];
+  const boxLayer = boxRects.length > 0 ? <TextBoxLayer rects={boxRects} box={hook.box} local /> : undefined;
 
   return (
     <span
@@ -49,18 +51,18 @@ function HookSample({ preset, preview, timeS }: SampleProps) {
       style={{
         ...anchorPositionStyle(hook.anchor, hook.offsetPct),
         ...hookTextStyle(hook, fontFamily),
-        ...(box.outer ? boxStyle : {}),
       }}
     >
       <AnimatedTextOverlay
-        text={wrapText(SAMPLE_HOOK, hookMaxWidth(hook.assSize))}
+        text={wrapped}
         charCount={SAMPLE_HOOK.length}
         inType={animation.in}
         outType={animation.out}
         elapsed={timeS ?? STILL_HOOK_S}
         total={SAMPLE_LINE_END_S}
         reducedMotion={false}
-        innerBoxStyle={box.inner ? boxStyle : null}
+        innerBoxStyle={null}
+        boxLayer={boxLayer}
       />
     </span>
   );
@@ -69,34 +71,46 @@ function HookSample({ preset, preview, timeS }: SampleProps) {
 function CaptionSample({ preset, preview, timeS }: SampleProps) {
   const { subtitle, fontFamily } = preview;
   const wordCount = presetWordsPerLine(preset.style) ?? SAMPLE_CAPTION_WORDS.length;
+  const sampleLine = buildSampleLine(SAMPLE_CAPTION_WORDS.slice(0, wordCount).join(" "), SAMPLE_LANGUAGE);
+  const subBoxInfo = resolveStageSubtitleBox(sampleLine, preview, "target", SAMPLE_LANGUAGE);
 
   return (
-    <span
-      className="clip-subtitle-overlay"
-      style={{
-        ...anchorPositionStyle(subtitle.anchor, subtitle.offsetPct),
-        left: `${SUBTITLE_MARGIN_PCT}%`,
-        right: `${SUBTITLE_MARGIN_PCT}%`,
-        ...subtitleTextStyle(preview),
-      }}
-    >
-      <AnimatedCaption
-        line={buildSampleLine(SAMPLE_CAPTION_WORDS.slice(0, wordCount).join(" "), SAMPLE_LANGUAGE)}
-        clipAnimation={readCaptionStyle(preset.style).animation}
-        outTime={timeS ?? STILL_CAPTION_S}
-        reducedMotion={false}
+    <>
+      {subBoxInfo ? (
+        <TextBoxLayer rects={subBoxInfo.rects} box={subtitle.box} style={{ zIndex: 2 }} />
+      ) : null}
+      <span
+        className="clip-subtitle-overlay"
         style={{
-          fontFamily,
-          size: (subtitle.lineHeightPct / 100) * CANVAS_H,
-          color: subtitle.color,
-          highlightColor: subtitle.highlightColor,
-          mode: subtitle.mode,
-          uppercase: subtitle.uppercase,
-          languageMode: "target",
+          ...(subBoxInfo
+            ? { top: `${subBoxInfo.topPct}%`, bottom: "auto", left: "0%", right: "0%" }
+            : {
+                ...anchorPositionStyle(subtitle.anchor, subtitle.offsetPct),
+                left: `${SUBTITLE_MARGIN_PCT}%`,
+                right: `${SUBTITLE_MARGIN_PCT}%`,
+              }),
+          ...subtitleTextStyle(preview),
         }}
-        language={SAMPLE_LANGUAGE}
-      />
-    </span>
+      >
+        <AnimatedCaption
+          line={sampleLine}
+          clipAnimation={readCaptionStyle(preset.style).animation}
+          outTime={timeS ?? STILL_CAPTION_S}
+          reducedMotion={false}
+          style={{
+            fontFamily,
+            size: subtitle.assSize,
+            color: subtitle.color,
+            highlightColor: subtitle.highlightColor,
+            mode: subtitle.mode,
+            uppercase: subtitle.uppercase,
+            languageMode: "target",
+          }}
+          language={SAMPLE_LANGUAGE}
+          boxed={subBoxInfo !== null}
+        />
+      </span>
+    </>
   );
 }
 

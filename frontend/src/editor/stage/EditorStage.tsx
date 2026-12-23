@@ -61,13 +61,13 @@ import { RenderPreviewLayer } from "./RenderPreviewLayer";
 import { useRenderPreview } from "./useRenderPreview";
 import { AnimatedCaption } from "./AnimatedCaption";
 import { AnimatedTextOverlay } from "./AnimatedTextOverlay";
+import { TextBoxLayer, resolveStageSubtitleBox } from "./TextBoxLayer";
+import { CANVAS_CENTER_X_PX, CANVAS_CENTER_Y_PX, centeredBoxRects } from "../textBox";
 import {
   LABEL_DEFAULT_SIZE,
   anchorPositionStyle,
-  boxOverlayStyle,
-  boxPlacement,
   hookTextStyle,
-  labelBoxStyle,
+  labelBoxData,
   labelTextStyle,
   subtitleTextStyle,
 } from "./textOverlayStyle";
@@ -1175,6 +1175,7 @@ export function EditorStage({
     <textarea
       ref={inlineRef}
       className="editor-stage-inline-input"
+      style={{ position: "relative", zIndex: 1 }}
       value={editDraft}
       rows={Math.max(1, editDraft.split("\n").length)}
       onChange={(e) => {
@@ -1364,17 +1365,15 @@ export function EditorStage({
             const hookAnim = (hookCfg.animation as { in?: string; out?: string } | undefined) ?? {};
             const hIn = hookAnim.in ?? "none";
             const hOut = hookAnim.out ?? "none";
-            const hasHookAnim = !reducedMotion && (hIn !== "none" || hOut !== "none");
-            const hookBox = boxPlacement(
-              effPreview.hook.box.enabled,
-              hasHookAnim,
-              editing?.kind === "hook",
-            );
             const hTotal =
               typeof effPreview.hook.durationSec === "number"
                 ? effPreview.hook.durationSec
                 : duration;
             const wrappedHook = wrapText(doc.hook_text, hookMaxWidth(effPreview.hook.assSize));
+            const hookBoxRects = effPreview.hook.box.enabled
+              ? centeredBoxRects(wrappedHook.split("\n"), effPreview.fontFamily, effPreview.hook.assSize, CANVAS_CENTER_X_PX, CANVAS_CENTER_Y_PX, effPreview.hook.box)
+              : [];
+            const hookBoxSvg = hookBoxRects.length > 0 ? <TextBoxLayer rects={hookBoxRects} box={effPreview.hook.box} local /> : undefined;
             return (
               <div
                 role="group"
@@ -1387,7 +1386,6 @@ export function EditorStage({
                 style={{
                   ...anchorPositionStyle(effPreview.hook.anchor, effPreview.hook.offsetPct),
                   ...hookTextStyle(effPreview.hook, effPreview.fontFamily),
-                  ...(hookBox.outer ? boxOverlayStyle(effPreview.hook.box) : {}),
                 }}
                 onKeyDown={(e) => handleElementKeyDown(e, "hook")}
                 onDoubleClick={(e) => {
@@ -1396,7 +1394,10 @@ export function EditorStage({
                 }}
               >
                 {editing?.kind === "hook" ? (
-                  renderInlineTextarea()
+                  <>
+                    {hookBoxSvg}
+                    {renderInlineTextarea()}
+                  </>
                 ) : (
                   <AnimatedTextOverlay
                     text={wrappedHook}
@@ -1406,7 +1407,8 @@ export function EditorStage({
                     elapsed={outTime}
                     total={hTotal}
                     reducedMotion={reducedMotion}
-                    innerBoxStyle={hookBox.inner ? boxOverlayStyle(effPreview.hook.box) : null}
+                    innerBoxStyle={null}
+                    boxLayer={hookBoxSvg}
                   />
                 )}
                 {selection?.kind === "hook" && editing?.kind !== "hook" && !previewVisible ? (
@@ -1431,87 +1433,106 @@ export function EditorStage({
             const effAnim = fullSubLine?.animation ?? clipAnim;
             const isAnimatedSub = (effAnim.mode ?? "none") !== "none";
             const subAssSize = typeof subCfg.size === "number" ? subCfg.size : 104;
+            const subLangMode =
+              subCfg.language_mode === "bilingual" || subCfg.language_mode === "original"
+                ? subCfg.language_mode
+                : "target";
+            const subLang = fullSubLine ? lineCaptionLanguage(fullSubLine, doc.style, ctx) : null;
+            const subBoxInfo = fullSubLine
+              ? resolveStageSubtitleBox(fullSubLine, effPreview, subLangMode, subLang)
+              : null;
             return (
-              <div
-                role="group"
-                tabIndex={0}
-                aria-label={`Subtitel: ${subtitleText}`}
-                data-stage-key={currentLineId !== null ? `subtitle:${currentLineId}` : "subtitle:0"}
-                className={`clip-subtitle-overlay editor-stage-el${
-                  selection?.kind === "line" &&
-                  currentLineId !== null &&
-                  selection.id === currentLineId &&
-                  !previewVisible
-                    ? " is-selected"
-                    : ""
-                }`}
-                style={{
-                  ...anchorPositionStyle(effPreview.subtitle.anchor, effPreview.subtitle.offsetPct),
-                  left: `${SUBTITLE_MARGIN_PCT}%`,
-                  right: `${SUBTITLE_MARGIN_PCT}%`,
-                  textWrap: isAnimatedSub ? undefined : "balance",
-                  ...subtitleTextStyle(effPreview),
-                }}
-                onKeyDown={(e) =>
-                  handleElementKeyDown(
-                    e,
-                    currentLineId !== null ? `subtitle:${currentLineId}` : "subtitle:0",
-                  )
-                }
-                onDoubleClick={(e) => {
-                  e.stopPropagation();
-                  if (currentLineId !== null) {
-                    startInlineEdit({
-                      kind: "subtitle",
-                      id: currentLineId,
-                      original: activeSubLine?.text ?? subtitleText,
-                    });
-                  }
-                }}
-              >
-                {editing?.kind === "subtitle" && currentLineId !== null && editing.id === currentLineId ? (
-                  renderInlineTextarea()
-                ) : fullSubLine ? (
-                  <AnimatedCaption
-                    line={fullSubLine}
-                    clipAnimation={{
-                      mode: clipAnim.mode ?? "none",
-                      type: clipAnim.type ?? "pop",
-                    }}
-                    outTime={outTime}
-                    style={{
-                      fontFamily: effPreview.fontFamily,
-                      size: subAssSize,
-                      color: effPreview.subtitle.color,
-                      highlightColor:
-                        typeof subCfg.highlight_color === "string"
-                          ? subCfg.highlight_color
-                          : "#FFE14D",
-                      mode: subCfg.mode === "highlight_word" ? "highlight_word" : "line",
-                      uppercase: effPreview.subtitle.uppercase,
-                      languageMode:
-                        subCfg.language_mode === "bilingual" || subCfg.language_mode === "original"
-                          ? subCfg.language_mode
-                          : "target",
-                    }}
-                    language={lineCaptionLanguage(fullSubLine, doc.style, ctx)}
-                    reducedMotion={reducedMotion}
-                  />
-                ) : (
-                  subtitleText
-                )}
-                {selection?.kind === "line" &&
-                currentLineId !== null &&
-                selection.id === currentLineId &&
-                editing?.kind !== "subtitle" &&
-                !previewVisible ? (
-                  <StageHandles
-                    onHandlePointerDown={(e, m) =>
-                      handleHandlePointerDown(e, m, `subtitle:${currentLineId}`)
-                    }
+              <>
+                {subBoxInfo ? (
+                  <TextBoxLayer
+                    rects={subBoxInfo.rects}
+                    box={effPreview.subtitle.box}
+                    className="editor-box-layer-sub"
                   />
                 ) : null}
-              </div>
+                <div
+                  role="group"
+                  tabIndex={0}
+                  aria-label={`Subtitel: ${subtitleText}`}
+                  data-stage-key={currentLineId !== null ? `subtitle:${currentLineId}` : "subtitle:0"}
+                  className={`clip-subtitle-overlay editor-stage-el${
+                    selection?.kind === "line" &&
+                    currentLineId !== null &&
+                    selection.id === currentLineId &&
+                    !previewVisible
+                      ? " is-selected"
+                      : ""
+                  }`}
+                  style={{
+                    ...(subBoxInfo
+                      ? { top: `${subBoxInfo.topPct}%`, bottom: "auto", left: "0%", right: "0%" }
+                      : {
+                          ...anchorPositionStyle(effPreview.subtitle.anchor, effPreview.subtitle.offsetPct),
+                          left: `${SUBTITLE_MARGIN_PCT}%`,
+                          right: `${SUBTITLE_MARGIN_PCT}%`,
+                          textWrap: isAnimatedSub ? undefined : "balance",
+                        }),
+                    ...subtitleTextStyle(effPreview),
+                  }}
+                  onKeyDown={(e) =>
+                    handleElementKeyDown(
+                      e,
+                      currentLineId !== null ? `subtitle:${currentLineId}` : "subtitle:0",
+                    )
+                  }
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    if (currentLineId !== null) {
+                      startInlineEdit({
+                        kind: "subtitle",
+                        id: currentLineId,
+                        original: activeSubLine?.text ?? subtitleText,
+                      });
+                    }
+                  }}
+                >
+                  {editing?.kind === "subtitle" && currentLineId !== null && editing.id === currentLineId ? (
+                    renderInlineTextarea()
+                  ) : fullSubLine ? (
+                    <AnimatedCaption
+                      line={fullSubLine}
+                      clipAnimation={{
+                        mode: clipAnim.mode ?? "none",
+                        type: clipAnim.type ?? "pop",
+                      }}
+                      outTime={outTime}
+                      style={{
+                        fontFamily: effPreview.fontFamily,
+                        size: subAssSize,
+                        color: effPreview.subtitle.color,
+                        highlightColor:
+                          typeof subCfg.highlight_color === "string"
+                            ? subCfg.highlight_color
+                            : "#FFE14D",
+                        mode: subCfg.mode === "highlight_word" ? "highlight_word" : "line",
+                        uppercase: effPreview.subtitle.uppercase,
+                        languageMode: subLangMode,
+                      }}
+                      language={subLang}
+                      reducedMotion={reducedMotion}
+                      boxed={subBoxInfo !== null}
+                    />
+                  ) : (
+                    subtitleText
+                  )}
+                  {selection?.kind === "line" &&
+                  currentLineId !== null &&
+                  selection.id === currentLineId &&
+                  editing?.kind !== "subtitle" &&
+                  !previewVisible ? (
+                    <StageHandles
+                      onHandlePointerDown={(e, m) =>
+                        handleHandlePointerDown(e, m, `subtitle:${currentLineId}`)
+                      }
+                    />
+                  ) : null}
+                </div>
+              </>
             );
           })() : null}
 
@@ -1520,13 +1541,13 @@ export function EditorStage({
             const stageKey = `overlay:${o.id}`;
             if (o.type === "label") {
               if (!(o.text ?? "").trim()) return null;
-              const boxStyle = labelBoxStyle(o);
               const lblAnim = (o.style?.animation as { in?: string; out?: string } | undefined) ?? {};
               const lIn = lblAnim.in ?? "none";
               const lOut = lblAnim.out ?? "none";
-              const hasLabelAnim = !reducedMotion && (lIn !== "none" || lOut !== "none");
               const isEditingLabel = editing?.kind === "label" && editing.id === o.id;
-              const labelBox = boxPlacement(boxStyle !== null, hasLabelAnim, isEditingLabel);
+              const lblData = labelBoxData(o, effPreview.fontFamily, ctx.language);
+              const lblText = lblData ? lblData.wrappedText : (o.text ?? "");
+              const lblBoxSvg = lblData ? <TextBoxLayer rects={lblData.rects} box={lblData.box} local /> : undefined;
               return (
                 <div
                   key={o.id}
@@ -1541,8 +1562,7 @@ export function EditorStage({
                     left: `${o.x * 100}%`,
                     top: `${o.y * 100}%`,
                     transform: `translate(-50%, -50%) rotate(${-o.rotation}deg)`,
-                    ...labelTextStyle(o, effPreview.fontFamily, effPreview.emScale),
-                    ...(labelBox.outer ? boxStyle : {}),
+                    ...labelTextStyle(o, effPreview.fontFamily, effPreview.emScale, lblData !== null),
                   }}
                   onKeyDown={(e) => handleElementKeyDown(e, stageKey)}
                   onDoubleClick={(e) => {
@@ -1551,17 +1571,21 @@ export function EditorStage({
                   }}
                 >
                   {isEditingLabel ? (
-                    renderInlineTextarea()
+                    <>
+                      {lblBoxSvg}
+                      {renderInlineTextarea()}
+                    </>
                   ) : (
                     <AnimatedTextOverlay
-                      text={o.text ?? ""}
-                      charCount={(o.text ?? "").length}
+                      text={lblText}
+                      charCount={lblText.replace(/\n/g, "").length}
                       inType={lIn}
                       outType={lOut}
                       elapsed={outTime - o.start}
                       total={o.end - o.start}
                       reducedMotion={reducedMotion}
-                      innerBoxStyle={labelBox.inner ? boxStyle : null}
+                      innerBoxStyle={null}
+                      boxLayer={lblBoxSvg}
                     />
                   )}
                   {isSelected &&

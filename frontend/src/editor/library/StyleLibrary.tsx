@@ -4,6 +4,11 @@ import { ApiError } from "../../api/client";
 import { useFonts, useStyleTemplates } from "../../api/system";
 import type { EditAction, EditDoc } from "../doc";
 import { SubtitleAnimationPickers } from "../picker/CaptionAnimationPickers";
+import {
+  BoxControls,
+  DEFAULT_STYLE_BOX,
+  readBoxControlValues,
+} from "../properties/BoxControls";
 import { StylePresetGallery } from "./StylePresetGallery";
 
 export interface StyleLibraryProps {
@@ -119,6 +124,8 @@ export function StyleLibrary({
 
   const fonts = Array.isArray(fontsQuery.data) ? fontsQuery.data : [];
   const templates = Array.isArray(templatesQuery.data) ? templatesQuery.data : [];
+  const subObj = isRecord(doc.style.subtitle) ? doc.style.subtitle : {};
+  const subBoxValues = readBoxControlValues(subObj.box, DEFAULT_STYLE_BOX, true);
 
   const handleApplyTemplate = () => {
     const tpl = templates.find((t) => t.id === selectedTemplateId);
@@ -267,6 +274,21 @@ export function StyleLibrary({
         />
         <span>Emoji pembicara</span>
       </label>
+      <BoxControls
+        box={subBoxValues}
+        allowWidth={true}
+        locked={locked}
+        onPreview={(key, value) =>
+          preview({ type: "setStyle", path: ["subtitle", "box", key], value })
+        }
+        onCommit={(key, value) => {
+          if (key === "enabled" || key === "width" || key === "filled") {
+            dispatch({ type: "setStyle", path: ["subtitle", "box", key], value });
+          } else {
+            commit();
+          }
+        }}
+      />
 
       <h2 className="editor-lib-heading caps">Hook</h2>
       <label className="editor-check-row">

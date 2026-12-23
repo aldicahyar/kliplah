@@ -6,6 +6,11 @@ import { InOutAnimationPickers } from "../picker/InOutAnimationPickers";
 import { LabelSample } from "../picker/TextOverlaySample";
 import { sampleOverlayText } from "../picker/animationSample";
 import type { Selection } from "../selection";
+import {
+  BoxControls,
+  DEFAULT_LABEL_BOX,
+  readBoxControlValues,
+} from "./BoxControls";
 
 export interface LabelPropsView {
   overlay: Overlay;
@@ -33,11 +38,10 @@ export function LabelProps({
 }: LabelPropsView) {
   const size = typeof overlay.style?.size === "number" ? overlay.style.size : 56;
   const color = typeof overlay.style?.color === "string" ? overlay.style.color : "#FFFFFF";
-  const box = overlay.style?.box ?? {};
+  const boxValues = readBoxControlValues(overlay.style?.box, DEFAULT_LABEL_BOX, false);
   const anim = readInOutAnimation(overlay.style?.animation);
-  const boxEnabled = Boolean(box.enabled);
-  const boxColor = typeof box.color === "string" ? box.color : "#000000";
-  const boxOpacity = typeof box.opacity === "number" ? box.opacity : 0.6;
+  const overlayRef = useRef(overlay);
+  overlayRef.current = overlay;
 
   const [sizeDraft, setSizeDraft] = useState(String(size));
   const [xDraft, setXDraft] = useState(String(Math.round(overlay.x * 100)));
@@ -150,65 +154,39 @@ export function LabelProps({
         />
       </label>
 
-      <label className="editor-check-row">
-        <input
-          type="checkbox"
-          checked={boxEnabled}
-          disabled={locked}
-          onChange={(e) =>
+      <BoxControls
+        box={boxValues}
+        allowWidth={false}
+        locked={locked}
+        onPreview={(key, value) => {
+          const cur = overlayRef.current;
+          const nextBox = {
+            ...readBoxControlValues(cur.style?.box, DEFAULT_LABEL_BOX, false),
+            [key]: value,
+          };
+          preview({
+            type: "updateOverlay",
+            id: cur.id,
+            patch: { style: { ...cur.style, box: nextBox } },
+          });
+        }}
+        onCommit={(key, value) => {
+          const cur = overlayRef.current;
+          if (key === "enabled" || key === "filled") {
+            const nextBox = {
+              ...readBoxControlValues(cur.style?.box, DEFAULT_LABEL_BOX, false),
+              [key]: value,
+            };
             dispatch({
               type: "updateOverlay",
-              id: overlay.id,
-              patch: {
-                style: {
-                  ...overlay.style,
-                  box: { ...box, enabled: e.target.checked },
-                },
-              },
-            })
+              id: cur.id,
+              patch: { style: { ...cur.style, box: nextBox } },
+            });
+          } else {
+            commit();
           }
-        />
-        <span>Kotak latar</span>
-      </label>
-
-      {boxEnabled ? (
-        <>
-          <label className="editor-field">
-            <span>Warna kotak</span>
-            <input
-              type="color"
-              value={boxColor}
-              disabled={locked}
-              onChange={(e) =>
-                previewDebounced({
-                  style: { ...overlay.style, box: { ...box, color: e.target.value } },
-                })
-              }
-              onBlur={flushCommit}
-            />
-          </label>
-          <label className="editor-field">
-            <span>Kepekatan kotak</span>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={boxOpacity}
-              disabled={locked}
-              onChange={(e) =>
-                previewDebounced({
-                  style: {
-                    ...overlay.style,
-                    box: { ...box, opacity: Number(e.target.value) },
-                  },
-                })
-              }
-              onPointerUp={flushCommit}
-            />
-          </label>
-        </>
-      ) : null}
+        }}
+      />
 
       <div className="editor-props-row-2">
         <label className="editor-field">

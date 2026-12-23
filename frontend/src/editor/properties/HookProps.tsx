@@ -4,6 +4,11 @@ import type { EditAction, EditDoc } from "../doc";
 import { InOutAnimationPickers } from "../picker/InOutAnimationPickers";
 import { HookSample } from "../picker/TextOverlaySample";
 import { sampleOverlayText } from "../picker/animationSample";
+import {
+  BoxControls,
+  DEFAULT_STYLE_BOX,
+  readBoxControlValues,
+} from "./BoxControls";
 
 export interface HookPropsView {
   doc: EditDoc;
@@ -28,7 +33,7 @@ export function HookProps({
 }: HookPropsView) {
   const hook = (doc.style.hook as Record<string, unknown> | undefined) ?? {};
   const pos = (hook.position as Record<string, unknown> | undefined) ?? {};
-  const box = (hook.box as Record<string, unknown> | undefined) ?? {};
+  const boxValues = readBoxControlValues(hook.box, DEFAULT_STYLE_BOX, true);
   const anim = readInOutAnimation(hook.animation);
   const isFullDuration = hook.duration === "full";
   const durationNum = typeof hook.duration === "number" ? hook.duration : 3;
@@ -286,17 +291,21 @@ export function HookProps({
         />
       </label>
 
-      <label className="editor-check-row">
-        <input
-          type="checkbox"
-          checked={Boolean(box.enabled)}
-          disabled={locked}
-          onChange={(e) =>
-            dispatch({ type: "setStyle", path: ["hook", "box", "enabled"], value: e.target.checked })
+      <BoxControls
+        box={boxValues}
+        allowWidth={true}
+        locked={locked}
+        onPreview={(key, value) =>
+          preview({ type: "setStyle", path: ["hook", "box", key], value })
+        }
+        onCommit={(key, value) => {
+          if (key === "enabled" || key === "width" || key === "filled") {
+            dispatch({ type: "setStyle", path: ["hook", "box", key], value });
+          } else {
+            commit();
           }
-        />
-        <span>Kotak latar</span>
-      </label>
+        }}
+      />
 
       <InOutAnimationPickers
         subject="hook"

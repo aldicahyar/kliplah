@@ -2,11 +2,14 @@ import { Fragment, type CSSProperties } from "react";
 import type { CaptionAnimation, SubtitleLine } from "../../api/clips";
 import {
   CAPTION_MAX_WIDTH,
+  balanceBreakLines,
   breakLines,
   effectiveWords,
   glueForLanguage,
+  lineHeight,
   normalizeLine,
 } from "../captionLayout";
+import { CANVAS_HEIGHT_PX, ORIGINAL_FONT_SCALE } from "../textBox";
 import { type AnimState, fitInOut, stateAt } from "../textAnimation";
 
 const DEFAULT_CQH_PER_PX = 100 / 1920;
@@ -94,6 +97,8 @@ export interface AnimatedCaptionProps {
   };
   language: string | null;
   reducedMotion: boolean;
+  /** When true, wraps rows with the shared balanced wrapper to match the vector box layer. */
+  boxed?: boolean;
 }
 
 export function AnimatedCaption({
@@ -103,6 +108,7 @@ export function AnimatedCaption({
   style,
   language,
   reducedMotion,
+  boxed = false,
 }: AnimatedCaptionProps) {
   const norm = normalizeLine(line, {
     uppercase: style.uppercase,
@@ -113,27 +119,106 @@ export function AnimatedCaption({
   const words = effectiveWords(norm, language);
   const glue = glueForLanguage(language);
   const isHighlightWord = style.mode === "highlight_word";
+  const mainLhCqh = (lineHeight(style.fontFamily, style.size) / CANVAS_HEIGHT_PX) * 100;
+  const origSize = Math.max(1, Math.round(style.size * ORIGINAL_FONT_SCALE));
+  const origLhCqh = (lineHeight(style.fontFamily, origSize) / CANVAS_HEIGHT_PX) * 100;
 
   const originalNode = norm.original ? (
     <div
       className="editor-caption-original"
-      style={{
-        fontSize: "0.72em",
-        lineHeight: 1.2,
-        opacity: 0.9,
-        marginBottom: "0.2em",
-      }}
+      style={
+        boxed
+          ? {
+              fontSize: `${ORIGINAL_FONT_SCALE}em`,
+              lineHeight: `${origLhCqh}cqh`,
+              height: `${origLhCqh}cqh`,
+              opacity: 1,
+              marginBottom: 0,
+              whiteSpace: "nowrap",
+            }
+          : {
+              fontSize: "0.72em",
+              lineHeight: 1.2,
+              opacity: 0.9,
+              marginBottom: "0.2em",
+            }
+      }
     >
       {norm.original}
     </div>
   ) : null;
 
+  const boxedRowStyle: CSSProperties = {
+    lineHeight: `${mainLhCqh}cqh`,
+    height: `${mainLhCqh}cqh`,
+    whiteSpace: "nowrap",
+  };
+
   if (effAnim.mode === "none") {
     if (!isHighlightWord || norm.edited || words.length === 0) {
+      if (boxed && words.length > 0) {
+        const balancedRows = balanceBreakLines(
+          words.map((w) => w.text),
+          style.fontFamily,
+          style.size,
+          CAPTION_MAX_WIDTH,
+          glue,
+        );
+        return (
+          <>
+            {originalNode}
+            {balancedRows.map((row, rowIdx) => (
+              <div key={rowIdx} data-boxed-row={rowIdx} style={boxedRowStyle}>
+                {row.join(glue)}
+              </div>
+            ))}
+          </>
+        );
+      }
       return (
         <>
           {originalNode}
           {norm.text}
+        </>
+      );
+    }
+    if (boxed) {
+      const balancedRows = balanceBreakLines(
+        words.map((w) => w.text),
+        style.fontFamily,
+        style.size,
+        CAPTION_MAX_WIDTH,
+        glue,
+      );
+      let flatIdx = 0;
+      return (
+        <>
+          {originalNode}
+          {balancedRows.map((row, rowIdx) => (
+            <div key={rowIdx} data-boxed-row={rowIdx} style={boxedRowStyle}>
+              {row.map((wordText, colIdx) => {
+                const i = flatIdx;
+                flatIdx += 1;
+                const w = words[i];
+                const wEnd = i + 1 < words.length ? words[i + 1].start : norm.end;
+                const isSpoken = outTime >= w.start && outTime < wEnd;
+                return (
+                  <Fragment key={i}>
+                    {colIdx > 0 ? glue : null}
+                    <span
+                      data-word-index={i}
+                      style={{
+                        display: "inline-block",
+                        color: isSpoken ? style.highlightColor : undefined,
+                      }}
+                    >
+                      {wordText}
+                    </span>
+                  </Fragment>
+                );
+              })}
+            </div>
+          ))}
         </>
       );
     }
@@ -171,18 +256,134 @@ export function AnimatedCaption({
     );
   }
 
-  const breaks = breakLines(
-    words.map((w) => w.text),
-    style.fontFamily,
-    style.size,
-    CAPTION_MAX_WIDTH,
-    glue,
-  );
+  const wordTexts = words.map((w) => w.text);
+  const breaks: number[][] = boxed
+    ? (() => {
+        const balanced = balanceBreakLines(wordTexts, style.fontFamily, style.size, CAPTION_MAX_WIDTH, glue);
+        const idxRows: number[][] = [];
+        let cursor = 0;
+        for (const r of balanced) {
+          idxRows.push(r.map((_, offset) => cursor + offset));
+          cursor += r.length;
+        }
+        return idxRows;
+      })()
+    : breakLines(wordTexts, style.fontFamily, style.size, CAPTION_MAX_WIDTH, glue);
 
   const activeSpokenIdx = words.findIndex((w, i) => {
     const wEnd = i + 1 < words.length ? words[i + 1].start : norm.end;
     return outTime >= w.start && outTime < wEnd;
   });
+
+  const renderRowWords = (row: number[]) =>
+    row.map((wordIdx, posInRow) => {
+      const w = words[wordIdx];
+      const wEnd = wordIdx + 1 < words.length ? words[wordIdx + 1].start : norm.end;
+      const gap = Math.max(0, wEnd - w.start);
+      const isSpoken = wordIdx === activeSpokenIdx;
+
+      let wordStyle: CSSProperties = {
+        display: "inline-block",
+        transformOrigin: "center",
+      };
+      let content: React.ReactNode = w.text;
+
+      if (reducedMotion) {
+        wordStyle.opacity = 1;
+        if (isHighlightWord && isSpoken) {
+          wordStyle.color = style.highlightColor;
+        }
+      } else if (effAnim.mode === "word") {
+        if (outTime < w.start) {
+          wordStyle.opacity = 0;
+        } else {
+          const st = stateAt("word", effAnim.type, outTime - w.start, {
+            chars: w.text.length,
+            gap: effAnim.type === "typewriter" ? gap : undefined,
+          });
+          wordStyle = { ...wordStyle, ...animStyle(st) };
+          if (st.chars !== null) {
+            const shown = w.text.slice(0, st.chars);
+            const hidden = w.text.slice(st.chars);
+            content = (
+              <>
+                {shown}
+                {hidden ? <span style={{ opacity: 0 }}>{hidden}</span> : null}
+              </>
+            );
+          }
+          if (isHighlightWord && isSpoken) {
+            wordStyle.color = style.highlightColor;
+          }
+        }
+      } else {
+        if (effAnim.type === "sweep") {
+          if (isSpoken) {
+            const st = stateAt("active", "sweep", outTime - w.start, { gap });
+            const pct = Math.round((st.sweep ?? 0) * 100);
+            wordStyle.position = "relative";
+            content = (
+              <>
+                {w.text}
+                <span
+                  className="editor-sweep-fill"
+                  aria-hidden="true"
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    color: style.highlightColor,
+                    textShadow: "none",
+                    pointerEvents: "none",
+                    clipPath: `inset(0 ${100 - pct}% 0 0)`,
+                  }}
+                >
+                  {w.text}
+                </span>
+              </>
+            );
+          }
+        } else if (effAnim.type === "dim") {
+          if (isSpoken) {
+            wordStyle.opacity = 1;
+            if (isHighlightWord) {
+              wordStyle.color = style.highlightColor;
+            }
+          } else if (activeSpokenIdx !== -1) {
+            wordStyle.opacity = 0.45;
+          }
+        } else {
+          if (isSpoken) {
+            const st = stateAt("active", effAnim.type, outTime - w.start, { gap });
+            wordStyle = { ...wordStyle, ...animStyle(st) };
+            if (isHighlightWord) {
+              wordStyle.color = style.highlightColor;
+            }
+          }
+        }
+      }
+
+      return (
+        <Fragment key={wordIdx}>
+          {posInRow > 0 ? glue : null}
+          <span data-word-index={wordIdx} style={wordStyle}>
+            {content}
+          </span>
+        </Fragment>
+      );
+    });
+
+  if (boxed) {
+    return (
+      <>
+        {originalNode}
+        {breaks.map((row, rowIdx) => (
+          <div key={rowIdx} data-boxed-row={rowIdx} style={boxedRowStyle}>
+            {renderRowWords(row)}
+          </div>
+        ))}
+      </>
+    );
+  }
 
   return (
     <>
@@ -190,112 +391,7 @@ export function AnimatedCaption({
       {breaks.map((row, rowIdx) => (
         <Fragment key={rowIdx}>
           {rowIdx > 0 ? <br /> : null}
-          {row.map((wordIdx, posInRow) => {
-            const w = words[wordIdx];
-            const wEnd =
-              wordIdx + 1 < words.length ? words[wordIdx + 1].start : norm.end;
-            const gap = Math.max(0, wEnd - w.start);
-            const isSpoken = wordIdx === activeSpokenIdx;
-
-            let wordStyle: CSSProperties = {
-              display: "inline-block",
-              transformOrigin: "center",
-            };
-            let content: React.ReactNode = w.text;
-
-            if (reducedMotion) {
-              wordStyle.opacity = 1;
-              if (isHighlightWord && isSpoken) {
-                wordStyle.color = style.highlightColor;
-              }
-            } else if (effAnim.mode === "word") {
-              if (outTime < w.start) {
-                wordStyle.opacity = 0;
-              } else {
-                const st = stateAt("word", effAnim.type, outTime - w.start, {
-                  chars: w.text.length,
-                  gap: effAnim.type === "typewriter" ? gap : undefined,
-                });
-                wordStyle = { ...wordStyle, ...animStyle(st) };
-                if (st.chars !== null) {
-                  const shown = w.text.slice(0, st.chars);
-                  const hidden = w.text.slice(st.chars);
-                  content = (
-                    <>
-                      {shown}
-                      {hidden ? (
-                        <span style={{ opacity: 0 }}>{hidden}</span>
-                      ) : null}
-                    </>
-                  );
-                }
-                if (isHighlightWord && isSpoken) {
-                  wordStyle.color = style.highlightColor;
-                }
-              }
-            } else {
-              // active mode
-              if (effAnim.type === "sweep") {
-                if (isSpoken) {
-                  const st = stateAt("active", "sweep", outTime - w.start, {
-                    gap,
-                  });
-                  const pct = Math.round((st.sweep ?? 0) * 100);
-                  wordStyle.position = "relative";
-                  content = (
-                    <>
-                      {w.text}
-                      <span
-                        className="editor-sweep-fill"
-                        aria-hidden="true"
-                        style={{
-                          position: "absolute",
-                          inset: 0,
-                          color: style.highlightColor,
-                          textShadow: "none",
-                          pointerEvents: "none",
-                          clipPath: `inset(0 ${100 - pct}% 0 0)`,
-                        }}
-                      >
-                        {w.text}
-                      </span>
-                    </>
-                  );
-                }
-              } else if (effAnim.type === "dim") {
-                if (isSpoken) {
-                  wordStyle.opacity = 1;
-                  if (isHighlightWord) {
-                    wordStyle.color = style.highlightColor;
-                  }
-                } else if (activeSpokenIdx !== -1) {
-                  wordStyle.opacity = 0.45;
-                }
-              } else {
-                if (isSpoken) {
-                  const st = stateAt(
-                    "active",
-                    effAnim.type,
-                    outTime - w.start,
-                    { gap },
-                  );
-                  wordStyle = { ...wordStyle, ...animStyle(st) };
-                  if (isHighlightWord) {
-                    wordStyle.color = style.highlightColor;
-                  }
-                }
-              }
-            }
-
-            return (
-              <Fragment key={wordIdx}>
-                {posInRow > 0 ? glue : null}
-                <span data-word-index={wordIdx} style={wordStyle}>
-                  {content}
-                </span>
-              </Fragment>
-            );
-          })}
+          {renderRowWords(row)}
         </Fragment>
       ))}
     </>

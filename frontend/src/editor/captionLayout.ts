@@ -171,6 +171,13 @@ export function textWidth(text: string, family: string, size: number): number {
   return total * scale;
 }
 
+export function lineHeight(family: string, size: number): number {
+  const m = fontMetrics(family);
+  const span = m.ascender - m.descender;
+  if (span <= 0) return size;
+  return (size * (span + m.line_gap)) / span;
+}
+
 export function breakLines(
   words: string[],
   family: string,
@@ -196,4 +203,37 @@ export function breakLines(
   }
   if (cur.length > 0) lines.push(cur);
   return lines;
+}
+
+export function balanceBreakLines(
+  tokens: string[],
+  family: string,
+  size: number,
+  maxWidth = CAPTION_MAX_WIDTH,
+  glue = " ",
+): string[][] {
+  if (tokens.length === 0) return [];
+  const rows = breakLines(tokens, family, size, maxWidth, glue).map((row) =>
+    row.map((i) => tokens[i]),
+  );
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let i = rows.length - 1; i > 0; i -= 1) {
+      while (rows[i - 1].length > 1) {
+        const candBot = [rows[i - 1][rows[i - 1].length - 1], ...rows[i]];
+        const candTop = rows[i - 1].slice(0, -1);
+        const wBot = textWidth(candBot.join(glue), family, size);
+        const wTop = textWidth(candTop.join(glue), family, size);
+        if (wBot <= wTop && wBot <= maxWidth) {
+          rows[i - 1] = candTop;
+          rows[i] = candBot;
+          changed = true;
+        } else {
+          break;
+        }
+      }
+    }
+  }
+  return rows;
 }

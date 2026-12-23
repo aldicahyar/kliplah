@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { animStyle, inOutAnimState } from "./AnimatedCaption";
 
 export interface AnimatedTextOverlayProps {
@@ -10,6 +11,8 @@ export interface AnimatedTextOverlayProps {
   total: number;
   reducedMotion: boolean;
   innerBoxStyle: Record<string, string> | null;
+  /** Vector box layer rendered inside the moving span so it shares transform and opacity. */
+  boxLayer?: ReactNode;
 }
 
 /** Moving text of a hook or label, shared by the stage preview and the picker samples. */
@@ -22,19 +25,33 @@ export function AnimatedTextOverlay({
   total,
   reducedMotion,
   innerBoxStyle,
+  boxLayer,
 }: AnimatedTextOverlayProps) {
   const state = inOutAnimState(inType, outType, elapsed, total, charCount, reducedMotion);
   return (
     <span
       className="editor-anim-inner"
       style={{
+        position: boxLayer ? "relative" : undefined,
         display: "inline-block",
         transformOrigin: "center",
         ...innerBoxStyle,
         ...animStyle(state),
       }}
     >
-      {state.chars !== null ? (
+      {boxLayer}
+      {boxLayer ? (
+        <span style={{ position: "relative", zIndex: 1 }}>
+          {state.chars !== null ? (
+            <>
+              {text.slice(0, state.chars)}
+              <span style={{ opacity: 0 }}>{text.slice(state.chars)}</span>
+            </>
+          ) : (
+            text
+          )}
+        </span>
+      ) : state.chars !== null ? (
         <>
           {text.slice(0, state.chars)}
           <span style={{ opacity: 0 }}>{text.slice(state.chars)}</span>

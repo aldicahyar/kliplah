@@ -4,15 +4,14 @@ import type { Overlay } from "../../lib/overlayEdit";
 import { hookMaxWidth, wrapText } from "../../lib/wrapText";
 import { textWidth } from "../captionLayout";
 import { AnimatedTextOverlay } from "../stage/AnimatedTextOverlay";
+import { TextBoxLayer } from "../stage/TextBoxLayer";
 import {
-  boxOverlayStyle,
-  boxPaddingXPx,
-  boxPlacement,
   hookTextStyle,
   labelBox,
   labelSize,
   labelTextStyle,
 } from "../stage/textOverlayStyle";
+import { CANVAS_HEIGHT_PX, CANVAS_WIDTH_PX, centeredBoxRects } from "../textBox";
 import { SampleStage, useSamplePreview } from "./SampleStage";
 import {
   SAMPLE_LINE_END_S,
@@ -48,13 +47,17 @@ function TextOverlaySample({
   box,
 }: TextOverlaySampleProps) {
   const charCount = text.replace(/\n/g, "").length;
-  const boxStyle = box && boxOverlayStyle(box);
-  const paddingPx = box ? boxPaddingXPx(box) : 0;
-  const placement = boxPlacement(box !== null, type !== "none", false);
-  const widest = Math.max(...text.split("\n").map((row) => textWidth(row, fontFamily, size)));
+  const paddingPx = box ? Math.max(4, Math.round(box.padding * 0.6)) : 0;
+  const rows = text.split("\n");
+  const widest = Math.max(...rows.map((row) => textWidth(row, fontFamily, size)));
+  const boxRects = box
+    ? centeredBoxRects(rows, fontFamily, size, CANVAS_WIDTH_PX / 2, CANVAS_HEIGHT_PX / 2, box, box.width)
+    : [];
+  const boxLayer =
+    box && boxRects.length > 0 ? <TextBoxLayer rects={boxRects} box={box} local /> : undefined;
   return (
     <SampleStage heightPx={sampleStageHeightPx(fontPct, widest, paddingPx)}>
-      <div className="anim-sample-text" style={{ ...textStyle, ...(placement.outer ? boxStyle : {}) }}>
+      <div className="anim-sample-text" style={textStyle}>
         <AnimatedTextOverlay
           text={text}
           charCount={charCount}
@@ -63,7 +66,8 @@ function TextOverlaySample({
           elapsed={timeS ?? stillInOutElapsed(direction, type, charCount)}
           total={SAMPLE_LINE_END_S}
           reducedMotion={false}
-          innerBoxStyle={placement.inner ? boxStyle : null}
+          innerBoxStyle={null}
+          boxLayer={boxLayer}
         />
       </div>
     </SampleStage>
