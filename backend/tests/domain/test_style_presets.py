@@ -19,6 +19,11 @@ PRESET_IDS = [
     "kotak-kuning",
     "tengah-biru",
     "minimalis",
+    "kotak-tembus",
+    "hook-bulat",
+    "banner-berita",
+    "pita-bawah",
+    "bingkai-garis",
 ]
 
 
@@ -36,8 +41,36 @@ def presets_file(tmp_path, monkeypatch):
     style_presets._load.cache_clear()
 
 
-def test_ten_presets_in_order():
+def test_fifteen_presets_in_order():
     assert [p.id for p in load_presets()] == PRESET_IDS
+
+
+def test_v19a_preset_box_values():
+    for pid in ("pil-hitam", "pil-putih"):
+        preset = _preset(pid)
+        assert preset.style["subtitle"]["box"]["radius"] == 60
+        assert preset.style["hook"]["box"]["radius"] == 60
+
+    tembus = _preset("kotak-tembus")
+    assert tembus.style["subtitle"]["box"]["opacity"] == 0.55
+    assert tembus.style["subtitle"]["box"]["radius"] == 16
+
+    hook_bulat = _preset("hook-bulat")
+    assert hook_bulat.style["hook"]["box"]["radius"] == 24
+    assert hook_bulat.style["subtitle"]["box"]["radius"] == 60
+
+    banner = _preset("banner-berita")
+    assert banner.style["hook"]["box"]["width"] == "full"
+    assert banner.style["hook"]["box"]["radius"] == 0
+
+    pita = _preset("pita-bawah")
+    assert pita.style["subtitle"]["box"]["width"] == "full"
+    assert pita.style["subtitle"]["box"]["opacity"] == 0.7
+    assert pita.style["subtitle"]["box"]["radius"] == 0
+
+    bingkai = _preset("bingkai-garis")
+    assert bingkai.style["subtitle"]["box"]["filled"] is False
+    assert bingkai.style["subtitle"]["box"]["outline_width"] == 6
 
 
 def test_ids_unique_and_names_nonempty():
@@ -73,7 +106,16 @@ def test_resolved_style_covers_whole_whitelist(preset_id):
     assert set(style) == set(PRESET_KEYS)
     for section in ("subtitle", "hook"):
         assert set(style[section]) == set(PRESET_KEYS[section])
-        assert set(style[section]["box"]) == {"enabled", "color", "opacity", "padding", "radius"}
+        assert set(style[section]["box"]) == {
+            "enabled",
+            "color",
+            "opacity",
+            "padding",
+            "radius",
+            "width",
+            "filled",
+            "outline_width",
+        }
 
 
 def test_switching_boxed_to_plain_clears_box():
@@ -136,8 +178,11 @@ def test_duplicate_preset_id_raises(presets_file):
 
 
 @pytest.mark.parametrize("region", ["subtitle", "hook"])
-def test_boxes_are_opaque(region):
-    """libass draws one box per word and line; where translucent ones overlap, bands show in the render."""
+def test_boxes_are_opaque_except_translucent_v19a_presets(region):
+    """V19a vector boxes draw all rows in one event, so translucent presets render without seams."""
+    translucent_allowed = {"kotak-tembus", "pita-bawah"}
     for preset in load_presets():
         box = preset.style[region]["box"]
+        if preset.id in translucent_allowed:
+            continue
         assert not box["enabled"] or box["opacity"] == 1.0, preset.id

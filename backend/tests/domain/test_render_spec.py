@@ -206,13 +206,16 @@ def test_style_override_changes_font_and_box_in_spec(settings):
     ass = spec.ass_path.read_text(encoding="utf-8")
     assert "Style: Hook,Anton," in ass
     assert "Style: Sub,Anton," in ass
-    # BorderStyle=3, OutlineColour=#112233 at 0.6 opacity (&H66332211), Outline=22
+    # Vector box replaces BorderStyle=3; filled box hides text outline (Outline=0) and draws SubBox.
     sub_style_line = next(l for l in ass.splitlines() if l.startswith("Style: Sub,"))
     fields = sub_style_line[len("Style: ") :].split(",")
     assert fields[1] == "Anton"
-    assert fields[5] == "&H66332211"
-    assert fields[15] == "3"
-    assert fields[16] == "22"
+    assert fields[15] == "1"
+    assert fields[16] == "0"
+    sub_box_events = [l for l in ass.splitlines() if l.startswith("Dialogue: ") and ",SubBox," in l]
+    assert len(sub_box_events) >= 1
+    assert r"\1c&H00332211&" in sub_box_events[0]
+    assert r"\1a&H66&" in sub_box_events[0]
     assert ",0:00:00.00,0:00:30.00,Hook," in ass
     assert "HALO SEMUA APA KABAR" in ass
 

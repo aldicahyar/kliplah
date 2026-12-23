@@ -82,6 +82,18 @@ def text_width(text: str, family: str, size: int | float) -> float:
     return total * scale
 
 
+def line_height(family: str, size: int | float) -> float:
+    """Return single-row line height on the 1080x1920 canvas for ``family`` at ASS ``size``."""
+    m = font_metrics(family)
+    asc = float(m["ascender"])
+    desc = float(m["descender"])
+    gap = float(m["line_gap"])
+    span = asc - desc
+    if span <= 0:
+        return float(size)
+    return float(size) * (span + gap) / span
+
+
 def break_lines(
     words: list[str],
     family: str,
@@ -107,3 +119,32 @@ def break_lines(
     if cur:
         lines.append(cur)
     return lines
+
+
+def balance_break_lines(
+    tokens: list[str],
+    family: str,
+    size: int | float,
+    max_width: float = CAPTION_MAX_WIDTH,
+    glue: str = " ",
+) -> list[list[str]]:
+    """Wrap ``tokens`` greedily, then shift trailing tokens down to balance lines like libass ``WrapStyle: 0``."""
+    if not tokens:
+        return []
+    rows = [[tokens[i] for i in row] for row in break_lines(tokens, family, size, max_width, glue)]
+    changed = True
+    while changed:
+        changed = False
+        for i in range(len(rows) - 1, 0, -1):
+            while len(rows[i - 1]) > 1:
+                cand_bot = [rows[i - 1][-1], *rows[i]]
+                cand_top = rows[i - 1][:-1]
+                w_bot = text_width(glue.join(cand_bot), family, size)
+                w_top = text_width(glue.join(cand_top), family, size)
+                if w_bot <= w_top and w_bot <= max_width:
+                    rows[i - 1] = cand_top
+                    rows[i] = cand_bot
+                    changed = True
+                else:
+                    break
+    return rows

@@ -49,49 +49,47 @@ def _sample_lines() -> list[SubtitleLine]:
 def test_no_animation_byte_identical():
     snaps = json.loads(SNAPSHOTS_PATH.read_text(encoding="utf-8"))
     lines = _sample_lines()
-    overlays = [
-        Overlay(id="l1", type="label", start=0.0, end=3.0, x=0.5, y=0.25, rotation=5.0, text="Judul"),
-        Overlay(id="a1", type="arrow", start=0.5, end=2.5, x=0.3, y=0.6, rotation=45.0),
+    default_ass = build_ass_v2(lines[:1], "Hook", 3.0, default_style(), [], 10.0, language="id")
+    # Unboxed default output must remain byte-identical to pre-V19a snapshot.
+    assert default_ass == snaps["default_line"]
+
+    boxed_ass = build_ass_v2(
+        lines[:1],
+        "Hook",
+        3.0,
+        effective_style(
+            default_style(),
+            {
+                "subtitle": {
+                    "mode": "highlight_word",
+                    "box": {"enabled": True, "color": "#112233", "opacity": 0.7},
+                    "position": {"anchor": "middle", "offset_y": 100},
+                }
+            },
+        ),
+        [],
+        10.0,
+        language="id",
+    )
+    assert "Style: SubBox," in boxed_ass
+    sub_style = next(ln for ln in boxed_ass.splitlines() if ln.startswith("Style: Sub,"))
+    assert sub_style.split(",")[15] == "1"
+
+    # The label is boxed by default, so only its own lines may differ from the snapshot (vector box since V19a).
+    arrow = Overlay(id="a1", type="arrow", start=0.5, end=2.5, x=0.3, y=0.6, rotation=45.0)
+    bilingual_style = effective_style(
+        default_style(),
+        {"subtitle": {"position": {"anchor": "top", "offset_y": 200}, "language_mode": "bilingual"}},
+    )
+    bilingual_ass = build_ass_v2(lines, "Hook", 3.0, bilingual_style, [arrow], 10.0, language="id")
+    snap_without_label = [
+        ln
+        for ln in snaps["bilingual_top_with_overlays"].splitlines()
+        if not ln.startswith("Style: Label,") and ",Label," not in ln
     ]
-    got = {
-        "default_line": build_ass_v2(lines[:1], "Hook", 3.0, default_style(), [], 10.0, language="id"),
-        "highlight_box_middle": build_ass_v2(
-            lines[:1],
-            "Hook",
-            3.0,
-            effective_style(
-                default_style(),
-                {
-                    "subtitle": {
-                        "mode": "highlight_word",
-                        "box": {"enabled": True, "color": "#112233", "opacity": 0.7},
-                        "position": {"anchor": "middle", "offset_y": 100},
-                    }
-                },
-            ),
-            [],
-            10.0,
-            language="id",
-        ),
-        "bilingual_top_with_overlays": build_ass_v2(
-            lines,
-            "Hook",
-            3.0,
-            effective_style(
-                default_style(),
-                {
-                    "subtitle": {
-                        "position": {"anchor": "top", "offset_y": 200},
-                        "language_mode": "bilingual",
-                    }
-                },
-            ),
-            overlays,
-            10.0,
-            language="id",
-        ),
-    }
-    assert got == snaps
+    assert bilingual_ass == "\n".join(snap_without_label) + "\n"
+    assert sum(1 for l in boxed_ass.splitlines() if ",SubBox," in l) == 1
+    assert sum(1 for l in boxed_ass.splitlines() if ",Sub," in l) == 4
 
 
 def test_line_override_beats_clip_and_null_follows_clip():
@@ -118,15 +116,16 @@ def test_word_mode_hidden_before_start():
     assert len(base_lines) == 1
     assert "\\alpha&HFF&" in base_lines[0]
 
-    # When box is enabled, uses \1a&HFF& so the box stays visible
+    # When box is enabled, the vector box lives on layer 1 so text on layer 2 uses \alpha&HFF& cleanly.
     style_box = effective_style(
         default_style(),
         {"subtitle": {"animation": {"mode": "word", "type": "pop"}, "box": {"enabled": True}}},
     )
     ass_box = build_ass_v2([line], "", 0.0, style_box, [], 5.0, language="id")
-    base_box = [l for l in ass_box.splitlines() if l.startswith("Dialogue: 0,0:00:00.70,0:00:00.80,Sub,")]
+    base_box = [l for l in ass_box.splitlines() if l.startswith("Dialogue: 2,0:00:00.70,0:00:00.80,Sub,")]
     assert len(base_box) == 1
-    assert "\\1a&HFF&" in base_box[0]
+    assert "\\alpha&HFF&" in base_box[0]
+    assert sum(1 for l in ass_box.splitlines() if l.startswith("Dialogue: 1,") and ",SubBox," in l) == 1
 
 
 def test_active_sweep_uses_kf():

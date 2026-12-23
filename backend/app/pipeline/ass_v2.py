@@ -1,6 +1,4 @@
 """ASS v2 subtitle, hook, and label/arrow overlay builder (S4)."""
-import re
-
 from app.core.errors import AppError
 from app.core.models import SubtitleLine
 from app.domain.clip_doc import Overlay, ShapeStyle
@@ -10,20 +8,36 @@ from app.domain.text_animation import fit_in_out, state_at
 from app.pipeline.ass_caption_anim import (
     _anim_table,
     _ass_alpha,
-    _line_height,
     _state_tags,
     animated_caption_events,
     resolve_line_animation,
 )
+from app.pipeline.ass_text_box import (
+    LABEL_DEFAULT_COLOR,
+    LABEL_DEFAULT_SIZE,
+    LAYER_HOOK_BOX,
+    LAYER_HOOK_TEXT,
+    LAYER_LABEL_BOX,
+    LAYER_LABEL_TEXT,
+    LAYER_SUB_BOX,
+    LAYER_SUB_TEXT,
+    box_style_line,
+    boxed_hook_events,
+    boxed_label_events,
+    boxed_subtitle_static_events,
+    hook_center_y,
+    label_box_style,
+)
 from app.pipeline.subtitles import (
     ass_color,
-    ass_color_alpha,
     ass_events_header,
     ass_header,
     ass_timestamp,
+    fmt_num,
     format_ass_style,
     sanitize_ass_text,
     subtitle_dialogue_lines,
+    validate_hex,
 )
 from app.pipeline.words import NO_SPACE_LANGUAGES, wrap_text
 
@@ -32,31 +46,10 @@ PLAY_RES_Y = 1920
 HOOK_BASE_SIZE = 96
 HOOK_MAX_CHARS_PER_LINE = 18
 
-LABEL_DEFAULT_SIZE = 56
-LABEL_DEFAULT_COLOR = "#FFFFFF"
-LABEL_DEFAULT_BOX_COLOR = "#000000"
-LABEL_DEFAULT_BOX_OPACITY = 0.6
-LABEL_DEFAULT_BOX_PADDING = 16
-
 ARROW_DEFAULT_SIZE = 160
 ARROW_DEFAULT_COLOR = "#FF3B3B"
 ARROW_DEFAULT_OUTLINE_COLOR = "#FFFFFF"
 ARROW_DEFAULT_OUTLINE_WIDTH = 6
-
-_HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
-
-
-def _fmt_num(value: float, decimals: int = 3) -> str:
-    rounded = round(float(value), decimals) + 0.0
-    s = f"{rounded:.{decimals}f}".rstrip("0").rstrip(".")
-    return "0" if s in ("", "-0") else s
-
-
-def _validate_hex(value: object, field: str) -> str:
-    if not isinstance(value, str) or not _HEX_COLOR_RE.match(value):
-        raise AppError("VALIDATION", f"Warna '{field}' harus format #RRGGBB.")
-    return value
-
 
 def _hook_max_width(hook_size: int) -> int:
     if hook_size <= HOOK_BASE_SIZE:
@@ -84,26 +77,24 @@ def _region_style_and_prefix(name: str, cfg: dict, ass_family: str, ass_bold: in
 
     box = cfg["box"]
     if box["enabled"]:
-        # ASS BorderStyle=3 replaces outline stroke with an opaque box; box.radius is ignored here (rectangular only).
-        border_style = 3
-        outline_ass = ass_color_alpha(_validate_hex(box["color"], f"{name}.box.color"), box["opacity"])
-        outline_width = int(box["padding"])
+        validate_hex(box["color"], f"{name}.box.color")
+        # Vector boxes replace BorderStyle=3; a filled box still hides the text outline.
+        outline_width = 0 if box.get("filled", True) else int(cfg["outline_width"])
     else:
-        border_style = 1
-        outline_ass = ass_color(_validate_hex(cfg["outline_color"], f"{name}.outline_color"))
         outline_width = int(cfg["outline_width"])
+    outline_ass = ass_color(validate_hex(cfg["outline_color"], f"{name}.outline_color"))
 
     style_line = format_ass_style(
         name,
         ass_family,
         int(cfg["size"]),
-        ass_color(_validate_hex(cfg["color"], f"{name}.color")),
+        ass_color(validate_hex(cfg["color"], f"{name}.color")),
         outline_ass,
         outline_width,
         align,
         margin_v,
         bold=ass_bold,
-        border_style=border_style,
+        border_style=1,
     )
     return style_line, prefix
 
@@ -349,102 +340,20 @@ def _in_out_events(
     return events
 
 
-def _label_events(ov: Overlay) -> list[str]:
-    text = sanitize_ass_text(ov.text or "").strip()
-    if not text:
-        return []
+def _arrow_event(ov: Overlay, layer: int = 2) -> str:
     px, py = round(ov.x * PLAY_RES_X), round(ov.y * PLAY_RES_Y)
-    tags = [f"\\an5\\pos({px},{py})\\frz{_fmt_num(ov.rotation)}"]
-    extra_tags = [f"\\frz{_fmt_num(ov.rotation)}"]
-    ov_style = ov.style or {}
-
-    if ov_style.get("size") is not None:
-        size = int(ov_style["size"])
-        if size <= 0:
-            raise AppError("VALIDATION", "Ukuran label overlay harus positif.")
-        if size != LABEL_DEFAULT_SIZE:
-            tags.append(f"\\fs{size}")
-            extra_tags.append(f"\\fs{size}")
-    if ov_style.get("color") is not None:
-        color = _validate_hex(ov_style["color"], "overlay.style.color")
-        if color.upper() != LABEL_DEFAULT_COLOR:
-            tags.append(f"\\c{ass_color(color)}&")
-            extra_tags.append(f"\\c{ass_color(color)}&")
-    box = ov_style.get("box")
-    if isinstance(box, dict):
-        if box.get("enabled") is False:
-            tags.append("\\3a&HFF&\\bord0")
-            extra_tags.append("\\3a&HFF&\\bord0")
-        else:
-            if box.get("color") is not None:
-                box_color = _validate_hex(box["color"], "overlay.style.box.color")
-                if box_color.upper() != LABEL_DEFAULT_BOX_COLOR:
-                    tags.append(f"\\3c{ass_color(box_color)}&")
-                    extra_tags.append(f"\\3c{ass_color(box_color)}&")
-            if box.get("opacity") is not None:
-                opacity = float(box["opacity"])
-                if not 0.0 <= opacity <= 1.0:
-                    raise AppError("VALIDATION", "Opasitas kotak label harus antara 0 dan 1.")
-                if opacity != LABEL_DEFAULT_BOX_OPACITY:
-                    alpha = max(0, min(255, round((1.0 - opacity) * 255)))
-                    tags.append(f"\\3a&H{alpha:02X}&")
-                    extra_tags.append(f"\\3a&H{alpha:02X}&")
-            if box.get("padding") is not None:
-                padding = int(box["padding"])
-                if padding < 0:
-                    raise AppError("VALIDATION", "Padding kotak label tidak boleh negatif.")
-                if padding != LABEL_DEFAULT_BOX_PADDING:
-                    tags.append(f"\\bord{padding}")
-                    extra_tags.append(f"\\bord{padding}")
-
-    anim = ov_style.get("animation") or {}
-    in_type = anim.get("in", "none")
-    out_type = anim.get("out", "none")
-    if in_type == "none" and out_type == "none":
-        return [
-            f"Dialogue: 2,{ass_timestamp(ov.start)},{ass_timestamp(ov.end)},Label,,0,0,0,,"
-            f"{{{''.join(tags)}}}{text}"
-        ]
-    if isinstance(box, dict) and box.get("enabled") is False:
-        lbl_box_opacity = 0.0
-    elif isinstance(box, dict) and box.get("opacity") is not None:
-        lbl_box_opacity = float(box["opacity"])
-    else:
-        lbl_box_opacity = LABEL_DEFAULT_BOX_OPACITY
-    return _in_out_events(
-        2,
-        "Label",
-        ov.start,
-        ov.end,
-        float(px),
-        float(py),
-        text,
-        "".join(extra_tags),
-        in_type,
-        out_type,
-        base_box_opacity=lbl_box_opacity,
-    )
-
-
-def _label_event(ov: Overlay) -> str | None:
-    evs = _label_events(ov)
-    return evs[0] if evs else None
-
-
-def _arrow_event(ov: Overlay) -> str:
-    px, py = round(ov.x * PLAY_RES_X), round(ov.y * PLAY_RES_Y)
-    tags = [f"\\an5\\pos({px},{py})\\frz{_fmt_num(ov.rotation)}"]
+    tags = [f"\\an5\\pos({px},{py})\\frz{fmt_num(ov.rotation)}"]
     ov_style = ov.style or {}
 
     size = int(ov_style["size"]) if ov_style.get("size") is not None else ARROW_DEFAULT_SIZE
     if size <= 0:
         raise AppError("VALIDATION", "Ukuran panah overlay harus positif.")
     if ov_style.get("color") is not None:
-        color = _validate_hex(ov_style["color"], "overlay.style.color")
+        color = validate_hex(ov_style["color"], "overlay.style.color")
         if color.upper() != ARROW_DEFAULT_COLOR:
             tags.append(f"\\c{ass_color(color)}&")
     if ov_style.get("outline_color") is not None:
-        outline_color = _validate_hex(ov_style["outline_color"], "overlay.style.outline_color")
+        outline_color = validate_hex(ov_style["outline_color"], "overlay.style.outline_color")
         if outline_color.upper() != ARROW_DEFAULT_OUTLINE_COLOR:
             tags.append(f"\\3c{ass_color(outline_color)}&")
     if ov_style.get("outline_width") is not None:
@@ -456,7 +365,7 @@ def _arrow_event(ov: Overlay) -> str:
 
     tags.append("\\p1")
     return (
-        f"Dialogue: 2,{ass_timestamp(ov.start)},{ass_timestamp(ov.end)},Arrow,,0,0,0,,"
+        f"Dialogue: {layer},{ass_timestamp(ov.start)},{ass_timestamp(ov.end)},Arrow,,0,0,0,,"
         f"{{{''.join(tags)}}}{_arrow_polygon(size)}{{\\p0}}"
     )
 
@@ -470,7 +379,7 @@ def _shape_events(ov: Overlay) -> list[str]:
     drawing = ass_drawing(contours)
     px, py = round(ov.x * PLAY_RES_X), round(ov.y * PLAY_RES_Y)
 
-    tags: list[str] = [f"\\frz{_fmt_num(ov.rotation)}"]
+    tags: list[str] = [f"\\frz{fmt_num(ov.rotation)}"]
     fill_color = sh.outline_color if hollow else sh.fill
     assert fill_color is not None
     tags.append(f"\\1c{ass_color(fill_color)}&")
@@ -547,46 +456,68 @@ def build_ass_v2(
             has_shape = True
             events.extend(s_evs)
 
+    sub_box_enabled = bool(sub_cfg["box"].get("enabled", False))
+    hook_box_enabled = bool(hook_cfg["box"].get("enabled", False))
+    has_label_box_cfg = any(
+        ov.type == "label"
+        and sanitize_ass_text(ov.text or "").strip()
+        and label_box_style(ov.style or {}) is not None
+        for ov in parsed_overlays
+    )
+    use_vector_layers = sub_box_enabled or hook_box_enabled or has_label_box_cfg
+    sub_layer = LAYER_SUB_TEXT if use_vector_layers else 0
+    sub_word_layer = LAYER_SUB_TEXT if use_vector_layers else 1
+    hook_layer = LAYER_HOOK_TEXT if use_vector_layers else 1
+    label_layer = LAYER_LABEL_TEXT if use_vector_layers else 2
+    has_hook_box_event = False
+    has_sub_box_event = False
+    has_label_box_event = False
+
     hook_text = sanitize_ass_text(hook).strip()
     if hook_cfg.get("enabled", True) and hook_text:
         hook_end = clip_duration if hook_cfg.get("duration") == "full" else hook_duration
         wrapped_hook = wrap_text(hook_text, _hook_max_width(int(hook_cfg["size"])), sep="\\N")
-        hook_anim = hook_cfg.get("animation") or {}
-        h_in = hook_anim.get("in", "none")
-        h_out = hook_anim.get("out", "none")
-        if h_in == "none" and h_out == "none":
-            events.append(
-                f"Dialogue: 1,{ass_timestamp(0)},{ass_timestamp(hook_end)},Hook,,0,0,0,,{hook_prefix}{wrapped_hook}"
+        if hook_box_enabled:
+            h_evs = boxed_hook_events(
+                wrapped_hook,
+                hook_end,
+                hook_cfg,
+                style["font_family"],
+                LAYER_HOOK_BOX,
+                hook_layer,
             )
+            has_hook_box_event = any(",HookBox," in ev for ev in h_evs)
+            events.extend(h_evs)
         else:
-            n_lines = wrapped_hook.count("\\N") + 1
-            lh = _line_height(style["font_family"], int(hook_cfg["size"]))
-            h_pos = hook_cfg["position"]
-            h_anchor = h_pos["anchor"]
-            h_offset = int(h_pos["offset_y"])
-            if h_anchor == "top":
-                h_cy = float(h_offset) + (n_lines * lh) / 2.0
-            elif h_anchor == "bottom":
-                h_cy = float(PLAY_RES_Y - h_offset) - (n_lines * lh) / 2.0
-            else:
-                h_cy = float(PLAY_RES_Y // 2 + h_offset)
-            hook_box = hook_cfg.get("box") or {}
-            hook_box_opacity = float(hook_box["opacity"]) if hook_box.get("enabled") else 1.0
-            events.extend(
-                _in_out_events(
-                    1,
-                    "Hook",
-                    0.0,
-                    hook_end,
-                    PLAY_RES_X / 2.0,
-                    h_cy,
-                    wrapped_hook,
-                    "",
-                    h_in,
-                    h_out,
-                    base_box_opacity=hook_box_opacity,
+            hook_anim = hook_cfg.get("animation") or {}
+            h_in = hook_anim.get("in", "none")
+            h_out = hook_anim.get("out", "none")
+            if h_in == "none" and h_out == "none":
+                events.append(
+                    f"Dialogue: {hook_layer},{ass_timestamp(0)},{ass_timestamp(hook_end)},Hook,,0,0,0,,"
+                    f"{hook_prefix}{wrapped_hook}"
                 )
-            )
+            else:
+                n_lines = wrapped_hook.count("\\N") + 1
+                h_pos = hook_cfg["position"]
+                h_cy = hook_center_y(
+                    n_lines, style["font_family"], int(hook_cfg["size"]), h_pos["anchor"], int(h_pos["offset_y"])
+                )
+                events.extend(
+                    _in_out_events(
+                        hook_layer,
+                        "Hook",
+                        0.0,
+                        hook_end,
+                        PLAY_RES_X / 2.0,
+                        h_cy,
+                        wrapped_hook,
+                        "",
+                        h_in,
+                        h_out,
+                        base_box_opacity=1.0,
+                    )
+                )
 
     if sub_cfg.get("enabled", True):
         hl = sub_cfg["highlight_color"] if sub_cfg["mode"] == "highlight_word" else None
@@ -596,29 +527,53 @@ def build_ass_v2(
             line_language = line.language or language
             eff_anim = resolve_line_animation(line, clip_anim)
             if eff_anim.get("mode", "none") == "none":
-                events.extend(
-                    subtitle_dialogue_lines(
-                        [line],
-                        sub_size=int(sub_cfg["size"]),
-                        highlight_color=hl,
-                        prefix=sub_prefix,
-                        word_glue=_word_glue(line_language),
-                    )
-                )
-            else:
-                events.extend(
-                    animated_caption_events(
+                if sub_box_enabled:
+                    evs = boxed_subtitle_static_events(
                         line,
-                        eff_anim,
                         sub_cfg,
                         style["font_family"],
-                        ass_family,
-                        ass_bold,
-                        hl_ass,
-                        sub_prefix,
+                        hl,
+                        _word_glue(line_language),
                         line_language,
+                        LAYER_SUB_BOX,
+                        sub_layer,
                     )
+                    if evs:
+                        has_sub_box_event = True
+                        events.extend(evs)
+                else:
+                    events.extend(
+                        subtitle_dialogue_lines(
+                            [line],
+                            sub_size=int(sub_cfg["size"]),
+                            highlight_color=hl,
+                            prefix=sub_prefix,
+                            word_glue=_word_glue(line_language),
+                            layer=sub_layer,
+                        )
+                    )
+            else:
+                evs = animated_caption_events(
+                    line,
+                    eff_anim,
+                    sub_cfg,
+                    style["font_family"],
+                    ass_family,
+                    ass_bold,
+                    hl_ass,
+                    sub_prefix,
+                    line_language,
+                    box_layer=LAYER_SUB_BOX if sub_box_enabled else None,
+                    text_layer=sub_layer,
+                    word_layer=sub_word_layer,
                 )
+                if sub_box_enabled and any(",SubBox," in ev for ev in evs):
+                    has_sub_box_event = True
+                events.extend(evs)
+    if has_hook_box_event:
+        styles.append(box_style_line("HookBox", ass_family))
+    if has_sub_box_event:
+        styles.append(box_style_line("SubBox", ass_family))
 
     has_label = False
     has_arrow = False
@@ -626,14 +581,25 @@ def build_ass_v2(
         if ov.type in ("emoji", "sticker", "shape"):
             continue
         if ov.type == "label":
-            evs = _label_events(ov)
+            evs, lbl_has_box = boxed_label_events(
+                ov,
+                style["font_family"],
+                language,
+                _word_glue(language),
+                LAYER_LABEL_BOX,
+                label_layer,
+            )
             if evs:
                 has_label = True
+                if lbl_has_box:
+                    has_label_box_event = True
                 events.extend(evs)
         elif ov.type == "arrow":
             has_arrow = True
-            events.append(_arrow_event(ov))
+            events.append(_arrow_event(ov, layer=label_layer))
 
+    if has_label_box_event:
+        styles.append(box_style_line("LabelBox", ass_family))
     if has_shape:
         styles.append(
             format_ass_style(
@@ -656,12 +622,12 @@ def build_ass_v2(
                 ass_family,
                 LABEL_DEFAULT_SIZE,
                 ass_color(LABEL_DEFAULT_COLOR),
-                ass_color_alpha(LABEL_DEFAULT_BOX_COLOR, LABEL_DEFAULT_BOX_OPACITY),
-                LABEL_DEFAULT_BOX_PADDING,
+                ass_color("#000000"),
+                0,
                 5,
                 0,
                 bold=ass_bold,
-                border_style=3,
+                border_style=1,
             )
         )
     if has_arrow:

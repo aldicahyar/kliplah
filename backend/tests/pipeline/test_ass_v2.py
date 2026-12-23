@@ -111,7 +111,8 @@ def test_font_family_comes_from_style():
     assert exc.value.code == "VALIDATION"
 
 
-def test_box_enabled_uses_borderstyle_3_with_alpha():
+def test_box_enabled_draws_vector_box_with_alpha():
+    line = SubtitleLine(id=1, start=0.5, end=2.0, text="Halo", words=[])
     style = deep_merge(
         default_style(),
         {
@@ -127,25 +128,28 @@ def test_box_enabled_uses_borderstyle_3_with_alpha():
             },
         },
     )
-    ass = build_ass_v2([], "Hook", 3.0, style, [], 10.0)
+    ass = build_ass_v2([line], "Hook", 3.0, style, [], 10.0)
     sub_fields = _style_line(ass, "Sub")
-    # ASS fields: 5=OutlineColour, 15=BorderStyle, 16=Outline, 17=Shadow
-    assert sub_fields[15] == "3"
-    assert sub_fields[5] == "&H66332211"
-    assert sub_fields[16] == "20"
+    # Vector box replaces BorderStyle=3; filled box hides text outline (Outline=0).
+    assert sub_fields[15] == "1"
+    assert sub_fields[16] == "0"
     assert sub_fields[17] == "0"
 
     hook_fields = _style_line(ass, "Hook")
-    assert hook_fields[15] == "3"
-    assert hook_fields[5] == "&H66000000"
-    assert hook_fields[16] == "16"
+    assert hook_fields[15] == "1"
+    assert hook_fields[16] == "0"
     assert hook_fields[17] == "0"
+
+    sub_box = _dialogues(ass, "SubBox")[0]
+    assert r"\1c&H00332211&" in sub_box
+    assert r"\1a&H66&" in sub_box
+    assert r"\p1}" in sub_box
 
     # Boundary opacities: 1.0 -> &H00, 0.0 -> &HFF
     opaque_style = deep_merge(default_style(), {"subtitle": {"box": {"enabled": True, "color": "#FFFFFF", "opacity": 1.0}}})
-    assert _style_line(build_ass_v2([], "", 3.0, opaque_style, [], 5.0), "Sub")[5] == "&H00FFFFFF"
+    assert r"\1a&H00&" in _dialogues(build_ass_v2([line], "", 3.0, opaque_style, [], 5.0), "SubBox")[0]
     clear_style = deep_merge(default_style(), {"subtitle": {"box": {"enabled": True, "color": "#FFFFFF", "opacity": 0.0}}})
-    assert _style_line(build_ass_v2([], "", 3.0, clear_style, [], 5.0), "Sub")[5] == "&HFFFFFFFF"
+    assert r"\1a&HFF&" in _dialogues(build_ass_v2([line], "", 3.0, clear_style, [], 5.0), "SubBox")[0]
 
 
 def test_box_disabled_keeps_outline():
@@ -262,12 +266,12 @@ def test_label_overlay_text_is_sanitized():
     labels = _dialogues(ass, "Label")
     assert len(labels) == 1
     payload = labels[0].split(",", 9)[9]
-    assert payload.startswith(r"{\an5\pos(540,960)\frz0}")
-    text_part = payload[len(r"{\an5\pos(540,960)\frz0}") :]
+    assert payload.startswith(r"{\an5\pos(540,960)\frz0\q2}")
+    text_part = payload.split("}", 1)[1]
     assert "{" not in text_part and "}" not in text_part
     assert r"\N" not in text_part
     assert r"\an1" not in text_part
-    assert text_part == "bahaya /an1 /N c   teks"
+    assert text_part == "bahaya /an1 /N c teks"
 
 
 def test_label_overlay_position_rotation_and_time():
@@ -285,16 +289,21 @@ def test_label_overlay_position_rotation_and_time():
     label_style = _style_line(ass, "Label")
     assert label_style[2] == "56"
     assert label_style[3] == "&H00FFFFFF"
-    assert label_style[5] == "&H66000000"
-    assert label_style[15] == "3"
-    assert label_style[16] == "16"
+    assert label_style[15] == "1"
+    assert label_style[16] == "0"
     assert label_style[17] == "0"
     assert label_style[18] == "5"
+
+    label_boxes = _dialogues(ass, "LabelBox")
+    assert len(label_boxes) == 1
+    assert ",0:00:01.50,0:00:04.25,LabelBox," in label_boxes[0]
+    assert r"\1c&H00000000&" in label_boxes[0]
+    assert r"\1a&H66&" in label_boxes[0]
 
     labels = _dialogues(ass, "Label")
     assert len(labels) == 1
     assert ",0:00:01.50,0:00:04.25,Label," in labels[0]
-    assert labels[0].split(",", 9)[9] == r"{\an5\pos(270,1440)\frz15}Penting!"
+    assert labels[0].split(",", 9)[9] == r"{\an5\pos(270,1440)\frz15\q2}Penting!"
 
 
 def test_label_overlay_custom_style_overrides():
@@ -314,15 +323,18 @@ def test_label_overlay_custom_style_overrides():
     assert r"\an5\pos(540,576)\frz-10" in payload
     assert r"\fs72" in payload
     assert r"\c&H004DE1FF&" in payload
-    assert r"\3c&H00302010&" in payload
-    assert r"\3a&H33&" in payload
-    assert r"\bord24" in payload
     assert payload.endswith("}Kustom")
+
+    box_payload = _dialogues(ass, "LabelBox")[0].split(",", 9)[9]
+    assert r"\1c&H00302010&" in box_payload
+    assert r"\1a&H33&" in box_payload
+    assert r"\p1}" in box_payload
 
     # Box disabled on label + blank label skipped + invalid style rejected
     no_box = Overlay(id="lbl3", type="label", start=0.0, end=1.0, x=0.5, y=0.5, text="Polos", style={"box": {"enabled": False}})
     ass_nobox = build_ass_v2([], "", 3.0, default_style(), [no_box], 5.0)
-    assert r"\3a&HFF&\bord0" in _dialogues(ass_nobox, "Label")[0]
+    assert _dialogues(ass_nobox, "LabelBox") == []
+    assert _style_line(ass_nobox, "Label")[15] == "1"
 
     blank_lbl = Overlay(id="lbl4", type="label", start=0.0, end=1.0, x=0.5, y=0.5, text="   {  }  \n ")
     ass_blank = build_ass_v2([], "", 3.0, default_style(), [blank_lbl], 5.0)
@@ -677,9 +689,11 @@ def test_hook_box_alpha_kept_during_animation():
     )
     ass = build_ass_v2([], "Hook Kotak", 3.0, style, [], 5.0)
     ev = _dialogues(ass, "Hook")
+    box_ev = _dialogues(ass, "HookBox")
     assert len(ev) == 1
-    assert "\\alpha&H00&" not in ev[0]
-    assert "\\3a&H66&" in ev[0]
+    assert len(box_ev) == 1
+    assert r"\3a" not in ev[0]
+    assert r"\1a&H66&" in box_ev[0]
 
 
 def test_label_box_alpha_kept_during_animation():
@@ -695,9 +709,11 @@ def test_label_box_alpha_kept_during_animation():
     )
     ass = build_ass_v2([], "", 0.0, default_style(), [ov], 5.0)
     ev = _dialogues(ass, "Label")
+    box_ev = _dialogues(ass, "LabelBox")
     assert len(ev) == 1
-    assert "\\alpha&H00&" not in ev[0]
-    assert "\\3a&H66&" in ev[0]
+    assert len(box_ev) == 1
+    assert r"\3a" not in ev[0]
+    assert r"\1a&H66&" in box_ev[0]
 
 
 @pytest.mark.slow
@@ -796,8 +812,22 @@ def test_no_shape_ass_byte_identical():
         Overlay(id="e1", type="emoji", start=1.0, end=2.8, x=0.7, y=0.5, rotation=-20.0, emoji="🔥", style={"size": 180}),
     ]
     ass = build_ass_v2(lines, "Hook Uji", 3.0, style, overlays, 6.0)
-    assert ass == snaps["no_shape_animated"]
+    # Fixture contains a boxed animated label, so V19a emits vector LabelBox and shifts layers above it.
     assert "Style: Shape," not in ass
+    assert "Style: LabelBox," in ass
+    assert len(_dialogues(ass, "LabelBox")) == len(_dialogues(ass, "Label")) == 2
+    assert _dialogues(ass, "LabelBox")[0].startswith("Dialogue: 5,")
+    assert _dialogues(ass, "Label")[0].startswith("Dialogue: 6,")
+    assert len(_dialogues(ass, "Arrow")) == 1
+    assert _dialogues(ass, "Arrow")[0].startswith("Dialogue: 6,")
+    # Without the boxed label, output stays byte-identical to pre-V19a snapshot without Label/Arrow/LabelBox.
+    no_box_ass = build_ass_v2(lines, "Hook Uji", 3.0, style, overlays[1:], 6.0)
+    snap_lines = [
+        ln
+        for ln in snaps["no_shape_animated"].splitlines()
+        if not ln.startswith("Style: Label,") and ",Label," not in ln
+    ]
+    assert no_box_ass == "\n".join(snap_lines) + "\n"
 
 
 def test_shape_event_drawing_matches_contours():
@@ -872,7 +902,8 @@ def test_shape_events_before_text():
     ass = build_ass_v2([line], "Hook", 3.0, default_style(), [sh_late, lbl, sh_early], 5.0)
     dialogues = _dialogues(ass)
     styles_order = [d.split(",", 9)[3] for d in dialogues]
-    assert styles_order == ["Shape", "Shape", "Hook", "Sub", "Label"]
+    # Label without box key draws its default rectangular LabelBox directly under Label.
+    assert styles_order == ["Shape", "Shape", "Hook", "Sub", "LabelBox", "Label"]
     # Earlier start comes first so later start renders on top
     assert dialogues[0].split(",", 9)[1] == "0:00:00.50"
     assert dialogues[1].split(",", 9)[1] == "0:00:02.00"

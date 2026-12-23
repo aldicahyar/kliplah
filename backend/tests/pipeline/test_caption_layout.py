@@ -5,10 +5,11 @@ import pytest
 
 from app.core.config import REPO_DIR
 from app.core.models import SubtitleLine
-from app.pipeline.caption_layout import break_lines, effective_words, text_width
+from app.pipeline.caption_layout import balance_break_lines, break_lines, effective_words, text_width
 from scripts.export_font_metrics import compute_font_metrics
 
 CASES = json.loads((REPO_DIR / "shared" / "caption_layout_cases.json").read_text(encoding="utf-8"))
+BALANCE_CASES = json.loads((REPO_DIR / "shared" / "balance_wrap_cases.json").read_text(encoding="utf-8"))["cases"]
 
 
 def test_font_metrics_up_to_date():
@@ -45,3 +46,15 @@ def test_effective_words_cases(case):
     line = SubtitleLine.model_validate(case["line"])
     got = effective_words(line, case["language"])
     assert [{"text": w.text, "start": round(w.start, 4), "end": round(w.end, 4)} for w in got] == case["expected"]
+
+
+@pytest.mark.parametrize("case", BALANCE_CASES, ids=lambda c: c["name"])
+def test_balance_break_lines_cases(case):
+    got = balance_break_lines(
+        case["tokens"],
+        case["family"],
+        case["size"],
+        case["max_width"],
+        case["glue"],
+    )
+    assert got == case["expected_rows"]

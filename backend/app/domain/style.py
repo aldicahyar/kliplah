@@ -24,11 +24,16 @@ class _StyleModel(BaseModel):
 
 
 class BoxStyle(_StyleModel):
+    """Background box styling; ``radius`` is clamped to ``min(w, h) / 2`` when drawing."""
+
     enabled: bool = False
     color: Color = "#000000"
     opacity: Opacity = 0.6
     padding: Annotated[int, Field(ge=0)] = 16
-    radius: Annotated[int, Field(ge=0)] = 12
+    radius: Annotated[int, Field(ge=0, le=200)] = 12
+    width: Literal["text", "full"] = "text"
+    filled: bool = True
+    outline_width: Annotated[int, Field(ge=1, le=20)] = 4
 
 
 class Position(_StyleModel):

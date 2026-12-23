@@ -184,3 +184,29 @@ def test_color_filter_range_rejected():
         "saturation": 35,
         "temperature": -40,
     }
+
+
+def test_box_style_v19_defaults_and_bounds():
+    eff = effective_style(default_style(), {})
+    box = eff["subtitle"]["box"]
+    assert box["width"] == "text"
+    assert box["filled"] is True
+    assert box["outline_width"] == 4
+    assert box["radius"] == 12
+
+    old_style = effective_style(default_style(), {"subtitle": {"box": {"enabled": True}}})
+    assert old_style["subtitle"]["box"]["width"] == "text"
+    assert old_style["subtitle"]["box"]["filled"] is True
+    assert old_style["subtitle"]["box"]["outline_width"] == 4
+    assert old_style["subtitle"]["box"]["radius"] == 12
+
+    for bad_box in (
+        {"width": "wide"},
+        {"outline_width": 0},
+        {"outline_width": 21},
+        {"radius": 201},
+        {"radius": -1},
+    ):
+        with pytest.raises(AppError) as exc:
+            effective_style(default_style(), {"subtitle": {"box": bad_box}})
+        assert exc.value.code == "VALIDATION"
