@@ -56,7 +56,7 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
       },
     ],
     style: {
-      font: { family: "Poppins" },
+      font_family: "Poppins",
       hook: { enabled: true, size: 64, color: "#FFFFFF" },
       subtitle: { enabled: true, size: 56, color: "#FFFFFF", mode: "line" },
       background: { color: "#1C1D14" },
@@ -160,7 +160,7 @@ function renderLibrary(
           commit={commit}
           projectStyle={
             opts.projectStyle ?? {
-              font: { family: "Poppins" },
+              font_family: "Poppins",
               hook: { enabled: true, size: 64, color: "#FFFFFF" },
               subtitle: { enabled: true, size: 56, color: "#FFFFFF" },
             }
@@ -193,7 +193,7 @@ describe("editor/EditorLibrary", () => {
         return Promise.resolve(
           new Response(
             JSON.stringify([
-              { id: "tpl-1", name: "Klasik", style: { font: { family: "Montserrat" } } },
+              { id: "tpl-1", name: "Klasik", style: { font_family: "Montserrat" } },
             ]),
             { status: 200, headers: { "Content-Type": "application/json" } },
           ),
@@ -305,6 +305,30 @@ describe("editor/EditorLibrary", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Seluruh klip: Wajah" }));
     expect(dispatch).toHaveBeenCalledWith({ type: "wholeClipLayout", kind: "face" });
+  });
+
+  it("Gaya: font dropdown shows font_family of the style and changes that key", async () => {
+    const doc = makeDoc();
+    doc.style.font_family = "Montserrat";
+    const { dispatch } = renderLibrary("gaya", { doc });
+    await screen.findByRole("option", { name: "Montserrat" });
+    await screen.findByRole("option", { name: "Poppins" });
+    const select = screen.getByLabelText("Jenis huruf");
+    expect(select).toHaveValue("Montserrat");
+
+    fireEvent.change(select, { target: { value: "Poppins" } });
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "setStyle",
+      path: ["font_family"],
+      value: "Poppins",
+    });
+  });
+
+  it("Gaya: the preset gallery comes first", () => {
+    renderLibrary("gaya");
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(headings.slice(0, 2)).toEqual(["Preset gaya", "Huruf"]);
   });
 
   it("Gaya: debounces numeric/color preview+commit, dispatches toggles immediately, and supports template actions", async () => {

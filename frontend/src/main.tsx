@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import "./styles/global.css";
 import "./styles/animationPicker.css";
 import "./styles/editorAudio.css";
+import "./styles/stylePresets.css";
 import { App } from "./App";
 import {
   applyThemeClass,

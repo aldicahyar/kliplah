@@ -72,6 +72,7 @@ export type StageRate = components["schemas"]["StageRateOut"];
 export type StageRatesResponse = components["schemas"]["StageRatesOut"];
 export type EmojiItem = components["schemas"]["EmojiItemOut"];
 export type SfxItemOut = components["schemas"]["SfxItemOut"];
+export type StylePreset = components["schemas"]["StylePresetOut"];
 
 export const SYSTEM_KEYS = {
   health: ["system", "health"] as const,
@@ -79,6 +80,7 @@ export const SYSTEM_KEYS = {
   languages: ["system", "languages"] as const,
   styleTemplates: ["styles"] as const,
   fonts: ["system", "fonts"] as const,
+  stylePresets: ["system", "style-presets"] as const,
   emoji: ["system", "emoji"] as const,
   sfx: ["system", "sfx"] as const,
   audioAssets: (kind: "music" | "sfx", includeHidden = false) =>
@@ -186,6 +188,20 @@ export function useFonts() {
       return Array.isArray(res) ? res : (res.fonts ?? []);
     },
     staleTime: 5 * 60_000,
+  });
+}
+
+/** Built-in presets only change with the app itself, so one fetch is enough. */
+export function useStylePresets() {
+  return useQuery({
+    queryKey: SYSTEM_KEYS.stylePresets,
+    queryFn: async ({ signal }) => {
+      const res = await apiFetch<{ presets?: StylePreset[] }>("/api/system/style-presets", {
+        signal,
+      });
+      return res.presets ?? [];
+    },
+    staleTime: Infinity,
   });
 }
 

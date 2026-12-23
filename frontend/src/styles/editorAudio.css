@@ -1,11 +1,11 @@
 /* V17b audio editor styles (editorial dark, 0px radius, no shadows/cards; yellow only for sliders & loop marks). */
 
-.editor-workspace.is-audio-open {
+.editor-workspace.is-library-wide {
   grid-template-columns: 316px minmax(0, 1fr) 280px;
 }
 
 @media (max-width: 960px) {
-  .editor-workspace.is-audio-open {
+  .editor-workspace.is-library-wide {
     grid-template-columns: minmax(0, 1fr);
   }
 }

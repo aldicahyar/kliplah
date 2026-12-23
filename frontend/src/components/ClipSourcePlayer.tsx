@@ -22,9 +22,9 @@ import {
   wholeClipLayout,
   type HookOverlayStyle,
   type PreviewAnchor,
-  type PreviewBoxStyle,
   type SubtitleOverlayStyle,
 } from "../lib/clipPreview";
+import { boxOverlayStyle, subtitleBoxStyle } from "../editor/stage/textOverlayStyle";
 import { ensureFontLoaded } from "../lib/fontLoader";
 import type { Overlay } from "../lib/overlayEdit";
 import { PLAYBACK_RATES } from "../lib/playerPrefs";
@@ -123,17 +123,6 @@ function anchorPositionStyle(anchor: PreviewAnchor, offsetPct: number): Record<s
   if (anchor === "top") return { top: `${offsetPct}%`, bottom: "auto" };
   if (anchor === "center") return { top: "50%", bottom: "auto", transform: "translateY(-50%)" };
   return { bottom: `${offsetPct}%`, top: "auto" };
-}
-
-function boxOverlayStyle(box: PreviewBoxStyle): Record<string, string> {
-  const hex = box.color.replace("#", "");
-  const r = Number.parseInt(hex.slice(0, 2), 16) || 0;
-  const g = Number.parseInt(hex.slice(2, 4), 16) || 0;
-  const b = Number.parseInt(hex.slice(4, 6), 16) || 0;
-  return {
-    backgroundColor: `rgba(${r}, ${g}, ${b}, ${box.opacity})`,
-    padding: `${Math.max(2, Math.round(box.padding * 0.35))}px ${Math.max(4, Math.round(box.padding * 0.6))}px`,
-  };
 }
 
 /** Inline 480p source proxy preview player for `/tinjau` with multi-piece & transcript support. */
@@ -468,7 +457,7 @@ export function ClipSourcePlayer({
                 right: `${SUBTITLE_MARGIN_PCT}%`,
                 textWrap: "balance",
                 ...(effPreview ? { fontFamily: effPreview.fontFamily } : {}),
-                ...(effPreview?.subtitle.box.enabled ? boxOverlayStyle(effPreview.subtitle.box) : {}),
+                ...(effPreview ? subtitleBoxStyle(effPreview.subtitle.box) : {}),
                 color: resolvedSubStyle.color,
                 fontSize: `${resolvedSubStyle.fontPct}cqh`,
                 lineHeight: `${effPreview ? effPreview.subtitle.lineHeightPct : resolvedSubStyle.fontPct}cqh`,

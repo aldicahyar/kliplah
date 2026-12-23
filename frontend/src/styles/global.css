@@ -5072,7 +5072,8 @@ textarea:focus-visible {
   min-width: 120px;
   font: inherit;
   line-height: inherit;
-  color: inherit;
+  /* Not inherited: dark caption colours (boxed presets) would vanish on this dark field. */
+  color: var(--ink);
   text-align: center;
   background: rgba(28, 29, 20, 0.85);
   border: 1px solid var(--accent);

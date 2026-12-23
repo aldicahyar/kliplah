@@ -53,6 +53,8 @@ export interface SubtitleLine {
   speaker_emoji?: string | null;
   words?: SubtitleWord[];
   animation?: CaptionAnimation | null;
+  /** Shared by the parts a style preset cut out of one line. */
+  split_group?: number | null;
   [key: string]: unknown;
 }
 

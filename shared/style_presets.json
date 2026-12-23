@@ -1,0 +1,152 @@
+[
+  {
+    "id": "podcast-kuning",
+    "name": "Podcast Kuning",
+    "description": "Kata yang diucapkan menyala kuning, cocok untuk obrolan.",
+    "style": {
+      "font_family": "Montserrat ExtraBold",
+      "subtitle": {
+        "mode": "highlight_word", "color": "#FFFFFF", "highlight_color": "#FFE14D", "uppercase": true,
+        "words_per_line": 3, "outline_width": 8, "animation": {"mode": "active", "type": "pop"}
+      },
+      "hook": {"color": "#FFD21F", "outline_width": 8, "animation": {"in": "pop", "out": "fade"}}
+    }
+  },
+  {
+    "id": "bersih-putih",
+    "name": "Bersih Putih",
+    "description": "Teks putih polos yang muncul halus per kata.",
+    "style": {
+      "font_family": "Poppins Black",
+      "subtitle": {
+        "mode": "line", "color": "#FFFFFF", "words_per_line": 4, "outline_width": 6,
+        "animation": {"mode": "word", "type": "fade"}
+      },
+      "hook": {"color": "#FFFFFF", "outline_width": 6, "animation": {"in": "fade", "out": "fade"}}
+    }
+  },
+  {
+    "id": "pil-hitam",
+    "name": "Pil Hitam",
+    "description": "Teks putih di atas kotak hitam, terbaca di latar apa pun.",
+    "style": {
+      "font_family": "Rubik Bold",
+      "subtitle": {
+        "mode": "line", "color": "#FFFFFF", "words_per_line": 3, "outline_color": "#000000", "outline_width": 0,
+        "box": {"enabled": true, "color": "#000000", "opacity": 1.0, "radius": 28},
+        "animation": {"mode": "word", "type": "rise"}
+      },
+      "hook": {
+        "color": "#FFFFFF", "outline_color": "#000000", "outline_width": 0,
+        "box": {"enabled": true, "color": "#000000", "opacity": 1.0, "radius": 28},
+        "animation": {"in": "rise", "out": "fade"}
+      }
+    }
+  },
+  {
+    "id": "pil-putih",
+    "name": "Pil Putih",
+    "description": "Teks hitam di atas kotak putih yang terang dan rapi.",
+    "style": {
+      "font_family": "Rubik Bold",
+      "subtitle": {
+        "mode": "line", "color": "#111111", "words_per_line": 3, "outline_color": "#FFFFFF", "outline_width": 0,
+        "box": {"enabled": true, "color": "#FFFFFF", "opacity": 1.0, "radius": 28},
+        "animation": {"mode": "word", "type": "pop"}
+      },
+      "hook": {
+        "color": "#111111", "outline_color": "#FFFFFF", "outline_width": 0,
+        "box": {"enabled": true, "color": "#FFFFFF", "opacity": 1.0, "radius": 28},
+        "animation": {"in": "pop", "out": "fade"}
+      }
+    }
+  },
+  {
+    "id": "berita-tegas",
+    "name": "Berita Tegas",
+    "description": "Huruf tinggi dengan hook di kotak merah, bergaya berita.",
+    "style": {
+      "font_family": "Anton",
+      "subtitle": {
+        "mode": "highlight_word", "color": "#FFFFFF", "highlight_color": "#FF3B30", "uppercase": true,
+        "words_per_line": 3, "animation": {"mode": "active", "type": "sweep"}
+      },
+      "hook": {
+        "color": "#FFFFFF", "outline_color": "#D7261E", "outline_width": 0,
+        "box": {"enabled": true, "color": "#D7261E", "opacity": 1.0, "radius": 0},
+        "animation": {"in": "slide_left", "out": "slide_left"}
+      }
+    }
+  },
+  {
+    "id": "neon-hijau",
+    "name": "Neon Hijau",
+    "description": "Sorotan hijau terang yang memantul di kata yang diucapkan.",
+    "style": {
+      "font_family": "Archivo Black",
+      "subtitle": {
+        "mode": "highlight_word", "color": "#FFFFFF", "highlight_color": "#B6FF3B", "words_per_line": 3,
+        "animation": {"mode": "active", "type": "bounce"}
+      },
+      "hook": {"color": "#B6FF3B", "outline_width": 8, "animation": {"in": "zoom", "out": "fade"}}
+    }
+  },
+  {
+    "id": "satu-kata",
+    "name": "Satu Kata",
+    "description": "Satu kata besar di tengah layar, untuk tempo cepat.",
+    "style": {
+      "font_family": "Bebas Neue",
+      "subtitle": {
+        "mode": "highlight_word", "color": "#FFFFFF", "highlight_color": "#FFE14D", "uppercase": true,
+        "size": 150, "words_per_line": 1, "position": {"anchor": "middle", "offset_y": 0},
+        "animation": {"mode": "word", "type": "pop"}
+      },
+      "hook": {"color": "#FFFFFF", "outline_width": 7, "animation": {"in": "pop", "out": "zoom"}}
+    }
+  },
+  {
+    "id": "kotak-kuning",
+    "name": "Kotak Kuning",
+    "description": "Teks gelap di atas kotak kuning yang mencolok.",
+    "style": {
+      "font_family": "Montserrat ExtraBold",
+      "subtitle": {
+        "mode": "line", "color": "#1C1D14", "words_per_line": 3, "outline_color": "#FFD21F", "outline_width": 0,
+        "box": {"enabled": true, "color": "#FFD21F", "opacity": 1.0},
+        "animation": {"mode": "word", "type": "bounce"}
+      },
+      "hook": {
+        "color": "#1C1D14", "outline_color": "#FFD21F", "outline_width": 0,
+        "box": {"enabled": true, "color": "#FFD21F", "opacity": 1.0},
+        "animation": {"in": "bounce", "out": "fade"}
+      }
+    }
+  },
+  {
+    "id": "tengah-biru",
+    "name": "Tengah Biru",
+    "description": "Dua kata di tengah layar dengan sorotan biru muda.",
+    "style": {
+      "font_family": "Montserrat ExtraBold",
+      "subtitle": {
+        "mode": "highlight_word", "color": "#FFFFFF", "highlight_color": "#4DD8FF", "words_per_line": 2,
+        "position": {"anchor": "middle", "offset_y": 0}, "animation": {"mode": "active", "type": "zoom"}
+      },
+      "hook": {"color": "#FFFFFF", "outline_width": 7, "animation": {"in": "fade", "out": "fade"}}
+    }
+  },
+  {
+    "id": "minimalis",
+    "name": "Minimalis",
+    "description": "Huruf kecil di bawah layar, tenang tanpa gerak kata.",
+    "style": {
+      "font_family": "Poppins Black",
+      "subtitle": {
+        "mode": "line", "color": "#FFFFFF", "size": 72, "words_per_line": 4, "outline_width": 4,
+        "position": {"anchor": "bottom", "offset_y": 300}, "animation": {"mode": "none", "type": "pop"}
+      },
+      "hook": {"color": "#FFFFFF", "size": 72, "outline_width": 4, "animation": {"in": "fade", "out": "fade"}}
+    }
+  }
+]

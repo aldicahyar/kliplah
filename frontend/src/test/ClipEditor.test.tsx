@@ -50,7 +50,7 @@ function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
     created_at: "2026-12-01T00:00:00Z",
     updated_at: "2026-12-01T00:00:00Z",
     effective_style: {
-      font: { family: "Poppins" },
+      font_family: "Poppins",
       hook: { enabled: true, size: 64 },
       subtitle: { size: 56 },
     },
@@ -285,6 +285,85 @@ describe("editor/ClipEditor", () => {
     expect(propsToggle).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(propsToggle);
     expect(propsToggle).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("loads the file of the clip's own font, never another font under its name", async () => {
+    const loaded: string[] = [];
+    vi.stubGlobal(
+      "FontFace",
+      class {
+        constructor(family: string, source: string) {
+          loaded.push(`${family} ${source}`);
+        }
+        load() {
+          return Promise.resolve(this);
+        }
+      },
+    );
+    Object.defineProperty(document, "fonts", { value: { add: vi.fn() }, configurable: true });
+    const respond = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.includes("/api/system/fonts")) {
+        return jsonResponse({
+          fonts: [
+            { family: "Anton", file: "Anton.ttf", file_url: "/fonts/anton" },
+            { family: "Rubik Bold", file: "Rubik.ttf", file_url: "/fonts/rubik" },
+          ],
+        });
+      }
+      if (url.endsWith("/api/clips/clip-1")) {
+        const clip = makeClip();
+        return jsonResponse(
+          makeClip({ effective_style: { ...clip.effective_style, font_family: "Rubik Bold" } }),
+        );
+      }
+      return respond?.(url, init);
+    });
+    renderAtEdit();
+    await screen.findByText(/Klip #2/i);
+    await waitFor(() => expect(loaded).toEqual(["Rubik Bold url(/fonts/rubik)"]));
+    Reflect.deleteProperty(document, "fonts");
+  });
+
+  it("applying a style preset saves once and one undo restores look and caption lines", async () => {
+    const preset = {
+      id: "satu-kata",
+      name: "Satu Kata",
+      description: "Uji.",
+      style: { font_family: "Bebas Neue", subtitle: { words_per_line: 1 } },
+    };
+    const savedClip = makeClip();
+    const patches: Array<Record<string, unknown>> = [];
+    const respond = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.includes("/api/system/style-presets")) return jsonResponse({ presets: [preset] });
+      if (url.includes("/api/clips/clip-1") && init?.method === "PATCH") {
+        const patch = JSON.parse(String(init.body));
+        patches.push(patch);
+        return jsonResponse(
+          makeClip({
+            subtitles: patch.subtitles,
+            effective_style: { ...savedClip.effective_style, ...patch.style_override },
+          }),
+        );
+      }
+      return respond?.(url, init);
+    });
+    renderAtEdit();
+    await screen.findByText(/Klip #2/i);
+    fireEvent.click(screen.getByRole("button", { name: "Gaya" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Terapkan preset Satu Kata: Uji." }));
+
+    await waitFor(() => expect(patches).toHaveLength(1), { timeout: 3000 });
+    expect(patches[0].style_override).toMatchObject({ font_family: "Bebas Neue" });
+    expect(patches[0].subtitles).toMatchObject([{ text: "Halo" }, { text: "dunia" }]);
+    await screen.findByText("Tersimpan");
+
+    fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+    expect(screen.getByRole("button", { name: /Urungkan/i })).toBeDisabled();
+    await waitFor(() => expect(patches).toHaveLength(2), { timeout: 3000 });
+    expect(patches[1].style_override).toEqual(savedClip.effective_style);
+    expect(patches[1].subtitles).toEqual(savedClip.subtitles);
   });
 
   it("handles Delete/Ctrl+Z/Ctrl+Y/Esc shortcuts globally and ignores them inside text inputs", async () => {

@@ -259,6 +259,17 @@ describe("ClipSourcePlayer", () => {
     expect(subEl).toBeInTheDocument();
     expect(subEl.style.top).toBe("10%");
   });
+
+  it("draws the subtitle box around the text, not across the screen", () => {
+    const { container } = renderPlayer({
+      subtitles: [{ id: 0, start: 0, end: 5, text: "Pendek" }],
+      effectiveStyle: { subtitle: { box: { enabled: true, color: "#000000", opacity: 1, padding: 14 } } },
+    });
+    const box = container.querySelector<HTMLElement>(".clip-subtitle-overlay");
+    expect(box?.style.width).toBe("fit-content");
+    expect(box?.style.marginInline).toBe("auto");
+  });
+
   it("layout buttons build segments from the latest clip and are disabled with layoutDisabled", async () => {
     const saveLayoutVia = vi.fn(async (build: (latest: ClipWithStyleOut) => unknown[] | null) => build(latestClip));
     const latestClip = {

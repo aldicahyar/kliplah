@@ -1,0 +1,166 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { StylePresetGallery } from "../editor/library/StylePresetGallery";
+import type { EditAction } from "../editor/doc";
+import { applyPresetToStyle } from "../editor/stylePresets";
+
+function makePreset(id: string, name: string, wordsPerLine: number, color: string) {
+  return {
+    id,
+    name,
+    description: `Gaya ${name}.`,
+    style: {
+      font_family: "Anton",
+      subtitle: {
+        color,
+        words_per_line: wordsPerLine,
+        animation: { mode: "word", type: "pop" },
+      },
+      hook: { color, animation: { in: "pop", out: "fade" } },
+    },
+  };
+}
+
+const PRESETS = [
+  makePreset("satu", "Satu", 1, "#FF0000"),
+  makePreset("dua", "Dua", 2, "#00FF00"),
+  makePreset("empat", "Empat", 4, "#0000FF"),
+];
+const DOC_STYLE = applyPresetToStyle({ subtitle: { language_mode: "target" } }, PRESETS[1].style);
+
+function json(data: unknown, status = 200) {
+  return Promise.resolve(
+    new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } }),
+  );
+}
+
+function renderGallery(locked = false) {
+  const dispatch = vi.fn();
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  function Editor() {
+    const [docStyle, setDocStyle] = useState(DOC_STYLE);
+    const [isLocked, setIsLocked] = useState(locked);
+    const handleDispatch = (action: EditAction) => {
+      dispatch(action);
+      if (action.type === "applyStylePreset") {
+        setDocStyle((prev) => applyPresetToStyle(prev, action.presetStyle));
+      }
+    };
+    return (
+      <QueryClientProvider client={qc}>
+        <StylePresetGallery docStyle={docStyle} locked={isLocked} dispatch={handleDispatch} />
+        <button type="button" onClick={() => setDocStyle(DOC_STYLE)}>
+          Urungkan
+        </button>
+        <button type="button" onClick={() => setIsLocked((prev) => !prev)}>
+          Kunci
+        </button>
+      </QueryClientProvider>
+    );
+  }
+  render(<Editor />);
+  return dispatch;
+}
+
+const findTile = (name: string) =>
+  screen.findByRole("button", { name: `Terapkan preset ${name}: Gaya ${name}.` });
+
+describe("StylePresetGallery", () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    fetchMock = vi.fn((url: string) =>
+      url.includes("style-presets") ? json({ presets: PRESETS }) : json({ fonts: [] }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("shows one named tile per preset and marks the one in use", async () => {
+    renderGallery();
+    await findTile("Satu");
+    const tiles = within(screen.getByRole("group", { name: "Preset gaya" })).getAllByRole("button");
+    expect(tiles.map((t) => t.getAttribute("aria-pressed"))).toEqual(["false", "true", "false"]);
+    expect(screen.getByText("Empat")).toBeInTheDocument();
+  });
+
+  it("draws the hook and as many caption words as the preset allows", async () => {
+    renderGallery();
+    expect(await findTile("Satu")).toHaveTextContent(/^JUDUL HOOKIniSatu$/);
+    expect(await findTile("Dua")).toHaveTextContent(/^JUDUL HOOKIni contohDua$/);
+    expect(await findTile("Empat")).toHaveTextContent(/^JUDUL HOOKIni contoh kata subtitleEmpat$/);
+  });
+
+  it("applies a preset with one action and reports it", async () => {
+    const dispatch = renderGallery();
+    fireEvent.click(await findTile("Satu"));
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledWith({ type: "applyStylePreset", presetStyle: PRESETS[0].style });
+    expect(screen.getByRole("status")).toHaveTextContent('Preset "Satu" diterapkan.');
+  });
+
+  it("drops the message once the preset is no longer in use", async () => {
+    renderGallery();
+    fireEvent.click(await findTile("Satu"));
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Urungkan" }));
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("a tile locked under the pointer stops and stays still after unlocking", async () => {
+    const request = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(42);
+    const stop = vi.spyOn(window, "cancelAnimationFrame");
+    renderGallery();
+    fireEvent.mouseEnter(await findTile("Satu"));
+    const lock = screen.getByRole("button", { name: "Kunci" });
+    fireEvent.click(lock);
+    expect(stop).toHaveBeenCalledWith(42);
+    request.mockClear();
+    fireEvent.click(lock);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("does nothing while the clip is locked", async () => {
+    const dispatch = renderGallery(true);
+    const tile = await findTile("Satu");
+    expect(tile).toBeDisabled();
+    fireEvent.click(tile);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("shows loading, then an error when the list cannot be read", async () => {
+    fetchMock.mockImplementation(() => json({ detail: "x" }, 500));
+    renderGallery();
+    expect(screen.getByText("Memuat preset...")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Preset gaya gagal dimuat.");
+  });
+
+  it("moves only the tile under the pointer and stops when the pointer leaves", async () => {
+    const request = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(42);
+    const stop = vi.spyOn(window, "cancelAnimationFrame");
+    renderGallery();
+    const tile = await findTile("Satu");
+    expect(request).not.toHaveBeenCalled();
+    fireEvent.mouseEnter(tile);
+    expect(request).toHaveBeenCalledTimes(1);
+    fireEvent.mouseLeave(tile);
+    expect(stop).toHaveBeenCalledWith(42);
+  });
+
+  it("never starts the clock under reduced motion", async () => {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    const request = vi.spyOn(window, "requestAnimationFrame");
+    renderGallery();
+    fireEvent.mouseEnter(await findTile("Satu"));
+    expect(request).not.toHaveBeenCalled();
+  });
+});
