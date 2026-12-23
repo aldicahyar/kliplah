@@ -8,7 +8,6 @@ import {
   hookVisibleAt,
   previewStyleFromEffective,
   SUBTITLE_MARGIN_PCT,
-  type PreviewAnchor,
 } from "../../lib/clipPreview";
 import { ensureFontLoaded } from "../../lib/fontLoader";
 import { LAYOUT_PARAM_RANGES } from "../../lib/layoutEdit";
@@ -64,6 +63,7 @@ import { AnimatedCaption } from "./AnimatedCaption";
 import { AnimatedTextOverlay } from "./AnimatedTextOverlay";
 import {
   LABEL_DEFAULT_SIZE,
+  anchorPositionStyle,
   boxOverlayStyle,
   boxPlacement,
   hookTextStyle,
@@ -205,18 +205,6 @@ function logoAnchorStyle(anchor: string): Record<string, string> {
     default:
       return { top: my, right: mx };
   }
-}
-
-function anchorPositionStyle(anchor: PreviewAnchor, offsetPct: number): Record<string, string> {
-  if (anchor === "top") return { top: `${offsetPct}%`, bottom: "auto" };
-  if (anchor === "center") {
-    return {
-      top: `calc(50% + ${offsetPct.toFixed(3)}%)`,
-      bottom: "auto",
-      transform: "translateY(-50%)",
-    };
-  }
-  return { bottom: `${offsetPct}%`, top: "auto" };
 }
 
 function selectionFromStageKey(key: string): Selection {

@@ -4,6 +4,7 @@ import { ApiError } from "../../api/client";
 import { useFonts, useStyleTemplates } from "../../api/system";
 import type { EditAction, EditDoc } from "../doc";
 import { SubtitleAnimationPickers } from "../picker/CaptionAnimationPickers";
+import { StylePresetGallery } from "./StylePresetGallery";
 
 export interface StyleLibraryProps {
   clipId: string;
@@ -19,6 +20,8 @@ export interface StyleLibraryProps {
 }
 
 const DEBOUNCE_MS = 400;
+/** Same default as `Style.font_family` on the server. */
+const DEFAULT_FONT_FAMILY = "Montserrat ExtraBold";
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return Boolean(v && typeof v === "object" && !Array.isArray(v));
@@ -144,14 +147,16 @@ export function StyleLibrary({
 
   return (
     <div className="editor-lib-section">
+      <StylePresetGallery docStyle={doc.style} locked={locked} dispatch={dispatch} />
+
       <h2 className="editor-lib-heading caps">Huruf</h2>
       <label className="editor-field">
         <span>Jenis huruf</span>
         <select
-          value={getStr(doc.style, ["font", "family"], "Poppins")}
+          value={getStr(doc.style, ["font_family"], DEFAULT_FONT_FAMILY)}
           disabled={locked}
           onChange={(e) =>
-            dispatch({ type: "setStyle", path: ["font", "family"], value: e.target.value })
+            dispatch({ type: "setStyle", path: ["font_family"], value: e.target.value })
           }
         >
           {fonts.length > 0 ? (
@@ -161,8 +166,8 @@ export function StyleLibrary({
               </option>
             ))
           ) : (
-            <option value={getStr(doc.style, ["font", "family"], "Poppins")}>
-              {getStr(doc.style, ["font", "family"], "Poppins")}
+            <option value={getStr(doc.style, ["font_family"], DEFAULT_FONT_FAMILY)}>
+              {getStr(doc.style, ["font_family"], DEFAULT_FONT_FAMILY)}
             </option>
           )}
         </select>

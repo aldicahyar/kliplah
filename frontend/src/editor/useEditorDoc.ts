@@ -148,6 +148,7 @@ export function useEditorDoc(
 
   const projectQuery = useProjectDetail(clip?.project_id ?? undefined);
   const targetLanguage = projectQuery.data?.project?.target_language ?? null;
+  const projectStyle = projectQuery.data?.project?.style;
   const languageMode = readLanguageMode(docState?.style);
 
   const ctx = useMemo<DocContext>(() => {
@@ -164,6 +165,7 @@ export function useEditorDoc(
       duration,
       language: clipCaptionLanguage(languageMode, captionLanguages),
       captionLanguages,
+      projectStyle,
       boundaries,
       hasFacecam: ctxExtra.hasFacecam,
       autoLayout,
@@ -176,6 +178,7 @@ export function useEditorDoc(
     ctxExtra.language,
     ctxExtra.hasFacecam,
     targetLanguage,
+    projectStyle,
     languageMode,
   ]);
 

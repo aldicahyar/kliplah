@@ -13,7 +13,7 @@ import type {
   SubtitleLine,
 } from "../api/clips";
 import { wholeClipLayout } from "../lib/clipPreview";
-import { type CaptionLanguages, textLanguage } from "./captionLanguage";
+import { type CaptionLanguages, readLanguageMode, textLanguage } from "./captionLanguage";
 import {
   LAYOUT_PARAM_RANGES,
   carryTransitionsByTime,
@@ -39,6 +39,8 @@ import {
   splitZoomPair,
   type StickerKeyframeAction,
 } from "./stickerKeyframeEdit";
+import { applyPresetToStyle, presetWordsPerLine } from "./stylePresets";
+import { releaseEditedParts, resplitLines } from "./subtitleGroups";
 import {
   isZoomMotion,
   TABLE as VIDEO_FX_TABLE,
@@ -99,6 +101,8 @@ export interface DocContext {
   language: string | null;
   /** Both project languages; without them every line counts as `language`. */
   captionLanguages?: CaptionLanguages;
+  /** Fills in what `EditDoc.style` lacks between a reset to the project style and the next save. */
+  projectStyle?: Record<string, unknown>;
   boundaries: number[];
   hasFacecam: boolean;
   autoLayout: LayoutSegment[] | null;
@@ -108,6 +112,7 @@ export type EditAction =
   | { type: "setHookText"; text: string }
   | { type: "setStyle"; path: string[]; value: unknown }
   | { type: "replaceStyle"; style: Record<string, unknown> }
+  | { type: "applyStylePreset"; presetStyle: Record<string, unknown> }
   | { type: "updateLine"; id: number; text?: string; start?: number; end?: number }
   | { type: "setLineAnimation"; id: number; animation: CaptionAnimation | null }
   | { type: "moveLine"; id: number; start: number }
@@ -439,7 +444,22 @@ export function docFromClip(clip: ClipWithStyleOut): EditDoc {
   };
 }
 
+const LINE_EDIT_ACTIONS: ReadonlySet<EditAction["type"]> = new Set([
+  "updateLine",
+  "moveLine",
+  "splitLine",
+  "splitLineAt",
+  "mergeLine",
+  "replaceAllText",
+]);
+
 export function reduceDoc(doc: EditDoc, action: EditAction, ctx: DocContext): EditDoc {
+  const next = applyAction(doc, action, ctx);
+  if (next.subtitles === doc.subtitles || !LINE_EDIT_ACTIONS.has(action.type)) return next;
+  return { ...next, subtitles: releaseEditedParts(doc.subtitles, next.subtitles) };
+}
+
+function applyAction(doc: EditDoc, action: EditAction, ctx: DocContext): EditDoc {
   switch (action.type) {
     case "setHookText": {
       if (action.text === doc.hook_text) return doc;
@@ -453,6 +473,19 @@ export function reduceDoc(doc: EditDoc, action: EditAction, ctx: DocContext): Ed
     case "replaceStyle": {
       if (deepEqual(doc.style, action.style)) return doc;
       return { ...doc, style: deepClone(action.style) };
+    }
+    case "applyStylePreset": {
+      const style = applyPresetToStyle(doc.style, action.presetStyle);
+      const maxWords = presetWordsPerLine(action.presetStyle);
+      const subtitles =
+        maxWords === null
+          ? doc.subtitles
+          : resplitLines(doc.subtitles, maxWords, {
+              languageOf: (line) => lineTextLanguage(doc, line.id, ctx),
+              languageMode: readLanguageMode(applyPresetToStyle(ctx.projectStyle ?? {}, style)),
+            });
+      if (subtitles === doc.subtitles && deepEqual(doc.style, style)) return doc;
+      return { ...doc, style, subtitles };
     }
     case "updateLine": {
       const idx = doc.subtitles.findIndex((l) => l.id === action.id);

@@ -41,7 +41,7 @@ interface ClipCaptionStyle {
 }
 
 /** Caption choices of the clip, with the same defaults as the stage preview. */
-function readCaptionStyle(docStyle: Record<string, unknown>): ClipCaptionStyle {
+export function readCaptionStyle(docStyle: Record<string, unknown>): ClipCaptionStyle {
   const subtitle = isRecord(docStyle.subtitle) ? docStyle.subtitle : {};
   const animation = isRecord(subtitle.animation) ? subtitle.animation : {};
   const mode = animation.mode === "word" || animation.mode === "active" ? animation.mode : "none";

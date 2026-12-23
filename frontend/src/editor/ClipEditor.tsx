@@ -634,7 +634,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
         </div>
       ) : null}
 
-      <div className={`editor-workspace${category === "audio" ? " is-audio-open" : ""}`}>
+      <div className={`editor-workspace${category === "audio" || category === "gaya" ? " is-library-wide" : ""}`}>
         <aside
           className={`editor-library${isNarrow ? " is-drawer" : ""}${
             isNarrow && libraryDrawerOpen ? " is-open" : ""
@@ -672,15 +672,8 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             doc={doc}
             ctx={editor.ctx}
             playback={playback}
-            fontUrl={
-              fontsQuery.data?.find(
-                (f) =>
-                  f.family ===
-                  ((doc.style.font as Record<string, unknown> | undefined)?.family as
-                    | string
-                    | undefined),
-              )?.file_url ?? fontsQuery.data?.[0]?.file_url
-            }
+            // No fallback file: it would be registered under this family's name for the whole session.
+            fontUrl={fontsQuery.data?.find((f) => f.family === doc.style.font_family)?.file_url}
             fonts={fontsQuery.data}
             selection={selection}
             onSelect={setSelection}

@@ -5,6 +5,7 @@ import {
   buildHookTextShadow,
   type EffectiveHookPreviewStyle,
   type EffectivePreviewStyle,
+  type PreviewAnchor,
   type PreviewBoxStyle,
 } from "../../lib/clipPreview";
 import type { Overlay } from "../../lib/overlayEdit";
@@ -14,6 +15,18 @@ const LABEL_DEFAULT_COLOR = "#FFFFFF";
 const LABEL_DEFAULT_BOX_COLOR = "#000000";
 const LABEL_DEFAULT_BOX_OPACITY = 0.6;
 const LABEL_DEFAULT_BOX_PADDING = 16;
+
+export function anchorPositionStyle(anchor: PreviewAnchor, offsetPct: number): Record<string, string> {
+  if (anchor === "top") return { top: `${offsetPct}%`, bottom: "auto" };
+  if (anchor === "center") {
+    return {
+      top: `calc(50% + ${offsetPct.toFixed(3)}%)`,
+      bottom: "auto",
+      transform: "translateY(-50%)",
+    };
+  }
+  return { bottom: `${offsetPct}%`, top: "auto" };
+}
 
 export function boxPaddingXPx(box: PreviewBoxStyle): number {
   return Math.max(4, Math.round(box.padding * 0.6));
@@ -28,6 +41,13 @@ export function boxOverlayStyle(box: PreviewBoxStyle): Record<string, string> {
     backgroundColor: `rgba(${r}, ${g}, ${b}, ${box.opacity})`,
     padding: `${Math.max(2, Math.round(box.padding * 0.35))}px ${boxPaddingXPx(box)}px`,
   };
+}
+
+/** The render draws the box around the text, not across the caption area it is centred in. */
+export function subtitleBoxStyle(box: PreviewBoxStyle): CSSProperties {
+  return box.enabled
+    ? { ...boxOverlayStyle(box), width: "fit-content", marginInline: "auto" }
+    : {};
 }
 
 /** An animated box must move with its text; while typing it stays on the group around the input. */
@@ -56,7 +76,7 @@ export function subtitleTextStyle(preview: EffectivePreviewStyle): CSSProperties
   const { subtitle, fontFamily } = preview;
   return {
     fontFamily,
-    ...(subtitle.box.enabled ? boxOverlayStyle(subtitle.box) : {}),
+    ...subtitleBoxStyle(subtitle.box),
     color: subtitle.color,
     fontSize: `${subtitle.fontPct}cqh`,
     lineHeight: `${subtitle.lineHeightPct}cqh`,
