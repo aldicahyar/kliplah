@@ -1,3 +1,5 @@
+import type { CaptionAnimation } from "../api/clips";
+
 export interface NormalizedPiece {
   projectId: string;
   start: number;
@@ -396,6 +398,12 @@ export interface PreviewBoxStyle {
   outlineWidth: number;
 }
 
+export interface PreviewShadowStyle {
+  color: string;
+  opacity: number;
+  distance: number;
+}
+
 export interface EffectiveHookPreviewStyle extends HookOverlayStyle {
   anchor: PreviewAnchor;
   offsetPct: number;
@@ -404,6 +412,8 @@ export interface EffectiveHookPreviewStyle extends HookOverlayStyle {
   lineHeightPct: number;
   assSize: number;
   box: PreviewBoxStyle;
+  /** Null when the shadow is off. */
+  shadow: PreviewShadowStyle | null;
 }
 
 export interface EffectiveSubtitlePreviewStyle extends SubtitleOverlayStyle {
@@ -415,6 +425,10 @@ export interface EffectiveSubtitlePreviewStyle extends SubtitleOverlayStyle {
   lineHeightPct: number;
   assSize: number;
   box: PreviewBoxStyle;
+  shadow: PreviewShadowStyle | null;
+  highlightScale: number;
+  highlightBox: PreviewBoxStyle;
+  animation: CaptionAnimation;
 }
 
 export interface FontScaleEntry {
@@ -471,6 +485,9 @@ export interface ActiveSubtitleLine extends SubtitleLineLike {
   words?: SubtitleWordLike[];
   /** Only kept for translated lines, whose text is in the target language. */
   source?: "translated";
+  edited?: boolean;
+  /** Animation of this line only; the clip animation applies without it. */
+  animation?: CaptionAnimation;
 }
 
 function asAnchor(v: unknown, fallback: PreviewAnchor): PreviewAnchor {
@@ -479,8 +496,12 @@ function asAnchor(v: unknown, fallback: PreviewAnchor): PreviewAnchor {
   return v === "top" || v === "bottom" ? v : fallback;
 }
 
+function toRecord(raw: unknown): Record<string, unknown> {
+  return (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+}
+
 function readBox(raw: unknown): PreviewBoxStyle {
-  const rec = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const rec = toRecord(raw);
   return {
     enabled: isBool(rec.enabled) ? rec.enabled : false,
     color: isStr(rec.color) ? rec.color : "#000000",
@@ -491,6 +512,44 @@ function readBox(raw: unknown): PreviewBoxStyle {
     filled: isBool(rec.filled) ? rec.filled : true,
     outlineWidth: isNum(rec.outline_width) ? rec.outline_width : 4,
   };
+}
+
+/** Defaults match `HighlightBox` in backend/app/domain/style.py. */
+function readHighlightBox(raw: unknown): PreviewBoxStyle {
+  return readBox({
+    color: "#FFD21F",
+    opacity: 1,
+    radius: 12,
+    padding: 10,
+    ...toRecord(raw),
+    width: "text",
+    filled: true,
+  });
+}
+
+/** Defaults match `ShadowStyle` in backend/app/domain/style.py. */
+function readShadow(raw: unknown): PreviewShadowStyle | null {
+  const rec = toRecord(raw);
+  if (rec.enabled !== true) return null;
+  return {
+    color: isStr(rec.color) ? rec.color : "#000000",
+    opacity: isNum(rec.opacity) ? rec.opacity : 0.6,
+    distance: isNum(rec.distance) ? rec.distance : 6,
+  };
+}
+
+function readCaptionAnimation(raw: unknown): CaptionAnimation {
+  const rec = toRecord(raw);
+  return {
+    mode: rec.mode === "word" || rec.mode === "active" ? rec.mode : "none",
+    type: isStr(rec.type) ? rec.type : "pop",
+  };
+}
+
+/** Outline width in screen pixels. A filled vector box hides the text outline, matching the ASS renderer. */
+function previewOutlineWidthPx(outlineWidth: number, box: PreviewBoxStyle): number {
+  if (outlineWidth <= 0 || (box.enabled && box.filled)) return 0;
+  return Math.max(1, Math.min(3, Math.round(outlineWidth / 3.5)));
 }
 
 export function previewStyleFromEffective(
@@ -534,9 +593,7 @@ export function previewStyleFromEffective(
       enabled: isBool(hk.enabled) ? hk.enabled : true,
       color: isStr(hk.color) ? hk.color : "#FFFFFF",
       outlineColor: isStr(hk.outline_color) ? hk.outline_color : "#000000",
-      // Filled vector box hides the text outline, matching the ASS renderer.
-      outlineWidthPx:
-        hkBox.enabled && hkBox.filled ? 0 : Math.max(1, Math.min(3, Math.round(hkOutline / 3.5))),
+      outlineWidthPx: previewOutlineWidthPx(hkOutline, hkBox),
       topPct: hkTopPct,
       durationSec: hkDur,
       anchor: hkAnchor,
@@ -546,16 +603,14 @@ export function previewStyleFromEffective(
       lineHeightPct: assLineHeightCqh(hkSize),
       assSize: hkSize,
       box: hkBox,
+      shadow: readShadow(hk.shadow),
     },
     subtitle: {
       enabled: isBool(sub.enabled) ? sub.enabled : true,
       mode: sub.mode === "highlight_word" ? "highlight_word" : "line",
       color: isStr(sub.color) ? sub.color : "#FFFFFF",
       outlineColor: isStr(sub.outline_color) ? sub.outline_color : "#000000",
-      outlineWidthPx:
-        subBox.enabled && subBox.filled
-          ? 0
-          : Math.max(1, Math.min(3, Math.round(subOutline / 3.5))),
+      outlineWidthPx: previewOutlineWidthPx(subOutline, subBox),
       highlightColor: isStr(sub.highlight_color) ? sub.highlight_color : "#FFE14D",
       uppercase: isBool(sub.uppercase) ? sub.uppercase : false,
       bottomPct: subAnchor === "bottom" ? subOffsetPct : subAnchor === "center" ? 50 : 100 - subOffsetPct,
@@ -566,6 +621,10 @@ export function previewStyleFromEffective(
       offsetPct: subOffsetPct,
       offsetY: subOffsetY,
       box: subBox,
+      shadow: readShadow(sub.shadow),
+      highlightScale: isNum(sub.highlight_scale) ? sub.highlight_scale : 1,
+      highlightBox: readHighlightBox(sub.highlight_box),
+      animation: readCaptionAnimation(sub.animation),
     },
   };
 }
@@ -583,6 +642,8 @@ export function activeSubtitleLineAt(subtitles: unknown, t: number): ActiveSubti
         text: line.text,
         words: Array.isArray(line.words) ? (line.words as SubtitleWordLike[]) : undefined,
         source: line.source === "translated" ? "translated" : undefined,
+        edited: isBool(line.edited) ? line.edited : undefined,
+        animation: line.animation ? readCaptionAnimation(line.animation) : undefined,
       };
     }
   }

@@ -1,0 +1,209 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ClipWithStyleOut } from "../api/clips";
+import { StyleLibrary } from "../editor/library/StyleLibrary";
+import { HookProps } from "../editor/properties/HookProps";
+import { useEditorDoc } from "../editor/useEditorDoc";
+
+const HINT = "Hanya untuk subtitel tanpa animasi atau Kata aktif (pop, bounce, zoom, rise, wiggle).";
+const SCALE_SLIDER = { name: "Skala kata aktif" };
+
+type StyleRecord = Record<string, unknown>;
+
+function clipWithStyle(style: StyleRecord): ClipWithStyleOut {
+  return {
+    id: "clip-1",
+    project_id: "proj-1",
+    kind: "short",
+    origin: "auto",
+    rank: 1,
+    score: 90,
+    llm_score: 90,
+    heatmap_bonus: 0,
+    signal_bonus: 0,
+    category: "insight",
+    reason: "Bagus",
+    pieces: [{ project_id: "proj-1", start: 0, end: 10 }],
+    layout_segments: [],
+    auto_layout_segments: null,
+    style_override: style,
+    style: null,
+    overlays: [],
+    hook_text: "Hook",
+    hook_options: [],
+    subtitles: [],
+    captions: {},
+    status: "ready",
+    needs_rerender: false,
+    output_path: null,
+    materials_status: "ready",
+    created_at: "2026-12-01T00:00:00Z",
+    updated_at: "2026-12-01T00:00:00Z",
+    effective_style: style,
+    materials_stale: false,
+  };
+}
+
+function json(body: unknown): Promise<Response> {
+  return Promise.resolve(
+    new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }),
+  );
+}
+
+function PanelHarness({ panel, locked }: { panel: "subtitle" | "hook"; locked: boolean }) {
+  const ed = useEditorDoc("clip-1", { language: "id", hasFacecam: false });
+  if (!ed.doc) return null;
+  const shared = {
+    doc: ed.doc,
+    language: "id",
+    locked,
+    dispatch: ed.dispatch,
+    preview: ed.preview,
+    commit: ed.commit,
+  };
+  return (
+    <>
+      {panel === "subtitle" ? (
+        <StyleLibrary {...shared} clipId="clip-1" sampleLine={null} projectStyle={{}} />
+      ) : (
+        <HookProps {...shared} hookOptions={[]} />
+      )}
+      <button type="button" onClick={ed.undo}>
+        Urungkan
+      </button>
+      <output>{JSON.stringify(ed.doc.style)}</output>
+    </>
+  );
+}
+
+async function renderPanel(style: StyleRecord, panel: "subtitle" | "hook" = "subtitle", locked = false) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string) => json(String(url).includes("/clips/") ? clipWithStyle(style) : [])),
+  );
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <PanelHarness panel={panel} locked={locked} />
+    </QueryClientProvider>,
+  );
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(50);
+  });
+}
+
+function docStyle(): Record<string, Record<string, unknown>> {
+  return JSON.parse(screen.getByRole("status").textContent ?? "{}");
+}
+
+const highlightWord = (patch: StyleRecord = {}): StyleRecord => ({
+  subtitle: { mode: "highlight_word", animation: { mode: "none", type: "pop" }, ...patch },
+});
+
+describe("emphasis and shadow controls", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("emphasis controls disabled with hint in Per kata mode", async () => {
+    await renderPanel(
+      highlightWord({ animation: { mode: "word", type: "pop" }, highlight_box: { enabled: true } }),
+    );
+    expect(screen.getByText(HINT)).toBeInTheDocument();
+    expect(screen.getByRole("slider", SCALE_SLIDER)).toBeDisabled();
+    expect(screen.getByRole("slider", SCALE_SLIDER)).toHaveAccessibleDescription(HINT);
+    const group = within(screen.getByRole("group", { name: "Penekanan kata aktif" }));
+    expect(group.getByRole("checkbox", { name: "Kotak sorot" })).toBeDisabled();
+    expect(group.getByRole("slider", { name: "Opasitas" })).toBeDisabled();
+  });
+
+  it("emphasis controls enabled without hint in a supported mode, hidden in line mode", async () => {
+    await renderPanel(highlightWord({ animation: { mode: "active", type: "bounce" } }));
+    expect(screen.getByRole("slider", SCALE_SLIDER)).toBeEnabled();
+    expect(screen.queryByText(HINT)).toBeNull();
+    cleanup();
+    await renderPanel({ subtitle: { mode: "line" } });
+    expect(screen.queryByRole("slider", SCALE_SLIDER)).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: "Kotak sorot" })).toBeNull();
+  });
+
+  it("scale slider drag is one undo entry", async () => {
+    await renderPanel(highlightWord());
+    const slider = screen.getByRole("slider", SCALE_SLIDER);
+    expect(slider).toHaveAttribute("min", "100");
+    expect(slider).toHaveAttribute("max", "160");
+    fireEvent.pointerDown(slider);
+    for (const value of ["110", "125", "140"]) fireEvent.change(slider, { target: { value } });
+    fireEvent.pointerUp(slider);
+    expect(docStyle().subtitle.highlight_scale).toBe(1.4);
+    fireEvent.click(screen.getByRole("button", { name: "Urungkan" }));
+    expect(docStyle().subtitle.highlight_scale).toBeUndefined();
+  });
+
+  it("highlight box has its own defaults and no width or fill choice", async () => {
+    await renderPanel(highlightWord());
+    fireEvent.click(screen.getByRole("checkbox", { name: "Kotak sorot" }));
+    expect(docStyle().subtitle.highlight_box).toEqual({ enabled: true });
+    const group = within(screen.getByRole("group", { name: "Penekanan kata aktif" }));
+    expect(group.getByLabelText("Warna")).toHaveValue("#ffd21f");
+    expect(group.getByRole("slider", { name: "Opasitas" })).toHaveValue("100");
+    expect(group.getByRole("slider", { name: "Sudut" })).toHaveValue("12");
+    expect(group.getByRole("slider", { name: "Padding" })).toHaveValue("10");
+    expect(group.queryByRole("combobox")).toBeNull();
+  });
+
+  it.each(["subtitle", "hook"] as const)("shadow controls on hook and subtitle: %s", async (panel) => {
+    await renderPanel(highlightWord(), panel);
+    const group = within(screen.getByRole("group", { name: "Bayangan" }));
+    expect(group.queryByRole("slider")).toBeNull();
+    fireEvent.click(group.getByRole("checkbox", { name: "Bayangan" }));
+    expect(docStyle()[panel].shadow).toEqual({ enabled: true });
+
+    const distance = group.getByRole("slider", { name: "Jarak" });
+    expect(distance).toHaveValue("6");
+    expect(distance).toHaveAttribute("max", "20");
+    fireEvent.pointerDown(distance);
+    for (const value of ["9", "12"]) fireEvent.change(distance, { target: { value } });
+    fireEvent.pointerUp(distance);
+    const opacity = group.getByRole("slider", { name: "Opasitas" });
+    expect(opacity).toHaveValue("60");
+    fireEvent.pointerDown(opacity);
+    fireEvent.change(opacity, { target: { value: "80" } });
+    fireEvent.pointerUp(opacity);
+    fireEvent.change(group.getByLabelText("Warna"), { target: { value: "#102030" } });
+    fireEvent.blur(group.getByLabelText("Warna"));
+    expect(docStyle()[panel].shadow).toEqual({
+      enabled: true, distance: 12, opacity: 0.8, color: "#102030",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Urungkan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Urungkan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Urungkan" }));
+    expect(docStyle()[panel].shadow).toEqual({ enabled: true });
+  });
+
+  it("locked disables emphasis and shadow", async () => {
+    const shadow = { enabled: true };
+    await renderPanel(
+      { ...highlightWord({ highlight_box: { enabled: true }, shadow }), hook: { shadow } }, "subtitle", true,
+    );
+    for (const name of ["Penekanan kata aktif", "Bayangan"]) {
+      const group = within(screen.getByRole("group", { name }));
+      [...group.getAllByRole("slider"), ...group.getAllByRole("checkbox"), group.getByLabelText("Warna")].forEach(
+        (control) => expect(control).toBeDisabled(),
+      );
+    }
+    expect(screen.queryByText(HINT)).toBeNull();
+    cleanup();
+    await renderPanel({ hook: { shadow } }, "hook", true);
+    const group = within(screen.getByRole("group", { name: "Bayangan" }));
+    expect(group.getByRole("checkbox")).toBeDisabled();
+    expect(group.getByRole("slider", { name: "Jarak" })).toBeDisabled();
+  });
+});

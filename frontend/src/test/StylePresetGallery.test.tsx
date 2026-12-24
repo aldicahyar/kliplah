@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import bundledPresets from "../../../shared/style_presets.json";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StylePresetGallery } from "../editor/library/StylePresetGallery";
@@ -94,6 +95,25 @@ describe("StylePresetGallery", () => {
     expect(await findTile("Satu")).toHaveTextContent(/^JUDUL HOOKIniSatu$/);
     expect(await findTile("Dua")).toHaveTextContent(/^JUDUL HOOKIni contohDua$/);
     expect(await findTile("Empat")).toHaveTextContent(/^JUDUL HOOKIni contoh kata subtitleEmpat$/);
+  });
+
+  it("draws the emphasis and shadow of the bundled presets", async () => {
+    const wanted = ["kotak-sorot", "kata-besar", "tegas-bayangan"];
+    const presets = bundledPresets.filter((p) => wanted.includes(p.id));
+    expect(presets.map((p) => p.id)).toEqual(wanted);
+    fetchMock.mockImplementation((url: string) =>
+      url.includes("style-presets") ? json({ presets }) : json({ fonts: [] }),
+    );
+    renderGallery();
+    const tile = async (name: string) =>
+      screen.findByRole("button", { name: new RegExp(`^Terapkan preset ${name}:`) });
+    const [boxed, big, shadowed] = [
+      await tile("Kotak Sorot"), await tile("Kata Besar"), await tile("Tegas Bayangan"),
+    ];
+    expect(boxed.querySelector("svg path")).toHaveAttribute("fill", "#FFD21F");
+    expect(big.querySelector('[data-word-index="1"]')).toHaveStyle({ fontSize: "1.4em" });
+    expect(big.querySelectorAll("[data-text-shadow]")).toHaveLength(1);
+    expect(shadowed.querySelectorAll("[data-text-shadow]")).toHaveLength(2);
   });
 
   it("applies a preset with one action and reports it", async () => {

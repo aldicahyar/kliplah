@@ -22,7 +22,9 @@ import {
   type SubtitleOverlayStyle,
 } from "../lib/clipPreview";
 import { TextBoxLayer, resolveStageSubtitleBox } from "../editor/stage/TextBoxLayer";
-import { AnimatedCaption } from "../editor/stage/AnimatedCaption";
+import { StageCaption } from "../editor/stage/StageCaption";
+import { TextShadow } from "../editor/stage/TextShadow";
+import { resolveEmphasis } from "../editor/emphasis";
 import {
   anchorPositionStyle,
   hookTextStyle,
@@ -453,17 +455,21 @@ export function ClipSourcePlayer({
                 }}
               >
                 {effPreview && hkRects.length > 0 ? <TextBoxLayer rects={hkRects} box={effPreview.hook.box} local /> : null}
-                <span style={{ position: "relative", zIndex: 1 }}>{wrapped}</span>
+                <span style={{ position: "relative", zIndex: 1 }}>
+                  <TextShadow shadow={effPreview?.hook.shadow ?? null}>{wrapped}</TextShadow>
+                </span>
               </div>
             );
           })() : null}
 
           {subtitleText && resolvedSubStyle ? (() => {
             const subLineObj = activeSubLine
-              ? { id: 0, start: activeSubLine.start, end: activeSubLine.end, text: activeSubLine.text, words: activeSubLine.words ?? [] }
+              ? { id: 0, start: activeSubLine.start, end: activeSubLine.end, text: activeSubLine.text, words: activeSubLine.words ?? [], edited: activeSubLine.edited }
               : null;
+            const subAnimation = activeSubLine?.animation ?? effPreview?.subtitle.animation;
+            const emphasis = effPreview && subAnimation ? resolveEmphasis(effPreview.subtitle, subAnimation) : null;
             const subBoxInfo = effPreview && subLineObj
-              ? resolveStageSubtitleBox(subLineObj, effPreview, "target", subtitleLanguage)
+              ? resolveStageSubtitleBox(subLineObj, effPreview, "target", subtitleLanguage, emphasis)
               : null;
             return (
               <>
@@ -496,7 +502,7 @@ export function ClipSourcePlayer({
                   }}
                 >
                   {effPreview && subLineObj && subBoxInfo ? (
-                    <AnimatedCaption
+                    <StageCaption
                       line={subLineObj}
                       clipAnimation={{ mode: "none", type: "pop" }}
                       outTime={outTime}
@@ -512,24 +518,30 @@ export function ClipSourcePlayer({
                       language={subtitleLanguage}
                       reducedMotion={true}
                       boxed={true}
+                      emphasis={emphasis}
+                      shadow={effPreview.subtitle.shadow}
                     />
-                  ) : effPreview?.subtitle.mode === "highlight_word" &&
-                    activeSubLine?.words &&
-                    activeSubLine.words.length > 0 &&
-                    !activeSubLine.words.some((w) => w.approx)
-                    ? activeSubLine.words.map((w, idx) => {
-                        const nextStart = activeSubLine.words![idx + 1]?.start ?? activeSubLine.end;
-                        const isWordActive = outTime >= w.start && outTime < nextStart;
-                        return (
-                          <span
-                            key={`${idx}-${w.w}`}
-                            style={isWordActive ? { color: effPreview.subtitle.highlightColor } : undefined}
-                          >
-                            {idx > 0 ? ` ${w.w}` : w.w}
-                          </span>
-                        );
-                      })
-                    : subtitleText}
+                  ) : (
+                    <TextShadow shadow={effPreview?.subtitle.shadow ?? null} block>
+                      {effPreview?.subtitle.mode === "highlight_word" &&
+                        activeSubLine?.words &&
+                        activeSubLine.words.length > 0 &&
+                        !activeSubLine.words.some((w) => w.approx)
+                        ? activeSubLine.words.map((w, idx) => {
+                            const nextStart = activeSubLine.words![idx + 1]?.start ?? activeSubLine.end;
+                            const isWordActive = outTime >= w.start && outTime < nextStart;
+                            return (
+                              <span
+                                key={`${idx}-${w.w}`}
+                                style={isWordActive ? { color: effPreview.subtitle.highlightColor } : undefined}
+                              >
+                                {idx > 0 ? ` ${w.w}` : w.w}
+                              </span>
+                            );
+                          })
+                        : subtitleText}
+                    </TextShadow>
+                  )}
                 </div>
               </>
             );
