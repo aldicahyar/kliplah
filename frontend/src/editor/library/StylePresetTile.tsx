@@ -7,8 +7,8 @@ import { SAMPLE_LINE_END_S, buildSampleLine, loopTime } from "../picker/animatio
 import { readCaptionStyle } from "../picker/CaptionAnimationPickers";
 import { useSamplePreview } from "../picker/SampleStage";
 import { useSampleClock } from "../picker/useSampleClock";
-import { AnimatedCaption } from "../stage/AnimatedCaption";
 import { AnimatedTextOverlay } from "../stage/AnimatedTextOverlay";
+import { StageCaption } from "../stage/StageCaption";
 import { TextBoxLayer, resolveStageSubtitleBox } from "../stage/TextBoxLayer";
 import {
   anchorPositionStyle,
@@ -17,6 +17,7 @@ import {
 } from "../stage/textOverlayStyle";
 import { CANVAS_H } from "../stageGeometry";
 import { CANVAS_WIDTH_PX, centeredBoxRects } from "../textBox";
+import { resolveEmphasis } from "../emphasis";
 import { presetWordsPerLine } from "../stylePresets";
 import { useReducedMotion } from "../useReducedMotion";
 
@@ -63,6 +64,7 @@ function HookSample({ preset, preview, timeS }: SampleProps) {
         reducedMotion={false}
         innerBoxStyle={null}
         boxLayer={boxLayer}
+        shadow={hook.shadow}
       />
     </span>
   );
@@ -72,7 +74,9 @@ function CaptionSample({ preset, preview, timeS }: SampleProps) {
   const { subtitle, fontFamily } = preview;
   const wordCount = presetWordsPerLine(preset.style) ?? SAMPLE_CAPTION_WORDS.length;
   const sampleLine = buildSampleLine(SAMPLE_CAPTION_WORDS.slice(0, wordCount).join(" "), SAMPLE_LANGUAGE);
-  const subBoxInfo = resolveStageSubtitleBox(sampleLine, preview, "target", SAMPLE_LANGUAGE);
+  const { animation } = readCaptionStyle(preset.style);
+  const emphasis = resolveEmphasis(subtitle, animation);
+  const subBoxInfo = resolveStageSubtitleBox(sampleLine, preview, "target", SAMPLE_LANGUAGE, emphasis);
 
   return (
     <>
@@ -92,9 +96,9 @@ function CaptionSample({ preset, preview, timeS }: SampleProps) {
           ...subtitleTextStyle(preview),
         }}
       >
-        <AnimatedCaption
+        <StageCaption
           line={sampleLine}
-          clipAnimation={readCaptionStyle(preset.style).animation}
+          clipAnimation={animation}
           outTime={timeS ?? STILL_CAPTION_S}
           reducedMotion={false}
           style={{
@@ -108,6 +112,8 @@ function CaptionSample({ preset, preview, timeS }: SampleProps) {
           }}
           language={SAMPLE_LANGUAGE}
           boxed={subBoxInfo !== null}
+          emphasis={emphasis}
+          shadow={subtitle.shadow}
         />
       </span>
     </>

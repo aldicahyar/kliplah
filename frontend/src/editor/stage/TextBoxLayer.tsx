@@ -2,6 +2,7 @@ import { useMemo, type CSSProperties } from "react";
 import type { SubtitleLine } from "../../api/clips";
 import type { EffectivePreviewStyle, PreviewBoxStyle } from "../../lib/clipPreview";
 import { glueForLanguage, normalizeLine } from "../captionLayout";
+import { originalRowRects, originalRows, widenRowRects, type Emphasis } from "../emphasis";
 import {
   CANVAS_HEIGHT_PX,
   CANVAS_WIDTH_PX,
@@ -17,24 +18,27 @@ export interface StageSubtitleBoxInfo {
   topPct: number;
 }
 
-/** Shared subtitle box geometry and exact top-% anchor for both EditorStage and ClipSourcePlayer. */
+/**
+ * Shared subtitle box geometry and exact top-% anchor for both EditorStage and ClipSourcePlayer.
+ * Captions with an emphasized word need the anchor too, so they get a result without rects when the line has no box.
+ */
 export function resolveStageSubtitleBox(
   line: SubtitleLine,
   preview: EffectivePreviewStyle,
   languageMode: "target" | "bilingual" | "original",
   language: string | null,
+  emphasis: Emphasis | null = null,
 ): StageSubtitleBoxInfo | null {
   const { subtitle, fontFamily } = preview;
-  if (!subtitle.box.enabled) return null;
+  if (!subtitle.box.enabled && !emphasis) return null;
   const norm = normalizeLine(line, {
     uppercase: subtitle.uppercase,
     languageMode,
     language,
   });
   const glue = glueForLanguage(language);
-  const rowsText = boxedWrappedRows(norm.text, fontFamily, subtitle.assSize, language).map((r) =>
-    r.join(glue),
-  );
+  const rows = boxedWrappedRows(norm.text, fontFamily, subtitle.assSize, language);
+  const rowsText = rows.map((r) => r.join(glue));
   if (rowsText.length === 0 && !norm.original) return null;
   const layout = subtitleBoxLayout(
     rowsText,
@@ -45,15 +49,31 @@ export function resolveStageSubtitleBox(
     subtitle.offsetY,
     subtitle.box,
   );
+  const original = originalRows(emphasis ? norm.original : null, fontFamily, subtitle.assSize);
+  const extraOriginalPx = Math.max(0, original.rows.length - 1) * original.lineHeightPx;
   const origHeight = norm.original ? layout.origLineHeightPx : 0;
   const mainCount = rowsText.length;
   const topPx =
     mainCount > 0
       ? layout.blockCenterY - (mainCount * layout.lineHeightPx) / 2 - origHeight
       : layout.blockCenterY - origHeight / 2;
+  let { rects } = layout;
+  if (emphasis && subtitle.box.width === "full") {
+    rects = rects.map((r) => ({ ...r, y: r.y - extraOriginalPx, h: r.h + extraOriginalPx }));
+  } else if (emphasis && subtitle.box.enabled) {
+    const firstRow = rects.length - mainCount;
+    rects = [
+      ...rects
+        .slice(0, firstRow)
+        .flatMap((r) => originalRowRects(r, original, fontFamily, subtitle.box.padding)),
+      ...widenRowRects(
+        rects.slice(firstRow), rows, fontFamily, subtitle.assSize, glue, emphasis.scale, subtitle.box.padding,
+      ),
+    ];
+  }
   return {
-    rects: layout.rects,
-    topPct: (topPx / CANVAS_HEIGHT_PX) * 100,
+    rects,
+    topPct: ((topPx - extraOriginalPx) / CANVAS_HEIGHT_PX) * 100,
   };
 }
 

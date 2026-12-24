@@ -61,6 +61,9 @@ export function readBoxControlValues(
 export interface BoxControlsProps {
   box: BoxStyleValues;
   allowWidth: boolean;
+  /** Whether the box may be drawn as an outline only. */
+  allowFill?: boolean;
+  label?: string;
   locked: boolean;
   onPreview: (key: BoxControlKey, value: BoxStyleValues[BoxControlKey]) => void;
   onCommit: (key: BoxControlKey, value: BoxStyleValues[BoxControlKey]) => void;
@@ -69,6 +72,8 @@ export interface BoxControlsProps {
 export function BoxControls({
   box,
   allowWidth,
+  allowFill = true,
+  label = "Kotak latar",
   locked,
   onPreview,
   onCommit,
@@ -99,7 +104,7 @@ export function BoxControls({
           disabled={locked}
           onChange={(e) => commitKey("enabled", e.target.checked)}
         />
-        <span>Kotak latar</span>
+        <span>{label}</span>
       </label>
 
       {box.enabled ? (
@@ -173,19 +178,21 @@ export function BoxControls({
             </label>
           ) : null}
 
-          <label className="editor-field">
-            <span>Isi</span>
-            <select
-              value={box.filled ? "filled" : "outline"}
-              disabled={locked}
-              onChange={(e) => commitKey("filled", e.target.value !== "outline")}
-            >
-              <option value="filled">Penuh</option>
-              <option value="outline">Garis saja</option>
-            </select>
-          </label>
+          {allowFill ? (
+            <label className="editor-field">
+              <span>Isi</span>
+              <select
+                value={box.filled ? "filled" : "outline"}
+                disabled={locked}
+                onChange={(e) => commitKey("filled", e.target.value !== "outline")}
+              >
+                <option value="filled">Penuh</option>
+                <option value="outline">Garis saja</option>
+              </select>
+            </label>
+          ) : null}
 
-          {!box.filled ? (
+          {allowFill && !box.filled ? (
             <label className="editor-field">
               <span>{`Tebal garis (${box.outline_width} px)`}</span>
               <GestureSliderInput

@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
+import type { PreviewShadowStyle } from "../../lib/clipPreview";
 import { animStyle, inOutAnimState } from "./AnimatedCaption";
+import { TextShadow } from "./TextShadow";
 
 export interface AnimatedTextOverlayProps {
   text: string;
@@ -13,6 +15,7 @@ export interface AnimatedTextOverlayProps {
   innerBoxStyle: Record<string, string> | null;
   /** Vector box layer rendered inside the moving span so it shares transform and opacity. */
   boxLayer?: ReactNode;
+  shadow?: PreviewShadowStyle | null;
 }
 
 /** Moving text of a hook or label, shared by the stage preview and the picker samples. */
@@ -26,8 +29,27 @@ export function AnimatedTextOverlay({
   reducedMotion,
   innerBoxStyle,
   boxLayer,
+  shadow = null,
 }: AnimatedTextOverlayProps) {
   const state = inOutAnimState(inType, outType, elapsed, total, charCount, reducedMotion);
+  const letters =
+    state.chars !== null ? (
+      <>
+        {text.slice(0, state.chars)}
+        <span style={{ opacity: 0 }}>{text.slice(state.chars)}</span>
+      </>
+    ) : (
+      text
+    );
+  const { opacity, ...motion } = animStyle(state);
+  // libass fades text and shadow separately, so the shadow shows through half-faded letters. With a shadow,
+  // the opacity therefore goes inside its filter, and the box fades on its own.
+  const fadeApart = shadow !== null && opacity !== undefined;
+  const shownText = (
+    <TextShadow shadow={shadow}>
+      {fadeApart ? <span style={{ display: "inline-block", opacity }}>{letters}</span> : letters}
+    </TextShadow>
+  );
   return (
     <span
       className="editor-anim-inner"
@@ -36,28 +58,19 @@ export function AnimatedTextOverlay({
         display: "inline-block",
         transformOrigin: "center",
         ...innerBoxStyle,
-        ...animStyle(state),
+        ...motion,
+        opacity: fadeApart ? undefined : opacity,
       }}
     >
-      {boxLayer}
-      {boxLayer ? (
-        <span style={{ position: "relative", zIndex: 1 }}>
-          {state.chars !== null ? (
-            <>
-              {text.slice(0, state.chars)}
-              <span style={{ opacity: 0 }}>{text.slice(state.chars)}</span>
-            </>
-          ) : (
-            text
-          )}
-        </span>
-      ) : state.chars !== null ? (
-        <>
-          {text.slice(0, state.chars)}
-          <span style={{ opacity: 0 }}>{text.slice(state.chars)}</span>
-        </>
+      {boxLayer && fadeApart ? (
+        <span style={{ position: "absolute", inset: 0, opacity }}>{boxLayer}</span>
       ) : (
-        text
+        boxLayer
+      )}
+      {boxLayer ? (
+        <span style={{ position: "relative", zIndex: 1 }}>{shownText}</span>
+      ) : (
+        shownText
       )}
     </span>
   );

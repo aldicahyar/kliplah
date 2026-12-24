@@ -56,11 +56,13 @@ import {
   IconStepForward,
   IconToStart,
 } from "../icons";
+import { TextShadow } from "./TextShadow";
 import { MonitorVolume } from "./MonitorVolume";
 import { RenderPreviewLayer } from "./RenderPreviewLayer";
 import { useRenderPreview } from "./useRenderPreview";
-import { AnimatedCaption } from "./AnimatedCaption";
 import { AnimatedTextOverlay } from "./AnimatedTextOverlay";
+import { resolveEmphasis } from "../emphasis";
+import { StageCaption } from "./StageCaption";
 import { TextBoxLayer, resolveStageSubtitleBox } from "./TextBoxLayer";
 import { CANVAS_CENTER_X_PX, CANVAS_CENTER_Y_PX, centeredBoxRects } from "../textBox";
 import {
@@ -1409,6 +1411,7 @@ export function EditorStage({
                     reducedMotion={reducedMotion}
                     innerBoxStyle={null}
                     boxLayer={hookBoxSvg}
+                    shadow={effPreview.hook.shadow}
                   />
                 )}
                 {selection?.kind === "hook" && editing?.kind !== "hook" && !previewVisible ? (
@@ -1438,8 +1441,11 @@ export function EditorStage({
                 ? subCfg.language_mode
                 : "target";
             const subLang = fullSubLine ? lineCaptionLanguage(fullSubLine, doc.style, ctx) : null;
+            const emphasis = fullSubLine
+              ? resolveEmphasis(effPreview.subtitle, fullSubLine.animation ?? effPreview.subtitle.animation)
+              : null;
             const subBoxInfo = fullSubLine
-              ? resolveStageSubtitleBox(fullSubLine, effPreview, subLangMode, subLang)
+              ? resolveStageSubtitleBox(fullSubLine, effPreview, subLangMode, subLang, emphasis)
               : null;
             return (
               <>
@@ -1494,7 +1500,7 @@ export function EditorStage({
                   {editing?.kind === "subtitle" && currentLineId !== null && editing.id === currentLineId ? (
                     renderInlineTextarea()
                   ) : fullSubLine ? (
-                    <AnimatedCaption
+                    <StageCaption
                       line={fullSubLine}
                       clipAnimation={{
                         mode: clipAnim.mode ?? "none",
@@ -1516,9 +1522,13 @@ export function EditorStage({
                       language={subLang}
                       reducedMotion={reducedMotion}
                       boxed={subBoxInfo !== null}
+                      emphasis={emphasis}
+                      shadow={effPreview.subtitle.shadow}
                     />
                   ) : (
-                    subtitleText
+                    <TextShadow shadow={effPreview.subtitle.shadow} block>
+                      {subtitleText}
+                    </TextShadow>
                   )}
                   {selection?.kind === "line" &&
                   currentLineId !== null &&

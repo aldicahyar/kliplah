@@ -8,7 +8,8 @@ import {
   textWidth,
   tokenizeText,
 } from "../captionLayout";
-import { AnimatedCaption } from "../stage/AnimatedCaption";
+import { resolveEmphasis, widenRowRects, widestActiveRow } from "../emphasis";
+import { StageCaption } from "../stage/StageCaption";
 import { TextBoxLayer } from "../stage/TextBoxLayer";
 import { subtitleTextStyle } from "../stage/textOverlayStyle";
 import { CANVAS_CENTER_X_PX, CANVAS_CENTER_Y_PX, centeredBoxRects } from "../textBox";
@@ -37,17 +38,26 @@ export function CaptionSample({
   const size = subtitle.assSize;
   const words = tokenizeText(subtitle.uppercase ? text.toUpperCase() : text, language);
   const glue = glueForLanguage(language);
-  // Same wrapping as AnimatedCaption, so the box always fits the rows it draws.
-  const rowTexts = subtitle.box.enabled
-    ? balanceBreakLines(words, fontFamily, size, CAPTION_MAX_WIDTH, glue).map((row) => row.join(glue))
-    : breakLines(words, fontFamily, size, CAPTION_MAX_WIDTH, glue).map((row) =>
-        row.map((i) => words[i]).join(glue),
-      );
-  const rowWidths = rowTexts.map((row) => textWidth(row, fontFamily, size));
+  const emphasis = resolveEmphasis({ ...subtitle, mode: styleMode }, animation);
+  // Same wrapping as StageCaption, so the box always fits the rows it draws.
+  const rows =
+    subtitle.box.enabled || emphasis
+      ? balanceBreakLines(words, fontFamily, size, CAPTION_MAX_WIDTH, glue)
+      : breakLines(words, fontFamily, size, CAPTION_MAX_WIDTH, glue).map((row) => row.map((i) => words[i]));
+  const rowTexts = rows.map((row) => row.join(glue));
+  const rowWidths = rows.map((row, r) =>
+    emphasis
+      ? widestActiveRow(row, fontFamily, size, glue, emphasis.scale)
+      : textWidth(rowTexts[r], fontFamily, size),
+  );
   const paddingPx = subtitle.box.enabled ? Math.max(4, Math.round(subtitle.box.padding * 0.6)) : 0;
-  const boxRects = subtitle.box.enabled
+  const plainRects = subtitle.box.enabled
     ? centeredBoxRects(rowTexts, fontFamily, size, CANVAS_CENTER_X_PX, CANVAS_CENTER_Y_PX, subtitle.box)
     : [];
+  const boxRects =
+    emphasis && subtitle.box.width === "text"
+      ? widenRowRects(plainRects, rows, fontFamily, size, glue, emphasis.scale, subtitle.box.padding)
+      : plainRects;
 
   return (
     <SampleStage
@@ -63,7 +73,7 @@ export function CaptionSample({
       >
         {boxRects.length > 0 ? <TextBoxLayer rects={boxRects} box={subtitle.box} local /> : null}
         <div style={boxRects.length > 0 ? { position: "relative", zIndex: 1 } : undefined}>
-          <AnimatedCaption
+          <StageCaption
             line={buildSampleLine(text, language)}
             clipAnimation={animation}
             // A still frame is drawn as a frozen moment of the motion, unlike the stage preview,
@@ -81,6 +91,8 @@ export function CaptionSample({
             }}
             language={language}
             boxed={subtitle.box.enabled}
+            emphasis={emphasis}
+            shadow={subtitle.shadow}
           />
         </div>
       </div>

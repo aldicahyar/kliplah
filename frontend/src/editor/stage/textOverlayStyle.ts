@@ -7,9 +7,11 @@ import {
   type EffectivePreviewStyle,
   type PreviewAnchor,
   type PreviewBoxStyle,
+  type PreviewShadowStyle,
 } from "../../lib/clipPreview";
 import type { Overlay } from "../../lib/overlayEdit";
 import { glueForLanguage, lineHeight } from "../captionLayout";
+import { shadowOffset } from "../emphasis";
 import {
   CANVAS_CENTER_X_PX,
   CANVAS_CENTER_Y_PX,
@@ -37,6 +39,17 @@ export function anchorPositionStyle(anchor: PreviewAnchor, offsetPct: number): R
     };
   }
   return { bottom: `${offsetPct}%`, top: "auto" };
+}
+
+/** CSS filter of a hard text shadow, or undefined when nothing would show. */
+export function shadowFilter(shadow: PreviewShadowStyle | null): string | undefined {
+  const offsetPx = shadow ? shadowOffset(shadow.distance) : 0;
+  if (!shadow || offsetPx <= 0) return undefined;
+  const offset = `${((offsetPx / CANVAS_HEIGHT_PX) * 100).toFixed(4)}cqh`;
+  const alpha = Math.round(shadow.opacity * 255)
+    .toString(16)
+    .padStart(2, "0");
+  return `drop-shadow(${offset} ${offset} 0 ${shadow.color}${alpha})`;
 }
 
 export function hookTextStyle(hook: EffectiveHookPreviewStyle, fontFamily: string): CSSProperties {

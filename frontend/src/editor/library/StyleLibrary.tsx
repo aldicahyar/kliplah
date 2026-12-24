@@ -9,6 +9,8 @@ import {
   DEFAULT_STYLE_BOX,
   readBoxControlValues,
 } from "../properties/BoxControls";
+import { EmphasisControls } from "../properties/EmphasisControls";
+import { ShadowControls, readShadowValues } from "../properties/ShadowControls";
 import { StylePresetGallery } from "./StylePresetGallery";
 
 export interface StyleLibraryProps {
@@ -284,6 +286,30 @@ export function StyleLibrary({
         onCommit={(key, value) => {
           if (key === "enabled" || key === "width" || key === "filled") {
             dispatch({ type: "setStyle", path: ["subtitle", "box", key], value });
+          } else {
+            commit();
+          }
+        }}
+      />
+      <EmphasisControls
+        subtitle={subObj}
+        locked={locked}
+        onPreview={(path, value) => preview({ type: "setStyle", path: ["subtitle", ...path], value })}
+        onCommit={(path, value) => {
+          if (path[path.length - 1] === "enabled") {
+            dispatch({ type: "setStyle", path: ["subtitle", ...path], value });
+          } else {
+            commit();
+          }
+        }}
+      />
+      <ShadowControls
+        shadow={readShadowValues(subObj.shadow)}
+        locked={locked}
+        onPreview={(key, value) => preview({ type: "setStyle", path: ["subtitle", "shadow", key], value })}
+        onCommit={(key, value) => {
+          if (key === "enabled") {
+            dispatch({ type: "setStyle", path: ["subtitle", "shadow", key], value });
           } else {
             commit();
           }

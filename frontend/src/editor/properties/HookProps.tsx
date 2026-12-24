@@ -9,6 +9,7 @@ import {
   DEFAULT_STYLE_BOX,
   readBoxControlValues,
 } from "./BoxControls";
+import { ShadowControls, readShadowValues } from "./ShadowControls";
 
 export interface HookPropsView {
   doc: EditDoc;
@@ -301,6 +302,18 @@ export function HookProps({
         onCommit={(key, value) => {
           if (key === "enabled" || key === "width" || key === "filled") {
             dispatch({ type: "setStyle", path: ["hook", "box", key], value });
+          } else {
+            commit();
+          }
+        }}
+      />
+      <ShadowControls
+        shadow={readShadowValues(hook.shadow)}
+        locked={locked}
+        onPreview={(key, value) => preview({ type: "setStyle", path: ["hook", "shadow", key], value })}
+        onCommit={(key, value) => {
+          if (key === "enabled") {
+            dispatch({ type: "setStyle", path: ["hook", "shadow", key], value });
           } else {
             commit();
           }

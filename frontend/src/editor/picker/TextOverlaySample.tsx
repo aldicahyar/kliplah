@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { assSizeToCqh, type PreviewBoxStyle } from "../../lib/clipPreview";
+import { assSizeToCqh, type PreviewBoxStyle, type PreviewShadowStyle } from "../../lib/clipPreview";
 import type { Overlay } from "../../lib/overlayEdit";
 import { hookMaxWidth, wrapText } from "../../lib/wrapText";
 import { textWidth } from "../captionLayout";
@@ -33,6 +33,7 @@ interface TextOverlaySampleProps extends SampleMotion {
   fontFamily: string;
   size: number;
   box: PreviewBoxStyle | null;
+  shadow?: PreviewShadowStyle | null;
 }
 
 function TextOverlaySample({
@@ -45,6 +46,7 @@ function TextOverlaySample({
   fontFamily,
   size,
   box,
+  shadow = null,
 }: TextOverlaySampleProps) {
   const charCount = text.replace(/\n/g, "").length;
   const paddingPx = box ? Math.max(4, Math.round(box.padding * 0.6)) : 0;
@@ -68,6 +70,7 @@ function TextOverlaySample({
           reducedMotion={false}
           innerBoxStyle={null}
           boxLayer={boxLayer}
+          shadow={shadow}
         />
       </div>
     </SampleStage>
@@ -89,6 +92,7 @@ export function HookSample({
       fontFamily={fontFamily}
       size={hook.assSize}
       box={hook.box.enabled ? hook.box : null}
+      shadow={hook.shadow}
     />
   );
 }
