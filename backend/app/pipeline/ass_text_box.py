@@ -6,11 +6,12 @@ from app.core.models import SubtitleLine
 from app.domain.clip_doc import Overlay
 from app.domain.shapes import ass_drawing
 from app.domain.subtitle_words import tokenize_text
-from app.pipeline.ass_caption_anim import _ass_alpha, row_center_ys
+from app.pipeline.ass_shadow import ass_alpha, shadow_opacity
 from app.pipeline.caption_layout import (
     CAPTION_MAX_WIDTH,
     balance_break_lines,
     line_height,
+    row_center_ys,
 )
 from app.pipeline.subtitles import (
     ORIGINAL_FONT_SCALE,
@@ -60,7 +61,7 @@ def box_style_line(name: str, ass_family: str = "Montserrat ExtraBold") -> str:
 def _box_drawing_tags(style_name: str, box: dict, opacity: float, rotation: float) -> str:
     tags = f"\\frz{fmt_num(rotation)}" if rotation != 0.0 else ""
     fill = ass_color(validate_hex(box["color"], f"{style_name}.color"))
-    return f"{tags}\\1c{fill}&\\1a{_ass_alpha(opacity)}\\bord0\\3a&HFF&"
+    return f"{tags}\\1c{fill}&\\1a{ass_alpha(opacity)}\\bord0\\3a&HFF&"
 
 
 def box_events(
@@ -116,7 +117,7 @@ def _static_token_rows(
     return balance_break_lines(toks, family, size, CAPTION_MAX_WIDTH, word_glue)
 
 
-def _original_text_row(
+def original_text_row(
     orig_text: str, main_row_ys: list[float], family: str, size: int, anchor: str, offset_y: int
 ) -> TextRow:
     """Place the smaller original-language row directly above the main rows."""
@@ -153,7 +154,7 @@ def boxed_subtitle_static_events(
     box_rows = [TextRow(text=word_glue.join(row), size=size, center_y=y) for row, y in zip(rows, row_ys)]
     orig_prefix: str | None = None
     if orig_text:
-        orig_row = _original_text_row(orig_text, row_ys, family, size, anchor, offset_y)
+        orig_row = original_text_row(orig_text, row_ys, family, size, anchor, offset_y)
         box_rows.insert(0, orig_row)
         orig_prefix = f"{{\\an5\\pos({PLAY_RES_X // 2},{round(orig_row.center_y)})}}"
 
@@ -280,6 +281,7 @@ def boxed_hook_events(
             h_out,
             # A visible outline (outline-only box) must fade with the glyphs; a filled box has none.
             base_box_opacity=0.0 if hook_box.get("filled", True) else 1.0,
+            base_shadow_opacity=shadow_opacity(hook_cfg),
         )
     )
     return events

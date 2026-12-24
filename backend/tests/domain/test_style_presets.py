@@ -4,6 +4,7 @@ import pytest
 
 from app.core.errors import AppError
 from app.domain import style_presets
+from app.domain.emphasis import emphasis_active, emphasis_supported
 from app.domain.fonts import selectable_families
 from app.domain.style import deep_merge, default_style, effective_style
 from app.domain.style_presets import PRESET_KEYS, PRESETS_PATH, apply_preset, load_presets
@@ -24,6 +25,9 @@ PRESET_IDS = [
     "banner-berita",
     "pita-bawah",
     "bingkai-garis",
+    "kotak-sorot",
+    "kata-besar",
+    "tegas-bayangan",
 ]
 
 
@@ -41,7 +45,7 @@ def presets_file(tmp_path, monkeypatch):
     style_presets._load.cache_clear()
 
 
-def test_fifteen_presets_in_order():
+def test_eighteen_presets_in_order():
     assert [p.id for p in load_presets()] == PRESET_IDS
 
 
@@ -73,6 +77,42 @@ def test_v19a_preset_box_values():
     assert bingkai.style["subtitle"]["box"]["outline_width"] == 6
 
 
+def test_v19b_preset_values():
+    sorot = _preset("kotak-sorot").style["subtitle"]
+    assert sorot["highlight_color"] == "#1C1D14"
+    assert sorot["highlight_box"] == {
+        "enabled": True, "color": "#FFD21F", "opacity": 1.0, "radius": 12, "padding": 10,
+    }
+    assert (sorot["uppercase"], sorot["words_per_line"]) == (True, 3)
+
+    besar = _preset("kata-besar").style["subtitle"]
+    assert besar["highlight_scale"] == 1.4
+    assert besar["shadow"] == {"enabled": True, "color": "#000000", "opacity": 0.6, "distance": 6}
+    assert (besar["words_per_line"], besar["position"]) == (2, {"anchor": "middle", "offset_y": 0})
+
+    tegas = _preset("tegas-bayangan").style
+    for region in ("subtitle", "hook"):
+        assert tegas[region]["outline_width"] == 0
+        assert tegas[region]["shadow"] == {"enabled": True, "color": "#000000", "opacity": 0.8, "distance": 8}
+
+
+def test_emphasis_presets_use_a_supported_animation():
+    emphasized = []
+    for preset in load_presets():
+        subtitle = preset.style["subtitle"]
+        if subtitle["highlight_scale"] > 1 or subtitle["highlight_box"]["enabled"]:
+            emphasized.append(preset.id)
+            assert emphasis_supported(subtitle) and emphasis_active(subtitle), preset.id
+    assert emphasized == ["kotak-sorot", "kata-besar"]
+
+
+def test_switching_away_clears_emphasis_and_shadow():
+    style = apply_preset(default_style(), _preset("kata-besar").style)
+    style = apply_preset(style, _preset("bersih-putih").style)
+    assert style["subtitle"]["highlight_scale"] == 1
+    assert style["subtitle"]["shadow"]["enabled"] is False
+
+
 def test_ids_unique_and_names_nonempty():
     presets = load_presets()
     assert len({p.id for p in presets}) == len(presets)
@@ -90,6 +130,11 @@ def test_raw_presets_only_whitelisted_keys():
 def test_whitelist_leaves_out_user_choices():
     assert not {"enabled", "language_mode", "speaker_emoji"} & set(PRESET_KEYS["subtitle"])
     assert not {"enabled", "duration"} & set(PRESET_KEYS["hook"])
+
+
+def test_preset_keys_allow_emphasis_and_shadow():
+    assert {"highlight_scale", "highlight_box", "shadow"} <= set(PRESET_KEYS["subtitle"])
+    assert "shadow" in PRESET_KEYS["hook"]
 
 
 @pytest.mark.parametrize("preset_id", PRESET_IDS)

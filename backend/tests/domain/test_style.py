@@ -210,3 +210,38 @@ def test_box_style_v19_defaults_and_bounds():
         with pytest.raises(AppError) as exc:
             effective_style(default_style(), {"subtitle": {"box": bad_box}})
         assert exc.value.code == "VALIDATION"
+
+
+def test_emphasis_and_shadow_defaults():
+    eff = effective_style(default_style(), {})
+    sub = eff["subtitle"]
+    assert sub["highlight_scale"] == 1.0
+    assert sub["highlight_box"] == {
+        "enabled": False, "color": "#FFD21F", "opacity": 1.0, "radius": 12, "padding": 10,
+    }
+    shadow = {"enabled": False, "color": "#000000", "opacity": 0.6, "distance": 6}
+    assert sub["shadow"] == shadow
+    assert eff["hook"]["shadow"] == shadow
+
+    old_style = default_style()
+    for key in ("highlight_scale", "highlight_box", "shadow"):
+        del old_style["subtitle"][key]
+    del old_style["hook"]["shadow"]
+    assert effective_style(old_style, {}) == eff
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"subtitle": {"highlight_scale": 0.9}},
+        {"subtitle": {"highlight_scale": 1.7}},
+        {"subtitle": {"shadow": {"distance": 21}}},
+        {"hook": {"shadow": {"distance": -1}}},
+        {"subtitle": {"highlight_box": {"radius": 201}}},
+        {"subtitle": {"highlight_box": {"filled": False}}},
+    ],
+)
+def test_emphasis_bounds_rejected(override):
+    with pytest.raises(AppError) as exc:
+        effective_style(default_style(), override)
+    assert exc.value.code == "VALIDATION"

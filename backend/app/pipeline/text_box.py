@@ -19,7 +19,7 @@ TEXT_BOX_CONFIG_PATH = REPO_DIR / "shared" / "text_box.json"
 @dataclass(frozen=True)
 class TextRow:
     text: str
-    size: int
+    size: int | float
     center_y: float
 
 

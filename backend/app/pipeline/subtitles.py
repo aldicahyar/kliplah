@@ -127,10 +127,12 @@ def format_ass_style(
     *,
     bold: int = 0,
     border_style: int = 1,
+    back_ass: str = "&H00000000",
+    shadow: int = 0,
 ) -> str:
     return (
-        f"Style: {name},{font},{size},{primary_ass},{primary_ass},{outline_ass},&H00000000,{bold},0,0,0,"
-        f"100,100,0,0,{border_style},{outline_width},0,{align},60,60,{margin_v},1"
+        f"Style: {name},{font},{size},{primary_ass},{primary_ass},{outline_ass},{back_ass},{bold},0,0,0,"
+        f"100,100,0,0,{border_style},{outline_width},{shadow},{align},60,60,{margin_v},1"
     )
 
 

@@ -139,6 +139,45 @@
       "title": "ColorFilterStyle",
       "type": "object"
     },
+    "HighlightBox": {
+      "additionalProperties": false,
+      "description": "Box behind the word being spoken; ignored in caption modes that do not support emphasis.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "color": {
+          "default": "#FFD21F",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "title": "Color",
+          "type": "string"
+        },
+        "opacity": {
+          "default": 1.0,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Opacity",
+          "type": "number"
+        },
+        "radius": {
+          "default": 12,
+          "maximum": 200,
+          "minimum": 0,
+          "title": "Radius",
+          "type": "integer"
+        },
+        "padding": {
+          "default": 10,
+          "minimum": 0,
+          "title": "Padding",
+          "type": "integer"
+        }
+      },
+      "title": "HighlightBox",
+      "type": "object"
+    },
     "HookStyle": {
       "additionalProperties": false,
       "properties": {
@@ -190,6 +229,9 @@
         },
         "box": {
           "$ref": "#/$defs/BoxStyle"
+        },
+        "shadow": {
+          "$ref": "#/$defs/ShadowStyle"
         },
         "animation": {
           "$ref": "#/$defs/InOutAnimation"
@@ -303,6 +345,39 @@
       "title": "Position",
       "type": "object"
     },
+    "ShadowStyle": {
+      "additionalProperties": false,
+      "description": "Hard text shadow; ``distance`` is the length of the 45 degree offset to the lower right.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "color": {
+          "default": "#000000",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "title": "Color",
+          "type": "string"
+        },
+        "opacity": {
+          "default": 0.6,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Opacity",
+          "type": "number"
+        },
+        "distance": {
+          "default": 6,
+          "maximum": 20,
+          "minimum": 0,
+          "title": "Distance",
+          "type": "integer"
+        }
+      },
+      "title": "ShadowStyle",
+      "type": "object"
+    },
     "SubtitleStyle": {
       "additionalProperties": false,
       "properties": {
@@ -350,6 +425,16 @@
           "title": "Highlight Color",
           "type": "string"
         },
+        "highlight_scale": {
+          "default": 1.0,
+          "maximum": 1.6,
+          "minimum": 1.0,
+          "title": "Highlight Scale",
+          "type": "number"
+        },
+        "highlight_box": {
+          "$ref": "#/$defs/HighlightBox"
+        },
         "uppercase": {
           "default": false,
           "title": "Uppercase",
@@ -364,6 +449,9 @@
         },
         "box": {
           "$ref": "#/$defs/BoxStyle"
+        },
+        "shadow": {
+          "$ref": "#/$defs/ShadowStyle"
         },
         "speaker_emoji": {
           "default": false,

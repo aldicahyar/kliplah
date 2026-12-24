@@ -11,6 +11,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from app.core.errors import AppError
+from app.domain.emphasis import SCALE_MAX, SCALE_MIN
 from app.domain.fonts import selectable_families
 from app.domain.text_animation import ACTIVE_TYPES, IN_TYPES, OUT_TYPES, WORD_TYPES
 
@@ -34,6 +35,25 @@ class BoxStyle(_StyleModel):
     width: Literal["text", "full"] = "text"
     filled: bool = True
     outline_width: Annotated[int, Field(ge=1, le=20)] = 4
+
+
+class HighlightBox(_StyleModel):
+    """Box behind the word being spoken; ignored in caption modes that do not support emphasis."""
+
+    enabled: bool = False
+    color: Color = "#FFD21F"
+    opacity: Opacity = 1.0
+    radius: Annotated[int, Field(ge=0, le=200)] = 12
+    padding: Annotated[int, Field(ge=0)] = 10
+
+
+class ShadowStyle(_StyleModel):
+    """Hard text shadow; ``distance`` is the length of the 45 degree offset to the lower right."""
+
+    enabled: bool = False
+    color: Color = "#000000"
+    opacity: Opacity = 0.6
+    distance: Annotated[int, Field(ge=0, le=20)] = 6
 
 
 class Position(_StyleModel):
@@ -74,9 +94,12 @@ class SubtitleStyle(_StyleModel):
     outline_color: Color = "#000000"
     outline_width: Annotated[int, Field(ge=0)] = 8
     highlight_color: Color = "#FFE14D"
+    highlight_scale: Annotated[float, Field(ge=SCALE_MIN, le=SCALE_MAX)] = SCALE_MIN
+    highlight_box: HighlightBox = Field(default_factory=HighlightBox)
     uppercase: bool = False
     words_per_line: Annotated[int, Field(ge=1, le=4)] = 4
     box: BoxStyle = Field(default_factory=BoxStyle)
+    shadow: ShadowStyle = Field(default_factory=ShadowStyle)
     speaker_emoji: bool = False
     position: Position = Field(default_factory=lambda: Position(anchor="bottom", offset_y=420))
     language_mode: Literal["target", "bilingual", "original"] = "target"
@@ -92,6 +115,7 @@ class HookStyle(_StyleModel):
     outline_width: Annotated[int, Field(ge=0)] = 7
     position: Position = Field(default_factory=lambda: Position(anchor="top", offset_y=260))
     box: BoxStyle = Field(default_factory=BoxStyle)
+    shadow: ShadowStyle = Field(default_factory=ShadowStyle)
     animation: InOutAnimation = Field(default_factory=InOutAnimation)
 
 

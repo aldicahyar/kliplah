@@ -230,5 +230,51 @@
       },
       "hook": {"color": "#FFFFFF", "outline_width": 7, "animation": {"in": "zoom", "out": "fade"}}
     }
+  },
+  {
+    "id": "kotak-sorot",
+    "name": "Kotak Sorot",
+    "description": "Kata yang diucapkan berpindah di atas kotak kuning.",
+    "style": {
+      "font_family": "Montserrat ExtraBold",
+      "subtitle": {
+        "mode": "highlight_word", "color": "#FFFFFF", "highlight_color": "#1C1D14", "uppercase": true,
+        "words_per_line": 3, "highlight_box": {"enabled": true, "color": "#FFD21F", "opacity": 1.0, "radius": 12},
+        "animation": {"mode": "none", "type": "pop"}
+      },
+      "hook": {"color": "#FFD21F", "outline_width": 7, "animation": {"in": "pop", "out": "fade"}}
+    }
+  },
+  {
+    "id": "kata-besar",
+    "name": "Kata Besar",
+    "description": "Dua kata di tengah layar, kata yang diucapkan membesar.",
+    "style": {
+      "font_family": "Bebas Neue",
+      "subtitle": {
+        "mode": "highlight_word", "color": "#FFFFFF", "highlight_color": "#FFE14D", "highlight_scale": 1.4,
+        "words_per_line": 2, "shadow": {"enabled": true, "color": "#000000", "opacity": 0.6, "distance": 6},
+        "position": {"anchor": "middle", "offset_y": 0}, "animation": {"mode": "active", "type": "rise"}
+      },
+      "hook": {"color": "#FFFFFF", "outline_width": 7, "animation": {"in": "rise", "out": "fade"}}
+    }
+  },
+  {
+    "id": "tegas-bayangan",
+    "name": "Tegas Bayangan",
+    "description": "Teks putih tebal tanpa garis tepi dengan bayangan tajam.",
+    "style": {
+      "font_family": "Archivo Black",
+      "subtitle": {
+        "mode": "line", "color": "#FFFFFF", "outline_width": 0, "words_per_line": 3,
+        "shadow": {"enabled": true, "color": "#000000", "opacity": 0.8, "distance": 8},
+        "animation": {"mode": "word", "type": "rise"}
+      },
+      "hook": {
+        "color": "#FFFFFF", "outline_width": 0,
+        "shadow": {"enabled": true, "color": "#000000", "opacity": 0.8, "distance": 8},
+        "animation": {"in": "fade", "out": "fade"}
+      }
+    }
   }
 ]

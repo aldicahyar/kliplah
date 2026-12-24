@@ -1,0 +1,5 @@
+{
+  "supported_active_types": ["pop", "bounce", "zoom", "rise", "wiggle"],
+  "scale_min": 1.0,
+  "scale_max": 1.6
+}

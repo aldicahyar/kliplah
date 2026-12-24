@@ -2,15 +2,23 @@
 from app.core.errors import AppError
 from app.core.models import SubtitleLine
 from app.domain.clip_doc import Overlay, ShapeStyle
+from app.domain.emphasis import emphasis_active
 from app.domain.fonts import ass_font_spec
 from app.domain.shapes import ass_drawing, shape_contours
 from app.domain.text_animation import fit_in_out, state_at
 from app.pipeline.ass_caption_anim import (
     _anim_table,
-    _ass_alpha,
     _state_tags,
     animated_caption_events,
     resolve_line_animation,
+)
+from app.pipeline.ass_emphasis import EmphasisLayers, emphasis_caption_events
+from app.pipeline.ass_shadow import (
+    ass_alpha,
+    edge_alpha_tags,
+    shadow_opacity,
+    shadow_style_columns,
+    typewriter_body,
 )
 from app.pipeline.ass_text_box import (
     LABEL_DEFAULT_COLOR,
@@ -84,6 +92,7 @@ def _region_style_and_prefix(name: str, cfg: dict, ass_family: str, ass_bold: in
         outline_width = int(cfg["outline_width"])
     outline_ass = ass_color(validate_hex(cfg["outline_color"], f"{name}.outline_color"))
 
+    back_ass, shadow_px = shadow_style_columns(name, cfg)
     style_line = format_ass_style(
         name,
         ass_family,
@@ -95,6 +104,8 @@ def _region_style_and_prefix(name: str, cfg: dict, ass_family: str, ass_bold: in
         margin_v,
         bold=ass_bold,
         border_style=1,
+        back_ass=back_ass,
+        shadow=shadow_px,
     )
     return style_line, prefix
 
@@ -133,6 +144,7 @@ def _keyframe_t_tags(
     dur_sec: float,
     base_box_opacity: float = 1.0,
     base_fill_opacity: float = 1.0,
+    base_shadow_opacity: float | None = None,
 ) -> tuple[str, str]:
     """Return ``(init_tags, t_blocks)`` for a non-move keyframe animation."""
     dur_ms = max(1, round(dur_sec * 1000))
@@ -146,6 +158,7 @@ def _keyframe_t_tags(
         s0.rotate,
         base_box_opacity,
         base_fill_opacity,
+        base_shadow_opacity,
     )
     ats = sorted({float(kf["at"]) for kf in kfs})
     if len(ats) < 2:
@@ -165,10 +178,8 @@ def _keyframe_t_tags(
             pct = round(st_end.scale * 100)
             seg_tags.append(f"\\fscx{pct}\\fscy{pct}")
         if any("opacity" in kf for kf in kfs):
-            seg_tags.append(f"\\1a{_ass_alpha(base_fill_opacity * st_end.opacity)}")
-            if base_box_opacity > 0.0:
-                box_a = _ass_alpha(base_box_opacity * st_end.opacity)
-                seg_tags.append(f"\\3a{box_a}\\4a{box_a}")
+            seg_tags.append(f"\\1a{ass_alpha(base_fill_opacity * st_end.opacity)}")
+            seg_tags.append(edge_alpha_tags(st_end.opacity, base_box_opacity, base_shadow_opacity))
         if any("blur" in kf for kf in kfs):
             seg_tags.append(f"\\blur{st_end.blur:.1f}")
         if any("rotate" in kf for kf in kfs):
@@ -191,31 +202,21 @@ def _segment_anim_events(
     text: str,
     base_box_opacity: float = 1.0,
     base_fill_opacity: float = 1.0,
+    base_shadow_opacity: float | None = None,
 ) -> list[str]:
     dur_sec = t_end - t_start
     if dur_sec <= 1e-4:
         return []
     if anim_type == "typewriter":
         dur_ms = max(1, round(dur_sec * 1000))
-        plain = text.replace("\\N", "\n")
-        n = max(1, len(plain.replace("\n", "")))
-        step_ms = dur_ms / n
-        idx = 0
-        parts: list[str] = []
-        for ch in plain:
-            if ch == "\n":
-                parts.append("\\N")
-            else:
-                parts.append(f"{{\\1a&HFF&\\t({round(idx * step_ms)},{round(idx * step_ms) + 1},\\1a&H00&)}}{ch}")
-                idx += 1
         return [
             f"Dialogue: {layer},{ass_timestamp(t_start)},{ass_timestamp(t_end)},{style_name},,0,0,0,,"
-            f"{{\\an5\\pos({round(cx)},{round(cy)}){base_tags}}}{''.join(parts)}"
+            f"{{\\an5\\pos({round(cx)},{round(cy)}){base_tags}}}{typewriter_body(text, dur_ms, base_shadow_opacity)}"
         ]
 
     if not _anim_has_move(kind, anim_type):
         init_tags, t_blocks = _keyframe_t_tags(
-            kind, anim_type, dur_sec, base_box_opacity, base_fill_opacity
+            kind, anim_type, dur_sec, base_box_opacity, base_fill_opacity, base_shadow_opacity
         )
         return [
             f"Dialogue: {layer},{ass_timestamp(t_start)},{ass_timestamp(t_end)},{style_name},,0,0,0,,"
@@ -235,18 +236,12 @@ def _segment_anim_events(
         st1 = state_at(kind, anim_type, dur_sec if s_idx == steps - 1 else u1 * dur_sec * 0.9999, gap=dur_sec)
         x0, y0 = round(cx + st0.dx), round(cy + st0.dy)
         x1, y1 = round(cx + st1.dx), round(cy + st1.dy)
-        a0_1 = _ass_alpha(base_fill_opacity * st0.opacity)
-        a1_1 = _ass_alpha(base_fill_opacity * st1.opacity)
-        if base_box_opacity > 0.0:
-            a0_3 = _ass_alpha(base_box_opacity * st0.opacity)
-            a1_3 = _ass_alpha(base_box_opacity * st1.opacity)
-            alpha_tag = (
-                f"\\1a{a0_1}\\3a{a0_3}\\4a{a0_3}\\t(0,{sub_ms},\\1a{a1_1}\\3a{a1_3}\\4a{a1_3})"
-                if (a0_1 != a1_1 or a0_3 != a1_3)
-                else f"\\1a{a0_1}\\3a{a0_3}\\4a{a0_3}"
-            )
-        else:
-            alpha_tag = f"\\1a{a0_1}\\t(0,{sub_ms},\\1a{a1_1})" if a0_1 != a1_1 else f"\\1a{a0_1}"
+        alpha0, alpha1 = (
+            f"\\1a{ass_alpha(base_fill_opacity * st.opacity)}"
+            f"{edge_alpha_tags(st.opacity, base_box_opacity, base_shadow_opacity)}"
+            for st in (st0, st1)
+        )
+        alpha_tag = f"{alpha0}\\t(0,{sub_ms},{alpha1})" if alpha0 != alpha1 else alpha0
         events.append(
             f"Dialogue: {layer},{ass_timestamp(sub_t0)},{ass_timestamp(sub_t1)},{style_name},,0,0,0,,"
             f"{{\\an5\\move({x0},{y0},{x1},{y1}){base_tags}{alpha_tag}}}{text}"
@@ -267,6 +262,7 @@ def _in_out_events(
     out_type: str,
     base_box_opacity: float = 1.0,
     base_fill_opacity: float = 1.0,
+    base_shadow_opacity: float | None = None,
 ) -> list[str]:
     shown = max(0.0, end - start)
     if shown <= 1e-4:
@@ -278,7 +274,9 @@ def _in_out_events(
     events: list[str] = []
 
     if d_in > 1e-4 and d_out <= 1e-4 and not _anim_has_move("in", in_type) and in_type != "typewriter":
-        init_tags, t_blocks = _keyframe_t_tags("in", in_type, d_in, base_box_opacity, base_fill_opacity)
+        init_tags, t_blocks = _keyframe_t_tags(
+            "in", in_type, d_in, base_box_opacity, base_fill_opacity, base_shadow_opacity
+        )
         return [
             f"Dialogue: {layer},{ass_timestamp(start)},{ass_timestamp(end)},{style_name},,0,0,0,,"
             f"{{\\an5\\pos({round(cx)},{round(cy)}){base_tags}{init_tags}{t_blocks}}}{text}"
@@ -286,7 +284,9 @@ def _in_out_events(
 
     if d_in > 1e-4:
         if not _anim_has_move("in", in_type) and in_type != "typewriter":
-            init_tags, t_blocks = _keyframe_t_tags("in", in_type, d_in, base_box_opacity, base_fill_opacity)
+            init_tags, t_blocks = _keyframe_t_tags(
+                "in", in_type, d_in, base_box_opacity, base_fill_opacity, base_shadow_opacity
+            )
             events.append(
                 f"Dialogue: {layer},{ass_timestamp(start)},{ass_timestamp(t_out_start)},{style_name},,0,0,0,,"
                 f"{{\\an5\\pos({round(cx)},{round(cy)}){base_tags}{init_tags}{t_blocks}}}{text}"
@@ -306,6 +306,7 @@ def _in_out_events(
                     text,
                     base_box_opacity,
                     base_fill_opacity,
+                    base_shadow_opacity,
                 )
             )
             if t_out_start - t_in_end > 1e-4:
@@ -334,6 +335,7 @@ def _in_out_events(
                 text,
                 base_box_opacity,
                 base_fill_opacity,
+                base_shadow_opacity,
             )
         )
 
@@ -388,7 +390,7 @@ def _shape_events(ov: Overlay) -> list[str]:
     else:
         tags.append(f"\\3c{ass_color(sh.outline_color)}&\\bord{sh.outline_width}")
 
-    alpha_hex = _ass_alpha(sh.opacity)
+    alpha_hex = ass_alpha(sh.opacity)
     if sh.opacity < 1.0:
         tags.append(f"\\1a{alpha_hex}")
         if not hollow and sh.outline_width > 0:
@@ -464,11 +466,18 @@ def build_ass_v2(
         and label_box_style(ov.style or {}) is not None
         for ov in parsed_overlays
     )
-    use_vector_layers = sub_box_enabled or hook_box_enabled or has_label_box_cfg
-    sub_layer = LAYER_SUB_TEXT if use_vector_layers else 0
-    sub_word_layer = LAYER_SUB_TEXT if use_vector_layers else 1
-    hook_layer = LAYER_HOOK_TEXT if use_vector_layers else 1
-    label_layer = LAYER_LABEL_TEXT if use_vector_layers else 2
+    line_cfgs = [
+        {**sub_cfg, "animation": resolve_line_animation(line, sub_cfg.get("animation") or {})} for line in lines
+    ]
+    has_word_box = bool((sub_cfg.get("highlight_box") or {}).get("enabled")) and any(map(emphasis_active, line_cfgs))
+    use_vector_layers = sub_box_enabled or hook_box_enabled or has_label_box_cfg or has_word_box
+    # The highlight box takes the layer right above the line box; everything after it moves up by one.
+    shift = 1 if has_word_box else 0
+    sub_layer = LAYER_SUB_TEXT + shift if use_vector_layers else 0
+    sub_word_layer = LAYER_SUB_TEXT + shift if use_vector_layers else 1
+    hook_layer = LAYER_HOOK_TEXT + shift if use_vector_layers else 1
+    label_layer = LAYER_LABEL_TEXT + shift if use_vector_layers else 2
+    emphasis_layers = EmphasisLayers(line_box=LAYER_SUB_BOX, word_box=LAYER_SUB_BOX + 1, text=sub_layer)
     has_hook_box_event = False
     has_sub_box_event = False
     has_label_box_event = False
@@ -483,7 +492,7 @@ def build_ass_v2(
                 hook_end,
                 hook_cfg,
                 style["font_family"],
-                LAYER_HOOK_BOX,
+                LAYER_HOOK_BOX + shift,
                 hook_layer,
             )
             has_hook_box_event = any(",HookBox," in ev for ev in h_evs)
@@ -516,17 +525,23 @@ def build_ass_v2(
                         h_in,
                         h_out,
                         base_box_opacity=1.0,
+                        base_shadow_opacity=shadow_opacity(hook_cfg),
                     )
                 )
 
     if sub_cfg.get("enabled", True):
         hl = sub_cfg["highlight_color"] if sub_cfg["mode"] == "highlight_word" else None
         hl_ass = ass_color(hl) if hl else None
-        clip_anim = sub_cfg.get("animation") or {"mode": "none", "type": "pop"}
-        for line in lines:
+        for line, line_cfg in zip(lines, line_cfgs, strict=True):
             line_language = line.language or language
-            eff_anim = resolve_line_animation(line, clip_anim)
-            if eff_anim.get("mode", "none") == "none":
+            eff_anim = line_cfg["animation"]
+            if emphasis_active(line_cfg):
+                evs = emphasis_caption_events(
+                    line, line_cfg, style["font_family"], line_language, emphasis_layers
+                )
+                has_sub_box_event = has_sub_box_event or any(",SubBox," in ev for ev in evs)
+                events.extend(evs)
+            elif eff_anim.get("mode", "none") == "none":
                 if sub_box_enabled:
                     evs = boxed_subtitle_static_events(
                         line,
@@ -586,7 +601,7 @@ def build_ass_v2(
                 style["font_family"],
                 language,
                 _word_glue(language),
-                LAYER_LABEL_BOX,
+                LAYER_LABEL_BOX + shift,
                 label_layer,
             )
             if evs:

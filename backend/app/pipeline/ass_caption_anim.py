@@ -7,6 +7,13 @@ from functools import lru_cache
 from app.core.config import REPO_DIR
 from app.core.models import SubtitleLine
 from app.domain.text_animation import duration, state_at
+from app.pipeline.ass_shadow import (
+    ass_alpha,
+    edge_alpha_tags,
+    shadow_opacity,
+    text_alpha_tag,
+    typewriter_body,
+)
 from app.pipeline.caption_layout import (
     CAPTION_MAX_WIDTH,
     balance_break_lines,
@@ -14,12 +21,15 @@ from app.pipeline.caption_layout import (
     effective_words,
     glue_for_language,
     line_height as _line_height,
+    row_center_ys,
     text_width,
 )
 from app.pipeline.subtitles import ORIGINAL_FONT_SCALE, ass_color, ass_timestamp, sanitize_ass_text
 
 PLAY_RES_X = 1080
 PLAY_RES_Y = 1920
+# Words that are not being spoken, in the "dim" animation.
+DIM_OPACITY = 0.45
 ANIMATIONS_PATH = REPO_DIR / "shared" / "text_animations.json"
 
 
@@ -36,29 +46,6 @@ def resolve_line_animation(line: SubtitleLine, clip_anim: dict) -> dict:
         "mode": clip_anim.get("mode", "none"),
         "type": clip_anim.get("type", "pop"),
     }
-
-
-def row_center_ys(
-    n_rows: int,
-    family: str,
-    size: int | float,
-    anchor: str,
-    offset_y: int,
-) -> list[float]:
-    """Return canvas center Y coordinates for ``n_rows`` stacked rows at ``anchor``/``offset_y``."""
-    if n_rows <= 0:
-        return []
-    lh = _line_height(family, size)
-    out: list[float] = []
-    for r in range(n_rows):
-        if anchor == "bottom":
-            cy = float(PLAY_RES_Y - offset_y) - (n_rows - 1 - r + 0.5) * lh
-        elif anchor == "top":
-            cy = float(offset_y) + (r + 0.5) * lh
-        else:
-            cy = float(PLAY_RES_Y // 2 + offset_y) + (r - (n_rows - 1) / 2.0) * lh
-        out.append(cy)
-    return out
 
 
 def word_boxes(
@@ -89,11 +76,6 @@ def word_boxes(
     return out
 
 
-def _ass_alpha(opacity: float) -> str:
-    a = max(0, min(255, round((1.0 - float(opacity)) * 255)))
-    return f"&H{a:02X}&"
-
-
 def _fmt_pos(v: float) -> str:
     return str(round(v))
 
@@ -105,6 +87,7 @@ def _state_tags(
     rotate: float,
     base_box_opacity: float = 1.0,
     base_fill_opacity: float = 1.0,
+    base_shadow_opacity: float | None = None,
 ) -> str:
     parts: list[str] = []
     if abs(scale - 1.0) > 1e-3:
@@ -112,10 +95,8 @@ def _state_tags(
         parts.append(f"\\fscx{pct}\\fscy{pct}")
     else:
         parts.append("\\fscx100\\fscy100")
-    parts.append(f"\\1a{_ass_alpha(base_fill_opacity * opacity)}")
-    if base_box_opacity > 0.0:
-        box_a = _ass_alpha(base_box_opacity * opacity)
-        parts.append(f"\\3a{box_a}\\4a{box_a}")
+    parts.append(f"\\1a{ass_alpha(base_fill_opacity * opacity)}")
+    parts.append(edge_alpha_tags(opacity, base_box_opacity, base_shadow_opacity))
     if blur > 0.05:
         parts.append(f"\\blur{blur:.1f}")
     elif blur == 0.0:
@@ -123,6 +104,12 @@ def _state_tags(
     if abs(rotate) > 1e-2:
         parts.append(f"\\frz{rotate:.2f}")
     return "".join(parts)
+
+
+def word_scale_tag(scale: float) -> str:
+    """Return the size tag of a scaled word; an unscaled word keeps the size of its style."""
+    pct = round(scale * 100)
+    return "" if pct == 100 else f"\\fscx{pct}\\fscy{pct}"
 
 
 def _layer1_word_events(
@@ -137,23 +124,21 @@ def _layer1_word_events(
     highlight_ass: str | None,
     *,
     word_layer: int = 1,
+    base_scale: float = 1.0,
+    base_shadow_opacity: float | None = None,
+    extra_tags: str = "",
 ) -> list[str]:
+    """Emit one word while it animates; ``base_scale`` multiplies the scale of the animation."""
     if t_end <= t_start + 1e-4:
         return []
     dur_sec = t_end - t_start
     dur_ms = max(1, round(dur_sec * 1000))
     # A filled box already hides the outline through its style; any visible outline must fade with the glyphs.
     outline_opacity = 1.0 if has_outline else 0.0
-    hl_tag = f"\\1c{highlight_ass}&" if highlight_ass else ""
+    hl_tag = (f"\\1c{highlight_ass}&" if highlight_ass else "") + extra_tags
 
     if anim_type == "typewriter":
-        chars = list(word_text)
-        n = max(1, len(chars))
-        step_ms = dur_ms / n
-        body = "".join(
-            f"{{\\1a&HFF&\\t({round(i * step_ms)},{round(i * step_ms) + 1},\\1a&H00&)}}{ch}"
-            for i, ch in enumerate(chars)
-        )
+        body = typewriter_body(word_text, dur_ms, base_shadow_opacity)
         return [
             f"Dialogue: {word_layer},{ass_timestamp(t_start)},{ass_timestamp(t_end)},Sub,,0,0,0,,"
             f"{{\\an5\\pos({_fmt_pos(cx)},{_fmt_pos(cy)}){hl_tag}}}{body}"
@@ -165,7 +150,10 @@ def _layer1_word_events(
 
     if not has_move:
         s0 = state_at(kind, anim_type, 0.0, gap=dur_sec)
-        init_tags = _state_tags(s0.scale, s0.opacity, s0.blur, s0.rotate, outline_opacity)
+        init_tags = _state_tags(
+            s0.scale * base_scale, s0.opacity, s0.blur, s0.rotate, outline_opacity,
+            base_shadow_opacity=base_shadow_opacity,
+        )
         t_blocks: list[str] = []
         # Build piecewise \t blocks at keyframe boundaries
         ats = sorted({float(kf["at"]) for kf in kfs})
@@ -179,13 +167,11 @@ def _layer1_word_events(
                 st_end = state_at(kind, anim_type, dur_sec, gap=dur_sec)
             seg_tags: list[str] = []
             if any("scale" in kf for kf in kfs):
-                pct = round(st_end.scale * 100)
+                pct = round(st_end.scale * base_scale * 100)
                 seg_tags.append(f"\\fscx{pct}\\fscy{pct}")
             if any("opacity" in kf for kf in kfs):
-                seg_tags.append(f"\\1a{_ass_alpha(st_end.opacity)}")
-                if outline_opacity > 0.0:
-                    box_a = _ass_alpha(outline_opacity * st_end.opacity)
-                    seg_tags.append(f"\\3a{box_a}\\4a{box_a}")
+                seg_tags.append(f"\\1a{ass_alpha(st_end.opacity)}")
+                seg_tags.append(edge_alpha_tags(st_end.opacity, outline_opacity, base_shadow_opacity))
             if any("blur" in kf for kf in kfs):
                 seg_tags.append(f"\\blur{st_end.blur:.1f}")
             if any("rotate" in kf for kf in kfs):
@@ -198,6 +184,7 @@ def _layer1_word_events(
         ]
 
     # Motion animation: split into smooth sub-intervals with \move
+    scale_tag = word_scale_tag(base_scale)
     steps = max(4, len(kfs))
     events: list[str] = []
     for s_idx in range(steps):
@@ -210,21 +197,12 @@ def _layer1_word_events(
         st1 = state_at(kind, anim_type, (u1 * dur_sec * 0.9999) if s_idx < steps - 1 else dur_sec, gap=dur_sec)
         x0, y0 = round(cx + st0.dx), round(cy + st0.dy)
         x1, y1 = round(cx + st1.dx), round(cy + st1.dy)
-        a0_1 = _ass_alpha(st0.opacity)
-        a1_1 = _ass_alpha(st1.opacity)
-        if outline_opacity > 0.0:
-            a0_3 = _ass_alpha(outline_opacity * st0.opacity)
-            a1_3 = _ass_alpha(outline_opacity * st1.opacity)
-            alpha_tag = (
-                f"\\1a{a0_1}\\3a{a0_3}\\4a{a0_3}\\t(0,{sub_ms},\\1a{a1_1}\\3a{a1_3}\\4a{a1_3})"
-                if (a0_1 != a1_1 or a0_3 != a1_3)
-                else f"\\1a{a0_1}\\3a{a0_3}\\4a{a0_3}"
-            )
-        else:
-            alpha_tag = f"\\1a{a0_1}\\t(0,{sub_ms},\\1a{a1_1})" if a0_1 != a1_1 else f"\\1a{a0_1}"
+        alpha0 = f"\\1a{ass_alpha(st0.opacity)}{edge_alpha_tags(st0.opacity, outline_opacity, base_shadow_opacity)}"
+        alpha1 = f"\\1a{ass_alpha(st1.opacity)}{edge_alpha_tags(st1.opacity, outline_opacity, base_shadow_opacity)}"
+        alpha_tag = f"{alpha0}\\t(0,{sub_ms},{alpha1})" if alpha0 != alpha1 else alpha0
         events.append(
             f"Dialogue: {word_layer},{ass_timestamp(sub_t0)},{ass_timestamp(sub_t1)},Sub,,0,0,0,,"
-            f"{{\\an5\\move({x0},{y0},{x1},{y1}){hl_tag}{alpha_tag}}}{word_text}"
+            f"{{\\an5\\move({x0},{y0},{x1},{y1}){hl_tag}{scale_tag}{alpha_tag}}}{word_text}"
         )
     return events
 
@@ -315,8 +293,10 @@ def animated_caption_events(
         rects = text_box_rects(box_rows, family, int(box_cfg["padding"]), box_cfg.get("width", "text"))
         events.extend(box_events(box_layer, "SubBox", float(line.start), float(line.end), rects, box_cfg))
 
+    base_shadow_opacity = shadow_opacity(sub_cfg)
     hide_tag = "\\alpha&HFF&"
-    show_tag = "\\alpha&H00&"
+    show_tag = text_alpha_tag("&H00&", 1.0, base_shadow_opacity)
+    dim_tag = text_alpha_tag(ass_alpha(DIM_OPACITY), DIM_OPACITY, base_shadow_opacity)
     if box_enabled and row_ys:
         mid_cy = (row_ys[0] + row_ys[-1]) / 2.0
         base_prefix = f"{{\\q2\\an5\\pos({PLAY_RES_X // 2},{round(mid_cy)})}}"
@@ -357,6 +337,7 @@ def animated_caption_events(
                     has_outline,
                     hl_for_word,
                     word_layer=word_layer,
+                    base_shadow_opacity=base_shadow_opacity,
                 )
             )
 
@@ -405,7 +386,7 @@ def animated_caption_events(
                             else:
                                 parts.append(tok)
                         else:
-                            parts.append(f"{{\\alpha&H8C&}}{tok}{{\\alpha&H00&}}")
+                            parts.append(f"{{{dim_tag}}}{tok}{{{show_tag}}}")
                     else:
                         if is_animating:
                             parts.append(f"{{{hide_tag}}}{tok}{{{show_tag}}}")

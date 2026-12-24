@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -11,7 +12,9 @@ from app.domain.subtitle_words import tokenize_text
 from app.pipeline.words import NO_SPACE_LANGUAGES, _base_language, _is_wide_codepoint
 
 METRICS_PATH = REPO_DIR / "shared" / "font_metrics.json"
-CAPTION_MAX_WIDTH = 1080.0 - 2 * 60.0
+CANVAS_WIDTH = 1080
+CANVAS_HEIGHT = 1920
+CAPTION_MAX_WIDTH = CANVAS_WIDTH - 2 * 60.0
 
 
 @lru_cache
@@ -148,3 +151,90 @@ def balance_break_lines(
                 else:
                     break
     return rows
+
+
+def row_center_ys(
+    n_rows: int,
+    family: str,
+    size: int | float,
+    anchor: str,
+    offset_y: int,
+) -> list[float]:
+    """Return canvas center Y coordinates for ``n_rows`` stacked rows at ``anchor``/``offset_y``."""
+    if n_rows <= 0:
+        return []
+    lh = line_height(family, size)
+    out: list[float] = []
+    for r in range(n_rows):
+        if anchor == "bottom":
+            cy = float(CANVAS_HEIGHT - offset_y) - (n_rows - 1 - r + 0.5) * lh
+        elif anchor == "top":
+            cy = float(offset_y) + (r + 0.5) * lh
+        else:
+            cy = float(CANVAS_HEIGHT // 2 + offset_y) + (r - (n_rows - 1) / 2.0) * lh
+        out.append(cy)
+    return out
+
+
+@dataclass(frozen=True)
+class PlacedWord:
+    """A word with its center on the canvas; ``width`` already includes ``scale``."""
+
+    text: str
+    cx: float
+    cy: float
+    width: float
+    scale: float
+
+
+def _fitting_scale(row_width: float, word_width: float, scale: float) -> float:
+    """Return ``scale``, lowered to the largest whole percent that keeps the row inside the caption width."""
+    if word_width <= 0 or row_width + word_width * (scale - 1.0) <= CAPTION_MAX_WIDTH:
+        return scale
+    # Whole percents, because the renderer writes the scale as an integer percentage.
+    fitting = math.floor((1.0 + (CAPTION_MAX_WIDTH - row_width) / word_width) * 100) / 100
+    return max(1.0, fitting)
+
+
+def active_word_layout(
+    rows: list[list[str]],
+    family: str,
+    size: int,
+    anchor: str,
+    offset_y: int,
+    glue: str,
+    active: tuple[int, int] | None,
+    scale: float,
+) -> list[list[PlacedWord]]:
+    """Place every word of ``rows``; the ``active`` (row, index) word grows and its row is centered again."""
+    row_ys = row_center_ys(len(rows), family, size, anchor, offset_y)
+    glue_width = text_width(glue, family, size)
+    out: list[list[PlacedWord]] = []
+    for r, row in enumerate(rows):
+        scales = [1.0] * len(row)
+        if active is not None and active[0] == r:
+            word_width = text_width(row[active[1]], family, size)
+            scales[active[1]] = _fitting_scale(text_width(glue.join(row), family, size), word_width, scale)
+        widths = [text_width(word, family, size) * s for word, s in zip(row, scales, strict=True)]
+        left = CANVAS_WIDTH / 2.0 - (sum(widths) + glue_width * (len(row) - 1)) / 2.0
+        placed: list[PlacedWord] = []
+        for word, width, word_scale in zip(row, widths, scales, strict=True):
+            placed.append(PlacedWord(word, left + width / 2.0, row_ys[r], width, word_scale))
+            left += width + glue_width
+        out.append(placed)
+    return out
+
+
+def widest_active_row(row: list[str], family: str, size: int, glue: str, scale: float) -> float:
+    """Return the width of ``row`` at its widest, over every choice of active word."""
+    row_width = text_width(glue.join(row), family, size)
+    widest = row_width
+    for word in row:
+        word_width = text_width(word, family, size)
+        widest = max(widest, row_width + word_width * (_fitting_scale(row_width, word_width, scale) - 1.0))
+    return widest
+
+
+def shadow_offset(distance: int) -> int:
+    """Return the equal x and y offset of a 45 degree shadow of length ``distance``, rounded half up."""
+    return math.floor(distance / math.sqrt(2.0) + 0.5)

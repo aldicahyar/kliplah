@@ -7,12 +7,12 @@ from app.domain.style_presets import load_presets
 PATH = "/api/system/style-presets"
 
 
-def test_style_presets_endpoint_returns_fifteen_in_order(tmp_path):
+def test_style_presets_endpoint_returns_eighteen_in_order(tmp_path):
     with TestClient(create_app(Settings(_env_file=None, data_dir=tmp_path))) as client:
         res = client.get(PATH)
     assert res.status_code == 200
     presets = res.json()["presets"]
-    assert len(presets) == 15
+    assert len(presets) == 18
     assert presets == [p.model_dump() for p in load_presets()]
 
 

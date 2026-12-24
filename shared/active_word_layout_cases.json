@@ -1,0 +1,461 @@
+{
+ "layout_cases": [
+  {
+   "name": "no_active_word",
+   "family": "Montserrat ExtraBold",
+   "size": 104,
+   "anchor": "bottom",
+   "offset_y": 420,
+   "glue": " ",
+   "rows": [
+    [
+     "satu",
+     "dua",
+     "tiga"
+    ]
+   ],
+   "active": null,
+   "scale": 1.4,
+   "expected": [
+    [
+     [
+      383.817,
+      1448.0,
+      154.02,
+      1.0
+     ],
+     [
+      547.355,
+      1448.0,
+      134.318,
+      1.0
+     ],
+     [
+      703.538,
+      1448.0,
+      139.31,
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "active_first",
+   "family": "Montserrat ExtraBold",
+   "size": 104,
+   "anchor": "bottom",
+   "offset_y": 420,
+   "glue": " ",
+   "rows": [
+    [
+     "satu",
+     "dua",
+     "tiga"
+    ]
+   ],
+   "active": [
+    0,
+    0
+   ],
+   "scale": 1.4,
+   "expected": [
+    [
+     [
+      383.817,
+      1448.0,
+      215.628,
+      1.4
+     ],
+     [
+      578.159,
+      1448.0,
+      134.318,
+      1.0
+     ],
+     [
+      734.342,
+      1448.0,
+      139.31,
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "active_middle",
+   "family": "Montserrat ExtraBold",
+   "size": 104,
+   "anchor": "bottom",
+   "offset_y": 420,
+   "glue": " ",
+   "rows": [
+    [
+     "satu",
+     "dua",
+     "tiga"
+    ]
+   ],
+   "active": [
+    0,
+    1
+   ],
+   "scale": 1.4,
+   "expected": [
+    [
+     [
+      356.953,
+      1448.0,
+      154.02,
+      1.0
+     ],
+     [
+      547.355,
+      1448.0,
+      188.045,
+      1.4
+     ],
+     [
+      730.402,
+      1448.0,
+      139.31,
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "active_last",
+   "family": "Montserrat ExtraBold",
+   "size": 104,
+   "anchor": "bottom",
+   "offset_y": 420,
+   "glue": " ",
+   "rows": [
+    [
+     "satu",
+     "dua",
+     "tiga"
+    ]
+   ],
+   "active": [
+    0,
+    2
+   ],
+   "scale": 1.4,
+   "expected": [
+    [
+     [
+      355.955,
+      1448.0,
+      154.02,
+      1.0
+     ],
+     [
+      519.493,
+      1448.0,
+      134.318,
+      1.0
+     ],
+     [
+      703.538,
+      1448.0,
+      195.034,
+      1.4
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "active_in_second_row",
+   "family": "Montserrat ExtraBold",
+   "size": 104,
+   "anchor": "middle",
+   "offset_y": 0,
+   "glue": " ",
+   "rows": [
+    [
+     "ini",
+     "kalimat",
+     "yang"
+    ],
+    [
+     "cukup",
+     "panjang"
+    ]
+   ],
+   "active": [
+    1,
+    0
+   ],
+   "scale": 1.4,
+   "expected": [
+    [
+     [
+      297.655,
+      908.0,
+      87.992,
+      1.0
+     ],
+     [
+      495.837,
+      908.0,
+      269.635,
+      1.0
+     ],
+     [
+      738.182,
+      908.0,
+      176.317,
+      1.0
+     ]
+    ],
+    [
+     [
+      384.948,
+      1012.0,
+      313.005,
+      1.4
+     ],
+     [
+      706.187,
+      1012.0,
+      290.734,
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "scaled_row_overflow",
+   "family": "Montserrat ExtraBold",
+   "size": 104,
+   "anchor": "bottom",
+   "offset_y": 420,
+   "glue": " ",
+   "rows": [
+    [
+     "ini",
+     "kalimat",
+     "panjang",
+     "sekali"
+    ]
+   ],
+   "active": [
+    0,
+    1
+   ],
+   "scale": 1.6,
+   "expected": [
+    [
+     [
+      104.01,
+      1448.0,
+      87.992,
+      1.0
+     ],
+     [
+      325.111,
+      1448.0,
+      315.472,
+      1.17
+     ],
+     [
+      647.583,
+      1448.0,
+      290.734,
+      1.0
+     ],
+     [
+      916.153,
+      1448.0,
+      207.667,
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "full_row_stays_unscaled",
+   "family": "Montserrat ExtraBold",
+   "size": 104,
+   "anchor": "bottom",
+   "offset_y": 420,
+   "glue": " ",
+   "rows": [
+    [
+     "supercalifragilisticexpialidocious"
+    ]
+   ],
+   "active": [
+    0,
+    0
+   ],
+   "scale": 1.6,
+   "expected": [
+    [
+     [
+      540.0,
+      1448.0,
+      1172.454,
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "japanese_no_space",
+   "family": "Noto Sans JP",
+   "size": 90,
+   "anchor": "bottom",
+   "offset_y": 420,
+   "glue": "",
+   "rows": [
+    [
+     "こ",
+     "ん",
+     "に",
+     "ち",
+     "は"
+    ]
+   ],
+   "active": [
+    0,
+    2
+   ],
+   "scale": 1.4,
+   "expected": [
+    [
+     [
+      403.182,
+      1455.0,
+      62.19,
+      1.0
+     ],
+     [
+      465.372,
+      1455.0,
+      62.19,
+      1.0
+     ],
+     [
+      540.0,
+      1455.0,
+      87.066,
+      1.4
+     ],
+     [
+      614.628,
+      1455.0,
+      62.19,
+      1.0
+     ],
+     [
+      676.818,
+      1455.0,
+      62.19,
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "bebas_two_words_top",
+   "family": "Bebas Neue",
+   "size": 150,
+   "anchor": "top",
+   "offset_y": 200,
+   "glue": " ",
+   "rows": [
+    [
+     "KATA",
+     "BESAR"
+    ]
+   ],
+   "active": [
+    0,
+    1
+   ],
+   "scale": 1.4,
+   "expected": [
+    [
+     [
+      373.884,
+      275.0,
+      182.253,
+      1.0
+     ],
+     [
+      640.354,
+      275.0,
+      313.775,
+      1.4
+     ]
+    ]
+   ]
+  }
+ ],
+ "widest_row_cases": [
+  {
+   "name": "unscaled",
+   "family": "Montserrat ExtraBold",
+   "size": 104,
+   "glue": " ",
+   "row": [
+    "satu",
+    "dua",
+    "tiga"
+   ],
+   "scale": 1.0,
+   "expected": 466.386
+  },
+  {
+   "name": "longest_word_decides",
+   "family": "Montserrat ExtraBold",
+   "size": 104,
+   "glue": " ",
+   "row": [
+    "satu",
+    "dua",
+    "tiga"
+   ],
+   "scale": 1.4,
+   "expected": 527.994
+  },
+  {
+   "name": "clamped",
+   "family": "Montserrat ExtraBold",
+   "size": 104,
+   "glue": " ",
+   "row": [
+    "ini",
+    "kalimat",
+    "panjang",
+    "sekali"
+   ],
+   "scale": 1.6,
+   "expected": 959.973
+  }
+ ],
+ "shadow_offset_cases": [
+  {
+   "distance": 0,
+   "expected": 0
+  },
+  {
+   "distance": 1,
+   "expected": 1
+  },
+  {
+   "distance": 6,
+   "expected": 4
+  },
+  {
+   "distance": 8,
+   "expected": 6
+  },
+  {
+   "distance": 20,
+   "expected": 14
+  }
+ ]
+}

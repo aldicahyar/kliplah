@@ -8,6 +8,14 @@
     "outline_color": "#000000",
     "outline_width": 8,
     "highlight_color": "#FFE14D",
+    "highlight_scale": 1.0,
+    "highlight_box": {
+      "enabled": false,
+      "color": "#FFD21F",
+      "opacity": 1.0,
+      "radius": 12,
+      "padding": 10
+    },
     "uppercase": false,
     "words_per_line": 4,
     "box": {
@@ -19,6 +27,12 @@
       "width": "text",
       "filled": true,
       "outline_width": 4
+    },
+    "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 0.6,
+      "distance": 6
     },
     "speaker_emoji": false,
     "position": {
@@ -51,6 +65,12 @@
       "width": "text",
       "filled": true,
       "outline_width": 4
+    },
+    "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 0.6,
+      "distance": 6
     },
     "animation": {
       "in": "none",

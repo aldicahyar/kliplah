@@ -5,11 +5,20 @@ import pytest
 
 from app.core.config import REPO_DIR
 from app.core.models import SubtitleLine
-from app.pipeline.caption_layout import balance_break_lines, break_lines, effective_words, text_width
+from app.pipeline.caption_layout import (
+    active_word_layout,
+    balance_break_lines,
+    break_lines,
+    effective_words,
+    shadow_offset,
+    text_width,
+    widest_active_row,
+)
 from scripts.export_font_metrics import compute_font_metrics
 
 CASES = json.loads((REPO_DIR / "shared" / "caption_layout_cases.json").read_text(encoding="utf-8"))
 BALANCE_CASES = json.loads((REPO_DIR / "shared" / "balance_wrap_cases.json").read_text(encoding="utf-8"))["cases"]
+ACTIVE_CASES = json.loads((REPO_DIR / "shared" / "active_word_layout_cases.json").read_text(encoding="utf-8"))
 
 
 def test_font_metrics_up_to_date():
@@ -58,3 +67,35 @@ def test_balance_break_lines_cases(case):
         case["glue"],
     )
     assert got == case["expected_rows"]
+
+
+@pytest.mark.parametrize("case", ACTIVE_CASES["layout_cases"], ids=lambda c: c["name"])
+def test_active_word_layout_cases(case):
+    active = tuple(case["active"]) if case["active"] is not None else None
+    got = active_word_layout(
+        case["rows"], case["family"], case["size"], case["anchor"], case["offset_y"], case["glue"],
+        active, case["scale"],
+    )
+    assert [[w.text for w in row] for row in got] == case["rows"]
+    for got_row, want_row in zip(got, case["expected"], strict=True):
+        for word, want in zip(got_row, want_row, strict=True):
+            assert [word.cx, word.cy, word.width, word.scale] == pytest.approx(want, abs=0.01)
+
+
+def test_scaled_row_never_leaves_caption_width():
+    case = next(c for c in ACTIVE_CASES["layout_cases"] if c["name"] == "scaled_row_overflow")
+    row = case["expected"][0]
+    assert 1.0 < row[case["active"][1]][3] < case["scale"]
+    assert row[0][0] - row[0][2] / 2 >= 60.0
+    assert row[-1][0] + row[-1][2] / 2 <= 1020.0
+
+
+@pytest.mark.parametrize("case", ACTIVE_CASES["widest_row_cases"], ids=lambda c: c["name"])
+def test_widest_active_row_cases(case):
+    got = widest_active_row(case["row"], case["family"], case["size"], case["glue"], case["scale"])
+    assert got == pytest.approx(case["expected"], abs=0.01)
+
+
+@pytest.mark.parametrize("case", ACTIVE_CASES["shadow_offset_cases"], ids=lambda c: str(c["distance"]))
+def test_shadow_offset_cases(case):
+    assert shadow_offset(case["distance"]) == case["expected"]
