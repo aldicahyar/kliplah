@@ -7,6 +7,7 @@ import { HookProps } from "../editor/properties/HookProps";
 import { useEditorDoc } from "../editor/useEditorDoc";
 
 const HINT = "Hanya untuk subtitel tanpa animasi atau Kata aktif (pop, bounce, zoom, rise, wiggle).";
+const ACTIVE_COLOR = "Warna kata aktif";
 const SCALE_SLIDER = { name: "Skala kata aktif" };
 
 type StyleRecord = Record<string, unknown>;
@@ -156,6 +157,30 @@ describe("emphasis and shadow controls", () => {
     expect(group.getByRole("slider", { name: "Sudut" })).toHaveValue("12");
     expect(group.getByRole("slider", { name: "Padding" })).toHaveValue("10");
     expect(group.queryByRole("combobox")).toBeNull();
+  });
+
+  it("active word color is one undo entry and stays usable without emphasis support", async () => {
+    await renderPanel(highlightWord({ animation: { mode: "word", type: "pop" } }));
+    const color = screen.getByLabelText(ACTIVE_COLOR);
+    expect(color).toBeEnabled();
+    expect(color).toHaveValue("#ffe14d");
+    for (const value of ["#112233", "#1c1d14"]) fireEvent.change(color, { target: { value } });
+    fireEvent.blur(color);
+    expect(docStyle().subtitle.highlight_color).toBe("#1c1d14");
+    fireEvent.click(screen.getByRole("button", { name: "Urungkan" }));
+    expect(docStyle().subtitle.highlight_color).toBeUndefined();
+  });
+
+  it("active word color shows only where the render uses it, and follows the lock", async () => {
+    await renderPanel({ subtitle: { mode: "line", highlight_color: "#00ff00", animation: { mode: "active", type: "sweep" } } });
+    expect(screen.getByLabelText(ACTIVE_COLOR)).toHaveValue("#00ff00");
+    expect(screen.queryByRole("slider", SCALE_SLIDER)).toBeNull();
+    cleanup();
+    await renderPanel({ subtitle: { mode: "line" } });
+    expect(screen.queryByLabelText(ACTIVE_COLOR)).toBeNull();
+    cleanup();
+    await renderPanel(highlightWord(), "subtitle", true);
+    expect(screen.getByLabelText(ACTIVE_COLOR)).toBeDisabled();
   });
 
   it.each(["subtitle", "hook"] as const)("shadow controls on hook and subtitle: %s", async (panel) => {

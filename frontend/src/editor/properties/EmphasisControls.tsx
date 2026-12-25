@@ -15,6 +15,8 @@ const DEFAULT_HIGHLIGHT_BOX: BoxStyleValues = {
   filled: true,
   outline_width: 4,
 };
+/** Same default as `highlight_color` in backend/app/domain/style.py. */
+const DEFAULT_ACTIVE_COLOR = "#FFE14D";
 const UNSUPPORTED_HINT =
   "Hanya untuk subtitel tanpa animasi atau Kata aktif (pop, bounce, zoom, rise, wiggle).";
 const SCALE_STEP_PCT = 5;
@@ -28,48 +30,66 @@ export interface EmphasisControlsProps {
   onCommit: (path: string[], value: unknown) => void;
 }
 
-/** Size and highlight box of the word being spoken; only for captions that highlight words. */
+/** Color, size and highlight box of the word being spoken, each shown only where the render uses it. */
 export function EmphasisControls({ subtitle, locked, onPreview, onCommit }: EmphasisControlsProps) {
   const hintId = useId();
   const { styleMode, animation } = readCaptionStyle({ subtitle });
-  if (styleMode !== "highlight_word") return null;
+  const highlightsWords = styleMode === "highlight_word";
+  // The sweep animation paints with the active word color in line captions too.
+  if (!highlightsWords && !(animation.mode === "active" && animation.type === "sweep")) return null;
 
   const supported = emphasisSupported(styleMode, animation);
   const disabled = locked || !supported;
   const scale =
     typeof subtitle.highlight_scale === "number" ? subtitle.highlight_scale : HIGHLIGHT_SCALE_MIN;
   const scalePct = Math.round(scale * 100);
+  const activeColor =
+    typeof subtitle.highlight_color === "string" ? subtitle.highlight_color : DEFAULT_ACTIVE_COLOR;
 
   return (
     <div className="editor-box-controls" role="group" aria-label="Penekanan kata aktif">
       <label className="editor-field">
-        <span>{`Skala kata aktif (${scalePct}%)`}</span>
-        <GestureSliderInput
-          aria-label="Skala kata aktif"
-          aria-describedby={supported ? undefined : hintId}
-          min={HIGHLIGHT_SCALE_MIN * 100}
-          max={HIGHLIGHT_SCALE_MAX * 100}
-          step={SCALE_STEP_PCT}
-          value={scalePct}
-          disabled={disabled}
-          onPreviewValue={(val) => onPreview(["highlight_scale"], Math.round(val) / 100)}
-          onCommit={() => onCommit(["highlight_scale"], scale)}
+        <span>Warna kata aktif</span>
+        <input
+          type="color"
+          value={activeColor}
+          disabled={locked}
+          onChange={(e) => onPreview(["highlight_color"], e.target.value)}
+          onBlur={() => onCommit(["highlight_color"], activeColor)}
         />
       </label>
-      <BoxControls
-        label="Kotak sorot"
-        box={readBoxControlValues(subtitle.highlight_box, DEFAULT_HIGHLIGHT_BOX, false)}
-        allowWidth={false}
-        allowFill={false}
-        locked={disabled}
-        onPreview={(key, value) => onPreview(["highlight_box", key], value)}
-        onCommit={(key, value) => onCommit(["highlight_box", key], value)}
-      />
-      {supported ? null : (
-        <p id={hintId} className="key-footnote">
-          {UNSUPPORTED_HINT}
-        </p>
-      )}
+      {highlightsWords ? (
+        <>
+          <label className="editor-field">
+            <span>{`Skala kata aktif (${scalePct}%)`}</span>
+            <GestureSliderInput
+              aria-label="Skala kata aktif"
+              aria-describedby={supported ? undefined : hintId}
+              min={HIGHLIGHT_SCALE_MIN * 100}
+              max={HIGHLIGHT_SCALE_MAX * 100}
+              step={SCALE_STEP_PCT}
+              value={scalePct}
+              disabled={disabled}
+              onPreviewValue={(val) => onPreview(["highlight_scale"], Math.round(val) / 100)}
+              onCommit={() => onCommit(["highlight_scale"], scale)}
+            />
+          </label>
+          <BoxControls
+            label="Kotak sorot"
+            box={readBoxControlValues(subtitle.highlight_box, DEFAULT_HIGHLIGHT_BOX, false)}
+            allowWidth={false}
+            allowFill={false}
+            locked={disabled}
+            onPreview={(key, value) => onPreview(["highlight_box", key], value)}
+            onCommit={(key, value) => onCommit(["highlight_box", key], value)}
+          />
+          {supported ? null : (
+            <p id={hintId} className="key-footnote">
+              {UNSUPPORTED_HINT}
+            </p>
+          )}
+        </>
+      ) : null}
     </div>
   );
 }
