@@ -611,4 +611,117 @@ describe("ClipSourcePlayer", () => {
       expect(textWidth(row.textContent ?? "", "Noto Sans JP", 72)).toBeLessThanOrEqual(CAPTION_MAX_WIDTH);
     }
   });
+
+  describe("caption language mode", () => {
+    const LINE = {
+      id: 1,
+      start: 0,
+      end: 5,
+      source: "translated",
+      text: "halo dunia semua",
+      text_original: "hello whole world",
+    };
+    const BOX = { enabled: true, color: "#000000", opacity: 0.55, padding: 16 };
+    const LOOKS: [string, Record<string, unknown>][] = [
+      ["plain", {}],
+      ["boxed", { box: BOX }],
+      ["emphasized", { mode: "highlight_word", highlight_scale: 1.4 }],
+      ["boxed and emphasized", { mode: "highlight_word", highlight_scale: 1.4, box: BOX }],
+    ];
+
+    function renderCaption(
+      subtitle: Record<string, unknown>,
+      line: Record<string, unknown> = LINE,
+      captionLanguages = { source: "en", target: "id" },
+    ) {
+      const { container } = renderPlayer({
+        captionLanguages,
+        effectiveStyle: {
+          font_family: "Montserrat ExtraBold",
+          subtitle: { size: 104, position: { anchor: "bottom", offset_y: 420 }, ...subtitle },
+          hook: { enabled: false },
+        },
+        subtitles: [line],
+      });
+      return { container, caption: screen.getByTestId("clip-subtitle-overlay") };
+    }
+
+    // Placed words have no space between them in the markup.
+    const lettersOf = (el: Element | null) => (el?.textContent ?? "").replace(/\s/g, "");
+
+    it.each(LOOKS)("bilingual shows the original above the translation: %s", (_look, subtitle) => {
+      const { caption } = renderCaption({ ...subtitle, language_mode: "bilingual" });
+      expect(lettersOf(caption.querySelector(".editor-caption-original"))).toBe("hellowholeworld");
+      expect(lettersOf(caption)).toBe("hellowholeworldhaloduniasemua");
+    });
+
+    it.each(LOOKS)("original replaces the translation: %s", (_look, subtitle) => {
+      const { caption } = renderCaption({ ...subtitle, language_mode: "original" });
+      expect(lettersOf(caption)).toBe("hellowholeworld");
+    });
+
+    it.each(LOOKS)("target shows only the translation: %s", (_look, subtitle) => {
+      const { caption } = renderCaption({ ...subtitle, language_mode: "target" });
+      expect(lettersOf(caption)).toBe("haloduniasemua");
+    });
+
+    it.each(["bilingual", "original"])("%s falls back to the text of a line without original", (language_mode) => {
+      const { caption } = renderCaption({ language_mode }, { ...LINE, text_original: null });
+      expect(lettersOf(caption)).toBe("haloduniasemua");
+    });
+
+    it("bilingual box also covers the original row", () => {
+      const { container } = renderCaption({ box: BOX, language_mode: "bilingual" });
+      const path = container.querySelector("svg.editor-text-box-layer path")?.getAttribute("d") ?? "";
+      expect(path.match(/M/gi)).toHaveLength(2);
+    });
+
+    it("original text wraps by the rules of the source language", () => {
+      const { container } = renderCaption(
+        { box: BOX, language_mode: "original" },
+        { ...LINE, text_original: "今日はとても天気がいいので公園へ散歩に行きましょうと言いました" },
+        { source: "ja", target: "id" },
+      );
+      expect(container.querySelectorAll("[data-boxed-row]").length).toBeGreaterThan(1);
+    });
+
+    it.each([
+      ["none", ""],
+      ["word", "absolute"],
+    ])("places the original like the render when the animation is %s", (animationMode, position) => {
+      const { caption } = renderCaption({ language_mode: "bilingual", animation: { mode: animationMode, type: "pop" } });
+      expect(caption.querySelector<HTMLElement>(".editor-caption-original")?.style.position).toBe(position);
+    });
+
+    // A translated line can keep exact word times, but the render never uses them for coloring.
+    it.each(LOOKS.slice(0, 2))("target caption of a translated line keeps one color: %s", (_look, subtitle) => {
+      const words = LINE.text.split(" ").map((w, i) => ({ w, start: i, end: i + 1 }));
+      const { caption } = renderCaption({ mode: "highlight_word", highlight_color: "#FFE14D", ...subtitle }, { ...LINE, words });
+      expect(lettersOf(caption)).toBe("haloduniasemua");
+      expect([...caption.querySelectorAll("span")].some((el) => el.style.color)).toBe(false);
+    });
+
+    it.each(LOOKS.slice(0, 2))("animated target caption colors the word of a translated line: %s", (_look, subtitle) => {
+      const animation = { mode: "word", type: "pop" };
+      const { caption } = renderCaption({ mode: "highlight_word", highlight_color: "#FFE14D", animation, ...subtitle });
+      expect([...caption.querySelectorAll("span")].filter((el) => el.style.color)).toHaveLength(1);
+    });
+
+    // The render has no word times for these modes, so only an animated caption colors the spoken word.
+    it.each([
+      ["bilingual", "none", false],
+      ["original", "none", false],
+      ["bilingual", "active", true],
+    ])("%s caption with animation %s colors the spoken word: %s", (language_mode, animationMode, colored) => {
+      const { caption } = renderCaption({
+        mode: "highlight_word",
+        highlight_color: "#FFE14D",
+        language_mode,
+        animation: { mode: animationMode, type: "pop" },
+      });
+      expect(lettersOf(caption)).toContain("hellowholeworld");
+      const colors = [...caption.querySelectorAll<HTMLElement>("[data-word-index]")].map((el) => el.style.color);
+      expect(colors.some(Boolean)).toBe(colored);
+    });
+  });
 });

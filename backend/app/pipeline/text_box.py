@@ -37,6 +37,7 @@ def _load_text_box_config() -> dict[str, float]:
     return {
         "pad_v_ratio": float(raw["pad_v_ratio"]),
         "size_tolerance_px": float(raw["size_tolerance_px"]),
+        "animated_original_offset_rows": float(raw["animated_original_offset_rows"]),
     }
 
 
@@ -54,6 +55,11 @@ def pad_v_ratio() -> float:
 def size_tolerance_px() -> float:
     """Return measured max edge tolerance in canvas pixels between geometry and libass."""
     return _load_text_box_config()["size_tolerance_px"]
+
+
+def animated_original_offset_rows() -> float:
+    """Return how far an unboxed, animated original ends above the center of the first main row, in main rows."""
+    return _load_text_box_config()["animated_original_offset_rows"]
 
 
 def union_bounds(rects: list[BoxRect]) -> BoxRect:

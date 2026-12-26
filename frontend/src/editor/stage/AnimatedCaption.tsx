@@ -9,8 +9,9 @@ import {
   lineHeight,
   normalizeLine,
 } from "../captionLayout";
-import { CANVAS_HEIGHT_PX, ORIGINAL_FONT_SCALE, originalRows } from "../textBox";
+import { CANVAS_HEIGHT_PX } from "../textBox";
 import { type AnimState, fitInOut, stateAt } from "../textAnimation";
+import { OriginalCaption } from "./OriginalCaption";
 
 const DEFAULT_CQH_PER_PX = 100 / 1920;
 
@@ -121,32 +122,15 @@ export function AnimatedCaption({
   const isHighlightWord = style.mode === "highlight_word";
   const mainLhCqh = (lineHeight(style.fontFamily, style.size) / CANVAS_HEIGHT_PX) * 100;
 
-  let originalNode: ReactNode = null;
-  if (norm.original && boxed) {
-    const original = originalRows(norm.original, style.fontFamily, style.size);
-    const rowHeight = `${(original.lineHeightPx / CANVAS_HEIGHT_PX) * 100}cqh`;
-    originalNode = (
-      <div
-        className="editor-caption-original"
-        style={{ fontSize: `${ORIGINAL_FONT_SCALE}em`, lineHeight: rowHeight, opacity: 1, marginBottom: 0, whiteSpace: "nowrap" }}
-      >
-        {original.rows.map((text, i) => (
-          <div key={i} style={{ height: rowHeight }}>
-            {text}
-          </div>
-        ))}
-      </div>
-    );
-  } else if (norm.original) {
-    originalNode = (
-      <div
-        className="editor-caption-original"
-        style={{ fontSize: "0.72em", lineHeight: 1.2, opacity: 0.9, marginBottom: "0.2em" }}
-      >
-        {norm.original}
-      </div>
-    );
-  }
+  const originalNode = norm.original ? (
+    <OriginalCaption
+      text={norm.original}
+      fontFamily={style.fontFamily}
+      captionSize={style.size}
+      boxed={boxed}
+      animated={effAnim.mode !== "none"}
+    />
+  ) : null;
 
   const boxedRowStyle: CSSProperties = {
     lineHeight: `${mainLhCqh}cqh`,
@@ -155,7 +139,9 @@ export function AnimatedCaption({
   };
 
   if (effAnim.mode === "none") {
-    if (!isHighlightWord || norm.edited || words.length === 0) {
+    // The render colors a static caption only by exact word times (`norm.words`), never by the evenly
+    // spread times that `effectiveWords` makes up for translated lines and the other language modes.
+    if (!isHighlightWord || norm.edited || norm.words.length === 0) {
       if (boxed && words.length > 0) {
         const balancedRows = balanceBreakLines(
           words.map((w) => w.text),

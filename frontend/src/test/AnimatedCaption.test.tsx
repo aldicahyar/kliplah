@@ -1,4 +1,6 @@
 import { render } from "@testing-library/react";
+import type { ComponentProps } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { SubtitleLine } from "../api/clips";
 import { DEFAULT_AUDIO } from "../editor/audio/clipAudio";
@@ -188,6 +190,100 @@ describe("AnimatedCaption", () => {
     expect(orig).not.toBeNull();
     expect(orig.textContent).toBe("hello all");
     expect(orig.style.transform).toBe("");
+  });
+
+  describe("original text and word color match the render", () => {
+    const LONG_ORIGINAL = "this is a rather long original sentence that does not fit";
+    const MODES = [
+      ["bilingual", "none", false],
+      ["original", "none", false],
+      ["bilingual", "word", true],
+      ["original", "active", true],
+      ["target", "none", true],
+    ] as const;
+
+    type CaptionProps = ComponentProps<typeof AnimatedCaption>;
+
+    function bilingualCaption(props: Partial<CaptionProps> = {}, style: Partial<CaptionProps["style"]> = {}) {
+      return (
+        <AnimatedCaption
+          line={{ ...SAMPLE_LINE, text_original: LONG_ORIGINAL }}
+          clipAnimation={{ mode: "none", type: "pop" }}
+          outTime={1.8}
+          style={{ ...BASE_STYLE, languageMode: "bilingual", ...style }}
+          language="id"
+          reducedMotion={false}
+          {...props}
+        />
+      );
+    }
+
+    function renderOriginal(props: Partial<CaptionProps> = {}): HTMLElement {
+      const { container } = render(bilingualCaption(props));
+      const original = container.querySelector<HTMLElement>(".editor-caption-original");
+      if (!original) throw new Error("original text is missing");
+      return original;
+    }
+
+    it("unboxed original is opaque and wraps in the browser", () => {
+      const original = renderOriginal();
+      expect(original.textContent).toBe(LONG_ORIGINAL);
+      expect(original.style.opacity).toBe("");
+      expect(original.style.whiteSpace).toBe("");
+      expect(original.style.marginBottom).toBe("");
+      expect(original.style.position).toBe("");
+    });
+
+    // Size 104 draws the original at 75 px; libass ignores the line gap that Poppins has.
+    it.each(["Montserrat ExtraBold", "Poppins Black"])("unboxed %s rows are as high as their font size", (fontFamily) => {
+      // jsdom drops plain cqh lengths, so the row height is read from the markup.
+      expect(renderToStaticMarkup(bilingualCaption({}, { fontFamily }))).toContain(
+        `line-height:${(75 / 1920) * 100}cqh`,
+      );
+    });
+
+    it("animated unboxed original sits above the main text without moving it", () => {
+      const original = renderOriginal({ clipAnimation: { mode: "word", type: "pop" } });
+      expect(original.style.position).toBe("absolute");
+      // 0.65 row above the center of the first main row, so 0.15 row above its top edge.
+      const gap = /calc\(100% \+ ([\d.]+)cqh\)/.exec(original.style.bottom);
+      expect(Number(gap?.[1])).toBeCloseTo(((0.15 * 104) / 1920) * 100, 3);
+    });
+
+    it.each([false, true])("static caption colors the spoken word only in target mode, boxed %s", (boxed) => {
+      for (const [languageMode, animation, colored] of MODES) {
+        const { container } = render(
+          bilingualCaption(
+            { boxed, clipAnimation: { mode: animation, type: "pop" } },
+            { mode: "highlight_word", languageMode },
+          ),
+        );
+        const colors = [...container.querySelectorAll<HTMLElement>("[data-word-index]")].map((el) => el.style.color);
+        expect(colors.some(Boolean), `${languageMode} ${animation}`).toBe(colored);
+      }
+    });
+
+    const APPROX_WORDS = SAMPLE_LINE.words?.map((w) => ({ ...w, approx: true }));
+    const UNTIMED_LINES: [string, SubtitleLine][] = [
+      ["translated", { ...SAMPLE_LINE, source: "translated" }],
+      ["approximately timed", { ...SAMPLE_LINE, words: APPROX_WORDS }],
+      ["wordless", { ...SAMPLE_LINE, words: [] }],
+    ];
+
+    it.each(UNTIMED_LINES)("%s target line is colored only when animated", (_kind, line) => {
+      for (const boxed of [false, true]) {
+        for (const [mode, colored] of [["none", false], ["word", true]] as const) {
+          const { container } = render(
+            bilingualCaption(
+              { line, boxed, clipAnimation: { mode, type: "pop" } },
+              { mode: "highlight_word", languageMode: "target" },
+            ),
+          );
+          const colors = [...container.querySelectorAll<HTMLElement>("[data-word-index]")].map((el) => el.style.color);
+          expect(colors.some(Boolean), `boxed ${boxed}, ${mode}`).toBe(colored);
+        }
+      }
+    });
   });
 
   it("breaks match breakLines when animated", () => {

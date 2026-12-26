@@ -485,6 +485,7 @@ export interface ActiveSubtitleLine extends SubtitleLineLike {
   words?: SubtitleWordLike[];
   /** Only kept for translated lines, whose text is in the target language. */
   source?: "translated";
+  text_original?: string;
   edited?: boolean;
   /** Animation of this line only; the clip animation applies without it. */
   animation?: CaptionAnimation;
@@ -642,6 +643,7 @@ export function activeSubtitleLineAt(subtitles: unknown, t: number): ActiveSubti
         text: line.text,
         words: Array.isArray(line.words) ? (line.words as SubtitleWordLike[]) : undefined,
         source: line.source === "translated" ? "translated" : undefined,
+        text_original: isStr(line.text_original) ? line.text_original : undefined,
         edited: isBool(line.edited) ? line.edited : undefined,
         animation: line.animation ? readCaptionAnimation(line.animation) : undefined,
       };

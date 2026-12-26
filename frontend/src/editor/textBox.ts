@@ -14,6 +14,8 @@ import { svgPath, type ShapeContour } from "./shapes";
 export const CANVAS_WIDTH_PX = 1080;
 export const CANVAS_HEIGHT_PX = 1920;
 export const ORIGINAL_FONT_SCALE = 0.72;
+/** How far an unboxed, animated original ends above the center of the first main row, in main rows. */
+export const ANIMATED_ORIGINAL_OFFSET_ROWS = textBoxTable.animated_original_offset_rows;
 export const CANVAS_CENTER_X_PX = CANVAS_WIDTH_PX / 2;
 export const CANVAS_CENTER_Y_PX = CANVAS_HEIGHT_PX / 2;
 const ELLIPSE_KAPPA = shapesTable.ellipse_kappa;

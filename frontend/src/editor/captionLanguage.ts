@@ -12,6 +12,8 @@ export interface CaptionLanguages {
   target: string | null;
 }
 
+export type CaptionLanguageMode = "target" | "bilingual" | "original";
+
 /** Language of a line's `text`. */
 export function textLanguage(
   line: Pick<SubtitleLine, "source">,
@@ -44,11 +46,11 @@ export function clipCaptionLanguage(
     : languages.target || languages.source;
 }
 
-export function readLanguageMode(docStyle: Record<string, unknown> | undefined): string {
+export function readLanguageMode(docStyle: Record<string, unknown> | undefined): CaptionLanguageMode {
   const subtitle = docStyle?.subtitle;
   if (typeof subtitle !== "object" || subtitle === null) return "target";
   const mode = "language_mode" in subtitle ? subtitle.language_mode : null;
-  return typeof mode === "string" ? mode : "target";
+  return mode === "bilingual" || mode === "original" ? mode : "target";
 }
 
 /** Language to draw one line in; without a line or both project languages, the clip-wide one. */

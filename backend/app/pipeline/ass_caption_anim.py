@@ -26,6 +26,7 @@ from app.pipeline.caption_layout import (
     text_width,
 )
 from app.pipeline.subtitles import ORIGINAL_FONT_SCALE, ass_color, ass_timestamp, sanitize_ass_text
+from app.pipeline.text_box import animated_original_offset_rows
 
 PLAY_RES_X = 1080
 PLAY_RES_Y = 1920
@@ -269,7 +270,7 @@ def animated_caption_events(
         orig_text = sanitize_ass_text(line.original).strip() if line.original else ""
         if orig_text:
             orig_size = max(1, round(size * ORIGINAL_FONT_SCALE))
-            top_y = boxes[0][0][1] - _line_height(family, size) * 0.65
+            top_y = boxes[0][0][1] - _line_height(family, size) * animated_original_offset_rows()
             events.append(
                 f"Dialogue: {text_layer},{ass_timestamp(line.start)},{ass_timestamp(line.end)},Sub,,0,0,0,,"
                 f"{{\\an2\\pos({PLAY_RES_X // 2},{round(top_y)})\\fs{orig_size}}}{orig_text}"
