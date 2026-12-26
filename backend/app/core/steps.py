@@ -33,16 +33,20 @@ class StepRecorder(Protocol):
 
 class _NullStepHandle:
     def activity(self, name: str) -> None:
-        pass
+        # Intentional no-op for NULL_STEPS.
+        return
 
     def update(self, **detail: Any) -> None:
-        pass
+        # Intentional no-op for NULL_STEPS.
+        return
 
     def tokens(self, count: int) -> None:
-        pass
+        # Intentional no-op for NULL_STEPS.
+        return
 
     def end(self, status: str = "done", **detail: Any) -> None:
-        pass
+        # Intentional no-op for NULL_STEPS.
+        return
 
 
 class _NullStepRecorder:
@@ -54,6 +58,8 @@ class _NullStepRecorder:
         part: int | None = None,
         total_parts: int | None = None,
     ) -> StepHandle:
+        # Signature matches StepRecorder protocol; NULL_STEPS discards all arguments.
+        del key, label, part, total_parts
         return _NULL_HANDLE
 
 

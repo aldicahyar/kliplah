@@ -42,6 +42,9 @@ def _ts_opt():
     return Field(default=None, sa_type=UTCDateTime)
 
 
+_PROJECT_ID_FK = "project.id"
+
+
 class Project(SQLModel, table=True):
     id: str = Field(default_factory=_uuid, primary_key=True)
     source_type: str = "youtube"  # youtube|upload
@@ -86,7 +89,8 @@ class Project(SQLModel, table=True):
 
 class Clip(SQLModel, table=True):
     id: str = Field(default_factory=_uuid, primary_key=True)
-    project_id: str | None = Field(default=None, foreign_key="project.id", index=True)  # None = compilation
+    # Nullable for compilation clips not tied to a single project.
+    project_id: str | None = Field(default=None, foreign_key=_PROJECT_ID_FK, index=True)
     kind: str = "single"
     origin: str  # ai|manual|fallback|m1
     rank: int
@@ -124,7 +128,7 @@ class Clip(SQLModel, table=True):
 class Job(SQLModel, table=True):
     id: str = Field(default_factory=_uuid, primary_key=True)
     type: str  # process|render
-    project_id: str | None = Field(default=None, foreign_key="project.id", index=True)
+    project_id: str | None = Field(default=None, foreign_key=_PROJECT_ID_FK, index=True)
     clip_id: str | None = Field(default=None, foreign_key="clip.id", index=True)
     status: str = Field(default="queued", index=True)  # queued|running|succeeded|failed|cancelled
     stage: str | None = None
@@ -147,7 +151,7 @@ class JobStep(SQLModel, table=True):
 
     id: str = Field(default_factory=_uuid, primary_key=True)
     job_id: str = Field(foreign_key="job.id", index=True)
-    project_id: str = Field(foreign_key="project.id", index=True)
+    project_id: str = Field(foreign_key=_PROJECT_ID_FK, index=True)
     stage: str
     seq: int
     key: str

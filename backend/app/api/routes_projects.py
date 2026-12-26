@@ -5,7 +5,7 @@ import shutil
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Body, Depends, File, Form, Query, Request, Response, UploadFile
 from pydantic import BaseModel, Field, field_validator
@@ -199,24 +199,34 @@ def _max_upload_gb(engine: Engine, settings: Settings) -> int:
         return int(get_app_settings(s, settings=settings).get("max_upload_gb", 8))
 
 
+def _cleanup_expired_json_meta(incoming: Path, item: Path, now: float) -> bool:
+    meta = read_json(item) or {}
+    created_at = meta.get("created_at")
+    if not isinstance(created_at, (int, float)) or now - float(created_at) <= _TOKEN_TTL_SEC:
+        return False
+    target_name = meta.get("path")
+    if isinstance(target_name, str) and target_name:
+        (incoming / Path(target_name).name).unlink(missing_ok=True)
+    item.unlink(missing_ok=True)
+    return True
+
+
+def _unlink_if_stale(item: Path, now: float) -> None:
+    try:
+        if now - item.stat().st_mtime > _TOKEN_TTL_SEC:
+            item.unlink(missing_ok=True)
+    except OSError:
+        # File may already have been removed concurrently by another upload.
+        return
+
+
 def _cleanup_expired_incoming(incoming: Path, now: float) -> None:
-    for item in list(incoming.iterdir()):
+    for item in incoming.iterdir():
         if not item.is_file():
             continue
-        if item.suffix == ".json":
-            meta = read_json(item) or {}
-            created_at = meta.get("created_at")
-            if isinstance(created_at, (int, float)) and now - float(created_at) > _TOKEN_TTL_SEC:
-                target_name = meta.get("path")
-                if isinstance(target_name, str) and target_name:
-                    (incoming / Path(target_name).name).unlink(missing_ok=True)
-                item.unlink(missing_ok=True)
-                continue
-        try:
-            if now - item.stat().st_mtime > _TOKEN_TTL_SEC:
-                item.unlink(missing_ok=True)
-        except OSError:
-            pass
+        if item.suffix == ".json" and _cleanup_expired_json_meta(incoming, item, now):
+            continue
+        _unlink_if_stale(item, now)
 
 
 def _stream_upload_with_limit(src, dst: Path, max_gb: int) -> None:
@@ -264,23 +274,49 @@ def probe_file_project(
         raise
 
 
+class _UploadProjectForm(BaseModel):
+    upload_token: str | None = None
+    content_type: str | None = None
+    ranges: str | None = None
+    focus_prompt: str | None = None
+    source_language: str | None = None
+    target_language: str = "id"
+    transcript_source: str = "auto"
+    moment_source: str | None = None
+    max_clips: int | None = None
+    min_clip_sec: int | None = None
+    max_clip_sec: int | None = None
+    style_template_id: str | None = None
+    frame_mode: str | None = None
+    title: str | None = None
+    duration_sec: float | None = None
+
+
 @router.post("/upload", status_code=201, response_model=ProjectCreatedOut)
-def upload_project(file: UploadFile | None = File(None), upload_token: str | None = Form(None),
-                   content_type: str | None = Form(None),
-                   ranges: str | None = Form(None), focus_prompt: str | None = Form(None),
-                   source_language: str | None = Form(None), target_language: str = Form("id"),
-                   transcript_source: str = Form("auto"), moment_source: str | None = Form(None),
-                   max_clips: int | None = Form(None), min_clip_sec: int | None = Form(None),
-                   max_clip_sec: int | None = Form(None), style_template_id: str | None = Form(None),
-                   frame_mode: str | None = Form(None),
-                   title: str | None = Form(None), duration_sec: float | None = Form(None),
-                   engine: Engine = Depends(get_engine_dep), settings: Settings = Depends(get_settings_dep)) -> dict:
+def upload_project(
+    form: Annotated[_UploadProjectForm, Form()],
+    file: UploadFile | None = File(None),
+    engine: Engine = Depends(get_engine_dep),
+    settings: Settings = Depends(get_settings_dep),
+) -> dict:
     """Stream the file (or consume a staged `upload_token`) to `uploads/_incoming/`; `create_project` moves it."""
-    options = ProjectOptions(content_type=content_type, ranges=_parse_ranges(ranges), focus_prompt=focus_prompt,
-                             source_language=source_language, target_language=target_language,
-                             transcript_source=transcript_source, moment_source=moment_source,
-                             max_clips=max_clips, min_clip_sec=min_clip_sec, max_clip_sec=max_clip_sec,
-                             style_template_id=style_template_id, frame_mode=frame_mode)
+    options = ProjectOptions(
+        content_type=form.content_type,
+        ranges=_parse_ranges(form.ranges),
+        focus_prompt=form.focus_prompt,
+        source_language=form.source_language,
+        target_language=form.target_language,
+        transcript_source=form.transcript_source,
+        moment_source=form.moment_source,
+        max_clips=form.max_clips,
+        min_clip_sec=form.min_clip_sec,
+        max_clip_sec=form.max_clip_sec,
+        style_template_id=form.style_template_id,
+        frame_mode=form.frame_mode,
+    )
+    upload_token = form.upload_token
+    title = form.title
+    duration_sec = form.duration_sec
     incoming = Path(settings.data_dir) / "uploads" / "_incoming"
     incoming.mkdir(parents=True, exist_ok=True)
     _cleanup_expired_incoming(incoming, time.time())

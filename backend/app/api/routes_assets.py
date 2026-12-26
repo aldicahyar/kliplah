@@ -21,7 +21,12 @@ from app.services.audio_assets import save_audio_upload
 
 router = APIRouter(prefix="/assets", tags=["assets"], responses=ERROR_RESPONSES)
 
-ALLOWED_TYPES = {"image/png", "image/jpeg", "image/webp"}
+_MIME_PNG = "image/png"
+_MIME_JPEG = "image/jpeg"
+_MIME_WEBP = "image/webp"
+_ERR_INVALID_IMAGE = "Berkas gambar tidak dapat dibaca atau rusak."
+
+ALLOWED_TYPES = {_MIME_PNG, _MIME_JPEG, _MIME_WEBP}
 ALLOWED_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 MAX_BYTES = 5 * 1024 * 1024  # 5 MB
 MAX_IMAGE_DIM = 4096
@@ -30,9 +35,9 @@ _PNG_SIG = b"\x89PNG\r\n\x1a\n"
 
 def _ext_from_content_type(ct: str) -> str:
     return {
-        "image/png": ".png",
-        "image/jpeg": ".jpg",
-        "image/webp": ".webp",
+        _MIME_PNG: ".png",
+        _MIME_JPEG: ".jpg",
+        _MIME_WEBP: ".webp",
     }.get(ct, "")
 
 
@@ -75,16 +80,16 @@ def _normalize_image_to_png(raw_in: Path, out_png: Path) -> tuple[int, int]:
             timeout=30,
         )
     except subprocess.TimeoutExpired as exc:
-        raise AppError("VALIDATION", "Berkas gambar tidak dapat dibaca atau rusak.", status=422) from exc
+        raise AppError("VALIDATION", _ERR_INVALID_IMAGE, status=422) from exc
     if proc.returncode != 0 or not out_png.is_file():
-        raise AppError("VALIDATION", "Berkas gambar tidak dapat dibaca atau rusak.", status=422)
+        raise AppError("VALIDATION", _ERR_INVALID_IMAGE, status=422)
     with out_png.open("rb") as fh:
         hdr = fh.read(24)
     if len(hdr) < 24 or hdr[:8] != _PNG_SIG or hdr[12:16] != b"IHDR":
-        raise AppError("VALIDATION", "Berkas gambar tidak dapat dibaca atau rusak.", status=422)
+        raise AppError("VALIDATION", _ERR_INVALID_IMAGE, status=422)
     width, height = struct.unpack(">II", hdr[16:24])
     if width <= 0 or height <= 0:
-        raise AppError("VALIDATION", "Berkas gambar tidak dapat dibaca atau rusak.", status=422)
+        raise AppError("VALIDATION", _ERR_INVALID_IMAGE, status=422)
     if max(width, height) > MAX_IMAGE_DIM:
         raise AppError(
             "VALIDATION",
@@ -94,53 +99,40 @@ def _normalize_image_to_png(raw_in: Path, out_png: Path) -> tuple[int, int]:
     return int(width), int(height)
 
 
-@router.post("", status_code=201, response_model=AssetOut)
-async def upload_asset(
-    file: UploadFile = File(...),
-    type: Literal["logo", "image", "music", "sfx"] = Form("logo"),
-    engine: Engine = Depends(get_engine_dep),
-    settings: Settings = Depends(get_settings_dep),
-) -> AssetOut:
-    """Upload a logo (raw), a sticker image (normalized to single-frame RGBA PNG, max 5 MB / 4096 px),
-    or music / a sound effect (levelled to 48 kHz stereo FLAC, max 100 MB)."""
-    if type in ("music", "sfx"):
-        return _asset_to_out(
-            await run_in_threadpool(save_audio_upload, engine, settings, file.file, file.filename or "", type)
-        )
-    ct = (file.content_type or "").lower()
+def _resolve_image_ext(content_type: str | None, filename: str | None) -> str:
+    ct = (content_type or "").lower()
     if ct not in ALLOWED_TYPES:
-        suffix = Path(file.filename or "").suffix.lower()
+        suffix = Path(filename or "").suffix.lower()
         if suffix not in ALLOWED_EXTS:
             raise AppError("VALIDATION", "Aset harus berupa gambar PNG, JPEG, atau WEBP.", status=422)
-        ext = suffix
-    else:
-        ext = _ext_from_content_type(ct)
-        if not ext:
-            suffix = Path(file.filename or "").suffix.lower()
-            ext = suffix if suffix in ALLOWED_EXTS else ".png"
+        return suffix
+    ext = _ext_from_content_type(ct)
+    if ext:
+        return ext
+    suffix = Path(filename or "").suffix.lower()
+    return suffix if suffix in ALLOWED_EXTS else ".png"
 
-    data = await file.read()
-    if len(data) > MAX_BYTES:
-        raise AppError("VALIDATION", f"Ukuran file aset melebihi batas 5 MB ({len(data)} bytes).", status=422)
-    if not data:
-        raise AppError("VALIDATION", "File aset tidak boleh kosong.", status=422)
 
-    asset_id = uuid.uuid4().hex
-    assets_dir = Path(settings.data_dir) / "assets"
-    assets_dir.mkdir(parents=True, exist_ok=True)
+def _save_logo_asset(engine: Engine, data_dir: Path, asset_id: str, ext: str, data: bytes) -> AssetOut:
+    rel_path = f"assets/{asset_id}{ext}"
+    (data_dir / rel_path).write_bytes(data)
+    with session_scope(engine) as s:
+        s.add(Asset(id=asset_id, type="logo", path=rel_path))
+    return AssetOut(id=asset_id, type="logo", url=f"/api/assets/{asset_id}/file")
 
-    if type == "logo":
-        rel_path = f"assets/{asset_id}{ext}"
-        out_path = Path(settings.data_dir) / rel_path
-        out_path.write_bytes(data)
-        with session_scope(engine) as s:
-            asset = Asset(id=asset_id, type="logo", path=rel_path)
-            s.add(asset)
-        return AssetOut(id=asset_id, type="logo", url=f"/api/assets/{asset_id}/file")
 
-    clean_name = Path(file.filename or "gambar.png").name[:120] or "gambar.png"
+async def _save_sticker_image(
+    engine: Engine,
+    data_dir: Path,
+    asset_id: str,
+    ext: str,
+    filename: str | None,
+    data: bytes,
+) -> AssetOut:
+    clean_name = Path(filename or "gambar.png").name[:120] or "gambar.png"
     rel_path = f"assets/{asset_id}.png"
-    out_path = Path(settings.data_dir) / rel_path
+    out_path = data_dir / rel_path
+    assets_dir = data_dir / "assets"
     tmp_in = assets_dir / f"{asset_id}.upload{ext}"
     tmp_out = assets_dir / f"{asset_id}.tmp.png"
     try:
@@ -166,7 +158,37 @@ async def upload_asset(
         return _asset_to_out(asset)
 
 
-@router.get("", response_model=AssetListOut)
+@router.post("", status_code=201)
+async def upload_asset(
+    file: UploadFile = File(...),
+    type: Literal["logo", "image", "music", "sfx"] = Form("logo"),
+    engine: Engine = Depends(get_engine_dep),
+    settings: Settings = Depends(get_settings_dep),
+) -> AssetOut:
+    """Upload a logo (raw), a sticker image (normalized to single-frame RGBA PNG, max 5 MB / 4096 px),
+    or music / a sound effect (levelled to 48 kHz stereo FLAC, max 100 MB)."""
+    if type in ("music", "sfx"):
+        return _asset_to_out(
+            await run_in_threadpool(save_audio_upload, engine, settings, file.file, file.filename or "", type)
+        )
+    ext = _resolve_image_ext(file.content_type, file.filename)
+
+    data = await file.read()
+    if len(data) > MAX_BYTES:
+        raise AppError("VALIDATION", f"Ukuran file aset melebihi batas 5 MB ({len(data)} bytes).", status=422)
+    if not data:
+        raise AppError("VALIDATION", "File aset tidak boleh kosong.", status=422)
+
+    asset_id = uuid.uuid4().hex
+    data_dir = Path(settings.data_dir)
+    (data_dir / "assets").mkdir(parents=True, exist_ok=True)
+
+    if type == "logo":
+        return _save_logo_asset(engine, data_dir, asset_id, ext, data)
+    return await _save_sticker_image(engine, data_dir, asset_id, ext, file.filename, data)
+
+
+@router.get("")
 def list_assets(
     type: Literal["image", "logo", "music", "sfx"] = Query("image"),
     include_hidden: bool = Query(False),
@@ -207,7 +229,7 @@ def asset_file(
         raise AppError("NOT_FOUND", f"Aset '{asset_id}' tidak ditemukan.", status=404)
     path = Path(settings.data_dir) / asset.path
     ext = path.suffix.lower()
-    mt = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp",
+    mt = {"png": _MIME_PNG, "jpg": _MIME_JPEG, "jpeg": _MIME_JPEG, "webp": _MIME_WEBP,
           "flac": "audio/flac"}.get(
         ext.lstrip("."), "application/octet-stream"
     )

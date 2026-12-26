@@ -126,13 +126,15 @@ def _immediate(dbapi: sqlite3.Connection) -> Iterator[None]:
     waits on busy_timeout instead of failing on a read->write lock upgrade.
     """
     dbapi.execute("BEGIN IMMEDIATE")
+    committed = False
     try:
         yield
-    except BaseException:
-        if dbapi.in_transaction:  # SQLite may already have rolled back on its own
+        dbapi.execute("COMMIT")
+        committed = True
+    finally:
+        # Roll back on any early exit or failed COMMIT; SQLite may already have rolled back.
+        if not committed and dbapi.in_transaction:
             dbapi.execute("ROLLBACK")
-        raise
-    dbapi.execute("COMMIT")
 
 
 def _stored_version(dbapi: sqlite3.Connection) -> int | None:
