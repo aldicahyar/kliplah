@@ -10,7 +10,7 @@ from app.core.config import REPO_DIR
 
 COLOR_FILTERS_PATH = REPO_DIR / "shared" / "color_filters.json"
 FILTER_KEYS = ("brightness", "contrast", "saturation", "temperature")
-NEUTRAL: dict[str, int] = {k: 0 for k in FILTER_KEYS}
+NEUTRAL: dict[str, int] = dict.fromkeys(FILTER_KEYS, 0)
 
 
 @dataclass(frozen=True)

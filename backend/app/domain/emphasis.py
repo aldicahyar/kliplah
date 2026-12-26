@@ -27,8 +27,17 @@ def emphasis_supported(sub_cfg: dict[str, Any]) -> bool:
     return mode == "none" or (mode == "active" and animation.get("type") in SUPPORTED_ACTIVE_TYPES)
 
 
-def emphasis_active(sub_cfg: dict[str, Any]) -> bool:
-    """True when the style asks for a larger word or a highlight box in a supported mode."""
+def highlight_family(sub_cfg: dict[str, Any], font_family: str) -> str | None:
+    """Return the active-word font family, or ``None`` when unset or equal to the main font."""
+    raw = sub_cfg.get("highlight_font")
+    if not isinstance(raw, str) or not raw or raw == font_family:
+        return None
+    return raw
+
+
+def emphasis_active(sub_cfg: dict[str, Any], font_family: str) -> bool:
+    """True when the style asks for a larger word, a highlight box, or a second font in a supported mode."""
     wants_scale = float(sub_cfg.get("highlight_scale", SCALE_MIN)) > SCALE_MIN
     wants_box = bool((sub_cfg.get("highlight_box") or {}).get("enabled", False))
-    return (wants_scale or wants_box) and emphasis_supported(sub_cfg)
+    wants_font = highlight_family(sub_cfg, font_family) is not None
+    return (wants_scale or wants_box or wants_font) and emphasis_supported(sub_cfg)

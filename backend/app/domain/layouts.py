@@ -5,6 +5,7 @@ which only knows ``face_crop`` (M1 ``track``) and ``fit_blur`` (M1 ``wide``/``ge
 """
 import copy
 import re
+from collections.abc import Callable
 from typing import Annotated, Any, Literal, get_args
 
 from pydantic import (
@@ -253,58 +254,75 @@ def normalize_layout_segments(segments: list[dict], duration: float) -> list[dic
     return out
 
 
-def split_segments_at_pieces(segments: list[dict], pieces: list[Piece]) -> list[dict]:
-    """Normalize segments to ``[0, duration]``, split at piece boundaries, assign ``piece_index``,
-    and merge segments shorter than 0.2 s into an adjacent neighbor (same-piece neighbor preferred)."""
-    if not pieces:
-        return []
-    duration = output_duration(pieces)
+def _build_piece_spans(pieces: list[Piece], duration: float) -> list[tuple[int, float, float]]:
     piece_spans: list[tuple[int, float, float]] = []
     acc = 0.0
+    last_idx = len(pieces) - 1
     for idx, piece in enumerate(pieces):
         p_start = _r(acc)
         acc += piece.end - piece.start
-        p_end = duration if idx == len(pieces) - 1 else _r(acc)
+        p_end = duration if idx == last_idx else _r(acc)
         piece_spans.append((idx, p_start, p_end))
+    return piece_spans
 
-    norm = normalize_layout_segments(segments, duration)
+
+def _slice_segments_at_spans(norm: list[dict], piece_spans: list[tuple[int, float, float]]) -> list[dict]:
     split: list[dict] = []
     for seg in norm:
         first_slice = True
         for idx, p_start, p_end in piece_spans:
             lo = _r(max(seg["start"], p_start))
             hi = _r(min(seg["end"], p_end))
-            if _r(hi - lo) > 0.0:
-                entry = {**copy.deepcopy(seg), "start": lo, "end": hi, "piece_index": idx}
-                if not first_slice:
-                    entry.pop("transition", None)
-                first_slice = False
-                split.append(entry)
+            if _r(hi - lo) <= 0.0:
+                continue
+            entry = {**copy.deepcopy(seg), "start": lo, "end": hi, "piece_index": idx}
+            if not first_slice:
+                entry.pop("transition", None)
+            first_slice = False
+            split.append(entry)
+    return split
 
+
+def _merge_neighbor_into(split: list[dict], short_idx: int, target_idx: int) -> None:
+    if target_idx < short_idx:
+        split[target_idx]["end"] = split[short_idx]["end"]
+        return
+    split[target_idx]["start"] = split[short_idx]["start"]
+    if "transition" in split[short_idx]:
+        split[target_idx]["transition"] = copy.deepcopy(split[short_idx]["transition"])
+    else:
+        split[target_idx].pop("transition", None)
+
+
+def _merge_short_split_segments(split: list[dict]) -> None:
     while len(split) > 1:
         short = [i for i, seg in enumerate(split) if _r(seg["end"] - seg["start"]) < MIN_SPLIT_SEGMENT_SEC]
         if not short:
             break
-        i = min(short, key=lambda idx: (_r(split[idx]["end"] - split[idx]["start"]), idx))
-        neighbors = [j for j in (i - 1, i + 1) if 0 <= j < len(split)]
+        short_idx = min(short, key=lambda idx: (_r(split[idx]["end"] - split[idx]["start"]), idx))
+        neighbors = [j for j in (short_idx - 1, short_idx + 1) if 0 <= j < len(split)]
         target = max(
             neighbors,
-            key=lambda j: (
+            key=lambda j, i=short_idx: (
                 split[j]["piece_index"] == split[i]["piece_index"],
                 _r(split[j]["end"] - split[j]["start"]),
                 j < i,
             ),
         )
-        if target < i:
-            split[target]["end"] = split[i]["end"]
-        else:
-            split[target]["start"] = split[i]["start"]
-            if "transition" in split[i]:
-                split[target]["transition"] = copy.deepcopy(split[i]["transition"])
-            else:
-                split[target].pop("transition", None)
-        split.pop(i)
+        _merge_neighbor_into(split, short_idx, target)
+        split.pop(short_idx)
 
+
+def split_segments_at_pieces(segments: list[dict], pieces: list[Piece]) -> list[dict]:
+    """Normalize segments to ``[0, duration]``, split at piece boundaries, assign ``piece_index``,
+    and merge segments shorter than 0.2 s into an adjacent neighbor (same-piece neighbor preferred)."""
+    if not pieces:
+        return []
+    duration = output_duration(pieces)
+    piece_spans = _build_piece_spans(pieces, duration)
+    norm = normalize_layout_segments(segments, duration)
+    split = _slice_segments_at_spans(norm, piece_spans)
+    _merge_short_split_segments(split)
     if split:
         split[0]["start"] = 0.0
         split[0].pop("transition", None)
@@ -423,6 +441,59 @@ def _match_pieces_one_to_one(old_pieces: list[Piece], new_pieces: list[Piece]) -
     return mapping
 
 
+def _has_contiguous_neighbor(
+    pieces: list[Piece],
+    idx: int,
+    in_lineage: Callable[[int], bool],
+) -> bool:
+    cur = pieces[idx]
+    prev_ok = idx > 0 and in_lineage(idx - 1) and _pieces_contiguous(pieces[idx - 1], cur)
+    next_ok = idx + 1 < len(pieces) and in_lineage(idx + 1) and _pieces_contiguous(cur, pieces[idx + 1])
+    return prev_ok or next_ok
+
+
+def _expand_split_new_pieces(
+    old_pieces: list[Piece],
+    new_pieces: list[Piece],
+    old_to_new: dict[int, int],
+    new_to_old: dict[int, int],
+    lineage: set[tuple[int, int]],
+) -> bool:
+    changed = False
+    for ni, np in enumerate(new_pieces):
+        if ni in new_to_old:
+            continue
+        for oi, op in enumerate(old_pieces):
+            if (oi, ni) in lineage or not _pieces_overlap(op, np):
+                continue
+            contiguous = _has_contiguous_neighbor(new_pieces, ni, lambda adj, o=oi: (o, adj) in lineage)
+            if contiguous or (oi in old_to_new and _piece_contains(op, np)):
+                lineage.add((oi, ni))
+                changed = True
+    return changed
+
+
+def _expand_merged_old_pieces(
+    old_pieces: list[Piece],
+    new_pieces: list[Piece],
+    old_to_new: dict[int, int],
+    new_to_old: dict[int, int],
+    lineage: set[tuple[int, int]],
+) -> bool:
+    changed = False
+    for oi, op in enumerate(old_pieces):
+        if oi in old_to_new:
+            continue
+        for ni, np in enumerate(new_pieces):
+            if (oi, ni) in lineage or not _pieces_overlap(op, np):
+                continue
+            contiguous = _has_contiguous_neighbor(old_pieces, oi, lambda adj, n=ni: (adj, n) in lineage)
+            if contiguous or (ni in new_to_old and _piece_contains(np, op)):
+                lineage.add((oi, ni))
+                changed = True
+    return changed
+
+
 def _split_merge_piece_lineage(
     old_pieces: list[Piece],
     new_pieces: list[Piece],
@@ -431,35 +502,11 @@ def _split_merge_piece_lineage(
     """Expand 1-to-1 matches to contiguous split new pieces and merged old pieces."""
     lineage: set[tuple[int, int]] = set(old_to_new.items())
     new_to_old = {ni: oi for oi, ni in old_to_new.items()}
-    changed = True
-    while changed:
-        changed = False
-        for ni, np in enumerate(new_pieces):
-            if ni in new_to_old:
-                continue
-            for oi, op in enumerate(old_pieces):
-                if (oi, ni) in lineage or not _pieces_overlap(op, np):
-                    continue
-                contiguous_to_mapped = (
-                    (ni > 0 and (oi, ni - 1) in lineage and _pieces_contiguous(new_pieces[ni - 1], np))
-                    or (ni + 1 < len(new_pieces) and (oi, ni + 1) in lineage and _pieces_contiguous(np, new_pieces[ni + 1]))
-                )
-                if contiguous_to_mapped or (oi in old_to_new and _piece_contains(op, np)):
-                    lineage.add((oi, ni))
-                    changed = True
-        for oi, op in enumerate(old_pieces):
-            if oi in old_to_new:
-                continue
-            for ni, np in enumerate(new_pieces):
-                if (oi, ni) in lineage or not _pieces_overlap(op, np):
-                    continue
-                contiguous_to_mapped = (
-                    (oi > 0 and (oi - 1, ni) in lineage and _pieces_contiguous(old_pieces[oi - 1], op))
-                    or (oi + 1 < len(old_pieces) and (oi + 1, ni) in lineage and _pieces_contiguous(op, old_pieces[oi + 1]))
-                )
-                if contiguous_to_mapped or (ni in new_to_old and _piece_contains(np, op)):
-                    lineage.add((oi, ni))
-                    changed = True
+    while True:
+        split_changed = _expand_split_new_pieces(old_pieces, new_pieces, old_to_new, new_to_old, lineage)
+        merge_changed = _expand_merged_old_pieces(old_pieces, new_pieces, old_to_new, new_to_old, lineage)
+        if not (split_changed or merge_changed):
+            break
     return lineage
 
 
@@ -477,6 +524,49 @@ def _seg_pieces(segs: list[dict], join_idx: int) -> tuple[int, int]:
     return int(segs[join_idx - 1].get("piece_index", 0)), int(segs[join_idx].get("piece_index", 0))
 
 
+def _old_transition_join(
+    old_segs: list[dict],
+    idx: int,
+    old_pieces: list[Piece],
+    old_offsets: list[float],
+) -> tuple[dict, tuple[tuple[str, float], tuple[str, float]]] | None:
+    seg = old_segs[idx]
+    tr = seg.get("transition") if isinstance(seg, dict) else None
+    if not isinstance(tr, dict):
+        return None
+    old_pair = _join_source_pair(old_segs, idx, old_pieces, old_offsets)
+    if old_pair is None:
+        return None
+    return tr, old_pair
+
+
+def _same_kind_join_matches(
+    out: list[dict],
+    k: int,
+    old_pb: tuple[int, int] | None,
+    old_pair: tuple[tuple[str, float], tuple[str, float]],
+    old_pieces_idx: tuple[int, int],
+    new_pairs: list[tuple[tuple[str, float], tuple[str, float]] | None],
+    new_pbs: list[tuple[int, int] | None],
+    old_to_new: dict[int, int],
+) -> bool:
+    new_pb = new_pbs[k]
+    if old_pb is not None and new_pb is not None:
+        return old_to_new.get(old_pb[0]) == new_pb[0] and old_to_new.get(old_pb[1]) == new_pb[1]
+    if old_pb is not None or new_pb is not None:
+        return False
+    np = new_pairs[k]
+    if np is None:
+        return False
+    new_li, new_ri = _seg_pieces(out, k)
+    old_li, old_ri = old_pieces_idx
+    return (
+        old_to_new.get(old_li) == new_li
+        and old_to_new.get(old_ri) == new_ri
+        and _same_join_source_time(old_pair, np)
+    )
+
+
 def _remap_same_kind_joins(
     out: list[dict],
     old_segs: list[dict],
@@ -488,29 +578,50 @@ def _remap_same_kind_joins(
 ) -> set[int]:
     used_old: set[int] = set()
     for i in range(1, len(old_segs)):
-        tr = old_segs[i].get("transition") if isinstance(old_segs[i], dict) else None
-        old_pair = _join_source_pair(old_segs, i, old_pieces, old_offsets) if isinstance(tr, dict) else None
-        if old_pair is None:
+        old_join = _old_transition_join(old_segs, i, old_pieces, old_offsets)
+        if old_join is None:
             continue
+        tr, old_pair = old_join
         old_pb = _piece_boundary_pair(old_segs, i, old_pieces, old_offsets)
-        old_li, old_ri = _seg_pieces(old_segs, i)
+        old_pieces_idx = _seg_pieces(old_segs, i)
         for k in range(1, len(out)):
             if "transition" in out[k]:
                 continue
-            new_pb = new_pbs[k]
-            if old_pb is not None and new_pb is not None:
-                if old_to_new.get(old_pb[0]) == new_pb[0] and old_to_new.get(old_pb[1]) == new_pb[1]:
-                    out[k]["transition"] = copy.deepcopy(tr)
-                    used_old.add(i)
-                    break
-            elif old_pb is None and new_pb is None:
-                np = new_pairs[k]
-                new_li, new_ri = _seg_pieces(out, k)
-                if np is not None and old_to_new.get(old_li) == new_li and old_to_new.get(old_ri) == new_ri and _same_join_source_time(old_pair, np):
-                    out[k]["transition"] = copy.deepcopy(tr)
-                    used_old.add(i)
-                    break
+            if _same_kind_join_matches(out, k, old_pb, old_pair, old_pieces_idx, new_pairs, new_pbs, old_to_new):
+                out[k]["transition"] = copy.deepcopy(tr)
+                used_old.add(i)
+                break
     return used_old
+
+
+def _is_continuous_source_join(old_pair: tuple[tuple[str, float], tuple[str, float]]) -> bool:
+    (ol_pid, ol_t), (or_pid, or_t) = old_pair
+    return ol_pid == or_pid and abs(ol_t - or_t) <= _JOIN_CMP_TOL_S
+
+
+def _attach_lineage_join(
+    out: list[dict],
+    tr: dict,
+    old_pair: tuple[tuple[str, float], tuple[str, float]],
+    old_pieces_idx: tuple[int, int],
+    new_pairs: list[tuple[tuple[str, float], tuple[str, float]] | None],
+    lineage: set[tuple[int, int]],
+) -> bool:
+    old_li, old_ri = old_pieces_idx
+    for k in range(1, len(out)):
+        if "transition" in out[k]:
+            continue
+        np = new_pairs[k]
+        new_li, new_ri = _seg_pieces(out, k)
+        if (
+            np is not None
+            and _same_join_source_time(old_pair, np)
+            and (old_li, new_li) in lineage
+            and (old_ri, new_ri) in lineage
+        ):
+            out[k]["transition"] = copy.deepcopy(tr)
+            return True
+    return False
 
 
 def _remap_continuous_lineage_joins(
@@ -526,23 +637,14 @@ def _remap_continuous_lineage_joins(
     for i in range(1, len(old_segs)):
         if i in used_old:
             continue
-        tr = old_segs[i].get("transition") if isinstance(old_segs[i], dict) else None
-        old_pair = _join_source_pair(old_segs, i, old_pieces, old_offsets) if isinstance(tr, dict) else None
-        if old_pair is None:
+        old_join = _old_transition_join(old_segs, i, old_pieces, old_offsets)
+        if old_join is None:
             continue
-        (ol_pid, ol_t), (or_pid, or_t) = old_pair
-        if ol_pid != or_pid or abs(ol_t - or_t) > _JOIN_CMP_TOL_S:
+        tr, old_pair = old_join
+        if not _is_continuous_source_join(old_pair):
             continue
-        old_li, old_ri = _seg_pieces(old_segs, i)
-        for k in range(1, len(out)):
-            if "transition" in out[k]:
-                continue
-            np = new_pairs[k]
-            new_li, new_ri = _seg_pieces(out, k)
-            if np is not None and _same_join_source_time(old_pair, np) and (old_li, new_li) in lineage and (old_ri, new_ri) in lineage:
-                out[k]["transition"] = copy.deepcopy(tr)
-                used_old.add(i)
-                break
+        if _attach_lineage_join(out, tr, old_pair, _seg_pieces(old_segs, i), new_pairs, lineage):
+            used_old.add(i)
 
 
 def remap_transitions(

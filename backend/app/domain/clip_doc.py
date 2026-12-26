@@ -209,6 +209,20 @@ class ShapeStyle(BaseModel):
         return self
 
 
+def _validate_sticker_aspect(aspect: float | None, *, required: bool) -> None:
+    if aspect is None:
+        if required:
+            raise ValueError("Sumber aset wajib memiliki rasio aspek lebih dari nol.")
+        return
+    if isinstance(aspect, bool) or not math.isfinite(aspect) or aspect <= 0:
+        message = (
+            "Sumber aset wajib memiliki rasio aspek lebih dari nol."
+            if required
+            else "Rasio aspek harus lebih dari nol."
+        )
+        raise ValueError(message)
+
+
 class StickerSource(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -217,27 +231,26 @@ class StickerSource(BaseModel):
     asset_id: str | None = None
     aspect: float | None = None
 
+    def _check_emoji_source(self) -> None:
+        if not isinstance(self.emoji, str) or not self.emoji.strip() or emoji_file(self.emoji) is None:
+            raise ValueError(f"Emoji '{self.emoji}' tidak tersedia di set bawaan.")
+        if self.asset_id is not None:
+            raise ValueError("Sumber emoji tidak boleh memiliki asset_id.")
+        _validate_sticker_aspect(self.aspect, required=False)
+
+    def _check_asset_source(self) -> None:
+        if not isinstance(self.asset_id, str) or not self.asset_id.strip():
+            raise ValueError("Sumber aset wajib memiliki asset_id.")
+        if self.emoji is not None:
+            raise ValueError("Sumber aset tidak boleh memiliki emoji.")
+        _validate_sticker_aspect(self.aspect, required=True)
+
     @model_validator(mode="after")
     def _check_source(self) -> "StickerSource":
         if self.kind == "emoji":
-            if not isinstance(self.emoji, str) or not self.emoji.strip() or emoji_file(self.emoji) is None:
-                raise ValueError(f"Emoji '{self.emoji}' tidak tersedia di set bawaan.")
-            if self.asset_id is not None:
-                raise ValueError("Sumber emoji tidak boleh memiliki asset_id.")
-            if self.aspect is not None and (isinstance(self.aspect, bool) or not math.isfinite(self.aspect) or self.aspect <= 0):
-                raise ValueError("Rasio aspek harus lebih dari nol.")
+            self._check_emoji_source()
         else:
-            if not isinstance(self.asset_id, str) or not self.asset_id.strip():
-                raise ValueError("Sumber aset wajib memiliki asset_id.")
-            if self.emoji is not None:
-                raise ValueError("Sumber aset tidak boleh memiliki emoji.")
-            if (
-                self.aspect is None
-                or isinstance(self.aspect, bool)
-                or not math.isfinite(self.aspect)
-                or self.aspect <= 0
-            ):
-                raise ValueError("Sumber aset wajib memiliki rasio aspek lebih dari nol.")
+            self._check_asset_source()
         return self
 
     @model_serializer(mode="wrap")
@@ -310,27 +323,26 @@ class Overlay(BaseModel):
     source: StickerSource | None = None
     style: dict = {}
 
+    def _normalize_non_sticker_style(self) -> None:
+        if self.type == "label":
+            if "animation" in self.style and self.style["animation"] is not None:
+                validated = InOutAnimation.model_validate(self.style["animation"]).model_dump(by_alias=True)
+                self.style = {**self.style, "animation": validated}
+        elif self.type == "shape":
+            self.style = ShapeStyle.model_validate(self.style).model_dump(by_alias=True)
+
     @model_validator(mode="after")
     def _validate_overlay(self) -> "Overlay":
         if self.type != "sticker" and isinstance(self.style, dict) and "keyframes" in self.style:
             raise ValueError(f"Overlay '{self.type}' tidak boleh memiliki 'keyframes'.")
-        if self.type == "label":
-            if self.source is not None:
-                raise ValueError("Overlay 'label' tidak boleh memiliki 'source'.")
-            if "animation" in self.style and self.style["animation"] is not None:
-                validated = InOutAnimation.model_validate(self.style["animation"]).model_dump(by_alias=True)
-                self.style = {**self.style, "animation": validated}
-        elif self.type in ("arrow", "emoji"):
-            if self.source is not None:
-                raise ValueError(f"Overlay '{self.type}' tidak boleh memiliki 'source'.")
-        elif self.type == "shape":
-            if self.source is not None:
-                raise ValueError("Overlay 'shape' tidak boleh memiliki 'source'.")
-            self.style = ShapeStyle.model_validate(self.style).model_dump(by_alias=True)
-        elif self.type == "sticker":
+        if self.type == "sticker":
             if self.source is None:
                 raise ValueError("Overlay 'sticker' wajib memiliki 'source'.")
             self.style = StickerStyle.model_validate(self.style).model_dump(by_alias=True)
+            return self
+        if self.source is not None:
+            raise ValueError(f"Overlay '{self.type}' tidak boleh memiliki 'source'.")
+        self._normalize_non_sticker_style()
         return self
 
     @model_serializer(mode="wrap")

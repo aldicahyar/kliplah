@@ -184,19 +184,27 @@ def zoom_block_scale(effect: dict, t: float) -> float:
     raise ValueError(f"Gerak zoom '{motion}' tidak dikenal.")
 
 
-def video_effect_state(t: float, effects: list[dict], segments: list[dict]) -> VideoEffectState:
-    """Evaluate combined zoom + transition state at clip time ``t``."""
-    active_block: dict | None = None
+def _find_active_zoom_block(effects: list[dict], t: float) -> dict | None:
     for eff in effects:
-        if eff.get("type", "zoom") != "zoom":
-            continue
-        if float(eff["start"]) <= t < float(eff["end"]):
-            active_block = eff
-            break
+        if eff.get("type", "zoom") == "zoom" and float(eff["start"]) <= t < float(eff["end"]):
+            return eff
+    return None
 
-    block_scale = zoom_block_scale(active_block, t) if active_block is not None else 1.0
-    cx, cy = zoom_center(active_block, t) if active_block is not None else (0.5, 0.5)
 
+def _zoom_through_scale(tr: JoinTransition, t: float, zt_max: float, zt_curves: dict) -> float:
+    if t < tr.j:
+        u = (t - (tr.j - tr.h)) / tr.h
+        return 1.0 + (zt_max - 1.0) * ease(zt_curves["in"], u)
+    u = (t - tr.j) / tr.h
+    return zt_max + (1.0 - zt_max) * ease(zt_curves["out"], u)
+
+
+def _eval_transition_state(
+    t: float,
+    effects: list[dict],
+    segments: list[dict],
+    center: tuple[float, float],
+) -> tuple[float, tuple[float, float], str | None, float]:
     zt_scale = 1.0
     zt_max = float(TABLE["transition"]["zoom_through_scale"])
     zt_curves = TABLE["transition"]["zoom_through_curves"]
@@ -208,20 +216,23 @@ def video_effect_state(t: float, effects: list[dict], segments: list[dict]) -> V
         if not (tr.j - tr.h <= t < tr.j + tr.h):
             continue
         if tr.type == "zoom_through":
-            if t < tr.j:
-                u = (t - (tr.j - tr.h)) / tr.h
-                zt_scale = 1.0 + (zt_max - 1.0) * ease(zt_curves["in"], u)
-            else:
-                u = (t - tr.j) / tr.h
-                zt_scale = zt_max + (1.0 - zt_max) * ease(zt_curves["out"], u)
-            cx, cy = tr.center
-        else:
-            cur_alpha = (t - (tr.j - tr.h)) / tr.h if t < tr.j else 1.0 - (t - tr.j) / tr.h
-            cur_alpha = max(0.0, min(1.0, cur_alpha))
-            if cur_alpha > _ALPHA_EPS and cur_alpha >= alpha:
-                alpha = cur_alpha
-                color = colors[tr.type]
+            zt_scale = _zoom_through_scale(tr, t, zt_max, zt_curves)
+            center = tr.center
+            continue
+        cur_alpha = (t - (tr.j - tr.h)) / tr.h if t < tr.j else 1.0 - (t - tr.j) / tr.h
+        cur_alpha = max(0.0, min(1.0, cur_alpha))
+        if cur_alpha > _ALPHA_EPS and cur_alpha >= alpha:
+            alpha = cur_alpha
+            color = colors[tr.type]
+    return zt_scale, center, color, alpha
 
+
+def video_effect_state(t: float, effects: list[dict], segments: list[dict]) -> VideoEffectState:
+    """Evaluate combined zoom + transition state at clip time ``t``."""
+    active_block = _find_active_zoom_block(effects, t)
+    block_scale = zoom_block_scale(active_block, t) if active_block is not None else 1.0
+    base_center = zoom_center(active_block, t) if active_block is not None else (0.5, 0.5)
+    zt_scale, (cx, cy), color, alpha = _eval_transition_state(t, effects, segments, base_center)
     total_scale = block_scale * zt_scale
     x0, y0 = zoom_window(total_scale, cx, cy)
     return VideoEffectState(scale=total_scale, x0=x0, y0=y0, color=color, alpha=alpha)

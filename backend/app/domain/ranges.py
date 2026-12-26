@@ -60,16 +60,10 @@ def parse_range(text: str) -> tuple[float, float]:
     return start, end
 
 
-def normalize_ranges(ranges: list[list[float]] | None,
-                     duration: float | None) -> list[tuple[float, float]] | None:
-    """Sort, clamp to [0, duration], merge overlapping or ≤ 1 s apart, drop ranges < 10 s.
-
-    ``None`` or empty means the whole video (returns ``None``).
-    """
-    if not ranges:
-        return None
-    if len(ranges) > MAX_RANGES:
-        raise _invalid(f"Maksimal {MAX_RANGES} rentang waktu.")
+def _parse_valid_ranges(
+    ranges: list[list[float]],
+    duration: float | None,
+) -> list[tuple[float, float]]:
     items: list[tuple[float, float]] = []
     for i, rng in enumerate(ranges):
         if not (isinstance(rng, (list, tuple)) and len(rng) == 2 and all(_is_real(v) for v in rng)):
@@ -80,12 +74,31 @@ def normalize_ranges(ranges: list[list[float]] | None,
         if end > start:
             items.append((start, end))
     items.sort()
+    return items
+
+
+def _merge_adjacent_ranges(items: list[tuple[float, float]]) -> list[tuple[float, float]]:
     merged: list[tuple[float, float]] = []
     for start, end in items:
         if merged and start - merged[-1][1] <= MERGE_GAP + 0.0005:  # exact at 0.001 s
             merged[-1] = (merged[-1][0], max(merged[-1][1], end))
         else:
             merged.append((start, end))
+    return merged
+
+
+def normalize_ranges(ranges: list[list[float]] | None,
+                     duration: float | None) -> list[tuple[float, float]] | None:
+    """Sort, clamp to [0, duration], merge overlapping or ≤ 1 s apart, drop ranges < 10 s.
+
+    ``None`` or empty means the whole video (returns ``None``).
+    """
+    if not ranges:
+        return None
+    if len(ranges) > MAX_RANGES:
+        raise _invalid(f"Maksimal {MAX_RANGES} rentang waktu.")
+    items = _parse_valid_ranges(ranges, duration)
+    merged = _merge_adjacent_ranges(items)
     kept = [(s, e) for s, e in merged if e - s >= MIN_RANGE_LEN - 0.0005]
     if not kept:
         raise _invalid(f"Tidak ada rentang yang tersisa: setiap rentang minimal {MIN_RANGE_LEN:g} detik "
@@ -112,10 +125,14 @@ class SourceMap:
     def from_meta(cls, meta: VideoMeta, project_dir: Path,
                   transcript: Transcript | None = None) -> "SourceMap":
         if not meta.ranges:
-            t_end = 0.0
-            if transcript is not None:
-                t_end = (transcript.sentences[-1].end if transcript.sentences
-                         else (transcript.words[-1].end if transcript.words else transcript.duration))
+            if transcript is None:
+                t_end = 0.0
+            elif transcript.sentences:
+                t_end = transcript.sentences[-1].end
+            elif transcript.words:
+                t_end = transcript.words[-1].end
+            else:
+                t_end = transcript.duration
             end = _r(max(meta.duration, t_end) if meta.duration else t_end)
             return cls([RangeFile(0, 0.0, end, "source.mp4")], project_dir)
         files = [RangeFile(int(r["index"]), _r(float(r["start"])), _r(float(r["end"])), str(r["file"]))

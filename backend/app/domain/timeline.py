@@ -76,6 +76,41 @@ def source_to_output(pieces: list[Piece], piece_index: int, src_t: float) -> flo
     return _r(piece_offsets(pieces)[piece_index] + (src_t - p.start))
 
 
+def _project_piece_cuts(
+    p: Piece,
+    off: float,
+    a: float,
+    b: float,
+    new: list[Piece],
+    new_offsets: list[float],
+) -> list[tuple[float, float, float]]:
+    cuts = sorted({a, b, *(t for q in new if q.project_id == p.project_id
+                           for t in (q.start, q.end) if a < t < b)})
+    out: list[tuple[float, float, float]] = []
+    for x, y in zip(cuts, cuts[1:]):
+        mid = (x + y) / 2
+        for q, qoff in zip(new, new_offsets):
+            if q.project_id == p.project_id and q.start <= mid <= q.end:
+                old_anchor = _r(off + x - p.start)
+                out.append((_r(qoff + x - q.start), _r(qoff + y - q.start), old_anchor))
+                break
+    return out
+
+
+def _merge_anchored_segments(
+    segments: list[tuple[float, float, float]],
+) -> list[tuple[float, float, float]]:
+    segments.sort()
+    merged = [segments[0]]
+    for s, e, s_old in segments[1:]:
+        ms, me, m_old = merged[-1]
+        if s <= me + _EPS:
+            merged[-1] = (ms, max(me, e), m_old)
+        else:
+            merged.append((s, e, s_old))
+    return merged
+
+
 def map_range_with_anchor(
     start: float, end: float, old: list[Piece], new: list[Piece]
 ) -> tuple[float, float, float] | None:
@@ -87,26 +122,11 @@ def map_range_with_anchor(
         if hi - lo <= _EPS:
             continue
         a, b = p.start + (lo - off), p.start + (hi - off)
-        cuts = sorted({a, b, *(t for q in new if q.project_id == p.project_id
-                               for t in (q.start, q.end) if a < t < b)})
-        for x, y in zip(cuts, cuts[1:]):
-            mid = (x + y) / 2
-            for q, qoff in zip(new, new_offsets):
-                if q.project_id == p.project_id and q.start <= mid <= q.end:
-                    old_anchor = _r(off + x - p.start)
-                    segments.append((_r(qoff + x - q.start), _r(qoff + y - q.start), old_anchor))
-                    break
+        segments.extend(_project_piece_cuts(p, off, a, b, new, new_offsets))
     segments = [s for s in segments if s[1] - s[0] > _EPS]
     if not segments:
         return None
-    segments.sort()
-    merged = [segments[0]]
-    for s, e, s_old in segments[1:]:
-        ms, me, m_old = merged[-1]
-        if s <= me + _EPS:
-            merged[-1] = (ms, max(me, e), m_old)
-        else:
-            merged.append((s, e, s_old))
+    merged = _merge_anchored_segments(segments)
     return max(merged, key=lambda r: (r[1] - r[0], -r[0]))
 
 
@@ -120,6 +140,26 @@ def _map_range(start: float, end: float, old: list[Piece], new: list[Piece]) -> 
     """
     mapped = map_range_with_anchor(start, end, old, new)
     return None if mapped is None else (mapped[0], mapped[1])
+
+
+def _remap_item_words(
+    words: list[dict[str, Any]],
+    start: float,
+    end: float,
+    old: list[Piece],
+    new: list[Piece],
+) -> list[dict[str, Any]]:
+    remapped: list[dict[str, Any]] = []
+    for w in words:
+        wm = _map_range(w["start"], w["end"], old, new)
+        if wm is None:
+            continue
+        ws, we = max(wm[0], start), min(wm[1], end)
+        if we - ws <= _EPS:
+            continue
+        w["start"], w["end"] = ws, we
+        remapped.append(w)
+    return remapped
 
 
 def remap_output_items(
@@ -140,17 +180,7 @@ def remap_output_items(
         new_item = copy.deepcopy(item)
         new_item["start"], new_item["end"] = start, end
         if "words" in item:
-            words = []
-            for w in new_item["words"]:
-                wm = _map_range(w["start"], w["end"], old, new)
-                if wm is None:
-                    continue
-                ws, we = max(wm[0], start), min(wm[1], end)
-                if we - ws <= _EPS:
-                    continue
-                w["start"], w["end"] = ws, we
-                words.append(w)
-            new_item["words"] = words
+            new_item["words"] = _remap_item_words(new_item["words"], start, end, old, new)
         out.append(new_item)
     out.sort(key=lambda i: i["start"])
     return out

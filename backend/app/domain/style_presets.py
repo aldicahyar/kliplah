@@ -21,9 +21,10 @@ PRESET_KEYS: dict[str, tuple[str, ...] | None] = {
     "font_family": None,
     "subtitle": (
         "mode", "size", "color", "outline_color", "outline_width", "highlight_color", "uppercase",
-        "words_per_line", "highlight_scale", "highlight_box", "box", "shadow", "position", "animation",
+        "words_per_line", "highlight_scale", "highlight_box", "highlight_font", "box", "shadow", "glow",
+        "position", "animation",
     ),
-    "hook": ("size", "color", "outline_color", "outline_width", "box", "shadow", "position", "animation"),
+    "hook": ("size", "color", "outline_color", "outline_width", "box", "shadow", "glow", "position", "animation"),
 }
 
 

@@ -8,16 +8,30 @@ validated against ``Style``. The JSON schema and default values are exported to
 import copy
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from app.core.errors import AppError
 from app.domain.emphasis import SCALE_MAX, SCALE_MIN
 from app.domain.fonts import selectable_families
 from app.domain.text_animation import ACTIVE_TYPES, IN_TYPES, OUT_TYPES, WORD_TYPES
+from app.domain.text_glow import SIZE_MAX, SIZE_MIN, SOFTNESS_MAX
 
 Color = Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")]
 Opacity = Annotated[float, Field(ge=0.0, le=1.0)]
-FontFamily = Literal[tuple(selectable_families())]
+_SELECTABLE_FAMILIES: tuple[str, ...] = tuple(selectable_families())
+
+
+def _validate_font_family(value: str) -> str:
+    if value not in _SELECTABLE_FAMILIES:
+        raise ValueError(f"Font '{value}' tidak tersedia.")
+    return value
+
+
+FontFamily = Annotated[
+    str,
+    AfterValidator(_validate_font_family),
+    Field(json_schema_extra={"enum": list(_SELECTABLE_FAMILIES)}),
+]
 
 
 class _StyleModel(BaseModel):
@@ -48,12 +62,22 @@ class HighlightBox(_StyleModel):
 
 
 class ShadowStyle(_StyleModel):
-    """Hard text shadow; ``distance`` is the length of the 45 degree offset to the lower right."""
+    """Text shadow; ``distance`` is the 45 degree offset, ``softness`` blurs it via a separate copy."""
 
     enabled: bool = False
     color: Color = "#000000"
     opacity: Opacity = 0.6
     distance: Annotated[int, Field(ge=0, le=20)] = 6
+    softness: Annotated[int, Field(ge=0, le=SOFTNESS_MAX)] = 0
+
+
+class GlowStyle(_StyleModel):
+    """Single-layer glow behind glyphs and outline; drawn by a blurred copy event."""
+
+    enabled: bool = False
+    color: Color = "#00B7FF"
+    strength: Opacity = 1.0
+    size: Annotated[int, Field(ge=SIZE_MIN, le=SIZE_MAX)] = 12
 
 
 class Position(_StyleModel):
@@ -96,10 +120,12 @@ class SubtitleStyle(_StyleModel):
     highlight_color: Color = "#FFE14D"
     highlight_scale: Annotated[float, Field(ge=SCALE_MIN, le=SCALE_MAX)] = SCALE_MIN
     highlight_box: HighlightBox = Field(default_factory=HighlightBox)
+    highlight_font: FontFamily | None = None
     uppercase: bool = False
     words_per_line: Annotated[int, Field(ge=1, le=4)] = 4
     box: BoxStyle = Field(default_factory=BoxStyle)
     shadow: ShadowStyle = Field(default_factory=ShadowStyle)
+    glow: GlowStyle = Field(default_factory=GlowStyle)
     speaker_emoji: bool = False
     position: Position = Field(default_factory=lambda: Position(anchor="bottom", offset_y=420))
     language_mode: Literal["target", "bilingual", "original"] = "target"
@@ -116,6 +142,7 @@ class HookStyle(_StyleModel):
     position: Position = Field(default_factory=lambda: Position(anchor="top", offset_y=260))
     box: BoxStyle = Field(default_factory=BoxStyle)
     shadow: ShadowStyle = Field(default_factory=ShadowStyle)
+    glow: GlowStyle = Field(default_factory=GlowStyle)
     animation: InOutAnimation = Field(default_factory=InOutAnimation)
 
 

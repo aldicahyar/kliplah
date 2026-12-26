@@ -39,6 +39,7 @@ from app.pipeline.render_v2 import LogoInput, PieceInput, RenderSpec, SecondaryI
 
 _EPS = 0.0005
 _PROBED_DUR_TOL = 0.5
+_ERR_PIECE_PAST_END = "Akhir potongan melewati durasi video."
 
 
 def _r(value: float) -> float:
@@ -134,6 +135,33 @@ class DiskSourceResolver:
         self._probe_cache[path] = result
         return result
 
+    def _resolve_piece_from_map(self, smap: SourceMap, start: float, end: float) -> tuple[Path, float, float]:
+        rf = smap.locate_span(start, end)
+        if rf is None:
+            raise AppError("VALIDATION", "Bagian video ini belum diunduh (di luar rentang project).", status=422)
+        path = smap.path(rf)
+        ls = max(0.0, smap.to_local(rf, start))
+        le = max(ls, smap.to_local(rf, end))
+        if le <= ls:
+            raise AppError("VALIDATION", "Bagian video ini belum diunduh (di luar rentang project).", status=422)
+        return path, ls, le
+
+    def _validate_unranged_piece_end(
+        self,
+        project: Project,
+        end: float,
+        local_end: float,
+        probed_dur: float | None,
+    ) -> None:
+        if probed_dur is not None:
+            if local_end > probed_dur + _PROBED_DUR_TOL:
+                raise AppError("VALIDATION", _ERR_PIECE_PAST_END, status=422)
+            if project.duration_sec is not None and end > project.duration_sec + _EPS and end > probed_dur + 0.05:
+                raise AppError("VALIDATION", _ERR_PIECE_PAST_END, status=422)
+            return
+        if project.duration_sec is not None and end > project.duration_sec + _EPS:
+            raise AppError("VALIDATION", _ERR_PIECE_PAST_END, status=422)
+
     def piece(self, project_id: str, start: float, end: float) -> PieceInput:
         s = _check_finite(start, "piece.start")
         e = _check_finite(end, "piece.end")
@@ -143,29 +171,16 @@ class DiskSourceResolver:
         pdir = Path(self.settings.data_dir) / "projects" / project.id
         smap = self._source_map(project)
         if smap is not None:
-            rf = smap.locate_span(s, e)
-            if rf is None:
-                raise AppError("VALIDATION", "Bagian video ini belum diunduh (di luar rentang project).", status=422)
-            path = smap.path(rf)
-            ls = max(0.0, smap.to_local(rf, s))
-            le = max(ls, smap.to_local(rf, e))
-            if le <= ls:
-                raise AppError("VALIDATION", "Bagian video ini belum diunduh (di luar rentang project).", status=422)
+            path, ls, le = self._resolve_piece_from_map(smap, s, e)
         else:
             if project.duration_sec is not None and e > project.duration_sec + 1.0:
-                raise AppError("VALIDATION", "Akhir potongan melewati durasi video.", status=422)
+                raise AppError("VALIDATION", _ERR_PIECE_PAST_END, status=422)
             path = pdir / "source.mp4"
             ls, le = _r(s), _r(e)
 
         w, h, has_audio, probed_dur = self._probe_media(path)
         if smap is None:
-            if probed_dur is not None:
-                if le > probed_dur + _PROBED_DUR_TOL:
-                    raise AppError("VALIDATION", "Akhir potongan melewati durasi video.", status=422)
-                if project.duration_sec is not None and e > project.duration_sec + _EPS and e > probed_dur + 0.05:
-                    raise AppError("VALIDATION", "Akhir potongan melewati durasi video.", status=422)
-            elif project.duration_sec is not None and e > project.duration_sec + _EPS:
-                raise AppError("VALIDATION", "Akhir potongan melewati durasi video.", status=422)
+            self._validate_unranged_piece_end(project, e, le, probed_dur)
 
         return PieceInput(path=path, start=ls, end=le, width=w, height=h, has_audio=has_audio)
 
@@ -246,28 +261,17 @@ def _resolve_logo_input(
     return resolve_logo(logo_db, style, settings)
 
 
-def compose_render_spec(
-    clip: Clip,
-    style_base: dict,
-    resolver: SourceResolver,
-    settings: Settings,
-    *,
-    session: Session | SASession | Engine | None = None,
-    ass_path: Path | None = None,
-) -> RenderSpec:
-    """Validate and compose a complete v2 ``RenderSpec`` (writing ``subs.ass`` atomically last)."""
-    style = effective_style(style_base or {}, clip.style_override)
-
+def _validated_pieces(raw_pieces: list) -> list[Piece]:
     try:
-        pieces = [Piece.model_validate(p) for p in clip.pieces]
+        pieces = [Piece.model_validate(p) for p in raw_pieces]
     except ValidationError as exc:
         raise _validation_error("pieces", exc) from exc
     if not pieces:
         raise AppError("VALIDATION", "Klip tidak punya potongan.", status=422)
-    clip_dur = output_duration(pieces)
+    return pieces
 
-    split_segs = _validated_split_segments(list(clip.layout_segments), pieces)
 
+def _resolve_facecam_boxes(pieces: list[Piece], resolver: SourceResolver) -> list[dict | None]:
     box_cache: dict[str, dict | None] = {}
     facecam_by_piece: list[dict | None] = []
     for piece in pieces:
@@ -275,14 +279,15 @@ def compose_render_spec(
             box_cache[piece.project_id] = resolver.facecam_box(piece.project_id)
         box = box_cache[piece.project_id]
         facecam_by_piece.append(copy.deepcopy(box) if box is not None else None)
+    return facecam_by_piece
 
-    check_layout_requirements(split_segs, facecam_by_piece)
-    for seg in split_segs:
-        if seg["layout"] in FACECAM_LAYOUTS:
-            _validate_facecam_box(facecam_by_piece[seg["piece_index"]])
 
-    piece_inputs = [resolver.piece(p.project_id, p.start, p.end) for p in pieces]
-
+def _build_segment_specs(
+    split_segs: list[dict],
+    facecam_by_piece: list[dict | None],
+    style: dict,
+    resolver: SourceResolver,
+) -> tuple[list[SegmentSpec], list[SecondaryInput]]:
     secondaries: list[SecondaryInput] = []
     sec_index_by_key: dict[tuple[str, float], int] = {}
     segment_specs: list[SegmentSpec] = []
@@ -314,6 +319,43 @@ def compose_render_spec(
                 color=resolve_filter(seg.get("color"), clip_color_filter),
             )
         )
+    return segment_specs, secondaries
+
+
+def _build_video_fx(raw_effects: list | None, split_segs: list[dict], clip_dur: float) -> VideoFx | None:
+    try:
+        effects = validate_effects(list(raw_effects or []), clip_dur)
+        transitions = effective_transitions(split_segs, effects)
+    except (AppError, ValidationError, ValueError) as exc:
+        raise AppError("VALIDATION", "Data efek klip tidak valid.", status=422) from exc
+    if not (effects or transitions):
+        return None
+    return VideoFx(effects=tuple(effects), transitions=tuple(transitions))
+
+
+def compose_render_spec(
+    clip: Clip,
+    style_base: dict,
+    resolver: SourceResolver,
+    settings: Settings,
+    *,
+    session: Session | SASession | Engine | None = None,
+    ass_path: Path | None = None,
+) -> RenderSpec:
+    """Validate and compose a complete v2 ``RenderSpec`` (writing ``subs.ass`` atomically last)."""
+    style = effective_style(style_base or {}, clip.style_override)
+    pieces = _validated_pieces(clip.pieces)
+    clip_dur = output_duration(pieces)
+
+    split_segs = _validated_split_segments(list(clip.layout_segments), pieces)
+    facecam_by_piece = _resolve_facecam_boxes(pieces, resolver)
+    check_layout_requirements(split_segs, facecam_by_piece)
+    for seg in split_segs:
+        if seg["layout"] in FACECAM_LAYOUTS:
+            _validate_facecam_box(facecam_by_piece[seg["piece_index"]])
+
+    piece_inputs = [resolver.piece(p.project_id, p.start, p.end) for p in pieces]
+    segment_specs, secondaries = _build_segment_specs(split_segs, facecam_by_piece, style, resolver)
 
     sub_style = style["subtitle"]
     hook_style = style["hook"]
@@ -353,13 +395,7 @@ def compose_render_spec(
         resolver=resolver,
     )
     logo = _resolve_logo_input(style, resolver, settings, db)
-
-    try:
-        effects = validate_effects(list(clip.effects or []), clip_dur)
-        transitions = effective_transitions(split_segs, effects)
-    except (AppError, ValidationError, ValueError) as exc:
-        raise AppError("VALIDATION", "Data efek klip tidak valid.", status=422) from exc
-    video_fx = VideoFx(effects=tuple(effects), transitions=tuple(transitions)) if (effects or transitions) else None
+    video_fx = _build_video_fx(clip.effects, split_segs, clip_dur)
 
     target_ass = ass_path or (clip_output_dir(clip, settings) / "subs.ass")
     atomic_write_text(target_ass, ass_text)

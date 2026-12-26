@@ -9,11 +9,11 @@ from typing import Any
 _EPS = 1e-3
 
 
-def _group_key(numbered: tuple[int, dict]) -> tuple[Any, ...]:
+def _group_key(numbered: tuple[int, dict]) -> tuple[Any, Any, Any, Any]:
     index, line = numbered
     group = line.get("split_group")
     if group is None:
-        return (None, index)
+        return (None, index, None, None)
     animation = line.get("animation") or {}
     return (group, animation.get("mode"), animation.get("type"), line.get("source") or "whisper")
 

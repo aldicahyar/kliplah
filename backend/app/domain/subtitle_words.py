@@ -80,6 +80,57 @@ def _clamp_words(words: list[dict], tokens: list[str] | None, line_start: float,
     return clamped
 
 
+def _normalized_sent_words(
+    sent_words: list[dict],
+    tokens: list[str],
+    line_start: float,
+    line_end: float,
+) -> list[dict] | None:
+    if not _valid_sent_words(sent_words, len(tokens), line_start, line_end):
+        return None
+    return [
+        {
+            **copy.deepcopy(w),
+            "w": tok,
+            "start": _r(max(line_start, float(w["start"]))),
+            "end": _r(min(line_end, float(w["end"]))),
+            "approx": False,
+        }
+        for w, tok in zip(sent_words, tokens)
+    ]
+
+
+def _sync_unchanged_text_words(
+    out: dict,
+    old: dict,
+    tokens: list[str],
+    line_start: float,
+    line_end: float,
+) -> list[dict]:
+    if _r(float(old["start"])) == line_start and _r(float(old["end"])) == line_end:
+        return copy.deepcopy(old.get("words") or [])
+    normalized = _normalized_sent_words(out.get("words") or [], tokens, line_start, line_end)
+    if normalized is not None:
+        return normalized
+    source_words = old.get("words") or out.get("words") or []
+    clamped = _clamp_words(source_words, None, line_start, line_end)
+    return clamped if clamped else _spread_approx(tokens, line_start, line_end)
+
+
+def _reuse_old_exact_words(
+    old_words: list[dict],
+    tokens: list[str],
+    line_start: float,
+    line_end: float,
+) -> list[dict] | None:
+    if len(old_words) != len(tokens) or not tokens or any(w.get("approx", False) for w in old_words):
+        return None
+    reused = _clamp_words(old_words, tokens, line_start, line_end)
+    if reused is not None and len(reused) == len(tokens):
+        return reused
+    return None
+
+
 def sync_line_words(line: dict, old: dict | None, language: str | None = None) -> dict:
     """Synchronize ``words`` and ``edited`` for a patched subtitle line per spec 5.2 rules 1-6."""
     out = copy.deepcopy(line)
@@ -89,49 +140,22 @@ def sync_line_words(line: dict, old: dict | None, language: str | None = None) -
     tokens = tokenize_text(out["text"], language)
 
     text_changed = old is None or out["text"] != old["text"]
-    if text_changed:
-        out["edited"] = True
-    else:
-        out["edited"] = bool(old.get("edited", False))
+    out["edited"] = True if text_changed else bool(old.get("edited", False))
 
     if not text_changed and old is not None:
-        if _r(float(old["start"])) == line_start and _r(float(old["end"])) == line_end:
-            out["words"] = copy.deepcopy(old.get("words") or [])
-            return out
-        sent_words = out.get("words") or []
-        if _valid_sent_words(sent_words, len(tokens), line_start, line_end):
-            out["words"] = [
-                {
-                    **copy.deepcopy(w),
-                    "w": tok,
-                    "start": _r(max(line_start, float(w["start"]))),
-                    "end": _r(min(line_end, float(w["end"]))),
-                    "approx": False,
-                }
-                for w, tok in zip(sent_words, tokens)
-            ]
-            return out
-        source_words = old.get("words") or out.get("words") or []
-        clamped = _clamp_words(source_words, None, line_start, line_end)
-        out["words"] = clamped if clamped else _spread_approx(tokens, line_start, line_end)
+        out["words"] = _sync_unchanged_text_words(out, old, tokens, line_start, line_end)
         return out
 
-    sent_words = out.get("words") or []
-    if _valid_sent_words(sent_words, len(tokens), line_start, line_end):
-        out["words"] = [
-            {**copy.deepcopy(w), "w": tok, "start": _r(max(line_start, float(w["start"]))),
-             "end": _r(min(line_end, float(w["end"]))), "approx": False}
-            for w, tok in zip(sent_words, tokens)
-        ]
+    normalized = _normalized_sent_words(out.get("words") or [], tokens, line_start, line_end)
+    if normalized is not None:
+        out["words"] = normalized
         return out
 
     if old is not None:
-        old_words = old.get("words") or []
-        if len(old_words) == len(tokens) and len(tokens) > 0 and not any(w.get("approx", False) for w in old_words):
-            reused = _clamp_words(old_words, tokens, line_start, line_end)
-            if reused is not None and len(reused) == len(tokens):
-                out["words"] = reused
-                return out
+        reused = _reuse_old_exact_words(old.get("words") or [], tokens, line_start, line_end)
+        if reused is not None:
+            out["words"] = reused
+            return out
 
     out["words"] = _spread_approx(tokens, line_start, line_end)
     return out

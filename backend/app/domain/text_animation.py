@@ -89,6 +89,56 @@ def duration(
     return d
 
 
+def _typewriter_state(t: float, d: float, chars: int) -> AnimState:
+    if t < 0:
+        visible = 0
+    elif d <= 0 or t >= d:
+        visible = max(0, chars)
+    else:
+        visible = int((t / d) * max(0, chars))
+    return AnimState(chars=visible)
+
+
+def _sweep_state(t: float, d: float) -> AnimState:
+    if t < 0:
+        progress = 0.0
+    elif d <= 0 or t >= d:
+        progress = 1.0
+    else:
+        progress = t / d
+    return AnimState(sweep=progress)
+
+
+def _interp_keyframes(kfs: list[dict], prop: str, default: float, u: float, easing: str) -> float:
+    pts = [(float(kf["at"]), float(kf[prop])) for kf in kfs if prop in kf]
+    if not pts:
+        return default
+    if u <= pts[0][0]:
+        return pts[0][1]
+    if u >= pts[-1][0]:
+        return pts[-1][1]
+    for (a0, v0), (a1, v1) in zip(pts, pts[1:]):
+        if a0 <= u <= a1:
+            seg_u = (u - a0) / (a1 - a0) if a1 > a0 else 1.0
+            return v0 + (v1 - v0) * ease_curve(easing, seg_u)
+    return default
+
+
+def _eval_keyframe_state(spec: dict, kind: AnimKind, t: float, d: float) -> AnimState:
+    if d <= 0 or t >= d:
+        if kind != "out":
+            return AnimState()
+        u = 1.0
+    elif t < 0:
+        u = 0.0
+    else:
+        u = t / d
+    kfs = spec["keyframes"]
+    easing = spec["easing"]
+    values = {prop: _interp_keyframes(kfs, prop, default, u, easing) for prop, default in _DEFAULTS.items()}
+    return AnimState(**values)
+
+
 def state_at(
     kind: AnimKind,
     type: str,
@@ -105,57 +155,12 @@ def state_at(
     d = duration(kind, type, chars=chars, gap=gap)
 
     if special == "typewriter":
-        if t < 0:
-            visible = 0
-        elif d <= 0 or t >= d:
-            visible = max(0, chars)
-        else:
-            visible = int((t / d) * max(0, chars))
-        return AnimState(chars=visible)
-
+        return _typewriter_state(t, d, chars)
     if special == "sweep":
-        if t < 0:
-            s = 0.0
-        elif d <= 0 or t >= d:
-            s = 1.0
-        else:
-            s = t / d
-        return AnimState(sweep=s)
-
+        return _sweep_state(t, d)
     if special == "dim":
         return AnimState(opacity=1.0)
-
-    if d <= 0 or t >= d:
-        if kind == "out":
-            u = 1.0
-        else:
-            return AnimState()
-    elif t < 0:
-        u = 0.0
-    else:
-        u = t / d
-
-    kfs = spec["keyframes"]
-    values: dict[str, float] = {}
-    easing = spec["easing"]
-    for prop, default in _DEFAULTS.items():
-        pts = [(float(kf["at"]), float(kf[prop])) for kf in kfs if prop in kf]
-        if not pts:
-            values[prop] = default
-            continue
-        if u <= pts[0][0]:
-            values[prop] = pts[0][1]
-        elif u >= pts[-1][0]:
-            values[prop] = pts[-1][1]
-        else:
-            val = default
-            for (a0, v0), (a1, v1) in zip(pts, pts[1:]):
-                if a0 <= u <= a1:
-                    seg_u = (u - a0) / (a1 - a0) if a1 > a0 else 1.0
-                    val = v0 + (v1 - v0) * ease_curve(easing, seg_u)
-                    break
-            values[prop] = val
-    return AnimState(**values)
+    return _eval_keyframe_state(spec, kind, t, d)
 
 
 def fit_in_out(
