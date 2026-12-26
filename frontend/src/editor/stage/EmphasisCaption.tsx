@@ -12,12 +12,11 @@ import {
 import {
   activeInterval,
   activeWordLayout,
-  originalRows,
   widestActiveRow,
   type Emphasis,
   type PlacedWord,
 } from "../emphasis";
-import { CANVAS_CENTER_X_PX, CANVAS_HEIGHT_PX, ORIGINAL_FONT_SCALE, textBoxRects } from "../textBox";
+import { CANVAS_CENTER_X_PX, CANVAS_HEIGHT_PX, ORIGINAL_FONT_SCALE, originalRows, textBoxRects } from "../textBox";
 import { stateAt } from "../textAnimation";
 import { animStyle, type AnimatedCaptionProps } from "./AnimatedCaption";
 import { TextBoxLayer } from "./TextBoxLayer";

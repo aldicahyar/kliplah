@@ -6,8 +6,9 @@ from dataclasses import dataclass
 from app.core.models import SubtitleLine
 from app.domain.text_animation import duration
 from app.pipeline.ass_caption_anim import _layer1_word_events, word_scale_tag
+from app.pipeline.ass_original import original_text_rows
 from app.pipeline.ass_shadow import shadow_opacity
-from app.pipeline.ass_text_box import box_events, original_text_row
+from app.pipeline.ass_text_box import box_events
 from app.pipeline.caption_layout import (
     CANVAS_WIDTH,
     CAPTION_MAX_WIDTH,
@@ -17,7 +18,6 @@ from app.pipeline.caption_layout import (
     balance_break_lines,
     effective_words,
     glue_for_language,
-    line_height,
     row_center_ys,
     widest_active_row,
 )
@@ -60,21 +60,10 @@ class _Caption:
 
     @property
     def originals(self) -> list[TextRow]:
-        """Rows of the original text; a long one grows upwards, away from the main rows."""
-        text = sanitize_ass_text(self.line.original).strip() if self.line.original else ""
-        if not text:
-            return []
         position = self.cfg["position"]
-        last = original_text_row(
-            text, self.row_ys, self.family, self.size, position["anchor"], int(position["offset_y"])
+        return original_text_rows(
+            self.line, self.row_ys, self.family, self.size, position["anchor"], int(position["offset_y"])
         )
-        # The language of the original is not known here, so it only wraps at spaces, as libass does.
-        rows = balance_break_lines(text.split(), self.family, int(last.size), CAPTION_MAX_WIDTH, " ")
-        row_height = line_height(self.family, int(last.size))
-        return [
-            TextRow(" ".join(row), last.size, last.center_y - (len(rows) - 1 - i) * row_height)
-            for i, row in enumerate(rows)
-        ]
 
     def placed(self, word_index: int) -> list[PlacedWord]:
         """Return every word in reading order, placed while ``word_index`` is active."""

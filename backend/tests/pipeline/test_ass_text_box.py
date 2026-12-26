@@ -9,7 +9,7 @@ from app.core.models import SubtitleLine, Word
 from app.domain.clip_doc import Overlay
 from app.domain.style import deep_merge, default_style
 from app.pipeline.ass_v2 import build_ass_v2
-from app.pipeline.caption_layout import CAPTION_MAX_WIDTH, balance_break_lines
+from app.pipeline.caption_layout import CAPTION_MAX_WIDTH, balance_break_lines, line_height, text_width
 
 
 def _style_fields(ass_text: str, name: str) -> list[str]:
@@ -508,3 +508,39 @@ def test_unboxed_animated_words_stay_above_base_with_label_box():
     base = [(layer, i) for layer, i, is_word in order if not is_word]
     assert words and base
     assert min(words) > max(base)
+
+
+@pytest.mark.parametrize("mode", ["none", "word", "active"])
+@pytest.mark.parametrize("width", ["text", "full"])
+def test_long_bilingual_original_wraps_inside_canvas(mode, width):
+    original = "this is a rather long original sentence that would never fit on a single row"
+    line = SubtitleLine(id=1, start=0.0, end=2.0, text="satu dua", words=[], original=original)
+    style = deep_merge(
+        default_style(),
+        {
+            "subtitle": {
+                "size": 104,
+                "animation": {"mode": mode, "type": "pop"},
+                "box": {"enabled": True, "color": "#000000", "opacity": 0.6, "width": width, "padding": 20},
+            },
+            "hook": {"enabled": False},
+        },
+    )
+    ass = build_ass_v2([line], "", 0.0, style, [], 5.0, language="id")
+
+    rows = [_payload(ev) for ev in _dialogues(ass, "Sub") if r"\fs75" in _payload(ev)]
+    texts = [re.sub(r"\{[^}]*\}", "", row) for row in rows]
+    assert len(rows) > 1
+    assert " ".join(texts) == original
+    family = style["font_family"]
+    assert all(text_width(text, family, 75) <= CAPTION_MAX_WIDTH for text in texts)
+
+    ys = [int(re.search(r"\\pos\(540,(\d+)\)", row).group(1)) for row in rows]
+    row_height = line_height(family, 75)
+    assert [b - a for a, b in zip(ys, ys[1:])] == pytest.approx([row_height] * (len(ys) - 1), abs=1)
+    main_top = 1920 - style["subtitle"]["position"]["offset_y"] - line_height(family, 104)
+    assert ys[-1] == pytest.approx(main_top - row_height / 2, abs=1)
+
+    drawing = re.search(r"\\p1\}(.+)\{\\p0\}$", _payload(_dialogues(ass, "SubBox")[0])).group(1)
+    xs = [int(v) for v in re.findall(r"-?\d+", drawing)[0::2]]
+    assert max(xs) - min(xs) <= 1080

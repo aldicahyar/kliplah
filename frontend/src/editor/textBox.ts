@@ -239,12 +239,27 @@ export function centeredBoxRects(
   return textBoxRects(rows, family, box.padding, widthMode, centerX);
 }
 
+export interface OriginalRows {
+  rows: string[];
+  size: number;
+  lineHeightPx: number;
+}
+
+/** Rows of the original text; they wrap only at spaces because its language is not known here. */
+export function originalRows(original: string | null, family: string, captionSize: number): OriginalRows {
+  const size = Math.max(1, Math.round(captionSize * ORIGINAL_FONT_SCALE));
+  const words = original?.trim() ? original.trim().split(/\s+/) : [];
+  return {
+    rows: balanceBreakLines(words, family, size, CAPTION_MAX_WIDTH, " ").map((row) => row.join(" ")),
+    size,
+    lineHeightPx: lineHeight(family, size),
+  };
+}
+
 export interface SubtitleBoxLayout {
   rects: BoxRect[];
-  blockCenterY: number;
-  lineHeightPx: number;
-  origLineHeightPx: number;
-  origSize: number;
+  /** Top edge of the first row: the original text when there is one, else the main text. */
+  topPx: number;
 }
 
 export function subtitleBoxLayout(
@@ -256,33 +271,24 @@ export function subtitleBoxLayout(
   offsetY: number,
   box: PreviewBoxStyle,
 ): SubtitleBoxLayout {
-  const lhMain = lineHeight(family, size);
-  const origSize = Math.max(1, Math.round(size * ORIGINAL_FONT_SCALE));
-  const lhOrig = lineHeight(family, origSize);
   const rowYs = rowCenterYs(rowTexts.length, family, size, anchor, offsetY);
-  const boxRows: TextRow[] = [];
-  if (origText && origText.trim()) {
-    const origCy =
-      rowYs.length > 0
-        ? rowYs[0] - lhMain / 2 - lhOrig / 2
-        : rowCenterYs(1, family, origSize, anchor, offsetY)[0];
-    boxRows.push({ text: origText.trim(), size: origSize, centerY: origCy });
-  }
+  const original = originalRows(origText, family, size);
+  const lowestOriginalY =
+    rowYs.length > 0
+      ? rowYs[0] - lineHeight(family, size) / 2 - original.lineHeightPx / 2
+      : rowCenterYs(1, family, original.size, anchor, offsetY)[0];
+  // A long original grows upwards, away from the main rows.
+  const boxRows: TextRow[] = original.rows.map((text, i) => ({
+    text,
+    size: original.size,
+    centerY: lowestOriginalY - (original.rows.length - 1 - i) * original.lineHeightPx,
+  }));
   rowTexts.forEach((text, r) => {
     boxRows.push({ text, size, centerY: rowYs[r] });
   });
-  const rects = box.enabled ? textBoxRects(boxRows, family, box.padding, box.width) : [];
-  const blockCenterY =
-    rowYs.length > 0
-      ? (rowYs[0] + rowYs[rowYs.length - 1]) / 2
-      : boxRows.length > 0
-        ? boxRows[0].centerY
-        : CANVAS_HEIGHT_PX / 2;
+  const first = boxRows[0];
   return {
-    rects,
-    blockCenterY,
-    lineHeightPx: lhMain,
-    origLineHeightPx: lhOrig,
-    origSize,
+    rects: box.enabled ? textBoxRects(boxRows, family, box.padding, box.width) : [],
+    topPx: first ? first.centerY - lineHeight(family, first.size) / 2 : CANVAS_HEIGHT_PX / 2,
   };
 }

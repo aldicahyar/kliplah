@@ -149,7 +149,6 @@ def subtitle_dialogue_lines(
     word_glue: str = " ",
     layer: int = 0,
     explicit_rows: list[list[str]] | None = None,
-    orig_prefix: str | None = None,
     primary_color: str | None = None,
 ) -> list[str]:
     events: list[str] = []
@@ -164,18 +163,8 @@ def subtitle_dialogue_lines(
             else sanitize_ass_text(line.text)
         )
         if orig_text:
-            if orig_prefix is not None:
-                events.append(
-                    f"Dialogue: {layer},{_ts(line.start)},{_ts(line.end)},Sub,,0,0,0,,"
-                    f"{orig_prefix}{{\\fs{orig_size}}}{orig_text}"
-                )
-                events.append(
-                    f"Dialogue: {layer},{_ts(line.start)},{_ts(line.end)},Sub,,0,0,0,,"
-                    f"{prefix}{joined_explicit}"
-                )
-            else:
-                body = f"{prefix}{{\\fs{orig_size}}}{orig_text}{{\\r}}\\N{joined_explicit}"
-                events.append(f"Dialogue: {layer},{_ts(line.start)},{_ts(line.end)},Sub,,0,0,0,,{body}")
+            body = f"{prefix}{{\\fs{orig_size}}}{orig_text}{{\\r}}\\N{joined_explicit}"
+            events.append(f"Dialogue: {layer},{_ts(line.start)},{_ts(line.end)},Sub,,0,0,0,,{body}")
             continue
         if not hl_ass or line.edited or not line.words:
             events.append(

@@ -6,6 +6,7 @@ from app.core.models import SubtitleLine
 from app.domain.clip_doc import Overlay
 from app.domain.shapes import ass_drawing
 from app.domain.subtitle_words import tokenize_text
+from app.pipeline.ass_original import original_text_events, original_text_rows
 from app.pipeline.ass_shadow import ass_alpha, shadow_opacity
 from app.pipeline.caption_layout import (
     CAPTION_MAX_WIDTH,
@@ -14,7 +15,6 @@ from app.pipeline.caption_layout import (
     row_center_ys,
 )
 from app.pipeline.subtitles import (
-    ORIGINAL_FONT_SCALE,
     ass_color,
     ass_timestamp,
     fmt_num,
@@ -117,18 +117,6 @@ def _static_token_rows(
     return balance_break_lines(toks, family, size, CAPTION_MAX_WIDTH, word_glue)
 
 
-def original_text_row(
-    orig_text: str, main_row_ys: list[float], family: str, size: int, anchor: str, offset_y: int
-) -> TextRow:
-    """Place the smaller original-language row directly above the main rows."""
-    orig_size = max(1, round(size * ORIGINAL_FONT_SCALE))
-    if main_row_ys:
-        center_y = main_row_ys[0] - line_height(family, size) / 2.0 - line_height(family, orig_size) / 2.0
-    else:
-        center_y = row_center_ys(1, family, orig_size, anchor, offset_y)[0]
-    return TextRow(text=orig_text, size=orig_size, center_y=center_y)
-
-
 def boxed_subtitle_static_events(
     line: SubtitleLine,
     sub_cfg: dict,
@@ -145,21 +133,17 @@ def boxed_subtitle_static_events(
     anchor = sub_cfg["position"]["anchor"]
     offset_y = int(sub_cfg["position"]["offset_y"])
 
-    orig_text = sanitize_ass_text(line.original).strip() if line.original else ""
-    rows = _static_token_rows(line, family, size, language, word_glue, bool(highlight_color) and not orig_text)
-    if not rows and not orig_text:
+    has_original = bool(line.original and sanitize_ass_text(line.original).strip())
+    rows = _static_token_rows(line, family, size, language, word_glue, bool(highlight_color) and not has_original)
+    if not rows and not has_original:
         return []
 
     row_ys = row_center_ys(len(rows), family, size, anchor, offset_y)
-    box_rows = [TextRow(text=word_glue.join(row), size=size, center_y=y) for row, y in zip(rows, row_ys)]
-    orig_prefix: str | None = None
-    if orig_text:
-        orig_row = original_text_row(orig_text, row_ys, family, size, anchor, offset_y)
-        box_rows.insert(0, orig_row)
-        orig_prefix = f"{{\\an5\\pos({PLAY_RES_X // 2},{round(orig_row.center_y)})}}"
-
-    rects = text_box_rects(box_rows, family, int(box["padding"]), box.get("width", "text"))
+    originals = original_text_rows(line, row_ys, family, size, anchor, offset_y)
+    main_rows = [TextRow(text=word_glue.join(row), size=size, center_y=y) for row, y in zip(rows, row_ys)]
+    rects = text_box_rects([*originals, *main_rows], family, int(box["padding"]), box.get("width", "text"))
     events = box_events(box_layer, "SubBox", float(line.start), float(line.end), rects, box)
+    events.extend(original_text_events(line, originals, text_layer))
 
     text_prefix = ""
     if rows:
@@ -167,14 +151,13 @@ def boxed_subtitle_static_events(
         text_prefix = f"{{\\q2\\an5\\pos({PLAY_RES_X // 2},{round(mid_cy)})}}"
     events.extend(
         subtitle_dialogue_lines(
-            [line],
+            [line.model_copy(update={"original": None})],
             sub_size=size,
-            highlight_color=highlight_color,
+            highlight_color=None if has_original else highlight_color,
             prefix=text_prefix,
             word_glue=word_glue,
             layer=text_layer,
             explicit_rows=rows or None,
-            orig_prefix=orig_prefix,
             primary_color=sub_cfg["color"],
         )
     )

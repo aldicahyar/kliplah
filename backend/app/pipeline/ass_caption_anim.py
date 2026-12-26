@@ -7,6 +7,7 @@ from functools import lru_cache
 from app.core.config import REPO_DIR
 from app.core.models import SubtitleLine
 from app.domain.text_animation import duration, state_at
+from app.pipeline.ass_original import original_text_events, original_text_rows
 from app.pipeline.ass_shadow import (
     ass_alpha,
     edge_alpha_tags,
@@ -260,20 +261,14 @@ def animated_caption_events(
     word_events: list[str] = []
     base_events: list[str] = []
 
-    # Static bilingual original line above main text
-    orig_text = sanitize_ass_text(line.original).strip() if line.original else ""
-    orig_size = max(1, round(size * ORIGINAL_FONT_SCALE))
-    orig_cy: float | None = None
-    if orig_text and boxes:
-        if box_enabled:
-            lh_main = _line_height(family, size)
-            lh_orig = _line_height(family, orig_size)
-            orig_cy = row_ys[0] - lh_main / 2.0 - lh_orig / 2.0
-            base_events.append(
-                f"Dialogue: {text_layer},{ass_timestamp(line.start)},{ass_timestamp(line.end)},Sub,,0,0,0,,"
-                f"{{\\an5\\pos({PLAY_RES_X // 2},{round(orig_cy)})\\fs{orig_size}}}{orig_text}"
-            )
-        else:
+    # Static bilingual original text above main text
+    if box_enabled:
+        originals = original_text_rows(line, row_ys, family, size, anchor, offset_y)
+        base_events.extend(original_text_events(line, originals, text_layer))
+    else:
+        orig_text = sanitize_ass_text(line.original).strip() if line.original else ""
+        if orig_text:
+            orig_size = max(1, round(size * ORIGINAL_FONT_SCALE))
             top_y = boxes[0][0][1] - _line_height(family, size) * 0.65
             events.append(
                 f"Dialogue: {text_layer},{ass_timestamp(line.start)},{ass_timestamp(line.end)},Sub,,0,0,0,,"
@@ -284,9 +279,7 @@ def animated_caption_events(
         from app.pipeline.ass_text_box import box_events
         from app.pipeline.text_box import TextRow, text_box_rects
 
-        box_rows: list[TextRow] = []
-        if orig_text and orig_cy is not None:
-            box_rows.append(TextRow(text=orig_text, size=orig_size, center_y=orig_cy))
+        box_rows = list(originals)
         for r_idx, row in enumerate(line_words):
             box_rows.append(TextRow(text=glue.join(row), size=size, center_y=row_ys[r_idx]))
         box_cfg = sub_cfg["box"]

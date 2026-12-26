@@ -2,8 +2,10 @@ import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_AUDIO } from "../editor/audio/clipAudio";
 import type { DocContext, EditDoc } from "../editor/doc";
+import { CAPTION_MAX_WIDTH, textWidth } from "../editor/captionLayout";
+import { AnimatedCaption } from "../editor/stage/AnimatedCaption";
 import { EditorStage } from "../editor/stage/EditorStage";
-import { TextBoxLayer } from "../editor/stage/TextBoxLayer";
+import { TextBoxLayer, resolveStageSubtitleBox } from "../editor/stage/TextBoxLayer";
 import { hookTextStyle, subtitleTextStyle } from "../editor/stage/textOverlayStyle";
 import { textBoxRects } from "../editor/textBox";
 import { previewStyleFromEffective } from "../lib/clipPreview";
@@ -179,6 +181,56 @@ describe("TextBoxLayer and boxed stage preview", () => {
 
     const boxPaths = container.querySelectorAll("svg.editor-text-box-layer path");
     expect(boxPaths.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it.each([
+    ["none", "text"],
+    ["none", "full"],
+    ["word", "text"],
+    ["active", "text"],
+  ] as const)("a long bilingual original wraps inside the canvas, animation %s, box %s", (mode, width) => {
+    const original = "this is a rather long original sentence that would never fit on a single row";
+    const line = { id: 1, start: 0, end: 2, text: "satu dua", text_original: original, words: [], edited: false };
+    const style = previewStyleFromEffective({
+      font_family: "Montserrat ExtraBold",
+      subtitle: {
+        size: 104,
+        box: { enabled: true, width, padding: 0 },
+        position: { anchor: "bottom", offset_y: 420 },
+      },
+    });
+    const { container } = render(
+      <AnimatedCaption
+        line={line}
+        clipAnimation={{ mode, type: "pop" }}
+        outTime={1}
+        style={{
+          fontFamily: style.fontFamily,
+          size: 104,
+          color: "#FFFFFF",
+          highlightColor: "#FFE14D",
+          mode: "line",
+          uppercase: false,
+          languageMode: "bilingual",
+        }}
+        language="id"
+        reducedMotion={false}
+        boxed
+      />,
+    );
+    const rows = [...container.querySelectorAll(".editor-caption-original > div")].map((el) => el.textContent ?? "");
+    expect(rows.length).toBeGreaterThan(1);
+    expect(rows.join(" ")).toBe(original);
+    for (const row of rows) {
+      expect(textWidth(row, style.fontFamily, 75)).toBeLessThanOrEqual(CAPTION_MAX_WIDTH);
+    }
+
+    const info = resolveStageSubtitleBox(line, style, "bilingual", "id");
+    const top = 1920 - 420 - 104 - rows.length * 75;
+    expect(info?.topPct).toBeCloseTo((top / 1920) * 100, 3);
+    expect(info?.rects).toHaveLength(width === "full" ? 1 : rows.length + 1);
+    expect(Math.min(...(info?.rects ?? []).map((r) => r.y))).toBeCloseTo(top, 2);
+    expect(Math.max(...(info?.rects ?? []).map((r) => r.w))).toBeLessThanOrEqual(1080);
   });
 
   it("labelBoxRotates keeps the SVG box inside the rotated label element", () => {

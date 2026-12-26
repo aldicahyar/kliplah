@@ -1,8 +1,8 @@
 import emphasisTable from "../../../shared/emphasis.json";
 import type { CaptionAnimation } from "../api/clips";
 import type { EffectiveSubtitlePreviewStyle, PreviewBoxStyle } from "../lib/clipPreview";
-import { CAPTION_MAX_WIDTH, balanceBreakLines, lineHeight, textWidth, type TimedWord } from "./captionLayout";
-import { CANVAS_CENTER_X_PX, ORIGINAL_FONT_SCALE, rowCenterYs, type BoxRect } from "./textBox";
+import { CAPTION_MAX_WIDTH, textWidth, type TimedWord } from "./captionLayout";
+import { CANVAS_CENTER_X_PX, rowCenterYs, type BoxRect } from "./textBox";
 
 export const HIGHLIGHT_SCALE_MIN = emphasisTable.scale_min;
 export const HIGHLIGHT_SCALE_MAX = emphasisTable.scale_max;
@@ -109,32 +109,6 @@ export function widenRowRects(
   return rects.map((rect, r) => {
     const w = widestActiveRow(rows[r], family, size, glue, scale) + 2 * padding;
     return { ...rect, x: rect.x + (rect.w - w) / 2, w };
-  });
-}
-
-export interface OriginalRows {
-  rows: string[];
-  size: number;
-  lineHeightPx: number;
-}
-
-/** Rows of the original text; they wrap only at spaces because its language is not known here. */
-export function originalRows(original: string | null, family: string, captionSize: number): OriginalRows {
-  const size = Math.max(1, Math.round(captionSize * ORIGINAL_FONT_SCALE));
-  const words = original?.trim() ? original.trim().split(/\s+/) : [];
-  return {
-    rows: balanceBreakLines(words, family, size, CAPTION_MAX_WIDTH, " ").map((row) => row.join(" ")),
-    size,
-    lineHeightPx: lineHeight(family, size),
-  };
-}
-
-/** Line box of a wrapped original, which grows upwards; `rect` is the box of its lowest row. */
-export function originalRowRects(rect: BoxRect, original: OriginalRows, family: string, padding: number): BoxRect[] {
-  return original.rows.map((text, i) => {
-    const w = textWidth(text, family, original.size) + 2 * padding;
-    const lift = (original.rows.length - 1 - i) * original.lineHeightPx;
-    return { x: CANVAS_CENTER_X_PX - w / 2, y: rect.y - lift, w, h: rect.h };
   });
 }
 

@@ -2,7 +2,7 @@ import { useMemo, type CSSProperties } from "react";
 import type { SubtitleLine } from "../../api/clips";
 import type { EffectivePreviewStyle, PreviewBoxStyle } from "../../lib/clipPreview";
 import { glueForLanguage, normalizeLine } from "../captionLayout";
-import { originalRowRects, originalRows, widenRowRects, type Emphasis } from "../emphasis";
+import { widenRowRects, type Emphasis } from "../emphasis";
 import {
   CANVAS_HEIGHT_PX,
   CANVAS_WIDTH_PX,
@@ -49,32 +49,18 @@ export function resolveStageSubtitleBox(
     subtitle.offsetY,
     subtitle.box,
   );
-  const original = originalRows(emphasis ? norm.original : null, fontFamily, subtitle.assSize);
-  const extraOriginalPx = Math.max(0, original.rows.length - 1) * original.lineHeightPx;
-  const origHeight = norm.original ? layout.origLineHeightPx : 0;
-  const mainCount = rowsText.length;
-  const topPx =
-    mainCount > 0
-      ? layout.blockCenterY - (mainCount * layout.lineHeightPx) / 2 - origHeight
-      : layout.blockCenterY - origHeight / 2;
   let { rects } = layout;
-  if (emphasis && subtitle.box.width === "full") {
-    rects = rects.map((r) => ({ ...r, y: r.y - extraOriginalPx, h: r.h + extraOriginalPx }));
-  } else if (emphasis && subtitle.box.enabled) {
-    const firstRow = rects.length - mainCount;
+  // A full-width box already spans every row, however wide the active word grows.
+  if (emphasis && subtitle.box.enabled && subtitle.box.width === "text") {
+    const firstMainRow = rects.length - rowsText.length;
     rects = [
-      ...rects
-        .slice(0, firstRow)
-        .flatMap((r) => originalRowRects(r, original, fontFamily, subtitle.box.padding)),
+      ...rects.slice(0, firstMainRow),
       ...widenRowRects(
-        rects.slice(firstRow), rows, fontFamily, subtitle.assSize, glue, emphasis.scale, subtitle.box.padding,
+        rects.slice(firstMainRow), rows, fontFamily, subtitle.assSize, glue, emphasis.scale, subtitle.box.padding,
       ),
     ];
   }
-  return {
-    rects,
-    topPct: ((topPx - extraOriginalPx) / CANVAS_HEIGHT_PX) * 100,
-  };
+  return { rects, topPct: (layout.topPx / CANVAS_HEIGHT_PX) * 100 };
 }
 
 export interface TextBoxLayerProps {
