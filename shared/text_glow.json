@@ -1,0 +1,7 @@
+{
+  "spread_ratio": 0.8,
+  "sigma_per_blur": 0.85,
+  "size_min": 4,
+  "size_max": 24,
+  "softness_max": 20
+}

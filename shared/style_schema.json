@@ -139,6 +139,39 @@
       "title": "ColorFilterStyle",
       "type": "object"
     },
+    "GlowStyle": {
+      "additionalProperties": false,
+      "description": "Single-layer glow behind glyphs and outline; drawn by a blurred copy event.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "color": {
+          "default": "#00B7FF",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "title": "Color",
+          "type": "string"
+        },
+        "strength": {
+          "default": 1.0,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Strength",
+          "type": "number"
+        },
+        "size": {
+          "default": 12,
+          "maximum": 24,
+          "minimum": 4,
+          "title": "Size",
+          "type": "integer"
+        }
+      },
+      "title": "GlowStyle",
+      "type": "object"
+    },
     "HighlightBox": {
       "additionalProperties": false,
       "description": "Box behind the word being spoken; ignored in caption modes that do not support emphasis.",
@@ -232,6 +265,9 @@
         },
         "shadow": {
           "$ref": "#/$defs/ShadowStyle"
+        },
+        "glow": {
+          "$ref": "#/$defs/GlowStyle"
         },
         "animation": {
           "$ref": "#/$defs/InOutAnimation"
@@ -347,7 +383,7 @@
     },
     "ShadowStyle": {
       "additionalProperties": false,
-      "description": "Hard text shadow; ``distance`` is the length of the 45 degree offset to the lower right.",
+      "description": "Text shadow; ``distance`` is the 45 degree offset, ``softness`` blurs it via a separate copy.",
       "properties": {
         "enabled": {
           "default": false,
@@ -372,6 +408,13 @@
           "maximum": 20,
           "minimum": 0,
           "title": "Distance",
+          "type": "integer"
+        },
+        "softness": {
+          "default": 0,
+          "maximum": 20,
+          "minimum": 0,
+          "title": "Softness",
           "type": "integer"
         }
       },
@@ -435,6 +478,30 @@
         "highlight_box": {
           "$ref": "#/$defs/HighlightBox"
         },
+        "highlight_font": {
+          "anyOf": [
+            {
+              "enum": [
+                "Montserrat ExtraBold",
+                "Poppins Black",
+                "Anton",
+                "Bebas Neue",
+                "Archivo Black",
+                "Rubik Bold",
+                "Bangers",
+                "Lilita One",
+                "DM Serif Display Italic",
+                "Caveat Brush"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Highlight Font"
+        },
         "uppercase": {
           "default": false,
           "title": "Uppercase",
@@ -452,6 +519,9 @@
         },
         "shadow": {
           "$ref": "#/$defs/ShadowStyle"
+        },
+        "glow": {
+          "$ref": "#/$defs/GlowStyle"
         },
         "speaker_emoji": {
           "default": false,
@@ -489,7 +559,11 @@
         "Anton",
         "Bebas Neue",
         "Archivo Black",
-        "Rubik Bold"
+        "Rubik Bold",
+        "Bangers",
+        "Lilita One",
+        "DM Serif Display Italic",
+        "Caveat Brush"
       ],
       "title": "Font Family",
       "type": "string"

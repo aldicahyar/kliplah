@@ -16,6 +16,7 @@
       "radius": 12,
       "padding": 10
     },
+    "highlight_font": null,
     "uppercase": false,
     "words_per_line": 4,
     "box": {
@@ -32,7 +33,14 @@
       "enabled": false,
       "color": "#000000",
       "opacity": 0.6,
-      "distance": 6
+      "distance": 6,
+      "softness": 0
+    },
+    "glow": {
+      "enabled": false,
+      "color": "#00B7FF",
+      "strength": 1.0,
+      "size": 12
     },
     "speaker_emoji": false,
     "position": {
@@ -70,7 +78,14 @@
       "enabled": false,
       "color": "#000000",
       "opacity": 0.6,
-      "distance": 6
+      "distance": 6,
+      "softness": 0
+    },
+    "glow": {
+      "enabled": false,
+      "color": "#00B7FF",
+      "strength": 1.0,
+      "size": 12
     },
     "animation": {
       "in": "none",

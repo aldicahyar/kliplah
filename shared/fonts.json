@@ -60,6 +60,46 @@
     "ass_em_scale": 0.653
   },
   {
+    "family": "Bangers",
+    "ass_family": "Bangers",
+    "bold": false,
+    "file": "Bangers-Regular.ttf",
+    "license": "OFL-1.1",
+    "scripts": ["latin"],
+    "fallback": false,
+    "ass_em_scale": 0.569
+  },
+  {
+    "family": "Lilita One",
+    "ass_family": "Lilita One",
+    "bold": false,
+    "file": "LilitaOne-Regular.ttf",
+    "license": "OFL-1.1",
+    "scripts": ["latin"],
+    "fallback": false,
+    "ass_em_scale": 0.875
+  },
+  {
+    "family": "DM Serif Display Italic",
+    "ass_family": "DM Serif Display Italic",
+    "bold": false,
+    "file": "DMSerifDisplay-Italic.ttf",
+    "license": "OFL-1.1",
+    "scripts": ["latin"],
+    "fallback": false,
+    "ass_em_scale": 0.729
+  },
+  {
+    "family": "Caveat Brush",
+    "ass_family": "Caveat Brush",
+    "bold": false,
+    "file": "CaveatBrush-Regular.ttf",
+    "license": "OFL-1.1",
+    "scripts": ["latin"],
+    "fallback": false,
+    "ass_em_scale": 0.794
+  },
+  {
     "family": "Noto Sans KR",
     "ass_family": "Noto Sans KR",
     "bold": true,

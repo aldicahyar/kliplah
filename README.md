@@ -166,6 +166,6 @@ uv run pytest -q -m "slow or not slow" # termasuk test dengan ffmpeg dan MediaPi
 
 ## Kredit
 
-- Font **Montserrat** (The Montserrat Project Authors), lisensi SIL Open Font License 1.1, lihat `backend/assets/fonts/OFL.txt`.
+- Font **Montserrat** (The Montserrat Project Authors), **Poppins**, **Anton**, **Bebas Neue**, **Archivo Black**, **Rubik**, **Bangers** (The Bangers Project Authors), **Lilita One** (Juan Montoreano), **DM Serif Display Italic** (Adobe / Google LLC), **Caveat Brush** (Google Inc.), dan **Noto Sans** (KR/JP/SC/Thai), semuanya berlisensi SIL Open Font License 1.1; berkas lisensi masing-masing ada di `backend/assets/fonts/OFL*.txt`.
 - Efek suara bawaan: 9 rekaman dari [BigSoundBank](https://bigsoundbank.com) (CC0) dan 6 buatan sendiri, rincian di `backend/assets/sfx/LICENSES.txt`.
 - Beberapa teknik dan nilai parameter terinspirasi dari project berlisensi MIT: [fralapo/clippyme](https://github.com/fralapo/clippyme) (perapian batas klip, crop per adegan), [ClipsAI/clipsai](https://github.com/ClipsAI/clipsai) (deteksi pergantian topik, pemilihan pembicara), dan [Anil-matcha/AI-Youtube-Shorts-Generator](https://github.com/Anil-matcha/AI-Youtube-Shorts-Generator) (kriteria momen, parsing JSON). Seluruh kode di repo ini ditulis sendiri.

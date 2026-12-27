@@ -392,6 +392,104 @@
      ]
     ]
    ]
+  },
+  {
+   "name": "second_font_middle_scale_1",
+   "family": "Montserrat ExtraBold",
+   "size": 104,
+   "anchor": "bottom",
+   "offset_y": 420,
+   "glue": " ",
+   "rows": [["satu", "dua", "tiga"]],
+   "active": [0, 1],
+   "scale": 1.0,
+   "highlight_family": "Lilita One",
+   "expected": [[[396.912, 1448.0, 154.02, 1.0], [547.355, 1446.467, 108.129, 1.0], [690.443, 1448.0, 139.31, 1.0]]],
+   "expected_font": ["Lilita One", 76]
+  },
+  {
+   "name": "second_font_bangers",
+   "family": "Montserrat ExtraBold",
+   "size": 104,
+   "anchor": "bottom",
+   "offset_y": 420,
+   "glue": " ",
+   "rows": [["satu", "dua", "tiga"]],
+   "active": [0, 1],
+   "scale": 1.0,
+   "highlight_family": "Bangers",
+   "expected": [[[410.144, 1448.0, 154.02, 1.0], [547.355, 1436.829, 81.665, 1.0], [677.211, 1448.0, 139.31, 1.0]]],
+   "expected_font": ["Bangers", 111]
+  },
+  {
+   "name": "second_font_scaled",
+   "family": "Poppins Black",
+   "size": 96,
+   "anchor": "bottom",
+   "offset_y": 420,
+   "glue": " ",
+   "rows": [["satu", "dua", "tiga"]],
+   "active": [0, 1],
+   "scale": 1.3,
+   "highlight_family": "DM Serif Display Italic",
+   "expected": [[[409.792, 1448.571, 130.431, 1.0], [547.47, 1439.974, 126.385, 1.3], [677.678, 1448.571, 115.49, 1.0]]],
+   "expected_font": ["DM Serif Display Italic", 80]
+  },
+  {
+   "name": "second_font_wider_than_row",
+   "family": "Bebas Neue",
+   "size": 140,
+   "anchor": "bottom",
+   "offset_y": 420,
+   "glue": " ",
+   "rows": [["INI", "KALIMAT", "PANJANG", "SEKALI"]],
+   "active": [0, 1],
+   "scale": 1.0,
+   "highlight_family": "Archivo Black",
+   "expected": [[[105.096, 1430.0, 87.312, 1.0], [317.521, 1425.998, 303.086, 0.54], [631.522, 1430.0, 290.467, 1.0], [906.271, 1430.0, 224.579, 1.0]]],
+   "expected_font": ["Archivo Black", 148]
+  },
+  {
+   "name": "second_font_missing_glyph_dstroke",
+   "family": "Montserrat ExtraBold",
+   "size": 104,
+   "anchor": "bottom",
+   "offset_y": 420,
+   "glue": " ",
+   "rows": [["satu", "đi", "tiga"]],
+   "active": [0, 1],
+   "scale": 1.2,
+   "highlight_family": "Lilita One",
+   "expected": [[[410.601, 1448.0, 154.02, 1.0], [547.355, 1448.0, 80.751, 1.2], [676.754, 1448.0, 139.31, 1.0]]],
+   "expected_font": null
+  },
+  {
+   "name": "second_font_missing_glyph_emoji",
+   "family": "Montserrat ExtraBold",
+   "size": 104,
+   "anchor": "bottom",
+   "offset_y": 420,
+   "glue": " ",
+   "rows": [["satu", "🔥", "tiga"]],
+   "active": [0, 1],
+   "scale": 1.2,
+   "highlight_family": "Bangers",
+   "expected": [[[411.04, 1448.0, 154.02, 1.0], [547.355, 1448.0, 79.872, 1.2], [676.315, 1448.0, 139.31, 1.0]]],
+   "expected_font": null
+  },
+  {
+   "name": "second_font_no_active",
+   "family": "Montserrat ExtraBold",
+   "size": 104,
+   "anchor": "bottom",
+   "offset_y": 420,
+   "glue": " ",
+   "rows": [["satu", "dua", "tiga"]],
+   "active": null,
+   "scale": 1.3,
+   "highlight_family": "Lilita One",
+   "expected": [[[383.817, 1448.0, 154.02, 1.0], [547.355, 1448.0, 134.318, 1.0], [703.538, 1448.0, 139.31, 1.0]]],
+   "expected_font": null
   }
  ],
  "widest_row_cases": [
@@ -434,6 +532,16 @@
    ],
    "scale": 1.6,
    "expected": 959.973
+  },
+  {
+   "name": "second_font_wider",
+   "family": "Bebas Neue",
+   "size": 140,
+   "glue": " ",
+   "row": ["SATU", "DUA", "TIGA"],
+   "scale": 1.0,
+   "highlight_family": "Archivo Black",
+   "expected": 645.226
   }
  ],
  "shadow_offset_cases": [
