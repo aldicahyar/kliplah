@@ -280,3 +280,11 @@ def test_glow_bounds_rejected(override):
     with pytest.raises(AppError) as exc:
         effective_style(default_style(), override)
     assert exc.value.code == "VALIDATION"
+
+
+def test_unknown_font_message_is_indonesian_and_lists_choices():
+    with pytest.raises(AppError) as caught:
+        validate_style_patch({"font_family": "Zapfino"})
+    message = caught.value.message
+    assert message.startswith("Gaya tidak valid pada 'font_family': Huruf 'Zapfino' tidak tersedia.")
+    assert all(family in message for family in selectable_families())

@@ -700,3 +700,19 @@ def test_migration_16_adds_audio_and_duration(tmp_path):
         clip, asset = s.get(Clip, "c1"), s.get(Asset, "a1")
         assert clip is not None and clip.audio == {}
         assert asset is not None and asset.duration_sec is None
+
+
+def test_immediate_rolls_back_when_commit_fails(tmp_path):
+    """A failed COMMIT (deferred foreign key) must not leave the write transaction open."""
+    con = sqlite3.connect(tmp_path / "commit.db", isolation_level=None)
+    try:
+        con.execute("PRAGMA foreign_keys=ON")
+        con.execute("CREATE TABLE parent (id INTEGER PRIMARY KEY)")
+        con.execute("CREATE TABLE child (parent_id INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)")
+        with pytest.raises(sqlite3.IntegrityError):
+            with engine_mod._immediate(con):
+                con.execute("INSERT INTO child VALUES (9)")
+        assert not con.in_transaction
+        assert con.execute("SELECT count(*) FROM child").fetchone()[0] == 0
+    finally:
+        con.close()

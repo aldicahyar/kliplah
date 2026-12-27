@@ -487,8 +487,8 @@ def test_stage_moments_passes_translated_flag_only_for_foreign_transcript(engine
         def __init__(self, url, model):
             pass
 
-    def fake_pipeline_analyze(t, meta, llm, max_clips, min_sec, max_sec, ck, **kwargs):
-        forwarded.append(kwargs["options"].translated if "options" in kwargs else kwargs.get("translated"))
+    def fake_pipeline_analyze(t, meta, llm, max_clips, min_sec, max_sec, ck, *, options):
+        forwarded.append(options.translated)
         return []
 
     monkeypatch.setattr(process, "OllamaClient", FakeOllama)

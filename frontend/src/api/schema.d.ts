@@ -1534,7 +1534,7 @@ export interface components {
         Body_upload_project_api_projects_upload_post: {
             /** File */
             file?: string | null;
-        } & components["schemas"]["_UploadProjectForm"];
+        } & components["schemas"]["UploadProjectForm"];
         /** BulkActionOut */
         BulkActionOut: {
             /** Ok */
@@ -3274,28 +3274,8 @@ export interface components {
             /** Skipped */
             skipped: string[];
         };
-        /** ValidationError */
-        ValidationError: {
-            /** Location */
-            loc: (string | number)[];
-            /** Message */
-            msg: string;
-            /** Error Type */
-            type: string;
-            /** Input */
-            input?: unknown;
-            /** Context */
-            ctx?: Record<string, never>;
-        };
-        /** VoiceLoudnessOut */
-        VoiceLoudnessOut: {
-            /** Lufs */
-            lufs: number | null;
-            /** Gain Db */
-            gain_db: number;
-        };
-        /** _UploadProjectForm */
-        _UploadProjectForm: {
+        /** UploadProjectForm */
+        UploadProjectForm: {
             /** Upload Token */
             upload_token?: string | null;
             /** Content Type */
@@ -3332,6 +3312,26 @@ export interface components {
             title?: string | null;
             /** Duration Sec */
             duration_sec?: number | null;
+        };
+        /** ValidationError */
+        ValidationError: {
+            /** Location */
+            loc: (string | number)[];
+            /** Message */
+            msg: string;
+            /** Error Type */
+            type: string;
+            /** Input */
+            input?: unknown;
+            /** Context */
+            ctx?: Record<string, never>;
+        };
+        /** VoiceLoudnessOut */
+        VoiceLoudnessOut: {
+            /** Lufs */
+            lufs: number | null;
+            /** Gain Db */
+            gain_db: number;
         };
     };
     responses: never;

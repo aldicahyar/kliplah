@@ -564,8 +564,8 @@ def test_stage_moments_forwards_unthrottled_progress_and_detail(engine, settings
     monkeypatch.setattr(process.time, "monotonic", lambda: 500.0)
     seen_details: list[tuple[float, dict | None]] = []
 
-    def fake_pipeline_analyze(t, meta, llm, max_clips, min_sec, max_sec, ck, **kwargs):
-        cb = kwargs["options"].on_progress if "options" in kwargs else kwargs.get("on_progress")
+    def fake_pipeline_analyze(t, meta, llm, max_clips, min_sec, max_sec, ck, *, options):
+        cb = options.on_progress
         assert cb is not None
         cb(0.0, {"phase": "windows", "part": 1, "total_parts": 4})
         seen_details.append((_rows(engine, pid, jid)[1].progress, _rows(engine, pid, jid)[1].progress_detail))

@@ -4,7 +4,9 @@ import re
 from pathlib import Path
 
 from app.core.models import CATEGORIES
+from app.providers.llm import LLMClient
 
+RETRY_SUFFIX = "\n\nRespond with JSON only. No explanations, no markdown."
 PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts"
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)
 _FENCE_BLOCK = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
@@ -89,3 +91,24 @@ def render_prompt(name: str, **values) -> str:
     for k, v in {**defaults, **values}.items():
         text = text.replace("{{" + k + "}}", str(v))
     return text
+
+
+def ask_json(llm: LLMClient, prompt: str, schema: dict, attempts: int) -> dict | None:
+    for i in range(attempts):
+        data = parse_llm_json(llm.complete_json(prompt + (RETRY_SUFFIX if i else ""), schema))
+        if data is not None:
+            return data
+    return None
+
+
+def model_name(llm: LLMClient) -> str:
+    return str(getattr(llm, "model", "llm")).replace(":", "-").replace("/", "-")
+
+
+def effective_model(llm: LLMClient | None) -> str:
+    return str(
+        getattr(llm, "last_model", None)
+        or getattr(llm, "model_label", None)
+        or getattr(llm, "model", None)
+        or "llm"
+    )

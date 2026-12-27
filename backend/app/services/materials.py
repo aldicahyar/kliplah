@@ -13,7 +13,7 @@ from app.core.errors import AppError
 from app.core.models import Materials
 from app.db.engine import session_scope
 from app.db.tables import Clip, Project, utcnow
-from app.pipeline.analyze import generate_materials_from_text
+from app.pipeline.clip_materials import generate_materials_from_text
 from app.providers.llm import LLMClient, LLMUnavailable, OllamaClient
 from app.services._common import err, fetch
 

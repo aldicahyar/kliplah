@@ -11,9 +11,9 @@ from app.pipeline.analyze import (
     fit_duration,
     heatmap_bonus,
     select_top,
-    write_materials,
 )
 from app.pipeline.analyze import AnalysisReport, AnalyzeOptions
+from app.pipeline.clip_materials import write_materials
 from app.providers.llm import LLMOutOfMemory, LLMTimeout, LLMUnavailable
 from tests.helpers import make_transcript
 
@@ -366,7 +366,7 @@ def test_normalize_scores_shifts_inflated_median_and_logs_warning(t, meta, tmp_p
 
 
 def test_profanity_list_and_censor_hook_in_materials(t, meta, tmp_path):
-    from app.pipeline.analyze import censor_profanity, load_profanity_words
+    from app.pipeline.clip_materials import censor_profanity, load_profanity_words
 
     words = load_profanity_words()
     expected = {"fuck", "shit", "bangsat", "anjing", "kontol", "memek", "bajingan", "tolol"}
@@ -575,7 +575,7 @@ def test_find_moments_prompt_has_translation_note_when_translated(t, meta, tmp_p
 
 
 def test_normalize_hooks_dedupes_trims_censors_and_caps_at_three():
-    from app.pipeline.analyze import normalize_hooks
+    from app.pipeline.clip_materials import normalize_hooks
 
     raw = [
         "",

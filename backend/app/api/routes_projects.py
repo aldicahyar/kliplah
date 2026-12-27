@@ -274,7 +274,7 @@ def probe_file_project(
         raise
 
 
-class _UploadProjectForm(BaseModel):
+class UploadProjectForm(BaseModel):
     upload_token: str | None = None
     content_type: str | None = None
     ranges: str | None = None
@@ -294,7 +294,7 @@ class _UploadProjectForm(BaseModel):
 
 @router.post("/upload", status_code=201, response_model=ProjectCreatedOut)
 def upload_project(
-    form: Annotated[_UploadProjectForm, Form()],
+    form: Annotated[UploadProjectForm, Form()],
     file: UploadFile | None = File(None),
     engine: Engine = Depends(get_engine_dep),
     settings: Settings = Depends(get_settings_dep),

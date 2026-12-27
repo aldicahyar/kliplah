@@ -1,9 +1,7 @@
 """Find the moments worth clipping: LLM per window, then code-side validation and ranking."""
-from functools import lru_cache
 import hashlib
 import json
 import logging
-import re
 import statistics
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -11,19 +9,24 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
-from pydantic import ValidationError
-
 from app.core.fs import atomic_write_json, read_json
-from app.core.models import Candidate, HeatPoint, Materials, PlatformCaption, Transcript, VideoMeta, Window
+from app.core.models import Candidate, HeatPoint, Materials, Transcript, VideoMeta, Window
 from app.core.steps import NULL_STEPS, StepHandle, StepRecorder
 from app.domain.profiles import profile_for
 from app.domain.ranges import SourceMap
+from app.pipeline.clip_materials import (
+    FALLBACK_MODEL,
+    build_clip_materials,
+    external_clip_materials,
+    span_text,
+)
 from app.pipeline.completeness import complete_bounds, span_candidate as _span
 from app.pipeline.llm_json import (
     FIND_MOMENTS_SCHEMA,
-    MATERIALS_SCHEMA,
+    ask_json,
     coerce_candidate,
-    parse_llm_json,
+    effective_model,
+    model_name,
     render_prompt,
 )
 from app.pipeline.signals import Signals, signal_bonus
@@ -33,7 +36,6 @@ from app.providers.llm import LLMClient, LLMOutOfMemory, LLMRateLimited, LLMTime
 
 log = logging.getLogger(__name__)
 
-RETRY_SUFFIX = "\n\nRespond with JSON only. No explanations, no markdown."
 TRANSLATION_NOTE = (
     "\n- The transcript may be machine-translated, so proper names or terms might sound slightly awkward; "
     "focus on the underlying moment."
@@ -41,13 +43,11 @@ TRANSLATION_NOTE = (
 MAX_BONUS = 8
 TIME_OVERLAP_MAX = 0.40
 TEXT_SIMILARITY_MAX = 0.70
-PROFANITY_PATH = Path(__file__).resolve().parents[1] / "data" / "profanity_id_en.json"
 SCORE_MEDIAN_MAX = 70.0
 SCORE_MEDIAN_TARGET = 55.0
 MAX_CONSECUTIVE_WINDOW_FAILURES = 2
 MIN_SPLIT_SENTENCES = 6
 FALLBACK_REASON = "Dipilih dari pergantian topik (tanpa skor AI)"
-_FALLBACK_MODEL = "fallback:no_ai"
 FAILURE_TEXT = {
     "out_of_memory": "memori tidak cukup",
     "timeout": "model terlalu lama merespons",
@@ -114,23 +114,6 @@ def _mmss(sec: float) -> str:
     return f"{int(sec) // 60:02d}:{int(sec) % 60:02d}"
 
 
-def _clip_text(t: Transcript, s: int, e: int) -> str:
-    return " ".join(x.text for x in t.sentences[s: e + 1])
-
-
-def _model_name(llm: LLMClient) -> str:
-    return str(getattr(llm, "model", "llm")).replace(":", "-").replace("/", "-")
-
-
-def _effective_model(llm: LLMClient | None) -> str:
-    return str(
-        getattr(llm, "last_model", None)
-        or getattr(llm, "model_label", None)
-        or getattr(llm, "model", None)
-        or "llm"
-    )
-
-
 def profile_criteria_line(content_type: str) -> str:
     profile = profile_for(content_type)
     return f"Untuk konten jenis {profile.label}, utamakan: {', '.join(profile.criteria)}."
@@ -153,14 +136,6 @@ def _prompt_tag(content_type: str, focus_prompt: str | None) -> str:
     return "_" + hashlib.sha256(raw).hexdigest()[:8]
 
 
-def _ask_json(llm: LLMClient, prompt: str, schema: dict, attempts: int) -> dict | None:
-    for i in range(attempts):
-        data = parse_llm_json(llm.complete_json(prompt + (RETRY_SUFFIX if i else ""), schema))
-        if data is not None:
-            return data
-    return None
-
-
 FIND_MOMENTS_PROMPT_VERSION = 2
 
 
@@ -175,7 +150,7 @@ def window_checkpoint_path(
     """Checkpoint path for one analyzed window, shared by cache checks and writers."""
     if checkpoint_dir is None:
         return None
-    return checkpoint_dir / f"analyze_{_model_name(llm)}_{min_sec}-{max_sec}_{index}{tag}_p{FIND_MOMENTS_PROMPT_VERSION}.json"
+    return checkpoint_dir / f"analyze_{model_name(llm)}_{min_sec}-{max_sec}_{index}{tag}_p{FIND_MOMENTS_PROMPT_VERSION}.json"
 
 
 def _candidate_summaries(cands: list[Candidate]) -> list[dict[str, Any]]:
@@ -228,7 +203,7 @@ def _complete_window_json(llm: LLMClient, prompt: str, step: StepHandle | None) 
     if step is not None and has_listener:
         llm.stream_listener = step.tokens
     try:
-        return _ask_json(llm, prompt, FIND_MOMENTS_SCHEMA, attempts=3)
+        return ask_json(llm, prompt, FIND_MOMENTS_SCHEMA, attempts=3)
     finally:
         if step is not None and has_listener:
             llm.stream_listener = prev_listener
@@ -541,14 +516,14 @@ def heatmap_bonus(start: float, end: float, heatmap: list[HeatPoint]) -> int:
 def dedupe(cands: list[Candidate], t: Transcript) -> list[Candidate]:
     kept: list[Candidate] = []
     for c in sorted(cands, key=lambda x: x.score, reverse=True):
-        text = _clip_text(t, c.start_sentence, c.end_sentence)
+        text = span_text(t, c.start_sentence, c.end_sentence)
         dup = False
         for k in kept:
             inter = min(c.end, k.end) - max(c.start, k.start)
             shorter = min(c.end - c.start, k.end - k.start) or 1e-9
             if (
                 (inter > 0 and inter / shorter > TIME_OVERLAP_MAX)
-                or SequenceMatcher(None, text, _clip_text(t, k.start_sentence, k.end_sentence)).ratio() > TEXT_SIMILARITY_MAX
+                or SequenceMatcher(None, text, span_text(t, k.start_sentence, k.end_sentence)).ratio() > TEXT_SIMILARITY_MAX
             ):
                 dup = True
                 break
@@ -664,28 +639,6 @@ def fallback_candidates(t: Transcript, heatmap: list[HeatPoint], min_sec: int = 
     return sorted(out, key=lambda c: c.score, reverse=True)[:n]
 
 
-def load_profanity_words(path: Path = PROFANITY_PATH) -> list[str]:
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
-    words = data if isinstance(data, list) else data.get("words", [])
-    return [str(w).strip().lower() for w in words if str(w).strip()]
-
-
-@lru_cache(maxsize=8)
-def _profanity_regex(words: tuple[str, ...]) -> re.Pattern[str]:
-    escaped = "|".join(re.escape(w) for w in sorted(words, key=len, reverse=True))
-    return re.compile(rf"\b({escaped})\b", re.IGNORECASE)
-
-
-def censor_profanity(text: str, words: list[str] | None = None) -> str:
-    """Replace whole-word profanity with first letter + '*' (e.g., 'fuck' -> 'f***')."""
-    if not text:
-        return text
-    vocab = tuple(w.lower() for w in (load_profanity_words() if words is None else words) if w)
-    if not vocab:
-        return text
-    return _profanity_regex(vocab).sub(lambda m: m.group(0)[0] + "*" * (len(m.group(0)) - 1), text)
-
-
 def normalize_scores(cands: list[Candidate]) -> list[Candidate]:
     """When median llm_score > 70, shift all llm_scores so median becomes 55 (clamped 0-100)."""
     scores = [c.llm_score for c in cands if c.llm_score is not None]
@@ -704,74 +657,6 @@ def normalize_scores(cands: list[Candidate]) -> list[Candidate]:
             shifted = min(100, max(0, round(c.llm_score + delta)))
             out.append(c.model_copy(update={"llm_score": shifted}))
     return out
-
-
-def normalize_hooks(raw: list) -> list[str]:
-    """Keep up to 3 distinct, non-empty, censored hooks trimmed to at most 8 words each."""
-    if not isinstance(raw, list):
-        return []
-    out: list[str] = []
-    seen: set[str] = set()
-    for item in raw:
-        if not isinstance(item, str):
-            continue
-        words = item.split()[:8]
-        if not words:
-            continue
-        cleaned = censor_profanity(" ".join(words))
-        key = cleaned.casefold()
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append(cleaned)
-        if len(out) == 3:
-            break
-    return out
-
-
-def _extract_hook_options(data: dict, fallback: str = "") -> list[str]:
-    """Read normalized `hooks` array when non-empty, else fall back to legacy `hook` or `fallback`."""
-    raw_hooks = data.get("hooks") if isinstance(data, dict) else None
-    opts = normalize_hooks(raw_hooks) if isinstance(raw_hooks, list) else []
-    if not opts:
-        legacy = data.get("hook") if isinstance(data, dict) else None
-        candidate = legacy if isinstance(legacy, str) and legacy.strip() else fallback
-        if candidate:
-            opts = normalize_hooks([candidate])
-    return opts
-
-
-def _default_materials(t: Transcript, c: Candidate) -> Materials:
-    hook = censor_profanity(" ".join(_clip_text(t, c.start_sentence, c.end_sentence).split()[:8]).rstrip(".,"))
-    empty = PlatformCaption(title="", caption="", hashtags=[])
-    return Materials(hook=hook, hook_options=[hook] if hook else [], tiktok=empty, reels=empty, shorts=empty)
-
-
-def generate_materials_from_text(clip_text: str, llm: LLMClient) -> Materials | None:
-    """Ask `llm` for hook alternatives and platform captions for `clip_text`, or None if invalid."""
-    prompt = render_prompt("write_materials", clip_text_json=json.dumps(clip_text, ensure_ascii=False))
-    data = _ask_json(llm, prompt, MATERIALS_SCHEMA, attempts=2)
-    if data is None:
-        return None
-    opts = _extract_hook_options(data)
-    if not opts:
-        log.warning("materials JSON did not match schema; using defaults")
-        return None
-    try:
-        caps = {p: PlatformCaption.model_validate(data.get(p)) for p in ("tiktok", "reels", "shorts")}
-    except ValidationError:
-        log.warning("materials JSON did not match schema; using defaults")
-        return None
-    return Materials(hook=opts[0], hook_options=opts, **caps)
-
-
-def _llm_materials(c: Candidate, t: Transcript, llm: LLMClient) -> Materials | None:
-    """Materials from the LLM, or None when it never produced valid ones."""
-    return generate_materials_from_text(_clip_text(t, c.start_sentence, c.end_sentence), llm)
-
-
-def write_materials(c: Candidate, t: Transcript, llm: LLMClient) -> Materials:
-    return _llm_materials(c, t, llm) or _default_materials(t, c)
 
 
 def transcript_lines(t: Transcript, start: int = 0, end: int | None = None) -> str:
@@ -817,19 +702,6 @@ def _fit_external_candidates(
     return fitted
 
 
-def _external_clip_materials(t: Transcript, c: Candidate, r: dict) -> tuple[Candidate, Materials]:
-    default = _default_materials(t, c)
-    caps = {}
-    for p in ("tiktok", "reels", "shorts"):
-        try:
-            caps[p] = PlatformCaption.model_validate(r.get(p))
-        except ValidationError:
-            caps[p] = default.tiktok
-    opts = _extract_hook_options(r, fallback=c.hook or default.hook)
-    hook = opts[0] if opts else ""
-    return c.model_copy(update={"hook": hook}), Materials(hook=hook, hook_options=opts, **caps)
-
-
 def import_external(t: Transcript, meta: VideoMeta, raw: dict | list, max_clips: int, min_sec: int,
                     max_sec: int, *, signals: Signals | None = None, content_type: str = "general",
                     source_map: SourceMap | None = None) -> list[tuple[Candidate, Materials]]:
@@ -844,26 +716,21 @@ def import_external(t: Transcript, meta: VideoMeta, raw: dict | list, max_clips:
     chosen = dedupe(select_top([c for c, _ in fitted], meta.heatmap, len(fitted),
                                signals=signals, content_type=content_type), t)[:max_clips]
     return [
-        _external_clip_materials(t, c, raw_by_span.get((c.start_sentence, c.end_sentence, c.hook, c.llm_score), {}))
+        external_clip_materials(t, c, raw_by_span.get((c.start_sentence, c.end_sentence, c.hook, c.llm_score), {}))
         for c in chosen
     ]
 
 
-def _fit_and_select_candidates(
+def _fit_llm_candidates(
     t: Transcript,
-    meta: VideoMeta,
     raw: list[Candidate],
-    max_clips: int,
     min_sec: int,
     max_sec: int,
     boundaries: list[int],
-    signals: Signals | None,
-    content_type: str,
     source_map: SourceMap | None,
     rep: AnalysisReport,
-    llm_ok: bool,
-    moments_model: str,
-) -> tuple[list[Candidate], bool, str]:
+) -> list[Candidate]:
+    """Fit candidates to the duration and range limits, counting trimmed and dropped ones in ``rep``."""
     fitted: list[Candidate] = []
     for c in raw:
         f = fit_duration(c, t, min_sec, max_sec, source_map=source_map)
@@ -875,74 +742,12 @@ def _fit_and_select_candidates(
         if f.end - f.start < c.end - c.start:
             rep.trimmed += 1
         fitted.append(complete_bounds(f, t, max_sec, boundaries, source_map=source_map))
-    fitted = normalize_scores(fitted)
-    chosen = dedupe(select_top(fitted, meta.heatmap, len(fitted), signals=signals, content_type=content_type),
-                    t)[:max_clips]
-    if chosen:
-        return chosen, llm_ok, moments_model
-    chosen = fallback_candidates(t, meta.heatmap, min_sec=min_sec, max_sec=max_sec, n=max_clips,
-                                 signals=signals, content_type=content_type, source_map=source_map)
-    rep.fallback = True
-    if rep.failed_windows:
-        why = FAILURE_TEXT.get(rep.reason or "", "AI tidak tersedia")
-        chosen = [c.model_copy(update={"reason": f"{FALLBACK_REASON}; analisis AI gagal: {why}"}) for c in chosen]
-    return chosen, False, _FALLBACK_MODEL
-
-
-def _load_or_generate_clip_materials(
-    c: Candidate,
-    t: Transcript,
-    mat_llm: LLMClient,
-    checkpoint_dir: Path,
-) -> tuple[Materials, str | None, str]:
-    ck = checkpoint_dir / f"materials_{_model_name(mat_llm)}_{c.start_sentence}_{c.end_sentence}.json"
-    cached = read_json(ck)
-    if cached is not None:
-        m = Materials.model_validate(cached)
-        m = m.model_copy(update={
-            "hook": censor_profanity(m.hook),
-            "hook_options": normalize_hooks(m.hook_options) if m.hook_options else [],
-        })
-        return m, _effective_model(mat_llm), "cached"
-    try:
-        m = _llm_materials(c, t, mat_llm)
-    except LLMUnavailable:
-        m = None
-    if m is None:
-        # Not cached so a later run retries the LLM.
-        return _default_materials(t, c), None, "fallback"
-    atomic_write_json(ck, m.model_dump())
-    return m, _effective_model(mat_llm), "done"
-
-
-def _build_clip_materials(
-    c: Candidate,
-    t: Transcript,
-    mat_llm: LLMClient,
-    checkpoint_dir: Path,
-    llm_ok: bool,
-    moments_model: str,
-    mat_h: StepHandle,
-) -> tuple[Candidate, Materials]:
-    if c.no_ai or not llm_ok:
-        mat_h.end("done", fallback=True)
-        return c.model_copy(update={"generated_by_model": _FALLBACK_MODEL}), _default_materials(t, c)
-    m, mat_model, status = _load_or_generate_clip_materials(c, t, mat_llm, checkpoint_dir)
-    gen_model = moments_model if mat_model is None or mat_model == moments_model else f"{moments_model} / {mat_model}"
-    clean_hook = censor_profanity(m.hook or c.hook)
-    hook_options = m.hook_options or ([clean_hook] if clean_hook else [])
-    if clean_hook != m.hook or hook_options != m.hook_options:
-        m = m.model_copy(update={"hook": clean_hook, "hook_options": hook_options})
-    if status == "fallback":
-        mat_h.end("done", fallback=True)
-    else:
-        mat_h.end(status)
-    return c.model_copy(update={"hook": clean_hook, "generated_by_model": gen_model}), m
+    return fitted
 
 
 @dataclass(frozen=True)
 class AnalyzeOptions:
-    """Optional configuration for ``analyze`` (grouped to keep the endpoint signature concise)."""
+    """Optional inputs of ``analyze``, grouped so its signature stays short."""
 
     signals: Signals | None = None
     content_type: str = "general"
@@ -953,6 +758,25 @@ class AnalyzeOptions:
     on_progress: Callable[[float, dict[str, Any] | None], None] | None = None
     report: AnalysisReport | None = None
     steps: StepRecorder = NULL_STEPS
+
+
+def _choose_fallback(
+    t: Transcript,
+    meta: VideoMeta,
+    max_clips: int,
+    min_sec: int,
+    max_sec: int,
+    opts: AnalyzeOptions,
+    rep: AnalysisReport,
+) -> list[Candidate]:
+    """Clips picked without AI, labelled with the reason when AI windows failed; marks ``rep`` as fallback."""
+    chosen = fallback_candidates(t, meta.heatmap, min_sec=min_sec, max_sec=max_sec, n=max_clips,
+                                 signals=opts.signals, content_type=opts.content_type, source_map=opts.source_map)
+    rep.fallback = True
+    if not rep.failed_windows:
+        return chosen
+    why = FAILURE_TEXT.get(rep.reason or "", "AI tidak tersedia")
+    return [c.model_copy(update={"reason": f"{FALLBACK_REASON}; analisis AI gagal: {why}"}) for c in chosen]
 
 
 def analyze(
@@ -984,12 +808,14 @@ def analyze(
         report=rep, steps=opts.steps,
     )
     llm_ok = rep.windows_ok > 0
-    moments_model = _effective_model(llm) if llm_ok else _FALLBACK_MODEL
+    moments_model = effective_model(llm) if llm_ok else FALLBACK_MODEL
     select_h = opts.steps.begin("moments.select", "Menyeleksi dan menggabungkan kandidat")
-    chosen, llm_ok, moments_model = _fit_and_select_candidates(
-        t, meta, raw, max_clips, min_sec, max_sec, boundaries, opts.signals,
-        opts.content_type, opts.source_map, rep, llm_ok, moments_model,
-    )
+    fitted = normalize_scores(_fit_llm_candidates(t, raw, min_sec, max_sec, boundaries, opts.source_map, rep))
+    ranked = select_top(fitted, meta.heatmap, len(fitted), signals=opts.signals, content_type=opts.content_type)
+    chosen = dedupe(ranked, t)[:max_clips]
+    if not chosen:
+        chosen = _choose_fallback(t, meta, max_clips, min_sec, max_sec, opts, rep)
+        llm_ok, moments_model = False, FALLBACK_MODEL
     rep.model = moments_model
     select_h.end("done", chosen=len(chosen), trimmed=rep.trimmed, dropped=rep.dropped_duration, fallback=rep.fallback)
 
@@ -1007,7 +833,7 @@ def analyze(
             part=idx + 1,
             total_parts=total_chosen,
         )
-        out.append(_build_clip_materials(c, t, mat_llm, checkpoint_dir, llm_ok, moments_model, mat_h))
+        out.append(build_clip_materials(c, t, mat_llm, checkpoint_dir, llm_ok, moments_model, mat_h))
         if opts.on_progress is not None:
             opts.on_progress(
                 round(0.85 + 0.14 * ((idx + 1) / total_chosen), 4),

@@ -9,6 +9,7 @@ import copy
 from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic_core import PydanticCustomError
 
 from app.core.errors import AppError
 from app.domain.emphasis import SCALE_MAX, SCALE_MIN
@@ -23,7 +24,12 @@ _SELECTABLE_FAMILIES: tuple[str, ...] = tuple(selectable_families())
 
 def _validate_font_family(value: str) -> str:
     if value not in _SELECTABLE_FAMILIES:
-        raise ValueError(f"Font '{value}' tidak tersedia.")
+        # PydanticCustomError keeps the message as written; ValueError would add an English "Value error, " prefix.
+        raise PydanticCustomError(
+            "font_family",
+            "Huruf '{font}' tidak tersedia. Pilihan: {choices}.",
+            {"font": value, "choices": ", ".join(_SELECTABLE_FAMILIES)},
+        )
     return value
 
 
