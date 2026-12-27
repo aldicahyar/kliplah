@@ -1,6 +1,7 @@
-import { memo, useCallback, useEffect, useState } from "react";
-import { useFonts, useStylePresets, type StylePreset } from "../../api/system";
-import { ensureFontLoaded } from "../../lib/fontLoader";
+import { memo, useCallback, useMemo, useState } from "react";
+import { useStylePresets, type StylePreset } from "../../api/system";
+import { isRecord } from "../../lib/overlayEdit";
+import { usePreviewFonts } from "../../lib/usePreviewFonts";
 import type { EditAction } from "../doc";
 import { isPresetActive } from "../stylePresets";
 import { StylePresetTile } from "./StylePresetTile";
@@ -11,18 +12,6 @@ export interface StylePresetGalleryProps {
   dispatch: (action: EditAction) => void;
 }
 
-/** The stage only loads the font of the open clip; every tile needs its own. */
-function usePresetFonts(presets: StylePreset[] | undefined) {
-  const { data: fonts } = useFonts();
-  useEffect(() => {
-    if (!presets || !fonts) return;
-    const families = new Set(presets.map((preset) => preset.style.font_family));
-    for (const font of fonts) {
-      if (families.has(font.family)) void ensureFontLoaded(font.family, font.file_url);
-    }
-  }, [presets, fonts]);
-}
-
 export const StylePresetGallery = memo(function StylePresetGallery({
   docStyle,
   locked,
@@ -30,7 +19,18 @@ export const StylePresetGallery = memo(function StylePresetGallery({
 }: StylePresetGalleryProps) {
   const { data: presets, isPending, isError } = useStylePresets();
   const [appliedId, setAppliedId] = useState<string | null>(null);
-  usePresetFonts(presets);
+  const presetFamilies = useMemo(() => {
+    if (!presets) return [];
+    const families: Array<string | null> = [];
+    for (const preset of presets) {
+      const main = preset.style.font_family;
+      if (typeof main === "string") families.push(main);
+      const sub = isRecord(preset.style.subtitle) ? preset.style.subtitle : {};
+      if (typeof sub.highlight_font === "string") families.push(sub.highlight_font);
+    }
+    return families;
+  }, [presets]);
+  usePreviewFonts(presetFamilies);
 
   const handleApply = useCallback(
     (preset: StylePreset) => {

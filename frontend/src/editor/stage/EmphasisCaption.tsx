@@ -1,9 +1,10 @@
 import type { CSSProperties } from "react";
-import type { PreviewBoxStyle, PreviewShadowStyle } from "../../lib/clipPreview";
+import { assSizeToCqh, type PreviewBoxStyle, type TextEffectStyle } from "../../lib/clipPreview";
 import {
   CAPTION_MAX_WIDTH,
   balanceBreakLines,
   effectiveWords,
+  fontMetrics,
   glueForLanguage,
   lineHeight,
   normalizeLine,
@@ -12,19 +13,20 @@ import {
 import {
   activeInterval,
   activeWordLayout,
+  highlightBoxRects,
   widestActiveRow,
   type Emphasis,
   type PlacedWord,
 } from "../emphasis";
-import { CANVAS_CENTER_X_PX, CANVAS_HEIGHT_PX, ORIGINAL_FONT_SCALE, originalRows, textBoxRects } from "../textBox";
+import { CANVAS_CENTER_X_PX, CANVAS_HEIGHT_PX, ORIGINAL_FONT_SCALE, originalRows, rowCenterYs } from "../textBox";
 import { stateAt } from "../textAnimation";
 import { animStyle, type AnimatedCaptionProps } from "./AnimatedCaption";
 import { TextBoxLayer } from "./TextBoxLayer";
-import { TextShadow } from "./TextShadow";
+import { TextEffects } from "./TextEffects";
 
 export interface EmphasisCaptionProps extends Omit<AnimatedCaptionProps, "boxed"> {
   emphasis: Emphasis;
-  shadow: PreviewShadowStyle | null;
+  effects: TextEffectStyle | null;
 }
 
 const cqh = (px: number) => (px / CANVAS_HEIGHT_PX) * 100;
@@ -52,26 +54,40 @@ function HighlightBoxLayer({
   box,
   family,
   size,
+  rowY,
   topPx,
 }: {
   word: PlacedWord;
   box: PreviewBoxStyle;
   family: string;
   size: number;
+  rowY: number;
   topPx: number;
 }) {
-  const row = { text: word.text, size: size * word.scale, centerY: word.cy };
-  const rects = textBoxRects([row], family, box.padding, "text", word.cx);
-  return <TextBoxLayer rects={rects} box={box} local style={wordCenter(word, topPx)} />;
+  const rects = highlightBoxRects(word, family, size, rowY, box.padding);
+  return <TextBoxLayer rects={rects} box={box} local style={wordCenter({ ...word, cy: rowY }, topPx)} />;
+}
+
+/** Size and family of a placed word; second-font words convert matched ASS size directly to cqh. */
+function wordFontStyle(word: PlacedWord): CSSProperties {
+  if (!word.font) return { fontSize: `${word.scale}em` };
+  const emScale = fontMetrics(word.font.family).ass_em_scale;
+  return {
+    fontFamily: word.font.family,
+    fontSize: `${assSizeToCqh(word.font.size, emScale) * word.scale}cqh`,
+  };
 }
 
 /** Style of the spoken word; it grows by font size, as in the render, so its outline keeps its width. */
-function activeWordStyle(highlightColor: string, box: PreviewBoxStyle): CSSProperties {
+function activeWordStyle(
+  highlightColor: string,
+  box: PreviewBoxStyle,
+): CSSProperties & { "--copy-outline"?: string } {
   return {
     color: highlightColor,
     zIndex: 1,
     // On a highlight box the word has no outline, like text on a filled line box.
-    ...(box.enabled ? { textShadow: "none" } : {}),
+    ...(box.enabled ? { textShadow: "none", "--copy-outline": "0cqh" } : {}),
   };
 }
 
@@ -84,7 +100,7 @@ export function EmphasisCaption({
   language,
   reducedMotion,
   emphasis,
-  shadow,
+  effects,
 }: EmphasisCaptionProps) {
   const { fontFamily, size } = style;
   const norm = normalizeLine(line, {
@@ -98,9 +114,11 @@ export function EmphasisCaption({
   const rows = balanceBreakLines(words.map((w) => w.text), fontFamily, size, CAPTION_MAX_WIDTH, glue);
   const intervals = words.map((_, i) => activeInterval(words, i, norm.start, norm.end));
   const activeIdx = intervals.findIndex(([start, end]) => outTime >= start && outTime < end);
+  const activePos = locateWord(rows, activeIdx);
+  const rowYs = rowCenterYs(rows.length, fontFamily, size, "top", 0);
   // Measured from the top of the first text row, so the block does not need to know its place on the canvas.
   const placed = activeWordLayout(
-    rows, fontFamily, size, "top", 0, glue, locateWord(rows, activeIdx), emphasis.scale,
+    rows, fontFamily, size, "top", 0, glue, activePos, emphasis.scale, emphasis.font,
   ).flat();
 
   const lineHeightPx = lineHeight(fontFamily, size);
@@ -108,7 +126,7 @@ export function EmphasisCaption({
   const originalHeightPx = original.rows.length * original.lineHeightPx;
   const widthPx = Math.max(
     0,
-    ...rows.map((row) => widestActiveRow(row, fontFamily, size, glue, emphasis.scale)),
+    ...rows.map((row) => widestActiveRow(row, fontFamily, size, glue, emphasis.scale, emphasis.font)),
   );
   const activeMotion = (): CSSProperties => {
     if (reducedMotion || animation.mode !== "active") return {};
@@ -128,16 +146,17 @@ export function EmphasisCaption({
         whiteSpace: "nowrap",
       }}
     >
-      {activeIdx >= 0 ? (
+      {activeIdx >= 0 && activePos ? (
         <HighlightBoxLayer
           word={placed[activeIdx]}
           box={emphasis.box}
           family={fontFamily}
           size={size}
+          rowY={rowYs[activePos.row]}
           topPx={originalHeightPx}
         />
       ) : null}
-      <TextShadow shadow={shadow} block>
+      <TextEffects effects={effects} block>
         {original.rows.length > 0 ? (
           <div
             className="editor-caption-original"
@@ -163,7 +182,7 @@ export function EmphasisCaption({
               position: "absolute",
               ...wordCenter(word, originalHeightPx),
               transform: "translate(-50%, -50%)",
-              fontSize: `${word.scale}em`,
+              ...wordFontStyle(word),
               ...(i === activeIdx ? activeWordStyle(style.highlightColor, emphasis.box) : {}),
             }}
           >
@@ -176,7 +195,7 @@ export function EmphasisCaption({
             )}
           </span>
         ))}
-      </TextShadow>
+      </TextEffects>
     </div>
   );
 }

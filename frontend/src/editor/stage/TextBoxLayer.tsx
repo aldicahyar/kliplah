@@ -56,7 +56,7 @@ export function resolveStageSubtitleBox(
     rects = [
       ...rects.slice(0, firstMainRow),
       ...widenRowRects(
-        rects.slice(firstMainRow), rows, fontFamily, subtitle.assSize, glue, emphasis.scale, subtitle.box.padding,
+        rects.slice(firstMainRow), rows, fontFamily, subtitle.assSize, glue, emphasis.scale, subtitle.box.padding, emphasis.font,
       ),
     ];
   }

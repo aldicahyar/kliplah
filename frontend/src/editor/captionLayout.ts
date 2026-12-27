@@ -26,6 +26,9 @@ interface FontMetricEntry {
   ascender: number;
   descender: number;
   line_gap: number;
+  win_ascent: number;
+  win_descent: number;
+  cap_height: number;
   ass_em_scale: number;
   advances: Record<string, number>;
 }

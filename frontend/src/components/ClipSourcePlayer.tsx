@@ -23,7 +23,7 @@ import {
 } from "../lib/clipPreview";
 import { TextBoxLayer, resolveStageSubtitleBox } from "../editor/stage/TextBoxLayer";
 import { StageCaption } from "../editor/stage/StageCaption";
-import { TextShadow } from "../editor/stage/TextShadow";
+import { TextEffects, toTextEffectStyle } from "../editor/stage/TextEffects";
 import { resolveEmphasis } from "../editor/emphasis";
 import {
   anchorPositionStyle,
@@ -38,7 +38,7 @@ import {
   type CaptionLanguages,
 } from "../editor/captionLanguage";
 import { CANVAS_CENTER_X_PX, CANVAS_CENTER_Y_PX, centeredBoxRects } from "../editor/textBox";
-import { ensureFontLoaded } from "../lib/fontLoader";
+import { usePreviewFonts } from "../lib/usePreviewFonts";
 import type { Overlay } from "../lib/overlayEdit";
 import { PLAYBACK_RATES } from "../lib/playerPrefs";
 import { useClipPlayback } from "../lib/useClipPlayback";
@@ -68,7 +68,6 @@ export interface ClipSourcePlayerProps {
   effectiveStyle?: Record<string, unknown>;
   /** Project languages; boxed Japanese/Chinese text needs them to wrap like the render. */
   captionLanguages?: CaptionLanguages | null;
-  fontUrl?: string;
   durationSec?: number;
   playerCommand?: PlayerCommand | null;
   trimSlot?: ReactNode;
@@ -143,7 +142,6 @@ export function ClipSourcePlayer({
   subtitleStyle,
   effectiveStyle,
   captionLanguages = null,
-  fontUrl,
   durationSec,
   playerCommand = null,
   trimSlot = null,
@@ -258,11 +256,7 @@ export function ClipSourcePlayer({
   const resolvedHookStyle = effPreview ? effPreview.hook : hookStyle;
   const resolvedSubStyle = effPreview ? effPreview.subtitle : subtitleStyle;
 
-  useEffect(() => {
-    if (effPreview?.fontFamily && fontUrl) {
-      void ensureFontLoaded(effPreview.fontFamily, fontUrl);
-    }
-  }, [effPreview?.fontFamily, fontUrl]);
+  usePreviewFonts([effPreview?.fontFamily, effPreview?.subtitle.highlightFont]);
 
   const activeSubLine = useMemo(
     () => (resolvedSubStyle?.enabled !== false ? activeSubtitleLineAt(subtitles, outTime) : null),
@@ -457,7 +451,7 @@ export function ClipSourcePlayer({
               >
                 {effPreview && hkRects.length > 0 ? <TextBoxLayer rects={hkRects} box={effPreview.hook.box} local /> : null}
                 <span style={{ position: "relative", zIndex: 1 }}>
-                  <TextShadow shadow={effPreview?.hook.shadow ?? null}>{wrapped}</TextShadow>
+                  <TextEffects effects={effPreview ? toTextEffectStyle(effPreview.hook) : null}>{wrapped}</TextEffects>
                 </span>
               </div>
             );
@@ -521,12 +515,12 @@ export function ClipSourcePlayer({
                       reducedMotion={true}
                       boxed={subBoxInfo !== null}
                       emphasis={emphasis}
-                      shadow={effPreview.subtitle.shadow}
+                      effects={toTextEffectStyle(effPreview.subtitle)}
                     />
                   ) : (
-                    <TextShadow shadow={effPreview?.subtitle.shadow ?? null} block>
+                    <TextEffects effects={effPreview ? toTextEffectStyle(effPreview.subtitle) : null} block>
                       {subtitleText}
-                    </TextShadow>
+                    </TextEffects>
                   )}
                 </div>
               </>

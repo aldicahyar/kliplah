@@ -672,8 +672,6 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             doc={doc}
             ctx={editor.ctx}
             playback={playback}
-            // No fallback file: it would be registered under this family's name for the whole session.
-            fontUrl={fontsQuery.data?.find((f) => f.family === doc.style.font_family)?.file_url}
             fonts={fontsQuery.data}
             selection={selection}
             onSelect={setSelection}

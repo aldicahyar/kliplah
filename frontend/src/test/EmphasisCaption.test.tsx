@@ -11,6 +11,7 @@ import { StylePresetTile } from "../editor/library/StylePresetTile";
 import { CaptionSample } from "../editor/picker/CaptionSample";
 import { AnimatedTextOverlay } from "../editor/stage/AnimatedTextOverlay";
 import { StageCaption } from "../editor/stage/StageCaption";
+import { toTextEffectStyle } from "../editor/stage/TextEffects";
 import { resolveStageSubtitleBox } from "../editor/stage/TextBoxLayer";
 import { hookTextStyle, shadowFilter } from "../editor/stage/textOverlayStyle";
 import { previewStyleFromEffective } from "../lib/clipPreview";
@@ -60,7 +61,7 @@ function renderCaption(patch: Record<string, unknown>, outTime: number, animatio
       language="id"
       reducedMotion={false}
       emphasis={resolveEmphasis(sub, animation)}
-      shadow={sub.shadow}
+      effects={toTextEffectStyle(sub)}
     />,
   );
 }
@@ -161,7 +162,7 @@ describe("EmphasisCaption", () => {
           fontFamily: preview.fontFamily, size: 104, color: "#FFFFFF", highlightColor: "#FFE14D",
           mode: "highlight_word", uppercase: false, languageMode: "bilingual",
         }}
-        emphasis={emphasis} shadow={null}
+        emphasis={emphasis} effects={null}
       />
     );
     const { container } = render(caption);
@@ -185,6 +186,64 @@ describe("EmphasisCaption", () => {
     const tile = render(<StylePresetTile preset={preset} active={false} locked={false} onApply={() => {}} />);
     expect(tile.container.querySelector('[data-word-index="3"]')).toHaveStyle({ fontSize: "1.4em" });
   });
+
+  it("active word uses the second font at the matched size", () => {
+    const preview = previewStyleFromEffective(subtitle({ highlight_font: "Lilita One" }, NONE));
+    const { subtitle: sub, fontFamily } = preview;
+    const element = (
+      <StageCaption
+        line={LINE} clipAnimation={NONE} outTime={1} language="id" reducedMotion={false}
+        style={{
+          fontFamily, size: sub.assSize, color: sub.color, highlightColor: sub.highlightColor,
+          mode: sub.mode, uppercase: false, languageMode: "target",
+        }}
+        emphasis={resolveEmphasis(sub, NONE)} effects={toTextEffectStyle(sub)}
+      />
+    );
+    render(element);
+    const active = word("dua");
+    expect(active.style.fontFamily).toBe("Lilita One");
+    const wantFontSizeCqh = ((76 * 0.875) / 1920) * 100;
+    // jsdom strips plain cqh lengths from style.fontSize, so read it from SSR markup.
+    const markup = renderToStaticMarkup(element);
+    const activeSpan = /data-word-index="1" style="([^"]+)"/.exec(markup)?.[1] ?? "";
+    const gotFontSizeCqh = Number(/font-size:([\d.]+)cqh/.exec(activeSpan)?.[1]);
+    expect(gotFontSizeCqh).toBeCloseTo(wantFontSizeCqh, 3);
+    const expected = casesData.layout_cases.find((c) => c.name === "second_font_middle_scale_1")?.expected[0] ?? [];
+    expect(leftPx(active)).toBeCloseTo(expected[1][0], 0);
+  });
+
+  it("word missing in the second font keeps the main font", () => {
+    const missingLine: SubtitleLine = {
+      ...LINE,
+      text: "satu đi tiga",
+      words: [
+        { w: "satu", start: 0.5, end: 0.8 },
+        { w: "đi", start: 0.8, end: 1.2 },
+        { w: "tiga", start: 1.5, end: 2 },
+      ],
+    };
+    renderCaption({ highlight_font: "Lilita One", highlight_scale: 1.2 }, 1, NONE, missingLine);
+    const active = word("đi");
+    expect(active.style.fontFamily).toBe("");
+    expect(active.style.fontSize).toBe("1.2em");
+  });
+
+  it("highlight box keeps the main font height", () => {
+    const plain = renderCaption({ highlight_box: { enabled: true, padding: 10 } }, 1);
+    const plainSvg = plain.container.querySelector("svg");
+    const plainTop = plainSvg?.style.top;
+    const plainHeight = plainSvg?.style.height;
+    plain.unmount();
+
+    const sec = renderCaption(
+      { highlight_font: "Bangers", highlight_box: { enabled: true, padding: 10 } },
+      1,
+    );
+    const secSvg = sec.container.querySelector("svg");
+    expect(secSvg?.style.top).toBe(plainTop);
+    expect(secSvg?.style.height).toBe(plainHeight);
+  });
 });
 
 describe("text shadow preview", () => {
@@ -198,7 +257,7 @@ describe("text shadow preview", () => {
     expect(shadowFilter(preview.hook.shadow)).toBe(FILTER);
     const off = previewStyleFromEffective({ subtitle: { shadow: { ...SHADOW, enabled: false } } });
     expect(shadowFilter(off.subtitle.shadow)).toBeUndefined();
-    expect(shadowFilter({ color: "#000000", opacity: 1, distance: 0 })).toBeUndefined();
+    expect(shadowFilter({ color: "#000000", opacity: 1, distance: 0, softness: 0 })).toBeUndefined();
   });
 
   it.each([{}, { highlight_scale: 1.4, highlight_box: { enabled: true } }])(
@@ -219,13 +278,12 @@ describe("text shadow preview", () => {
     const { container } = render(
       <AnimatedTextOverlay
         text="Judul" charCount={5} inType="fade" outType="none" elapsed={0} total={3}
-        reducedMotion={false} innerBoxStyle={null} boxLayer={<svg data-testid="box" />} shadow={hook.shadow}
+        reducedMotion={false} innerBoxStyle={null} boxLayer={<svg data-testid="box" />} effects={toTextEffectStyle(hook)}
       />,
     );
     const layer = container.querySelector<HTMLElement>("[data-text-shadow]");
     expect(layer?.style.filter).toBe(FILTER);
     expect(layer?.querySelector("svg")).toBeNull();
-    expect(container.querySelector<HTMLElement>(".editor-anim-inner")?.style.opacity).toBe("");
     expect(layer?.firstElementChild).toHaveStyle({ opacity: "0" });
     expect(screen.getByTestId("box").parentElement).toHaveStyle({ opacity: "0" });
   });

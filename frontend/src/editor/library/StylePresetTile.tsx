@@ -10,6 +10,7 @@ import { useSampleClock } from "../picker/useSampleClock";
 import { AnimatedTextOverlay } from "../stage/AnimatedTextOverlay";
 import { StageCaption } from "../stage/StageCaption";
 import { TextBoxLayer, resolveStageSubtitleBox } from "../stage/TextBoxLayer";
+import { toTextEffectStyle } from "../stage/TextEffects";
 import {
   anchorPositionStyle,
   hookTextStyle,
@@ -64,7 +65,7 @@ function HookSample({ preset, preview, timeS }: SampleProps) {
         reducedMotion={false}
         innerBoxStyle={null}
         boxLayer={boxLayer}
-        shadow={hook.shadow}
+        effects={toTextEffectStyle(hook)}
       />
     </span>
   );
@@ -113,7 +114,7 @@ function CaptionSample({ preset, preview, timeS }: SampleProps) {
           language={SAMPLE_LANGUAGE}
           boxed={subBoxInfo !== null}
           emphasis={emphasis}
-          shadow={subtitle.shadow}
+          effects={toTextEffectStyle(subtitle)}
         />
       </span>
     </>

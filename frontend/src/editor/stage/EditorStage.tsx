@@ -9,7 +9,7 @@ import {
   previewStyleFromEffective,
   SUBTITLE_MARGIN_PCT,
 } from "../../lib/clipPreview";
-import { ensureFontLoaded } from "../../lib/fontLoader";
+import { usePreviewFonts } from "../../lib/usePreviewFonts";
 import { LAYOUT_PARAM_RANGES } from "../../lib/layoutEdit";
 import {
   MAX_SHAPES,
@@ -56,7 +56,7 @@ import {
   IconStepForward,
   IconToStart,
 } from "../icons";
-import { TextShadow } from "./TextShadow";
+import { TextEffects, toTextEffectStyle } from "./TextEffects";
 import { MonitorVolume } from "./MonitorVolume";
 import { RenderPreviewLayer } from "./RenderPreviewLayer";
 import { useRenderPreview } from "./useRenderPreview";
@@ -143,7 +143,6 @@ export interface EditorStageProps {
   doc: EditDoc;
   ctx: DocContext;
   playback: UseClipPlaybackResult;
-  fontUrl?: string;
   fonts?: ReadonlyArray<FontOption>;
   selection: Selection;
   onSelect: (sel: Selection) => void;
@@ -268,7 +267,6 @@ export function EditorStage({
   doc,
   ctx,
   playback,
-  fontUrl,
   fonts,
   selection,
   onSelect,
@@ -419,11 +417,7 @@ export function EditorStage({
 
   const effPreview = useMemo(() => previewStyleFromEffective(doc.style, fonts), [doc.style, fonts]);
 
-  useEffect(() => {
-    if (effPreview.fontFamily && fontUrl) {
-      void ensureFontLoaded(effPreview.fontFamily, fontUrl);
-    }
-  }, [effPreview.fontFamily, fontUrl]);
+  usePreviewFonts([effPreview.fontFamily, effPreview.subtitle.highlightFont]);
 
   const activeLayout = activeLayoutAt(doc.layout_segments, outTime);
   const activePartIndex = activeLayout
@@ -1411,7 +1405,7 @@ export function EditorStage({
                     reducedMotion={reducedMotion}
                     innerBoxStyle={null}
                     boxLayer={hookBoxSvg}
-                    shadow={effPreview.hook.shadow}
+                    effects={toTextEffectStyle(effPreview.hook)}
                   />
                 )}
                 {selection?.kind === "hook" && editing?.kind !== "hook" && !previewVisible ? (
@@ -1523,12 +1517,12 @@ export function EditorStage({
                       reducedMotion={reducedMotion}
                       boxed={subBoxInfo !== null}
                       emphasis={emphasis}
-                      shadow={effPreview.subtitle.shadow}
+                      effects={toTextEffectStyle(effPreview.subtitle)}
                     />
                   ) : (
-                    <TextShadow shadow={effPreview.subtitle.shadow} block>
+                    <TextEffects effects={toTextEffectStyle(effPreview.subtitle)} block>
                       {subtitleText}
-                    </TextShadow>
+                    </TextEffects>
                   )}
                   {selection?.kind === "line" &&
                   currentLineId !== null &&

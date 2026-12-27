@@ -20,18 +20,20 @@ export function animStyle(
   cqhPerPx = DEFAULT_CQH_PER_PX,
 ): CSSProperties {
   const transforms: string[] = [];
+  const style: CSSProperties & { "--anim-scale"?: string } = {};
   if (Math.abs(state.dx) > 1e-4 || Math.abs(state.dy) > 1e-4) {
     transforms.push(
       `translate(${(state.dx * cqhPerPx).toFixed(4)}cqh, ${(state.dy * cqhPerPx).toFixed(4)}cqh)`,
     );
   }
   if (Math.abs(state.scale - 1) > 1e-4) {
-    transforms.push(`scale(${state.scale.toFixed(4)})`);
+    const scaleStr = state.scale.toFixed(4);
+    transforms.push(`scale(${scaleStr})`);
+    style["--anim-scale"] = scaleStr;
   }
   if (Math.abs(state.rotate) > 1e-3) {
     transforms.push(`rotate(${(-state.rotate).toFixed(3)}deg)`);
   }
-  const style: CSSProperties = {};
   if (transforms.length > 0) {
     style.transform = transforms.join(" ");
   }

@@ -24,19 +24,31 @@ const SCALE_STEP_PCT = 5;
 export interface EmphasisControlsProps {
   /** `style.subtitle` of the clip. */
   subtitle: Record<string, unknown>;
+  fonts: string[];
+  mainFont: string;
+  hasSweepLine: boolean;
   locked: boolean;
   /** `path` is relative to `style.subtitle`. */
   onPreview: (path: string[], value: unknown) => void;
   onCommit: (path: string[], value: unknown) => void;
 }
 
-/** Color, size and highlight box of the word being spoken, each shown only where the render uses it. */
-export function EmphasisControls({ subtitle, locked, onPreview, onCommit }: EmphasisControlsProps) {
+/** Color, size, second font, and highlight box of the word being spoken, shown only where the render uses them. */
+export function EmphasisControls({
+  subtitle,
+  fonts,
+  mainFont,
+  hasSweepLine,
+  locked,
+  onPreview,
+  onCommit,
+}: EmphasisControlsProps) {
   const hintId = useId();
   const { styleMode, animation } = readCaptionStyle({ subtitle });
   const highlightsWords = styleMode === "highlight_word";
-  // The sweep animation paints with the active word color in line captions too.
-  if (!highlightsWords && !(animation.mode === "active" && animation.type === "sweep")) return null;
+  const isClipSweep = animation.mode === "active" && animation.type === "sweep";
+  // Sweep paints with the active word color in line captions too, including when only one line overrides it.
+  if (!highlightsWords && !isClipSweep && !hasSweepLine) return null;
 
   const supported = emphasisSupported(styleMode, animation);
   const disabled = locked || !supported;
@@ -45,6 +57,10 @@ export function EmphasisControls({ subtitle, locked, onPreview, onCommit }: Emph
   const scalePct = Math.round(scale * 100);
   const activeColor =
     typeof subtitle.highlight_color === "string" ? subtitle.highlight_color : DEFAULT_ACTIVE_COLOR;
+  const secondFont =
+    typeof subtitle.highlight_font === "string" && subtitle.highlight_font !== mainFont
+      ? subtitle.highlight_font
+      : "";
 
   return (
     <div className="editor-box-controls" role="group" aria-label="Penekanan kata aktif">
@@ -60,6 +76,26 @@ export function EmphasisControls({ subtitle, locked, onPreview, onCommit }: Emph
       </label>
       {highlightsWords ? (
         <>
+          <label className="editor-field">
+            <span>Huruf kata aktif</span>
+            <select
+              aria-describedby={supported ? undefined : hintId}
+              value={secondFont}
+              disabled={disabled}
+              onChange={(e) =>
+                onCommit(["highlight_font"], e.target.value === "" ? null : e.target.value)
+              }
+            >
+              <option value="">Sama dengan huruf utama</option>
+              {fonts
+                .filter((family) => family !== mainFont)
+                .map((family) => (
+                  <option key={family} value={family}>
+                    {family}
+                  </option>
+                ))}
+            </select>
+          </label>
           <label className="editor-field">
             <span>{`Skala kata aktif (${scalePct}%)`}</span>
             <GestureSliderInput

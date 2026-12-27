@@ -116,6 +116,36 @@ describe("StylePresetGallery", () => {
     expect(shadowed.querySelectorAll("[data-text-shadow]")).toHaveLength(2);
   });
 
+  it("bundled gallery has 22 presets and draws v19c glow, soft shadow, and second fonts", async () => {
+    expect(bundledPresets).toHaveLength(22);
+    const wanted = ["neon-hijau", "neon-biru", "elegan", "komik", "ceria"];
+    const presets = bundledPresets.filter((p) => wanted.includes(p.id));
+    expect(presets.map((p) => p.id)).toEqual(wanted);
+    fetchMock.mockImplementation((url: string) =>
+      url.includes("style-presets") ? json({ presets }) : json({ fonts: [] }),
+    );
+    renderGallery();
+    const tile = async (name: string) =>
+      screen.findByRole("button", { name: new RegExp(`^Terapkan preset ${name}:`) });
+    const [green, blue, elegant, comic, cheerful] = await Promise.all([
+      tile("Neon Hijau"),
+      tile("Neon Biru"),
+      tile("Elegan"),
+      tile("Komik"),
+      tile("Ceria"),
+    ]);
+    expect(green.querySelectorAll("[data-text-copy='glow']")).toHaveLength(2);
+    expect(blue.querySelectorAll("[data-text-copy='glow']")).toHaveLength(2);
+    expect(elegant.querySelectorAll("[data-text-copy='shade']")).toHaveLength(2);
+    expect(elegant.querySelector<HTMLElement>("[data-word-index='2']")?.style.fontFamily).toBe(
+      "DM Serif Display Italic",
+    );
+    expect(comic.querySelector("[data-word-index='2']")).toHaveStyle({ fontSize: "1.2em" });
+    expect(cheerful.querySelector<HTMLElement>("[data-word-index='2']")?.style.fontFamily).toBe(
+      "Caveat Brush",
+    );
+  });
+
   it("applies a preset with one action and reports it", async () => {
     const dispatch = renderGallery();
     fireEvent.click(await findTile("Satu"));

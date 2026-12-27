@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
-import type { PreviewShadowStyle } from "../../lib/clipPreview";
+import type { CSSProperties, ReactNode } from "react";
+import type { TextEffectStyle } from "../../lib/clipPreview";
 import { animStyle, inOutAnimState } from "./AnimatedCaption";
-import { TextShadow } from "./TextShadow";
+import { hasAnyTextEffect, textCopySpecs } from "./TextEffects";
+import { shadowFilter } from "./textOverlayStyle";
 
 export interface AnimatedTextOverlayProps {
   text: string;
@@ -15,7 +16,7 @@ export interface AnimatedTextOverlayProps {
   innerBoxStyle: Record<string, string> | null;
   /** Vector box layer rendered inside the moving span so it shares transform and opacity. */
   boxLayer?: ReactNode;
-  shadow?: PreviewShadowStyle | null;
+  effects?: TextEffectStyle | null;
 }
 
 /** Moving text of a hook or label, shared by the stage preview and the picker samples. */
@@ -29,7 +30,7 @@ export function AnimatedTextOverlay({
   reducedMotion,
   innerBoxStyle,
   boxLayer,
-  shadow = null,
+  effects = null,
 }: AnimatedTextOverlayProps) {
   const state = inOutAnimState(inType, outType, elapsed, total, charCount, reducedMotion);
   const letters =
@@ -42,36 +43,92 @@ export function AnimatedTextOverlay({
       text
     );
   const { opacity, ...motion } = animStyle(state);
-  // libass fades text and shadow separately, so the shadow shows through half-faded letters. With a shadow,
-  // the opacity therefore goes inside its filter, and the box fades on its own.
-  const fadeApart = shadow !== null && opacity !== undefined;
-  const shownText = (
-    <TextShadow shadow={shadow}>
-      {fadeApart ? <span style={{ display: "inline-block", opacity }}>{letters}</span> : letters}
-    </TextShadow>
-  );
+
+  if (!hasAnyTextEffect(effects)) {
+    return (
+      <span
+        className="editor-anim-inner"
+        style={{
+          position: boxLayer ? "relative" : undefined,
+          display: "inline-block",
+          transformOrigin: "center",
+          ...innerBoxStyle,
+          ...motion,
+          opacity,
+        }}
+      >
+        {boxLayer}
+        {boxLayer ? (
+          <span style={{ position: "relative", zIndex: 1 }}>{letters}</span>
+        ) : (
+          letters
+        )}
+      </span>
+    );
+  }
+
+  const copies = textCopySpecs(effects);
+  const hardFilter = shadowFilter(effects?.shadow ?? null);
+  const motionStyle: CSSProperties = {
+    display: "inline-block",
+    transformOrigin: "center",
+    ...motion,
+    opacity,
+  };
+
+  // Filters and copy offsets sit outside the motion transform so zoom/pop never scales shadow distance or blur.
   return (
     <span
-      className="editor-anim-inner"
       style={{
-        position: boxLayer ? "relative" : undefined,
+        position: "relative",
         display: "inline-block",
-        transformOrigin: "center",
+        isolation: "isolate",
         ...innerBoxStyle,
-        ...motion,
-        opacity: fadeApart ? undefined : opacity,
       }}
     >
-      {boxLayer && fadeApart ? (
-        <span style={{ position: "absolute", inset: 0, opacity }}>{boxLayer}</span>
-      ) : (
-        boxLayer
-      )}
       {boxLayer ? (
-        <span style={{ position: "relative", zIndex: 1 }}>{shownText}</span>
-      ) : (
-        shownText
-      )}
+        <span
+          className="editor-anim-inner"
+          style={{ position: "absolute", inset: 0, ...motionStyle }}
+        >
+          {boxLayer}
+        </span>
+      ) : null}
+      {copies.map((copy) => (
+        <span
+          key={copy.kind}
+          aria-hidden="true"
+          data-text-copy={copy.kind}
+          style={{
+            position: "absolute",
+            inset: 0,
+            pointerEvents: "none",
+            opacity: copy.opacity,
+            transform: copy.transform,
+            filter: copy.filter,
+          }}
+        >
+          <span
+            className="editor-anim-inner editor-text-copy"
+            style={{ ...motionStyle, ...copy.vars }}
+          >
+            {letters}
+          </span>
+        </span>
+      ))}
+      <span
+        data-text-shadow={hardFilter ? "" : undefined}
+        style={{
+          position: "relative",
+          zIndex: 1,
+          display: "inline-block",
+          filter: hardFilter,
+        }}
+      >
+        <span className="editor-anim-inner" style={motionStyle}>
+          {letters}
+        </span>
+      </span>
     </span>
   );
 }

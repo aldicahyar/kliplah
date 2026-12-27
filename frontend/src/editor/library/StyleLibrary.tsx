@@ -10,6 +10,7 @@ import {
   readBoxControlValues,
 } from "../properties/BoxControls";
 import { EmphasisControls } from "../properties/EmphasisControls";
+import { GlowControls, readGlowValues } from "../properties/GlowControls";
 import { ShadowControls, readShadowValues } from "../properties/ShadowControls";
 import { StylePresetGallery } from "./StylePresetGallery";
 
@@ -128,6 +129,11 @@ export function StyleLibrary({
   const templates = Array.isArray(templatesQuery.data) ? templatesQuery.data : [];
   const subObj = isRecord(doc.style.subtitle) ? doc.style.subtitle : {};
   const subBoxValues = readBoxControlValues(subObj.box, DEFAULT_STYLE_BOX, true);
+  const mainFont = getStr(doc.style, ["font_family"], DEFAULT_FONT_FAMILY);
+  const selectableFonts = fonts.filter((f) => !f.fallback).map((f) => f.family);
+  const hasSweepLine = doc.subtitles.some(
+    (line) => line.animation?.mode === "active" && line.animation?.type === "sweep",
+  );
 
   const handleApplyTemplate = () => {
     const tpl = templates.find((t) => t.id === selectedTemplateId);
@@ -293,10 +299,14 @@ export function StyleLibrary({
       />
       <EmphasisControls
         subtitle={subObj}
+        fonts={selectableFonts}
+        mainFont={mainFont}
+        hasSweepLine={hasSweepLine}
         locked={locked}
         onPreview={(path, value) => preview({ type: "setStyle", path: ["subtitle", ...path], value })}
         onCommit={(path, value) => {
-          if (path[path.length - 1] === "enabled") {
+          const leaf = path[path.length - 1];
+          if (leaf === "enabled" || leaf === "highlight_font") {
             dispatch({ type: "setStyle", path: ["subtitle", ...path], value });
           } else {
             commit();
@@ -310,6 +320,18 @@ export function StyleLibrary({
         onCommit={(key, value) => {
           if (key === "enabled") {
             dispatch({ type: "setStyle", path: ["subtitle", "shadow", key], value });
+          } else {
+            commit();
+          }
+        }}
+      />
+      <GlowControls
+        glow={readGlowValues(subObj.glow)}
+        locked={locked}
+        onPreview={(key, value) => preview({ type: "setStyle", path: ["subtitle", "glow", key], value })}
+        onCommit={(key, value) => {
+          if (key === "enabled") {
+            dispatch({ type: "setStyle", path: ["subtitle", "glow", key], value });
           } else {
             commit();
           }

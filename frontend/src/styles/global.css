@@ -4911,6 +4911,54 @@ textarea:focus-visible {
   z-index: 6;
 }
 
+/* Fonts that only ship a regular file (Anton, Bebas Neue, Bangers, ...) would get a fake bold from the browser
+   under `font-weight: 700`; libass draws them as they are, so the preview must too. */
+.clip-hook-overlay,
+.clip-subtitle-overlay,
+.clip-label-overlay,
+.anim-sample-text {
+  font-synthesis: none;
+}
+
+/* Formula stays directly on this rule so descendants that override --copy-outline or --anim-scale re-evaluate R. */
+.editor-text-copy,
+.editor-text-copy * {
+  color: var(--copy-color) !important;
+  text-shadow:
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 1) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0.924) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0.383) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0.707) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0.707) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0.383) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0.924) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 1) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * -0.383) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0.924) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * -0.707) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0.707) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * -0.924) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0.383) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * -1) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * -0.924) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * -0.383) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * -0.707) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * -0.707) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * -0.383) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * -0.924) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * -1) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0.383) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * -0.924) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0.707) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * -0.707) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0.924) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * -0.383) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0.5) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0.462) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0.191) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0.354) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0.354) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0.191) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0.462) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0.5) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * -0.191) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0.462) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * -0.354) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0.354) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * -0.462) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0.191) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * -0.5) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * -0.462) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * -0.191) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * -0.354) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * -0.354) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * -0.191) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * -0.462) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * -0.5) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0.191) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * -0.462) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0.354) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * -0.354) 0 var(--copy-color),
+    calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * 0.462) calc((var(--copy-outline) + var(--copy-spread)) / var(--anim-scale, 1) * -0.191) 0 var(--copy-color) !important;
+}
+
 .editor-stage-canvas .clip-label-overlay,
 .editor-stage-placeholder-overlay {
   z-index: 7;

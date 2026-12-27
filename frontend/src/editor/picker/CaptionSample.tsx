@@ -11,6 +11,7 @@ import {
 import { resolveEmphasis, widenRowRects, widestActiveRow } from "../emphasis";
 import { StageCaption } from "../stage/StageCaption";
 import { TextBoxLayer } from "../stage/TextBoxLayer";
+import { toTextEffectStyle } from "../stage/TextEffects";
 import { subtitleTextStyle } from "../stage/textOverlayStyle";
 import { CANVAS_CENTER_X_PX, CANVAS_CENTER_Y_PX, centeredBoxRects } from "../textBox";
 import { SampleStage, useSamplePreview } from "./SampleStage";
@@ -47,7 +48,7 @@ export function CaptionSample({
   const rowTexts = rows.map((row) => row.join(glue));
   const rowWidths = rows.map((row, r) =>
     emphasis
-      ? widestActiveRow(row, fontFamily, size, glue, emphasis.scale)
+      ? widestActiveRow(row, fontFamily, size, glue, emphasis.scale, emphasis.font)
       : textWidth(rowTexts[r], fontFamily, size),
   );
   const paddingPx = subtitle.box.enabled ? Math.max(4, Math.round(subtitle.box.padding * 0.6)) : 0;
@@ -56,7 +57,7 @@ export function CaptionSample({
     : [];
   const boxRects =
     emphasis && subtitle.box.width === "text"
-      ? widenRowRects(plainRects, rows, fontFamily, size, glue, emphasis.scale, subtitle.box.padding)
+      ? widenRowRects(plainRects, rows, fontFamily, size, glue, emphasis.scale, subtitle.box.padding, emphasis.font)
       : plainRects;
 
   return (
@@ -92,7 +93,7 @@ export function CaptionSample({
             language={language}
             boxed={subtitle.box.enabled}
             emphasis={emphasis}
-            shadow={subtitle.shadow}
+            effects={toTextEffectStyle(subtitle)}
           />
         </div>
       </div>

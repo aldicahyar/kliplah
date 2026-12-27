@@ -78,10 +78,28 @@ function PanelHarness({ panel, locked }: { panel: "subtitle" | "hook"; locked: b
   );
 }
 
-async function renderPanel(style: StyleRecord, panel: "subtitle" | "hook" = "subtitle", locked = false) {
+async function renderPanel(
+  style: StyleRecord,
+  panel: "subtitle" | "hook" = "subtitle",
+  locked = false,
+  subtitles: ClipWithStyleOut["subtitles"] = [],
+) {
   vi.stubGlobal(
     "fetch",
-    vi.fn((url: string) => json(String(url).includes("/clips/") ? clipWithStyle(style) : [])),
+    vi.fn((url: string) => {
+      const target = String(url);
+      if (target.includes("/clips/")) return json({ ...clipWithStyle(style), subtitles });
+      if (target.includes("/system/fonts")) {
+        return json({
+          fonts: [
+            { family: "Montserrat ExtraBold", file: "Montserrat-ExtraBold.ttf", file_url: "/f/m", fallback: false },
+            { family: "Lilita One", file: "LilitaOne-Regular.ttf", file_url: "/f/l", fallback: false },
+            { family: "Noto Sans JP", file: "NotoSansJP-Bold.ttf", file_url: "/f/j", fallback: true },
+          ],
+        });
+      }
+      return json([]);
+    }),
   );
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -156,7 +174,8 @@ describe("emphasis and shadow controls", () => {
     expect(group.getByRole("slider", { name: "Opasitas" })).toHaveValue("100");
     expect(group.getByRole("slider", { name: "Sudut" })).toHaveValue("12");
     expect(group.getByRole("slider", { name: "Padding" })).toHaveValue("10");
-    expect(group.queryByRole("combobox")).toBeNull();
+    expect(group.queryByLabelText("Lebar")).toBeNull();
+    expect(group.queryByLabelText("Isi")).toBeNull();
   });
 
   it("active word color is one undo entry and stays usable without emphasis support", async () => {
@@ -230,5 +249,47 @@ describe("emphasis and shadow controls", () => {
     const group = within(screen.getByRole("group", { name: "Bayangan" }));
     expect(group.getByRole("checkbox")).toBeDisabled();
     expect(group.getByRole("slider", { name: "Jarak" })).toBeDisabled();
+  });
+
+  it("second font select writes highlight_font and null", async () => {
+    await renderPanel({ font_family: "Montserrat ExtraBold", ...highlightWord() });
+    const select = screen.getByLabelText("Huruf kata aktif");
+    const options = [...select.querySelectorAll("option")].map((opt) => opt.textContent);
+    expect(options).toEqual(["Sama dengan huruf utama", "Lilita One"]);
+    fireEvent.change(select, { target: { value: "Lilita One" } });
+    expect(docStyle().subtitle.highlight_font).toBe("Lilita One");
+    fireEvent.click(screen.getByRole("button", { name: "Urungkan" }));
+    expect(docStyle().subtitle.highlight_font).toBeUndefined();
+    fireEvent.change(select, { target: { value: "Lilita One" } });
+    fireEvent.change(select, { target: { value: "" } });
+    expect(docStyle().subtitle.highlight_font).toBeNull();
+  });
+
+  it("second font disabled with hint in Per kata mode", async () => {
+    await renderPanel(highlightWord({ animation: { mode: "word", type: "pop" } }));
+    const select = screen.getByLabelText("Huruf kata aktif");
+    expect(select).toBeDisabled();
+    expect(select).toHaveAccessibleDescription(HINT);
+  });
+
+  it("active color shown when only one line sweeps", async () => {
+    await renderPanel(
+      { subtitle: { mode: "line", animation: { mode: "none", type: "pop" } } },
+      "subtitle",
+      false,
+      [
+        {
+          id: 1,
+          start: 0,
+          end: 2,
+          text: "satu dua",
+          edited: false,
+          words: [],
+          animation: { mode: "active", type: "sweep" },
+        },
+      ],
+    );
+    expect(screen.getByLabelText(ACTIVE_COLOR)).toBeEnabled();
+    expect(screen.queryByRole("slider", SCALE_SLIDER)).toBeNull();
   });
 });

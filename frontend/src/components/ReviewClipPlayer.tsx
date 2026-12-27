@@ -1,11 +1,10 @@
 import { useMemo } from "react";
 import { useClip } from "../api/clips";
-import { useFonts } from "../api/system";
 import { parseOverlays } from "../lib/overlayEdit";
 import { ClipSourcePlayer, type ClipSourcePlayerProps } from "./ClipSourcePlayer";
 
 export interface ReviewClipPlayerProps
-  extends Omit<ClipSourcePlayerProps, "effectiveStyle" | "fontUrl" | "overlays"> {
+  extends Omit<ClipSourcePlayerProps, "effectiveStyle" | "overlays"> {
   /** Raw overlays of the clip as the API returns them. */
   overlays: unknown[];
 }
@@ -16,9 +15,7 @@ export interface ReviewClipPlayerProps
  */
 export function ReviewClipPlayer({ overlays, ...player }: ReviewClipPlayerProps) {
   const clipQuery = useClip(player.clipId);
-  const fontsQuery = useFonts();
   const effectiveStyle = clipQuery.data?.effective_style;
-  const fontUrl = fontsQuery.data?.find((font) => font.family === effectiveStyle?.font_family)?.file_url;
   const parsedOverlays = useMemo(() => parseOverlays(overlays), [overlays]);
 
   return (
@@ -26,7 +23,6 @@ export function ReviewClipPlayer({ overlays, ...player }: ReviewClipPlayerProps)
       <ClipSourcePlayer
         {...player}
         effectiveStyle={effectiveStyle}
-        fontUrl={fontUrl}
         overlays={parsedOverlays}
       />
       {clipQuery.isError ? (

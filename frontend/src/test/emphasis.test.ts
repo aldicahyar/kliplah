@@ -13,8 +13,9 @@ describe("editor/emphasis (shared/active_word_layout_cases.json)", () => {
   for (const c of casesData.layout_cases) {
     it(`activeWordLayout cases: ${c.name}`, () => {
       const active = c.active ? { row: c.active[0], index: c.active[1] } : null;
+      const hlFamily = "highlight_family" in c ? c.highlight_family : undefined;
       const got = activeWordLayout(
-        c.rows, c.family, c.size, c.anchor, c.offset_y, c.glue, active, c.scale,
+        c.rows, c.family, c.size, c.anchor, c.offset_y, c.glue, active, c.scale, hlFamily,
       );
       expect(got.map((row) => row.map((w) => w.text))).toEqual(c.rows);
       got.forEach((row, r) =>
@@ -26,12 +27,28 @@ describe("editor/emphasis (shared/active_word_layout_cases.json)", () => {
           expect(w.scale).toBeCloseTo(scale, 6);
         }),
       );
+      if ("expected_font" in c) {
+        const expFont = c.expected_font;
+        got.forEach((row, r) =>
+          row.forEach((w, i) => {
+            if (active && active.row === r && active.index === i && expFont != null) {
+              expect(w.font).toEqual({ family: expFont[0], size: expFont[1] });
+            } else {
+              expect(w.font).toBeNull();
+            }
+          }),
+        );
+      }
     });
   }
 
   for (const c of casesData.widest_row_cases) {
     it(`widestActiveRow: ${c.name}`, () => {
-      expect(widestActiveRow(c.row, c.family, c.size, c.glue, c.scale)).toBeCloseTo(c.expected, 2);
+      const hlFamily = "highlight_family" in c ? c.highlight_family : undefined;
+      expect(widestActiveRow(c.row, c.family, c.size, c.glue, c.scale, hlFamily)).toBeCloseTo(
+        c.expected,
+        2,
+      );
     });
   }
 
@@ -54,13 +71,15 @@ describe("editor/emphasis (shared/active_word_layout_cases.json)", () => {
     expect(emphasisSupported(mode, { mode: animMode, type })).toBe(expected);
   });
 
-  it("resolveEmphasis needs a larger scale or an enabled box", () => {
+  it("resolveEmphasis needs a larger scale, an enabled box, or a second font", () => {
     const box = { enabled: false, color: "#FFD21F", opacity: 1, padding: 10, radius: 12, width: "text", filled: true, outlineWidth: 4 } as const;
     const none = { mode: "none", type: "pop" } as const;
-    const base = { mode: "highlight_word", highlightScale: 1, highlightBox: box } as const;
+    const base = { mode: "highlight_word", highlightScale: 1, highlightBox: box, highlightFont: null } as const;
     expect(resolveEmphasis(base, none)).toBeNull();
-    expect(resolveEmphasis({ ...base, highlightScale: 1.4 }, none)).toEqual({ scale: 1.4, box });
+    expect(resolveEmphasis({ ...base, highlightScale: 1.4 }, none)).toEqual({ scale: 1.4, box, font: null });
     expect(resolveEmphasis({ ...base, highlightBox: { ...box, enabled: true } }, none)).not.toBeNull();
+    expect(resolveEmphasis({ ...base, highlightFont: "Lilita One" }, none)).toEqual({ scale: 1, box, font: "Lilita One" });
+    expect(resolveEmphasis({ ...base, highlightFont: "Lilita One" }, { mode: "word", type: "pop" })).toBeNull();
     expect(resolveEmphasis({ ...base, highlightScale: 1.4 }, { mode: "word", type: "pop" })).toBeNull();
   });
 

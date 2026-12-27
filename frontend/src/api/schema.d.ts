@@ -1534,43 +1534,7 @@ export interface components {
         Body_upload_project_api_projects_upload_post: {
             /** File */
             file?: string | null;
-            /** Upload Token */
-            upload_token?: string | null;
-            /** Content Type */
-            content_type?: string | null;
-            /** Ranges */
-            ranges?: string | null;
-            /** Focus Prompt */
-            focus_prompt?: string | null;
-            /** Source Language */
-            source_language?: string | null;
-            /**
-             * Target Language
-             * @default id
-             */
-            target_language: string;
-            /**
-             * Transcript Source
-             * @default auto
-             */
-            transcript_source: string;
-            /** Moment Source */
-            moment_source?: string | null;
-            /** Max Clips */
-            max_clips?: number | null;
-            /** Min Clip Sec */
-            min_clip_sec?: number | null;
-            /** Max Clip Sec */
-            max_clip_sec?: number | null;
-            /** Style Template Id */
-            style_template_id?: string | null;
-            /** Frame Mode */
-            frame_mode?: string | null;
-            /** Title */
-            title?: string | null;
-            /** Duration Sec */
-            duration_sec?: number | null;
-        };
+        } & components["schemas"]["_UploadProjectForm"];
         /** BulkActionOut */
         BulkActionOut: {
             /** Ok */
@@ -3330,6 +3294,45 @@ export interface components {
             /** Gain Db */
             gain_db: number;
         };
+        /** _UploadProjectForm */
+        _UploadProjectForm: {
+            /** Upload Token */
+            upload_token?: string | null;
+            /** Content Type */
+            content_type?: string | null;
+            /** Ranges */
+            ranges?: string | null;
+            /** Focus Prompt */
+            focus_prompt?: string | null;
+            /** Source Language */
+            source_language?: string | null;
+            /**
+             * Target Language
+             * @default id
+             */
+            target_language: string;
+            /**
+             * Transcript Source
+             * @default auto
+             */
+            transcript_source: string;
+            /** Moment Source */
+            moment_source?: string | null;
+            /** Max Clips */
+            max_clips?: number | null;
+            /** Min Clip Sec */
+            min_clip_sec?: number | null;
+            /** Max Clip Sec */
+            max_clip_sec?: number | null;
+            /** Style Template Id */
+            style_template_id?: string | null;
+            /** Frame Mode */
+            frame_mode?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Duration Sec */
+            duration_sec?: number | null;
+        };
     };
     responses: never;
     parameters: never;
@@ -3756,7 +3759,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "multipart/form-data": components["schemas"]["Body_upload_project_api_projects_upload_post"];
             };

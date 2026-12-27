@@ -41,10 +41,11 @@ export function anchorPositionStyle(anchor: PreviewAnchor, offsetPct: number): R
   return { bottom: `${offsetPct}%`, top: "auto" };
 }
 
-/** CSS filter of a hard text shadow, or undefined when nothing would show. */
+/** CSS filter of a hard text shadow, or undefined when off, softened, or zero-offset. */
 export function shadowFilter(shadow: PreviewShadowStyle | null): string | undefined {
-  const offsetPx = shadow ? shadowOffset(shadow.distance) : 0;
-  if (!shadow || offsetPx <= 0) return undefined;
+  if (!shadow || shadow.softness > 0) return undefined;
+  const offsetPx = shadowOffset(shadow.distance);
+  if (offsetPx <= 0) return undefined;
   const offset = `${((offsetPx / CANVAS_HEIGHT_PX) * 100).toFixed(4)}cqh`;
   const alpha = Math.round(shadow.opacity * 255)
     .toString(16)

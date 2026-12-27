@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { isRecord } from "../../lib/overlayEdit";
+import { SOFTNESS_MAX } from "../textGlow";
 import { GestureSliderInput } from "./SliderField";
 
 export interface ShadowValues {
@@ -7,13 +8,20 @@ export interface ShadowValues {
   color: string;
   opacity: number;
   distance: number;
+  softness: number;
 }
 
 export type ShadowKey = keyof ShadowValues;
 
 const MAX_DISTANCE_PX = 20;
 /** Same defaults as `ShadowStyle` in backend/app/domain/style.py. */
-const DEFAULT_SHADOW: ShadowValues = { enabled: false, color: "#000000", opacity: 0.6, distance: 6 };
+const DEFAULT_SHADOW: ShadowValues = {
+  enabled: false,
+  color: "#000000",
+  opacity: 0.6,
+  distance: 6,
+  softness: 0,
+};
 
 export function readShadowValues(raw: unknown): ShadowValues {
   const rec = isRecord(raw) ? raw : {};
@@ -22,6 +30,7 @@ export function readShadowValues(raw: unknown): ShadowValues {
     color: typeof rec.color === "string" ? rec.color : DEFAULT_SHADOW.color,
     opacity: typeof rec.opacity === "number" ? rec.opacity : DEFAULT_SHADOW.opacity,
     distance: typeof rec.distance === "number" ? rec.distance : DEFAULT_SHADOW.distance,
+    softness: typeof rec.softness === "number" ? rec.softness : DEFAULT_SHADOW.softness,
   };
 }
 
@@ -94,6 +103,19 @@ export function ShadowControls({ shadow, locked, onPreview, onCommit }: ShadowCo
               disabled={locked}
               onPreviewValue={(val) => previewKey("distance", Math.round(val))}
               onCommit={() => commitKey("distance")}
+            />
+          </label>
+          <label className="editor-field">
+            <span>{`Kelembutan (${shadow.softness} px)`}</span>
+            <GestureSliderInput
+              aria-label="Kelembutan"
+              min={0}
+              max={SOFTNESS_MAX}
+              step={1}
+              value={shadow.softness}
+              disabled={locked}
+              onPreviewValue={(val) => previewKey("softness", Math.round(val))}
+              onCommit={() => commitKey("softness")}
             />
           </label>
         </>

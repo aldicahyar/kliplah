@@ -1,7 +1,7 @@
-import { render } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { renderWithQuery as render } from "./renderWithQuery";
 import type { SubtitleLine } from "../api/clips";
 import { DEFAULT_AUDIO } from "../editor/audio/clipAudio";
 import type { DocContext, EditDoc } from "../editor/doc";

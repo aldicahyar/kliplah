@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { renderWithQuery as render } from "./renderWithQuery";
 import { DEFAULT_AUDIO } from "../editor/audio/clipAudio";
 import type { DocContext, EditDoc } from "../editor/doc";
 import { EditorStage, SAFE_AREA } from "../editor/stage/EditorStage";
@@ -1379,16 +1380,22 @@ describe("editor/EditorStage", () => {
   it("Task 5: pointerdown while preview visible still selects element underneath and hides selection handles during preview", async () => {
     vi.useFakeTimers();
     const playSpy = vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          state: "ready",
-          key: "0123456789abcdef",
-          window_start: 0,
-          window_end: 8,
-          url: "/api/clips/clip-1/preview/0123456789abcdef/video",
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
+    const fetchMock = vi.fn().mockImplementation((url: string) =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify(
+            url.includes("/api/system/fonts")
+              ? { fonts: [] }
+              : {
+                  state: "ready",
+                  key: "0123456789abcdef",
+                  window_start: 0,
+                  window_end: 8,
+                  url: "/api/clips/clip-1/preview/0123456789abcdef/video",
+                },
+          ),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
       ),
     );
     vi.stubGlobal("fetch", fetchMock);
@@ -1588,16 +1595,22 @@ describe("EditorStage V15b color filter", () => {
     const playSpy = vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(
-          JSON.stringify({
-            state: "ready",
-            key: "0123456789abcdef",
-            window_start: 0,
-            window_end: 8,
-            url: "/api/clips/clip-1/preview/0123456789abcdef/video",
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
+      vi.fn().mockImplementation((url: string) =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify(
+              url.includes("/api/system/fonts")
+                ? { fonts: [] }
+                : {
+                    state: "ready",
+                    key: "0123456789abcdef",
+                    window_start: 0,
+                    window_end: 8,
+                    url: "/api/clips/clip-1/preview/0123456789abcdef/video",
+                  },
+            ),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
         ),
       ),
     );

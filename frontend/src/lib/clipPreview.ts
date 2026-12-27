@@ -402,9 +402,23 @@ export interface PreviewShadowStyle {
   color: string;
   opacity: number;
   distance: number;
+  softness: number;
 }
 
-export interface EffectiveHookPreviewStyle extends HookOverlayStyle {
+export interface PreviewGlowStyle {
+  color: string;
+  strength: number;
+  size: number;
+}
+
+export interface TextEffectStyle {
+  shadow: PreviewShadowStyle | null;
+  glow: PreviewGlowStyle | null;
+  /** True ASS outline width on the 1080x1920 canvas (0 when a filled box hides it). */
+  assOutlinePx: number;
+}
+
+export interface EffectiveHookPreviewStyle extends HookOverlayStyle, TextEffectStyle {
   anchor: PreviewAnchor;
   offsetPct: number;
   offsetY: number;
@@ -412,11 +426,9 @@ export interface EffectiveHookPreviewStyle extends HookOverlayStyle {
   lineHeightPct: number;
   assSize: number;
   box: PreviewBoxStyle;
-  /** Null when the shadow is off. */
-  shadow: PreviewShadowStyle | null;
 }
 
-export interface EffectiveSubtitlePreviewStyle extends SubtitleOverlayStyle {
+export interface EffectiveSubtitlePreviewStyle extends SubtitleOverlayStyle, TextEffectStyle {
   mode: "line" | "highlight_word";
   highlightColor: string;
   anchor: PreviewAnchor;
@@ -425,9 +437,9 @@ export interface EffectiveSubtitlePreviewStyle extends SubtitleOverlayStyle {
   lineHeightPct: number;
   assSize: number;
   box: PreviewBoxStyle;
-  shadow: PreviewShadowStyle | null;
   highlightScale: number;
   highlightBox: PreviewBoxStyle;
+  highlightFont: string | null;
   animation: CaptionAnimation;
 }
 
@@ -536,7 +548,30 @@ function readShadow(raw: unknown): PreviewShadowStyle | null {
     color: isStr(rec.color) ? rec.color : "#000000",
     opacity: isNum(rec.opacity) ? rec.opacity : 0.6,
     distance: isNum(rec.distance) ? rec.distance : 6,
+    softness: isNum(rec.softness) ? rec.softness : 0,
   };
+}
+
+/** Defaults match `GlowStyle` in backend/app/domain/style.py. */
+function readGlow(raw: unknown): PreviewGlowStyle | null {
+  const rec = toRecord(raw);
+  if (rec.enabled !== true) return null;
+  return {
+    color: isStr(rec.color) ? rec.color : "#00B7FF",
+    strength: isNum(rec.strength) ? rec.strength : 1,
+    size: isNum(rec.size) ? rec.size : 12,
+  };
+}
+
+/** Outline width in canvas px, zeroed when a filled vector box hides the outline. */
+function assOutlineWidthPx(outlineWidth: number, box: PreviewBoxStyle): number {
+  if (outlineWidth <= 0 || (box.enabled && box.filled)) return 0;
+  return outlineWidth;
+}
+
+function readHighlightFont(raw: unknown, mainFont: string): string | null {
+  if (!isStr(raw) || !raw || raw === mainFont) return null;
+  return raw;
 }
 
 function readCaptionAnimation(raw: unknown): CaptionAnimation {
@@ -605,6 +640,8 @@ export function previewStyleFromEffective(
       assSize: hkSize,
       box: hkBox,
       shadow: readShadow(hk.shadow),
+      glow: readGlow(hk.glow),
+      assOutlinePx: assOutlineWidthPx(hkOutline, hkBox),
     },
     subtitle: {
       enabled: isBool(sub.enabled) ? sub.enabled : true,
@@ -623,8 +660,11 @@ export function previewStyleFromEffective(
       offsetY: subOffsetY,
       box: subBox,
       shadow: readShadow(sub.shadow),
+      glow: readGlow(sub.glow),
+      assOutlinePx: assOutlineWidthPx(subOutline, subBox),
       highlightScale: isNum(sub.highlight_scale) ? sub.highlight_scale : 1,
       highlightBox: readHighlightBox(sub.highlight_box),
+      highlightFont: readHighlightFont(sub.highlight_font, fontFamily),
       animation: readCaptionAnimation(sub.animation),
     },
   };
