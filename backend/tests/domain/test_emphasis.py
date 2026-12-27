@@ -1,7 +1,7 @@
 """Tests for the caption modes that support active-word emphasis (V19b)."""
 import pytest
 
-from app.domain.emphasis import emphasis_active, emphasis_supported
+from app.domain.emphasis import emphasis_active, emphasis_supported, highlight_family
 from app.domain.style import deep_merge, default_style
 
 
@@ -28,7 +28,32 @@ def test_emphasis_supported_modes(mode, anim_mode, anim_type, expected):
 
 
 def test_emphasis_active_needs_scale_or_box():
-    assert not emphasis_active(_sub("highlight_word", "none", "pop"))
-    assert emphasis_active(_sub("highlight_word", "none", "pop", highlight_scale=1.2))
-    assert emphasis_active(_sub("highlight_word", "none", "pop", highlight_box={"enabled": True}))
-    assert not emphasis_active(_sub("highlight_word", "word", "pop", highlight_scale=1.2))
+    main = "Montserrat ExtraBold"
+    assert not emphasis_active(_sub("highlight_word", "none", "pop"), main)
+    assert emphasis_active(_sub("highlight_word", "none", "pop", highlight_scale=1.2), main)
+    assert emphasis_active(_sub("highlight_word", "none", "pop", highlight_box={"enabled": True}), main)
+    assert not emphasis_active(_sub("highlight_word", "word", "pop", highlight_scale=1.2), main)
+
+
+def test_highlight_family():
+    main = "Montserrat ExtraBold"
+    assert highlight_family({}, main) is None
+    assert highlight_family({"highlight_font": None}, main) is None
+    assert highlight_family({"highlight_font": ""}, main) is None
+    assert highlight_family({"highlight_font": main}, main) is None
+    assert highlight_family({"highlight_font": "Lilita One"}, main) == "Lilita One"
+
+
+@pytest.mark.parametrize(
+    ("mode", "anim_mode", "anim_type", "expected"),
+    [
+        ("highlight_word", "none", "pop", True),
+        ("highlight_word", "active", "pop", True),
+        ("highlight_word", "active", "sweep", False),
+        ("highlight_word", "word", "pop", False),
+        ("line", "none", "pop", False),
+    ],
+)
+def test_emphasis_active_with_second_font_only(mode, anim_mode, anim_type, expected):
+    sub = _sub(mode, anim_mode, anim_type, highlight_scale=1.0, highlight_box={"enabled": False}, highlight_font="Lilita One")
+    assert emphasis_active(sub, "Montserrat ExtraBold") is expected

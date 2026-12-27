@@ -177,6 +177,14 @@ def row_center_ys(
 
 
 @dataclass(frozen=True)
+class WordFont:
+    """Font family and matched ASS size for a word rendered in the second font."""
+
+    family: str
+    size: int
+
+
+@dataclass(frozen=True)
 class PlacedWord:
     """A word with its center on the canvas; ``width`` already includes ``scale``."""
 
@@ -185,15 +193,58 @@ class PlacedWord:
     cy: float
     width: float
     scale: float
+    font: WordFont | None = None
 
 
-def _fitting_scale(row_width: float, word_width: float, scale: float) -> float:
+def _win_span(metrics: dict) -> float:
+    return float(metrics["win_ascent"]) + float(metrics["win_descent"])
+
+
+def _baseline_offset(metrics: dict) -> float:
+    return float(metrics["win_ascent"]) / _win_span(metrics) - 0.5
+
+
+def second_font(word: str, family: str, size: int, highlight_family: str | None) -> WordFont | None:
+    """Return the matched second font for ``word``, or ``None`` if disabled or any glyph is missing."""
+    if not highlight_family or highlight_family == family:
+        return None
+    second_metrics = font_metrics(highlight_family)
+    advances = second_metrics["advances"]
+    if any(str(ord(ch)) not in advances for ch in word):
+        return None
+    main_metrics = font_metrics(family)
+    main_cap = float(main_metrics["cap_height"])
+    second_cap = float(second_metrics["cap_height"])
+    if main_cap <= 0 or second_cap <= 0:
+        return None
+    cap_ratio_main = main_cap / _win_span(main_metrics)
+    cap_ratio_second = second_cap / _win_span(second_metrics)
+    matched_size = math.floor(size * cap_ratio_main / cap_ratio_second + 0.5)
+    return WordFont(family=highlight_family, size=max(1, matched_size))
+
+
+def _fitting_scale(row_width: float, word_width: float, scale: float, min_scale: float = 1.0) -> float:
     """Return ``scale``, lowered to the largest whole percent that keeps the row inside the caption width."""
     if word_width <= 0 or row_width + word_width * (scale - 1.0) <= CAPTION_MAX_WIDTH:
         return scale
     # Whole percents, because the renderer writes the scale as an integer percentage.
     fitting = math.floor((1.0 + (CAPTION_MAX_WIDTH - row_width) / word_width) * 100) / 100
-    return max(1.0, fitting)
+    return max(min_scale, fitting)
+
+
+def _active_word_metrics(
+    row_width: float, word: str, family: str, size: int, scale: float, highlight_family: str | None
+) -> tuple[float, float, WordFont | None]:
+    """Return ``(placed_width, final_scale, word_font)`` for one active word."""
+    main_width = text_width(word, family, size)
+    word_font = second_font(word, family, size, highlight_family)
+    if word_font is None:
+        final_scale = _fitting_scale(row_width, main_width, scale)
+        return main_width * final_scale, final_scale, None
+    second_width = text_width(word, word_font.family, word_font.size)
+    base_row_width = row_width - main_width + second_width
+    final_scale = _fitting_scale(base_row_width, second_width, scale, min_scale=0.5)
+    return second_width * final_scale, final_scale, word_font
 
 
 def active_word_layout(
@@ -205,33 +256,52 @@ def active_word_layout(
     glue: str,
     active: tuple[int, int] | None,
     scale: float,
+    highlight_family: str | None = None,
 ) -> list[list[PlacedWord]]:
     """Place every word of ``rows``; the ``active`` (row, index) word grows and its row is centered again."""
     row_ys = row_center_ys(len(rows), family, size, anchor, offset_y)
     glue_width = text_width(glue, family, size)
+    main_base = _baseline_offset(font_metrics(family))
     out: list[list[PlacedWord]] = []
     for r, row in enumerate(rows):
         scales = [1.0] * len(row)
+        widths = [text_width(word, family, size) for word in row]
+        fonts: list[WordFont | None] = [None] * len(row)
+        cys = [row_ys[r]] * len(row)
         if active is not None and active[0] == r:
-            word_width = text_width(row[active[1]], family, size)
-            scales[active[1]] = _fitting_scale(text_width(glue.join(row), family, size), word_width, scale)
-        widths = [text_width(word, family, size) * s for word, s in zip(row, scales, strict=True)]
+            idx = active[1]
+            row_width = text_width(glue.join(row), family, size)
+            widths[idx], scales[idx], fonts[idx] = _active_word_metrics(
+                row_width, row[idx], family, size, scale, highlight_family
+            )
+            word_font = fonts[idx]
+            if word_font is not None:
+                second_base = _baseline_offset(font_metrics(word_font.family))
+                cys[idx] = row_ys[r] + (main_base * size - second_base * word_font.size) * scales[idx]
         left = CANVAS_WIDTH / 2.0 - (sum(widths) + glue_width * (len(row) - 1)) / 2.0
         placed: list[PlacedWord] = []
-        for word, width, word_scale in zip(row, widths, scales, strict=True):
-            placed.append(PlacedWord(word, left + width / 2.0, row_ys[r], width, word_scale))
+        for word, width, word_scale, cy, word_font in zip(row, widths, scales, cys, fonts, strict=True):
+            placed.append(PlacedWord(word, left + width / 2.0, cy, width, word_scale, word_font))
             left += width + glue_width
         out.append(placed)
     return out
 
 
-def widest_active_row(row: list[str], family: str, size: int, glue: str, scale: float) -> float:
+def widest_active_row(
+    row: list[str],
+    family: str,
+    size: int,
+    glue: str,
+    scale: float,
+    highlight_family: str | None = None,
+) -> float:
     """Return the width of ``row`` at its widest, over every choice of active word."""
     row_width = text_width(glue.join(row), family, size)
     widest = row_width
     for word in row:
-        word_width = text_width(word, family, size)
-        widest = max(widest, row_width + word_width * (_fitting_scale(row_width, word_width, scale) - 1.0))
+        main_width = text_width(word, family, size)
+        active_width, _, _ = _active_word_metrics(row_width, word, family, size, scale, highlight_family)
+        widest = max(widest, row_width - main_width + active_width)
     return widest
 
 

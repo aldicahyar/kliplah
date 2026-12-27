@@ -1,4 +1,6 @@
 """ASS v2 subtitle, hook, and label/arrow overlay builder (S4)."""
+from dataclasses import dataclass
+
 from app.core.errors import AppError
 from app.core.models import SubtitleLine
 from app.domain.clip_doc import Overlay, ShapeStyle
@@ -36,6 +38,7 @@ from app.pipeline.ass_text_box import (
     hook_center_y,
     label_box_style,
 )
+from app.pipeline.ass_text_copy import CopyLook, copy_event, copy_looks, copy_style_line
 from app.pipeline.subtitles import (
     ass_color,
     ass_events_header,
@@ -422,6 +425,82 @@ def _shape_events(ov: Overlay) -> list[str]:
     )
 
 
+@dataclass(frozen=True)
+class _AssLayers:
+    sub_box: int
+    word_box: int
+    sub_copies: tuple[int, ...]
+    sub_text: int
+    sub_word: int
+    hook_box: int
+    hook_copies: tuple[int, ...]
+    hook_text: int
+    label_box: int
+    label_text: int
+
+
+def _compute_layers(
+    use_vector_layers: bool,
+    has_word_box: bool,
+    sub_copy_count: int,
+    hook_copy_count: int,
+) -> _AssLayers:
+    if not use_vector_layers:
+        return _AssLayers(
+            sub_box=LAYER_SUB_BOX,
+            word_box=LAYER_SUB_BOX,
+            sub_copies=(),
+            sub_text=0,
+            sub_word=1,
+            hook_box=LAYER_HOOK_BOX,
+            hook_copies=(),
+            hook_text=1,
+            label_box=LAYER_LABEL_BOX,
+            label_text=2,
+        )
+    word_box = LAYER_SUB_BOX + 1 if has_word_box else LAYER_SUB_BOX
+    cursor = word_box + 1
+    sub_copies = tuple(range(cursor, cursor + sub_copy_count))
+    cursor += sub_copy_count
+    sub_text = cursor
+    hook_box = sub_text + 1
+    cursor = hook_box + 1
+    hook_copies = tuple(range(cursor, cursor + hook_copy_count))
+    cursor += hook_copy_count
+    hook_text = cursor
+    label_box = hook_text + 1
+    label_text = label_box + 1
+    return _AssLayers(
+        sub_box=LAYER_SUB_BOX,
+        word_box=word_box,
+        sub_copies=sub_copies,
+        sub_text=sub_text,
+        sub_word=sub_text,
+        hook_box=hook_box,
+        hook_copies=hook_copies,
+        hook_text=hook_text,
+        label_box=label_box,
+        label_text=label_text,
+    )
+
+
+def _expand_copy_events(
+    events: list[str],
+    region_style: str,
+    looks: list[CopyLook],
+    copy_layers: tuple[int, ...],
+) -> list[str]:
+    if not looks:
+        return events
+    copies = [
+        copy_event(ev, look, copy_layer)
+        for look, copy_layer in zip(looks, copy_layers, strict=True)
+        for ev in events
+        if ev.startswith("Dialogue: ") and ev.split(",", 4)[3] == region_style
+    ]
+    return [*copies, *events]
+
+
 def build_ass_v2(
     lines: list[SubtitleLine],
     hook: str,
@@ -442,7 +521,11 @@ def build_ass_v2(
     hook_style_line, hook_prefix = _region_style_and_prefix("Hook", hook_cfg, ass_family, ass_bold)
     sub_style_line, sub_prefix = _region_style_and_prefix("Sub", sub_cfg, ass_family, ass_bold)
 
-    styles = [hook_style_line, sub_style_line]
+    hook_looks = copy_looks("Hook", hook_cfg) if hook_cfg.get("enabled", True) else []
+    sub_looks = copy_looks("Sub", sub_cfg) if sub_cfg.get("enabled", True) else []
+    hook_copy_styles = [copy_style_line(hook_style_line, look) for look in hook_looks]
+    sub_copy_styles = [copy_style_line(sub_style_line, look) for look in sub_looks]
+    styles = [hook_style_line, *hook_copy_styles, sub_style_line, *sub_copy_styles]
     events: list[str] = []
 
     parsed_overlays = [
@@ -469,15 +552,18 @@ def build_ass_v2(
     line_cfgs = [
         {**sub_cfg, "animation": resolve_line_animation(line, sub_cfg.get("animation") or {})} for line in lines
     ]
-    has_word_box = bool((sub_cfg.get("highlight_box") or {}).get("enabled")) and any(map(emphasis_active, line_cfgs))
-    use_vector_layers = sub_box_enabled or hook_box_enabled or has_label_box_cfg or has_word_box
-    # The highlight box takes the layer right above the line box; everything after it moves up by one.
-    shift = 1 if has_word_box else 0
-    sub_layer = LAYER_SUB_TEXT + shift if use_vector_layers else 0
-    sub_word_layer = LAYER_SUB_TEXT + shift if use_vector_layers else 1
-    hook_layer = LAYER_HOOK_TEXT + shift if use_vector_layers else 1
-    label_layer = LAYER_LABEL_TEXT + shift if use_vector_layers else 2
-    emphasis_layers = EmphasisLayers(line_box=LAYER_SUB_BOX, word_box=LAYER_SUB_BOX + 1, text=sub_layer)
+    has_word_box = bool((sub_cfg.get("highlight_box") or {}).get("enabled")) and any(
+        emphasis_active(line_cfg, style["font_family"]) for line_cfg in line_cfgs
+    )
+    use_vector_layers = (
+        sub_box_enabled or hook_box_enabled or has_label_box_cfg or has_word_box or bool(sub_looks) or bool(hook_looks)
+    )
+    layers = _compute_layers(use_vector_layers, has_word_box, len(sub_looks), len(hook_looks))
+    sub_layer = layers.sub_text
+    sub_word_layer = layers.sub_word
+    hook_layer = layers.hook_text
+    label_layer = layers.label_text
+    emphasis_layers = EmphasisLayers(line_box=layers.sub_box, word_box=layers.word_box, text=sub_layer)
     has_hook_box_event = False
     has_sub_box_event = False
     has_label_box_event = False
@@ -492,55 +578,55 @@ def build_ass_v2(
                 hook_end,
                 hook_cfg,
                 style["font_family"],
-                LAYER_HOOK_BOX + shift,
+                layers.hook_box,
                 hook_layer,
             )
             has_hook_box_event = any(",HookBox," in ev for ev in h_evs)
-            events.extend(h_evs)
+            events.extend(_expand_copy_events(h_evs, "Hook", hook_looks, layers.hook_copies))
         else:
             hook_anim = hook_cfg.get("animation") or {}
             h_in = hook_anim.get("in", "none")
             h_out = hook_anim.get("out", "none")
             if h_in == "none" and h_out == "none":
-                events.append(
+                h_evs = [
                     f"Dialogue: {hook_layer},{ass_timestamp(0)},{ass_timestamp(hook_end)},Hook,,0,0,0,,"
                     f"{hook_prefix}{wrapped_hook}"
-                )
+                ]
             else:
                 n_lines = wrapped_hook.count("\\N") + 1
                 h_pos = hook_cfg["position"]
                 h_cy = hook_center_y(
                     n_lines, style["font_family"], int(hook_cfg["size"]), h_pos["anchor"], int(h_pos["offset_y"])
                 )
-                events.extend(
-                    _in_out_events(
-                        hook_layer,
-                        "Hook",
-                        0.0,
-                        hook_end,
-                        PLAY_RES_X / 2.0,
-                        h_cy,
-                        wrapped_hook,
-                        "",
-                        h_in,
-                        h_out,
-                        base_box_opacity=1.0,
-                        base_shadow_opacity=shadow_opacity(hook_cfg),
-                    )
+                h_evs = _in_out_events(
+                    hook_layer,
+                    "Hook",
+                    0.0,
+                    hook_end,
+                    PLAY_RES_X / 2.0,
+                    h_cy,
+                    wrapped_hook,
+                    "",
+                    h_in,
+                    h_out,
+                    base_box_opacity=1.0,
+                    base_shadow_opacity=shadow_opacity(hook_cfg),
                 )
+            events.extend(_expand_copy_events(h_evs, "Hook", hook_looks, layers.hook_copies))
 
     if sub_cfg.get("enabled", True):
         hl = sub_cfg["highlight_color"] if sub_cfg["mode"] == "highlight_word" else None
         hl_ass = ass_color(hl) if hl else None
+        sub_events: list[str] = []
         for line, line_cfg in zip(lines, line_cfgs, strict=True):
             line_language = line.language or language
             eff_anim = line_cfg["animation"]
-            if emphasis_active(line_cfg):
+            if emphasis_active(line_cfg, style["font_family"]):
                 evs = emphasis_caption_events(
                     line, line_cfg, style["font_family"], line_language, emphasis_layers
                 )
                 has_sub_box_event = has_sub_box_event or any(",SubBox," in ev for ev in evs)
-                events.extend(evs)
+                sub_events.extend(evs)
             elif eff_anim.get("mode", "none") == "none":
                 if sub_box_enabled:
                     evs = boxed_subtitle_static_events(
@@ -550,14 +636,14 @@ def build_ass_v2(
                         hl,
                         _word_glue(line_language),
                         line_language,
-                        LAYER_SUB_BOX,
+                        layers.sub_box,
                         sub_layer,
                     )
                     if evs:
                         has_sub_box_event = True
-                        events.extend(evs)
+                        sub_events.extend(evs)
                 else:
-                    events.extend(
+                    sub_events.extend(
                         subtitle_dialogue_lines(
                             [line],
                             sub_size=int(sub_cfg["size"]),
@@ -573,18 +659,17 @@ def build_ass_v2(
                     eff_anim,
                     sub_cfg,
                     style["font_family"],
-                    ass_family,
-                    ass_bold,
                     hl_ass,
                     sub_prefix,
                     line_language,
-                    box_layer=LAYER_SUB_BOX if sub_box_enabled else None,
+                    box_layer=layers.sub_box if sub_box_enabled else None,
                     text_layer=sub_layer,
                     word_layer=sub_word_layer,
                 )
                 if sub_box_enabled and any(",SubBox," in ev for ev in evs):
                     has_sub_box_event = True
-                events.extend(evs)
+                sub_events.extend(evs)
+        events.extend(_expand_copy_events(sub_events, "Sub", sub_looks, layers.sub_copies))
     if has_hook_box_event:
         styles.append(box_style_line("HookBox", ass_family))
     if has_sub_box_event:
@@ -601,7 +686,7 @@ def build_ass_v2(
                 style["font_family"],
                 language,
                 _word_glue(language),
-                LAYER_LABEL_BOX + shift,
+                layers.label_box,
                 label_layer,
             )
             if evs:

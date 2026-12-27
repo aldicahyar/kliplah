@@ -29,7 +29,7 @@ from app.domain.languages import safe_normalize_language
 from app.domain.profiles import profile_for
 from app.domain.ranges import RangeFile, SourceMap, normalize_ranges
 from app.domain.translation import load_translation, merge_lines, missing_sentences, save_translation, translated_view
-from app.pipeline.analyze import AnalysisReport, analyze
+from app.pipeline.analyze import AnalysisReport, AnalyzeOptions, analyze
 from app.pipeline.audio import detect_silences, extract_audio
 from app.pipeline.audio_peaks import audio_loudness, audio_peaks
 from app.pipeline.corrections import apply_corrections, load_corrections
@@ -292,12 +292,16 @@ def default_analyze(
     steps: StepRecorder = NULL_STEPS,
 ) -> list[Pick]:
     llm = OllamaClient(settings.ollama_url, settings.ollama_model)
-    extra = _accepted_kwargs(analyze, on_progress=on_progress, steps=steps)
-    return analyze(
-        t, meta, llm, max_clips, min_sec, max_sec, checkpoint_dir, signals=signals,
-        content_type=content_type, focus_prompt=focus_prompt, source_map=source_map,
-        translated=translated, **extra,
+    options = AnalyzeOptions(
+        signals=signals,
+        content_type=content_type,
+        focus_prompt=focus_prompt,
+        source_map=source_map,
+        translated=translated,
+        on_progress=on_progress,
+        steps=steps,
     )
+    return analyze(t, meta, llm, max_clips, min_sec, max_sec, checkpoint_dir, options=options)
 
 
 def _accepted_kwargs(fn: Callable[..., object], **kwargs: object) -> dict[str, object]:
@@ -908,13 +912,19 @@ class _Run:
                 if p.moment_source == "api"
                 else moments_llm
             )
-            extra = _accepted_kwargs(analyze, on_progress=progress_cb, report=report, steps=recorder)
-            picks = analyze(
-                t, self.meta, moments_llm, p.max_clips, min_sec, max_sec, ck,
-                signals=sigs, content_type=p.content_type, focus_prompt=p.focus_prompt,
-                source_map=smap, translated=self.needs_translation, materials_llm=materials_llm,
-                **extra,
+            options = AnalyzeOptions(
+                signals=sigs,
+                content_type=p.content_type,
+                focus_prompt=p.focus_prompt,
+                source_map=smap,
+                translated=self.needs_translation,
+                materials_llm=materials_llm,
+                on_progress=progress_cb,
+                report=report,
+                steps=recorder,
             )
+            extra = {"report": report}
+            picks = analyze(t, self.meta, moments_llm, p.max_clips, min_sec, max_sec, ck, options=options)
         else:
             extra = _accepted_kwargs(
                 self.deps.analyze,

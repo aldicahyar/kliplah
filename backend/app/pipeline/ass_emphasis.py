@@ -4,6 +4,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from app.core.models import SubtitleLine
+from app.domain.emphasis import highlight_family
+from app.domain.fonts import ass_font_spec
+from app.domain.shapes import _round_half_up
 from app.domain.text_animation import duration
 from app.pipeline.ass_caption_anim import _layer1_word_events, word_scale_tag
 from app.pipeline.ass_original import original_text_rows
@@ -14,17 +17,28 @@ from app.pipeline.caption_layout import (
     CAPTION_MAX_WIDTH,
     PlacedWord,
     TimedWord,
+    WordFont,
     active_word_layout,
     balance_break_lines,
     effective_words,
     glue_for_language,
+    line_height,
     row_center_ys,
     widest_active_row,
 )
 from app.pipeline.subtitles import ass_color, ass_timestamp, sanitize_ass_text
-from app.pipeline.text_box import BoxRect, TextRow, text_box_rects
+from app.pipeline.text_box import BoxRect, TextRow, pad_v_ratio, text_box_rects
 
 CENTER_X = CANVAS_WIDTH // 2
+
+
+def word_font_tags(font: WordFont | None) -> str:
+    """Return ASS font override tags for a second-font active word, or empty for the main font."""
+    if font is None:
+        return ""
+    ass_family, ass_bold = ass_font_spec(font.family)
+    bold_flag = 1 if ass_bold else 0
+    return f"\\fn{ass_family}\\fs{font.size}\\b{bold_flag}"
 
 
 @dataclass(frozen=True)
@@ -54,6 +68,10 @@ class _Caption:
         return float(self.cfg["highlight_scale"])
 
     @property
+    def highlight_font(self) -> str | None:
+        return highlight_family(self.cfg, self.family)
+
+    @property
     def row_ys(self) -> list[float]:
         position = self.cfg["position"]
         return row_center_ys(len(self.rows), self.family, self.size, position["anchor"], int(position["offset_y"]))
@@ -65,8 +83,8 @@ class _Caption:
             self.line, self.row_ys, self.family, self.size, position["anchor"], int(position["offset_y"])
         )
 
-    def placed(self, word_index: int) -> list[PlacedWord]:
-        """Return every word in reading order, placed while ``word_index`` is active."""
+    def placed(self, word_index: int) -> tuple[list[PlacedWord], float]:
+        """Return every word in reading order and the unshifted Y of the active row."""
         row_index, index = 0, word_index
         while index >= len(self.rows[row_index]):
             index -= len(self.rows[row_index])
@@ -74,9 +92,9 @@ class _Caption:
         position = self.cfg["position"]
         layout = active_word_layout(
             self.rows, self.family, self.size, position["anchor"], int(position["offset_y"]), self.glue,
-            (row_index, index), self.scale,
+            (row_index, index), self.scale, self.highlight_font,
         )
-        return [word for row in layout for word in row]
+        return [word for row in layout for word in row], self.row_ys[row_index]
 
 
 def _sub_event(layer: int, start: float, end: float, tags: str, text: str) -> list[str]:
@@ -106,7 +124,8 @@ def _line_box_events(caption: _Caption, layer: int) -> list[str]:
     rects = text_box_rects(text_rows, caption.family, padding, width_mode)
     if width_mode == "text":
         widths = [
-            widest_active_row(row, caption.family, caption.size, caption.glue, caption.scale) + 2 * padding
+            widest_active_row(row, caption.family, caption.size, caption.glue, caption.scale, caption.highlight_font)
+            + 2 * padding
             for row in caption.rows
         ]
         rects = [
@@ -120,10 +139,20 @@ def _line_box_events(caption: _Caption, layer: int) -> list[str]:
     return box_events(layer, "SubBox", float(caption.line.start), float(caption.line.end), rects, box)
 
 
-def _word_box_events(caption: _Caption, word: PlacedWord, start: float, end: float, layer: int) -> list[str]:
+def _word_box_events(
+    caption: _Caption, word: PlacedWord, row_y: float, start: float, end: float, layer: int
+) -> list[str]:
     box = caption.cfg["highlight_box"]
-    row = TextRow(word.text, caption.size * word.scale, word.cy)
-    rects = text_box_rects([row], caption.family, int(box["padding"]), "text", center_x=word.cx)
+    padding = int(box["padding"])
+    if word.font is None:
+        row = TextRow(word.text, caption.size * word.scale, row_y)
+        rects = text_box_rects([row], caption.family, padding, "text", center_x=word.cx)
+    else:
+        # Keep box height and vertical center tied to the main font so the box does not jump between words.
+        pad_v = _round_half_up(padding * pad_v_ratio())
+        w = word.width + 2 * padding
+        h = line_height(caption.family, caption.size * word.scale) + 2 * pad_v
+        rects = [BoxRect(x=word.cx - w / 2.0, y=row_y - h / 2.0, w=w, h=h)]
     return box_events(layer, "SubBox", start, end, rects, box)
 
 
@@ -138,6 +167,7 @@ def _active_word_events(
     # word with a dark outline would close up into a blob.
     on_box = bool(cfg["highlight_box"]["enabled"])
     outline_tag = "\\bord0" if on_box else ""
+    font_tags = word_font_tags(word.font)
     events: list[str] = []
     rest_start = start
     if animation["mode"] == "active":
@@ -146,9 +176,9 @@ def _active_word_events(
         events = _layer1_word_events(
             "active", animation["type"], word.text, start, rest_start, word.cx, word.cy, has_outline, highlight,
             word_layer=layer, base_scale=word.scale, base_shadow_opacity=shadow_opacity(cfg),
-            extra_tags=outline_tag,
+            extra_tags=f"{outline_tag}{font_tags}",
         )
-    tags = f"\\an5\\pos({round(word.cx)},{round(word.cy)})\\1c{highlight}&{outline_tag}{word_scale_tag(word.scale)}"
+    tags = f"\\an5\\pos({round(word.cx)},{round(word.cy)})\\1c{highlight}&{outline_tag}{font_tags}{word_scale_tag(word.scale)}"
     return [*events, *_sub_event(layer, rest_start, end, tags, word.text)]
 
 
@@ -184,9 +214,9 @@ def emphasis_caption_events(
         if ass_timestamp(start) == ass_timestamp(end) or end <= start:
             continue
         events.extend(_sub_event(layers.text, cursor, start, plain_tags, plain_text))
-        placed = caption.placed(i)
+        placed, active_row_y = caption.placed(i)
         if sub_cfg["highlight_box"]["enabled"]:
-            events.extend(_word_box_events(caption, placed[i], start, end, layers.word_box))
+            events.extend(_word_box_events(caption, placed[i], active_row_y, start, end, layers.word_box))
         for j, word in enumerate(placed):
             if j != i:
                 tags = f"\\an5\\pos({round(word.cx)},{round(word.cy)})"

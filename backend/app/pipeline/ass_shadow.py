@@ -14,9 +14,11 @@ def ass_alpha(opacity: float) -> str:
 
 
 def shadow_opacity(cfg: dict) -> float | None:
-    """Return the shadow opacity of a subtitle or hook config, or ``None`` when it has no shadow."""
+    """Return the hard-shadow opacity of a config, or ``None`` when disabled or drawn as a soft copy."""
     shadow = cfg.get("shadow") or {}
-    return float(shadow["opacity"]) if shadow.get("enabled") else None
+    if not shadow.get("enabled") or int(shadow.get("softness", 0)) > 0:
+        return None
+    return float(shadow["opacity"])
 
 
 def shadow_style_columns(name: str, cfg: dict) -> tuple[str, int]:

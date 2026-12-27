@@ -3,9 +3,11 @@
 Run from ``backend/``: ``uv run python scripts/export_font_metrics.py``.
 """
 import json
+import math
 import sys
 from pathlib import Path
 
+from fontTools.pens.boundsPen import BoundsPen
 from fontTools.ttLib import TTFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -19,6 +21,19 @@ CODEPOINT_RANGES = (
 )
 
 
+def _cap_height(tt: TTFont, cmap: dict[int, str]) -> int:
+    glyph_name = cmap.get(ord("H"))
+    if not glyph_name:
+        return 0
+    glyph_set = tt.getGlyphSet()
+    pen = BoundsPen(glyph_set)
+    glyph_set[glyph_name].draw(pen)
+    if pen.bounds is None:
+        return 0
+    # Round half up so Python and exported JSON stay consistent.
+    return math.floor(float(pen.bounds[3]) + 0.5)
+
+
 def compute_font_metrics() -> dict:
     """Compute font metrics dict for all fonts in ``shared/fonts.json``."""
     out: dict[str, dict] = {}
@@ -28,6 +43,7 @@ def compute_font_metrics() -> dict:
             cmap = tt.getBestCmap() or {}
             hmtx = tt["hmtx"].metrics
             hhea = tt["hhea"]
+            os2 = tt["OS/2"]
             head = tt["head"]
             advances: dict[str, int] = {}
             for lo, hi in CODEPOINT_RANGES:
@@ -40,6 +56,9 @@ def compute_font_metrics() -> dict:
                 "ascender": int(hhea.ascender),
                 "descender": int(hhea.descender),
                 "line_gap": int(hhea.lineGap),
+                "win_ascent": int(os2.usWinAscent),
+                "win_descent": int(os2.usWinDescent),
+                "cap_height": _cap_height(tt, cmap),
                 "ass_em_scale": float(font.ass_em_scale),
                 "advances": advances,
             }

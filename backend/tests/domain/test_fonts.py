@@ -15,12 +15,12 @@ from app.domain.fonts import (
 )
 
 
-def test_catalog_has_six_selectable_and_four_fallback_fonts():
+def test_catalog_has_ten_selectable_and_four_fallback_fonts():
     assert FONTS_PATH == REPO_DIR / "shared" / "fonts.json"
     assert FONTS_DIR == REPO_DIR / "backend" / "assets" / "fonts"
 
     fonts = load_fonts()
-    assert len(fonts) == 10
+    assert len(fonts) == 14
     assert all(isinstance(f, Font) for f in fonts)
 
     selectable = selectable_families()
@@ -31,6 +31,10 @@ def test_catalog_has_six_selectable_and_four_fallback_fonts():
         "Bebas Neue",
         "Archivo Black",
         "Rubik Bold",
+        "Bangers",
+        "Lilita One",
+        "DM Serif Display Italic",
+        "Caveat Brush",
     ]
 
     fallbacks = [f for f in fonts if f.fallback]
@@ -58,7 +62,12 @@ def test_every_catalog_file_exists_and_ass_family_matches_name_table():
             names = tt["name"].names
             name_id1 = {r.toUnicode() for r in names if r.nameID == 1}
             name_id2 = {r.toUnicode() for r in names if r.nameID == 2}
-        assert name_id1 == {font.ass_family}, f"{font.file} nameID 1 {name_id1!r} != {font.ass_family!r}"
+            name_id4 = {r.toUnicode() for r in names if r.nameID == 4}
+        # DM Serif Display Italic uses its full font name (nameID 4) so libass picks the italic face directly.
+        matches_family = name_id1 == {font.ass_family} or (
+            name_id2 == {"Italic"} and name_id4 == {font.ass_family}
+        )
+        assert matches_family, f"{font.file} nameID 1 {name_id1!r} / 4 {name_id4!r} != {font.ass_family!r}"
         if font.bold:
             assert name_id2 == {"Bold"}, f"{font.file} nameID 2 {name_id2!r} != {{'Bold'}}"
         else:
@@ -101,3 +110,22 @@ def test_notices_list_every_bundled_font():
         assert font.family in notices, f"{font.family!r} missing from THIRD_PARTY_NOTICES.md"
         assert font.file in notices, f"{font.file!r} missing from THIRD_PARTY_NOTICES.md"
     assert "SIL Open Font License 1.1" in notices
+
+
+def test_metrics_include_win_and_cap_height():
+    import json
+
+    metrics = json.loads((REPO_DIR / "shared" / "font_metrics.json").read_text(encoding="utf-8"))
+    expected = {
+        "Montserrat ExtraBold": (1109, 453, 700),
+        "Anton": (2876, 674, 1760),
+        "Bangers": (1401, 356, 740),
+        "Lilita One": (923, 220, 701),
+    }
+    for family, (win_asc, win_desc, cap_h) in expected.items():
+        entry = metrics[family]
+        assert (entry["win_ascent"], entry["win_descent"], entry["cap_height"]) == (
+            win_asc,
+            win_desc,
+            cap_h,
+        )

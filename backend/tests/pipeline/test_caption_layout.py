@@ -72,14 +72,24 @@ def test_balance_break_lines_cases(case):
 @pytest.mark.parametrize("case", ACTIVE_CASES["layout_cases"], ids=lambda c: c["name"])
 def test_active_word_layout_cases(case):
     active = tuple(case["active"]) if case["active"] is not None else None
+    hl_family = case.get("highlight_family")
     got = active_word_layout(
         case["rows"], case["family"], case["size"], case["anchor"], case["offset_y"], case["glue"],
-        active, case["scale"],
+        active, case["scale"], hl_family,
     )
     assert [[w.text for w in row] for row in got] == case["rows"]
     for got_row, want_row in zip(got, case["expected"], strict=True):
         for word, want in zip(got_row, want_row, strict=True):
             assert [word.cx, word.cy, word.width, word.scale] == pytest.approx(want, abs=0.01)
+    if "expected_font" in case:
+        exp_font = case["expected_font"]
+        for r, got_row in enumerate(got):
+            for i, word in enumerate(got_row):
+                if active == (r, i) and exp_font is not None:
+                    assert word.font is not None
+                    assert [word.font.family, word.font.size] == exp_font
+                else:
+                    assert word.font is None
 
 
 def test_scaled_row_never_leaves_caption_width():
@@ -92,7 +102,9 @@ def test_scaled_row_never_leaves_caption_width():
 
 @pytest.mark.parametrize("case", ACTIVE_CASES["widest_row_cases"], ids=lambda c: c["name"])
 def test_widest_active_row_cases(case):
-    got = widest_active_row(case["row"], case["family"], case["size"], case["glue"], case["scale"])
+    got = widest_active_row(
+        case["row"], case["family"], case["size"], case["glue"], case["scale"], case.get("highlight_family"),
+    )
     assert got == pytest.approx(case["expected"], abs=0.01)
 
 

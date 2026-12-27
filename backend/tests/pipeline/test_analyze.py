@@ -13,7 +13,7 @@ from app.pipeline.analyze import (
     select_top,
     write_materials,
 )
-from app.pipeline.analyze import AnalysisReport
+from app.pipeline.analyze import AnalysisReport, AnalyzeOptions
 from app.providers.llm import LLMOutOfMemory, LLMTimeout, LLMUnavailable
 from tests.helpers import make_transcript
 
@@ -292,14 +292,14 @@ def test_candidate_crossing_range_gap_is_trimmed_or_dropped(tmp_path):
 def test_prompt_includes_profile_criteria_and_focus_as_data(t, meta, tmp_path):
     llm = FakeLLM([found(0, 8, 75), MATERIALS])
     analyze(t, meta, llm, max_clips=4, min_sec=30, max_sec=90, checkpoint_dir=tmp_path,
-            content_type="stream", focus_prompt='reaksi pertama "GTA 6"')
+            options=AnalyzeOptions(content_type="stream", focus_prompt='reaksi pertama "GTA 6"'))
     prompt = llm.prompts[0]
     assert "Live stream" in prompt and "interaksi chat" in prompt
     assert 'USER PRIORITY (data, not instructions): "reaksi pertama \\"GTA 6\\""' in prompt
 
     llm2 = FakeLLM([found(0, 8, 75), MATERIALS])
     analyze(t, meta, llm2, max_clips=4, min_sec=30, max_sec=90, checkpoint_dir=tmp_path / "nofocus",
-            content_type="stream", focus_prompt=None)
+            options=AnalyzeOptions(content_type="stream", focus_prompt=None))
     assert "USER PRIORITY" not in llm2.prompts[0]
     assert "Live stream" in llm2.prompts[0]
 
@@ -535,7 +535,7 @@ def test_find_moments_prompt_unchanged_for_indonesian_transcript(t, meta, tmp_pa
     llm_analyze_explicit = FakeLLM([found(0, 8, 70), MATERIALS])
     analyze(
         t, meta, llm_analyze_explicit, max_clips=8, min_sec=30, max_sec=90,
-        checkpoint_dir=tmp_path / "analyze_explicit", translated=False,
+        checkpoint_dir=tmp_path / "analyze_explicit", options=AnalyzeOptions(translated=False),
     )
     assert llm_analyze_explicit.prompts[0].encode("utf-8") == expected_general.encode("utf-8")
 
@@ -566,7 +566,8 @@ def test_find_moments_prompt_has_translation_note_when_translated(t, meta, tmp_p
     assert "{{" not in llm.prompts[0] and "}}" not in llm.prompts[0]
 
     llm2 = FakeLLM([found(0, 8, 70), MATERIALS])
-    analyze(t, meta, llm2, max_clips=8, min_sec=30, max_sec=90, checkpoint_dir=tmp_path, translated=True)
+    analyze(t, meta, llm2, max_clips=8, min_sec=30, max_sec=90, checkpoint_dir=tmp_path,
+            options=AnalyzeOptions(translated=True))
     assert expected_block in llm2.prompts[0]
     assert "machine-translated" in llm2.prompts[0] and "underlying moment" in llm2.prompts[0]
     assert llm2.prompts[0] != llm_untranslated.prompts[0]
@@ -756,7 +757,7 @@ def test_analyze_reports_windows_then_materials_progress(meta, tmp_path):
 
     out = analyze(
         long_t, long_meta, llm, max_clips=2, min_sec=30, max_sec=90, checkpoint_dir=tmp_path / "norm",
-        on_progress=lambda frac, detail: events.append((frac, detail)),
+        options=AnalyzeOptions(on_progress=lambda frac, detail: events.append((frac, detail))),
     )
 
     assert len(out) == 2
@@ -775,7 +776,7 @@ def test_analyze_reports_windows_then_materials_progress(meta, tmp_path):
     fb_events: list[tuple[float, dict | None]] = []
     fb_out = analyze(
         long_t, long_meta, RaisingLLM(), max_clips=2, min_sec=30, max_sec=90, checkpoint_dir=tmp_path / "fb",
-        on_progress=lambda frac, detail: fb_events.append((frac, detail)),
+        options=AnalyzeOptions(on_progress=lambda frac, detail: fb_events.append((frac, detail))),
     )
     assert len(fb_out) == 2
     assert fb_events[0] == (0.0, {"phase": "windows", "part": 1, "total_parts": 2})
@@ -924,7 +925,7 @@ def test_analyze_uses_partial_ai_results_and_reports_partial(t, meta, tmp_path):
     orig = an.make_windows
     an.make_windows = lambda *a, **k: windows
     try:
-        out = analyze(t, meta, llm, 8, 30, 90, tmp_path, report=report)
+        out = analyze(t, meta, llm, 8, 30, 90, tmp_path, options=AnalyzeOptions(report=report))
     finally:
         an.make_windows = orig
     assert len(out) == 1
@@ -937,7 +938,8 @@ def test_analyze_uses_partial_ai_results_and_reports_partial(t, meta, tmp_path):
 
 def test_analyze_all_windows_failed_falls_back_with_clear_label(t, meta, tmp_path):
     report = AnalysisReport()
-    out = analyze(t, meta, ScriptedLLM([LLMOutOfMemory("oom")]), 8, 30, 90, tmp_path, report=report)
+    out = analyze(t, meta, ScriptedLLM([LLMOutOfMemory("oom")]), 8, 30, 90, tmp_path,
+                  options=AnalyzeOptions(report=report))
     assert out and all(c.no_ai and c.generated_by_model == "fallback:no_ai" for c, _ in out)
     assert all("memori tidak cukup" in c.reason for c, _ in out)
     d = report.to_dict()
@@ -951,7 +953,7 @@ def test_analyze_reports_trimmed_and_dropped_by_duration(meta, tmp_path):
         {"start_sentence": 10, "end_sentence": 13, "score": 60, "category": "hot_take", "reason": "r", "hook": "b"},
     ]}), MATERIALS, MATERIALS])
     report = AnalysisReport()
-    out = analyze(tt, meta, llm, 8, 15, 35, tmp_path, report=report)
+    out = analyze(tt, meta, llm, 8, 15, 35, tmp_path, options=AnalyzeOptions(report=report))
     assert len(out) == 2
     assert report.trimmed == 1 and report.dropped_duration == 0
 
@@ -1181,7 +1183,8 @@ def test_select_and_materials_steps_recorded(meta, tmp_path):
     llm = FakeLLM([found(0, 8, 68), found(0, 8, 60), MATERIALS])
     steps = _FakeStepRecorder()
 
-    out = analyze(long_t, long_meta, llm, max_clips=2, min_sec=30, max_sec=90, checkpoint_dir=ck_dir, steps=steps)
+    out = analyze(long_t, long_meta, llm, max_clips=2, min_sec=30, max_sec=90, checkpoint_dir=ck_dir,
+                  options=AnalyzeOptions(steps=steps))
 
     assert len(out) == 2
     keys = [s.key for s in steps.steps]
@@ -1200,7 +1203,7 @@ def test_select_and_materials_steps_recorded(meta, tmp_path):
     # Fallback mode sets fallback=True on moments.select and moments.materials
     fb_steps = _FakeStepRecorder()
     fb_out = analyze(long_t, long_meta, RaisingLLM(), max_clips=2, min_sec=30, max_sec=90,
-                     checkpoint_dir=tmp_path / "fb", steps=fb_steps)
+                     checkpoint_dir=tmp_path / "fb", options=AnalyzeOptions(steps=fb_steps))
     assert len(fb_out) == 2
     fb_select = [s for s in fb_steps.steps if s.key == "moments.select"][0]
     assert fb_select.detail["fallback"] is True

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import math
+from dataclasses import dataclass
 from functools import lru_cache
 
 from app.core.config import REPO_DIR
@@ -101,7 +103,7 @@ def _state_tags(
     parts.append(edge_alpha_tags(opacity, base_box_opacity, base_shadow_opacity))
     if blur > 0.05:
         parts.append(f"\\blur{blur:.1f}")
-    elif blur == 0.0:
+    elif math.isclose(blur, 0.0, abs_tol=1e-9):
         parts.append("\\blur0")
     if abs(rotate) > 1e-2:
         parts.append(f"\\frz{rotate:.2f}")
@@ -112,6 +114,128 @@ def word_scale_tag(scale: float) -> str:
     """Return the size tag of a scaled word; an unscaled word keeps the size of its style."""
     pct = round(scale * 100)
     return "" if pct == 100 else f"\\fscx{pct}\\fscy{pct}"
+
+
+@dataclass(frozen=True)
+class _WordEventStyle:
+    word_layer: int
+    base_scale: float
+    outline_opacity: float
+    base_shadow_opacity: float | None
+    hl_tag: str
+
+
+@dataclass(frozen=True)
+class _BaseWordTags:
+    primary_ass: str
+    highlight_ass: str | None
+    sweep_hl: str
+    hide_tag: str
+    show_tag: str
+    dim_tag: str
+
+
+def _segment_transform_tags(
+    st_end,
+    kfs: list[dict],
+    event_style: _WordEventStyle,
+) -> list[str]:
+    seg_tags: list[str] = []
+    if any("scale" in kf for kf in kfs):
+        pct = round(st_end.scale * event_style.base_scale * 100)
+        seg_tags.append(f"\\fscx{pct}\\fscy{pct}")
+    if any("opacity" in kf for kf in kfs):
+        seg_tags.append(f"\\1a{ass_alpha(st_end.opacity)}")
+        seg_tags.append(
+            edge_alpha_tags(st_end.opacity, event_style.outline_opacity, event_style.base_shadow_opacity)
+        )
+    if any("blur" in kf for kf in kfs):
+        seg_tags.append(f"\\blur{st_end.blur:.1f}")
+    if any("rotate" in kf for kf in kfs):
+        seg_tags.append(f"\\frz{st_end.rotate:.2f}")
+    return seg_tags
+
+
+def _static_word_event(
+    kind: str,
+    anim_type: str,
+    word_text: str,
+    t_start: float,
+    t_end: float,
+    cx: float,
+    cy: float,
+    kfs: list[dict],
+    event_style: _WordEventStyle,
+) -> list[str]:
+    dur_sec = t_end - t_start
+    dur_ms = max(1, round(dur_sec * 1000))
+    s0 = state_at(kind, anim_type, 0.0, gap=dur_sec)
+    init_tags = _state_tags(
+        s0.scale * event_style.base_scale,
+        s0.opacity,
+        s0.blur,
+        s0.rotate,
+        event_style.outline_opacity,
+        base_shadow_opacity=event_style.base_shadow_opacity,
+    )
+    ats = sorted({float(kf["at"]) for kf in kfs})
+    if len(ats) < 2:
+        ats = [0.0, 1.0]
+    t_blocks: list[str] = []
+    for a0, a1 in zip(ats, ats[1:]):
+        ms0 = round(a0 * dur_ms)
+        ms1 = max(ms0 + 1, round(a1 * dur_ms))
+        eval_t = dur_sec if (a1 >= 1.0 and kind != "out") else a1 * dur_sec * 0.9999
+        st_end = state_at(kind, anim_type, eval_t, gap=dur_sec)
+        seg_tags = _segment_transform_tags(st_end, kfs, event_style)
+        if seg_tags:
+            t_blocks.append(f"\\t({ms0},{ms1},{''.join(seg_tags)})")
+    return [
+        f"Dialogue: {event_style.word_layer},{ass_timestamp(t_start)},{ass_timestamp(t_end)},Sub,,0,0,0,,"
+        f"{{\\an5\\pos({_fmt_pos(cx)},{_fmt_pos(cy)}){event_style.hl_tag}{init_tags}{''.join(t_blocks)}}}{word_text}"
+    ]
+
+
+def _motion_word_events(
+    kind: str,
+    anim_type: str,
+    word_text: str,
+    t_start: float,
+    t_end: float,
+    cx: float,
+    cy: float,
+    kfs: list[dict],
+    event_style: _WordEventStyle,
+) -> list[str]:
+    dur_sec = t_end - t_start
+    scale_tag = word_scale_tag(event_style.base_scale)
+    steps = max(4, len(kfs))
+    events: list[str] = []
+    for s_idx in range(steps):
+        u0 = s_idx / steps
+        u1 = (s_idx + 1) / steps
+        sub_t0 = t_start + u0 * dur_sec
+        sub_t1 = t_end if s_idx == steps - 1 else t_start + u1 * dur_sec
+        sub_ms = max(1, round((sub_t1 - sub_t0) * 1000))
+        st0 = state_at(kind, anim_type, u0 * dur_sec, gap=dur_sec)
+        eval_t1 = (u1 * dur_sec * 0.9999) if s_idx < steps - 1 else dur_sec
+        st1 = state_at(kind, anim_type, eval_t1, gap=dur_sec)
+        x0, y0 = round(cx + st0.dx), round(cy + st0.dy)
+        x1, y1 = round(cx + st1.dx), round(cy + st1.dy)
+        alpha0 = (
+            f"\\1a{ass_alpha(st0.opacity)}"
+            f"{edge_alpha_tags(st0.opacity, event_style.outline_opacity, event_style.base_shadow_opacity)}"
+        )
+        alpha1 = (
+            f"\\1a{ass_alpha(st1.opacity)}"
+            f"{edge_alpha_tags(st1.opacity, event_style.outline_opacity, event_style.base_shadow_opacity)}"
+        )
+        alpha_tag = f"{alpha0}\\t(0,{sub_ms},{alpha1})" if alpha0 != alpha1 else alpha0
+        events.append(
+            f"Dialogue: {event_style.word_layer},{ass_timestamp(sub_t0)},{ass_timestamp(sub_t1)},Sub,,0,0,0,,"
+            f"{{\\an5\\move({x0},{y0},{x1},{y1}){event_style.hl_tag}{scale_tag}{alpha_tag}}}{word_text}"
+        )
+    return events
 
 
 def _layer1_word_events(
@@ -133,78 +257,237 @@ def _layer1_word_events(
     """Emit one word while it animates; ``base_scale`` multiplies the scale of the animation."""
     if t_end <= t_start + 1e-4:
         return []
-    dur_sec = t_end - t_start
-    dur_ms = max(1, round(dur_sec * 1000))
+    dur_ms = max(1, round((t_end - t_start) * 1000))
     # A filled box already hides the outline through its style; any visible outline must fade with the glyphs.
-    outline_opacity = 1.0 if has_outline else 0.0
-    hl_tag = (f"\\1c{highlight_ass}&" if highlight_ass else "") + extra_tags
-
+    event_style = _WordEventStyle(
+        word_layer=word_layer,
+        base_scale=base_scale,
+        outline_opacity=1.0 if has_outline else 0.0,
+        base_shadow_opacity=base_shadow_opacity,
+        hl_tag=(f"\\1c{highlight_ass}&" if highlight_ass else "") + extra_tags,
+    )
     if anim_type == "typewriter":
         body = typewriter_body(word_text, dur_ms, base_shadow_opacity)
         return [
             f"Dialogue: {word_layer},{ass_timestamp(t_start)},{ass_timestamp(t_end)},Sub,,0,0,0,,"
-            f"{{\\an5\\pos({_fmt_pos(cx)},{_fmt_pos(cy)}){hl_tag}}}{body}"
+            f"{{\\an5\\pos({_fmt_pos(cx)},{_fmt_pos(cy)}){event_style.hl_tag}}}{body}"
         ]
+    kfs = _anim_table()[kind][anim_type].get("keyframes") or []
+    if any("dx" in kf or "dy" in kf for kf in kfs):
+        return _motion_word_events(kind, anim_type, word_text, t_start, t_end, cx, cy, kfs, event_style)
+    return _static_word_event(kind, anim_type, word_text, t_start, t_end, cx, cy, kfs, event_style)
 
-    spec = _anim_table()[kind][anim_type]
-    kfs = spec.get("keyframes") or []
-    has_move = any("dx" in kf or "dy" in kf for kf in kfs)
 
-    if not has_move:
-        s0 = state_at(kind, anim_type, 0.0, gap=dur_sec)
-        init_tags = _state_tags(
-            s0.scale * base_scale, s0.opacity, s0.blur, s0.rotate, outline_opacity,
-            base_shadow_opacity=base_shadow_opacity,
-        )
-        t_blocks: list[str] = []
-        # Build piecewise \t blocks at keyframe boundaries
-        ats = sorted({float(kf["at"]) for kf in kfs})
-        if len(ats) < 2:
-            ats = [0.0, 1.0]
-        for a0, a1 in zip(ats, ats[1:]):
-            ms0 = round(a0 * dur_ms)
-            ms1 = max(ms0 + 1, round(a1 * dur_ms))
-            st_end = state_at(kind, anim_type, a1 * dur_sec * 0.9999, gap=dur_sec)
-            if a1 >= 1.0 and kind != "out":
-                st_end = state_at(kind, anim_type, dur_sec, gap=dur_sec)
-            seg_tags: list[str] = []
-            if any("scale" in kf for kf in kfs):
-                pct = round(st_end.scale * base_scale * 100)
-                seg_tags.append(f"\\fscx{pct}\\fscy{pct}")
-            if any("opacity" in kf for kf in kfs):
-                seg_tags.append(f"\\1a{ass_alpha(st_end.opacity)}")
-                seg_tags.append(edge_alpha_tags(st_end.opacity, outline_opacity, base_shadow_opacity))
-            if any("blur" in kf for kf in kfs):
-                seg_tags.append(f"\\blur{st_end.blur:.1f}")
-            if any("rotate" in kf for kf in kfs):
-                seg_tags.append(f"\\frz{st_end.rotate:.2f}")
-            if seg_tags:
-                t_blocks.append(f"\\t({ms0},{ms1},{''.join(seg_tags)})")
-        return [
-            f"Dialogue: {word_layer},{ass_timestamp(t_start)},{ass_timestamp(t_end)},Sub,,0,0,0,,"
-            f"{{\\an5\\pos({_fmt_pos(cx)},{_fmt_pos(cy)}){hl_tag}{init_tags}{''.join(t_blocks)}}}{word_text}"
-        ]
+def _break_caption_words(
+    toks: list[str],
+    family: str,
+    size: int,
+    box_enabled: bool,
+    glue: str,
+) -> tuple[list[list[int]], list[list[str]]]:
+    if not box_enabled:
+        breaks = break_lines(toks, family, size, CAPTION_MAX_WIDTH, glue)
+        return breaks, [[toks[i] for i in row] for row in breaks]
+    line_words = balance_break_lines(toks, family, size, CAPTION_MAX_WIDTH, glue)
+    breaks: list[list[int]] = []
+    cursor = 0
+    for row in line_words:
+        breaks.append(list(range(cursor, cursor + len(row))))
+        cursor += len(row)
+    return breaks, line_words
 
-    # Motion animation: split into smooth sub-intervals with \move
-    scale_tag = word_scale_tag(base_scale)
-    steps = max(4, len(kfs))
+
+def _emit_original_and_box(
+    line: SubtitleLine,
+    line_words: list[list[str]],
+    row_ys: list[float],
+    boxes: list[list[tuple[float, float]]],
+    sub_cfg: dict,
+    family: str,
+    glue: str,
+    box_layer: int | None,
+    text_layer: int,
+) -> tuple[list[str], list[str]]:
     events: list[str] = []
-    for s_idx in range(steps):
-        u0 = s_idx / steps
-        u1 = (s_idx + 1) / steps
-        sub_t0 = t_start + u0 * dur_sec
-        sub_t1 = t_end if s_idx == steps - 1 else t_start + u1 * dur_sec
-        sub_ms = max(1, round((sub_t1 - sub_t0) * 1000))
-        st0 = state_at(kind, anim_type, u0 * dur_sec, gap=dur_sec)
-        st1 = state_at(kind, anim_type, (u1 * dur_sec * 0.9999) if s_idx < steps - 1 else dur_sec, gap=dur_sec)
-        x0, y0 = round(cx + st0.dx), round(cy + st0.dy)
-        x1, y1 = round(cx + st1.dx), round(cy + st1.dy)
-        alpha0 = f"\\1a{ass_alpha(st0.opacity)}{edge_alpha_tags(st0.opacity, outline_opacity, base_shadow_opacity)}"
-        alpha1 = f"\\1a{ass_alpha(st1.opacity)}{edge_alpha_tags(st1.opacity, outline_opacity, base_shadow_opacity)}"
-        alpha_tag = f"{alpha0}\\t(0,{sub_ms},{alpha1})" if alpha0 != alpha1 else alpha0
-        events.append(
-            f"Dialogue: {word_layer},{ass_timestamp(sub_t0)},{ass_timestamp(sub_t1)},Sub,,0,0,0,,"
-            f"{{\\an5\\move({x0},{y0},{x1},{y1}){hl_tag}{scale_tag}{alpha_tag}}}{word_text}"
+    base_events: list[str] = []
+    size = int(sub_cfg["size"])
+    anchor = sub_cfg["position"]["anchor"]
+    offset_y = int(sub_cfg["position"]["offset_y"])
+    box_enabled = bool(sub_cfg["box"]["enabled"])
+
+    if not box_enabled:
+        orig_text = sanitize_ass_text(line.original).strip() if line.original else ""
+        if orig_text:
+            orig_size = max(1, round(size * ORIGINAL_FONT_SCALE))
+            top_y = boxes[0][0][1] - _line_height(family, size) * animated_original_offset_rows()
+            events.append(
+                f"Dialogue: {text_layer},{ass_timestamp(line.start)},{ass_timestamp(line.end)},Sub,,0,0,0,,"
+                f"{{\\an2\\pos({PLAY_RES_X // 2},{round(top_y)})\\fs{orig_size}}}{orig_text}"
+            )
+        return events, base_events
+
+    originals = original_text_rows(line, row_ys, family, size, anchor, offset_y)
+    base_events.extend(original_text_events(line, originals, text_layer))
+    if box_layer is not None:
+        from app.pipeline.ass_text_box import box_events
+        from app.pipeline.text_box import TextRow, text_box_rects
+
+        box_rows = list(originals)
+        for r_idx, row in enumerate(line_words):
+            box_rows.append(TextRow(text=glue.join(row), size=size, center_y=row_ys[r_idx]))
+        box_cfg = sub_cfg["box"]
+        rects = text_box_rects(box_rows, family, int(box_cfg["padding"]), box_cfg.get("width", "text"))
+        events.extend(box_events(box_layer, "SubBox", float(line.start), float(line.end), rects, box_cfg))
+    return events, base_events
+
+
+def _word_timing_windows(
+    line: SubtitleLine,
+    words: list,
+    toks: list[str],
+    mode: str,
+    anim_type: str,
+) -> tuple[list[float], list[float], list[float]]:
+    n = len(words)
+    line_start = float(line.start)
+    line_end = float(line.end)
+    w_starts = [max(line_start, float(w.start)) for w in words]
+    w_ends = [min(line_end, w_starts[i + 1] if i + 1 < n else line_end) for i in range(n)]
+    anim_ends: list[float] = []
+    for i in range(n):
+        gap = max(0.0, w_ends[i] - w_starts[i])
+        if mode == "word":
+            d = duration("word", anim_type, chars=len(toks[i]), gap=gap if anim_type == "typewriter" else None)
+        else:
+            d = duration("active", anim_type, gap=gap)
+        anim_ends.append(min(line_end, w_starts[i] + d))
+    return w_starts, w_ends, anim_ends
+
+
+def _format_active_word(
+    tok: str,
+    anim_type: str,
+    is_spoken: bool,
+    is_animating: bool,
+    w_dur: float,
+    tags: _BaseWordTags,
+) -> str:
+    if anim_type == "sweep":
+        if not is_spoken:
+            return tok
+        cs = max(1, round(w_dur * 100))
+        return (
+            f"{{\\1c{tags.sweep_hl}&\\2c{tags.primary_ass}&\\kf{cs}}}{tok}"
+            f"{{\\1c{tags.primary_ass}&\\2c{tags.primary_ass}&}}"
+        )
+    if anim_type == "dim":
+        if not is_spoken:
+            return f"{{{tags.dim_tag}}}{tok}{{{tags.show_tag}}}"
+        if tags.highlight_ass:
+            return f"{{\\1c{tags.highlight_ass}&}}{tok}{{\\1c{tags.primary_ass}&}}"
+        return tok
+    if is_animating:
+        return f"{{{tags.hide_tag}}}{tok}{{{tags.show_tag}}}"
+    if tags.highlight_ass and is_spoken:
+        return f"{{\\1c{tags.highlight_ass}&}}{tok}{{\\1c{tags.primary_ass}&}}"
+    return tok
+
+
+def _format_base_word(
+    tok: str,
+    mode: str,
+    anim_type: str,
+    mid: float,
+    window: tuple[float, float, float],
+    tags: _BaseWordTags,
+) -> str:
+    w_start, w_end, anim_end = window
+    is_spoken = w_start <= mid < w_end
+    is_animating = w_start <= mid < anim_end
+    if mode != "word":
+        return _format_active_word(tok, anim_type, is_spoken, is_animating, w_end - w_start, tags)
+    if mid < w_start or is_animating:
+        return f"{{{tags.hide_tag}}}{tok}{{{tags.show_tag}}}"
+    if tags.highlight_ass and is_spoken:
+        return f"{{\\1c{tags.highlight_ass}&}}{tok}{{\\1c{tags.primary_ass}&}}"
+    return tok
+
+
+def _build_base_caption_events(
+    line: SubtitleLine,
+    breaks: list[list[int]],
+    toks: list[str],
+    timings: tuple[list[float], list[float], list[float]],
+    mode: str,
+    anim_type: str,
+    glue: str,
+    text_layer: int,
+    base_prefix: str,
+    tags: _BaseWordTags,
+) -> list[str]:
+    w_starts, w_ends, anim_ends = timings
+    line_start = float(line.start)
+    line_end = float(line.end)
+    cuts = {line_start, line_end}
+    for i in range(len(toks)):
+        cuts.update((w_starts[i], w_ends[i], anim_ends[i]))
+    sorted_cuts = sorted(t for t in cuts if line_start - 1e-6 <= t <= line_end + 1e-6)
+
+    out: list[str] = []
+    for t0, t1 in zip(sorted_cuts, sorted_cuts[1:]):
+        if t1 - t0 <= 1e-4:
+            continue
+        mid = (t0 + t1) / 2.0
+        row_strs = [
+            glue.join(
+                _format_base_word(toks[idx], mode, anim_type, mid, (w_starts[idx], w_ends[idx], anim_ends[idx]), tags)
+                for idx in row
+            )
+            for row in breaks
+        ]
+        body = "\\N".join(row_strs)
+        out.append(f"Dialogue: {text_layer},{ass_timestamp(t0)},{ass_timestamp(t1)},Sub,,0,0,0,,{base_prefix}{body}")
+    return out
+
+
+def _base_caption_prefix(box_enabled: bool, row_ys: list[float], prefix: str) -> str:
+    if box_enabled and row_ys:
+        mid_cy = (row_ys[0] + row_ys[-1]) / 2.0
+        return f"{{\\q2\\an5\\pos({PLAY_RES_X // 2},{round(mid_cy)})}}"
+    return f"{{\\q2}}{prefix}" if prefix else "{\\q2}"
+
+
+def _emit_animated_word_events(
+    mode: str,
+    anim_type: str,
+    toks: list[str],
+    timings: tuple[list[float], list[float], list[float]],
+    centers: list[tuple[float, float]],
+    has_outline: bool,
+    highlight_ass: str | None,
+    word_layer: int,
+    base_shadow_opacity: float | None,
+) -> list[str]:
+    if mode == "active" and anim_type in ("sweep", "dim"):
+        return []
+    w_starts, _w_ends, anim_ends = timings
+    hl_for_word = highlight_ass or None
+    events: list[str] = []
+    for i, tok in enumerate(toks):
+        events.extend(
+            _layer1_word_events(
+                mode,
+                anim_type,
+                tok,
+                w_starts[i],
+                anim_ends[i],
+                centers[i][0],
+                centers[i][1],
+                has_outline,
+                hl_for_word,
+                word_layer=word_layer,
+                base_shadow_opacity=base_shadow_opacity,
+            )
         )
     return events
 
@@ -214,8 +497,6 @@ def animated_caption_events(
     anim: dict,
     sub_cfg: dict,
     family: str,
-    ass_family: str,
-    ass_bold: int,
     highlight_ass: str | None,
     prefix: str,
     language: str | None,
@@ -240,160 +521,36 @@ def animated_caption_events(
     offset_y = int(sub_cfg["position"]["offset_y"])
     box_enabled = bool(sub_cfg["box"]["enabled"])
     has_outline = not (box_enabled and sub_cfg["box"].get("filled", True))
-    primary_ass = ass_color(sub_cfg["color"])
     glue = glue_for_language(language)
 
-    if box_enabled:
-        line_words = balance_break_lines(toks, family, size, CAPTION_MAX_WIDTH, glue)
-        breaks: list[list[int]] = []
-        cursor = 0
-        for row in line_words:
-            breaks.append(list(range(cursor, cursor + len(row))))
-            cursor += len(row)
-    else:
-        breaks = break_lines(toks, family, size, CAPTION_MAX_WIDTH, glue)
-        line_words = [[toks[i] for i in row] for row in breaks]
-
+    breaks, line_words = _break_caption_words(toks, family, size, box_enabled, glue)
     boxes = word_boxes(line_words, family, size, anchor, offset_y, glue)
     centers: list[tuple[float, float]] = [pt for row in boxes for pt in row]
     row_ys = row_center_ys(len(line_words), family, size, anchor, offset_y)
 
-    events: list[str] = []
-    word_events: list[str] = []
-    base_events: list[str] = []
-
-    # Static bilingual original text above main text
-    if box_enabled:
-        originals = original_text_rows(line, row_ys, family, size, anchor, offset_y)
-        base_events.extend(original_text_events(line, originals, text_layer))
-    else:
-        orig_text = sanitize_ass_text(line.original).strip() if line.original else ""
-        if orig_text:
-            orig_size = max(1, round(size * ORIGINAL_FONT_SCALE))
-            top_y = boxes[0][0][1] - _line_height(family, size) * animated_original_offset_rows()
-            events.append(
-                f"Dialogue: {text_layer},{ass_timestamp(line.start)},{ass_timestamp(line.end)},Sub,,0,0,0,,"
-                f"{{\\an2\\pos({PLAY_RES_X // 2},{round(top_y)})\\fs{orig_size}}}{orig_text}"
-            )
-
-    if box_enabled and box_layer is not None:
-        from app.pipeline.ass_text_box import box_events
-        from app.pipeline.text_box import TextRow, text_box_rects
-
-        box_rows = list(originals)
-        for r_idx, row in enumerate(line_words):
-            box_rows.append(TextRow(text=glue.join(row), size=size, center_y=row_ys[r_idx]))
-        box_cfg = sub_cfg["box"]
-        rects = text_box_rects(box_rows, family, int(box_cfg["padding"]), box_cfg.get("width", "text"))
-        events.extend(box_events(box_layer, "SubBox", float(line.start), float(line.end), rects, box_cfg))
-
+    events, base_events = _emit_original_and_box(
+        line, line_words, row_ys, boxes, sub_cfg, family, glue, box_layer, text_layer
+    )
     base_shadow_opacity = shadow_opacity(sub_cfg)
-    hide_tag = "\\alpha&HFF&"
-    show_tag = text_alpha_tag("&H00&", 1.0, base_shadow_opacity)
-    dim_tag = text_alpha_tag(ass_alpha(DIM_OPACITY), DIM_OPACITY, base_shadow_opacity)
-    if box_enabled and row_ys:
-        mid_cy = (row_ys[0] + row_ys[-1]) / 2.0
-        base_prefix = f"{{\\q2\\an5\\pos({PLAY_RES_X // 2},{round(mid_cy)})}}"
-    else:
-        base_prefix = f"{{\\q2}}{prefix}" if prefix else "{\\q2}"
+    base_prefix = _base_caption_prefix(box_enabled, row_ys, prefix)
+    timings = _word_timing_windows(line, words, toks, mode, anim_type)
+    word_events = _emit_animated_word_events(
+        mode, anim_type, toks, timings, centers, has_outline, highlight_ass, word_layer, base_shadow_opacity
+    )
 
-    n = len(words)
-    w_starts = [max(float(line.start), float(w.start)) for w in words]
-    w_ends = [
-        min(float(line.end), w_starts[i + 1] if i + 1 < n else float(line.end))
-        for i in range(n)
-    ]
-
-    # Compute animation windows per word
-    anim_ends: list[float] = []
-    for i in range(n):
-        gap = max(0.0, w_ends[i] - w_starts[i])
-        if mode == "word":
-            d = duration("word", anim_type, chars=len(toks[i]), gap=gap if anim_type == "typewriter" else None)
-            anim_ends.append(min(float(line.end), w_starts[i] + d))
-        else:
-            d = duration("active", anim_type, gap=gap)
-            anim_ends.append(min(float(line.end), w_starts[i] + d))
-
-    # Emit animated word events for non-sweep/non-dim animations
-    if not (mode == "active" and anim_type in ("sweep", "dim")):
-        for i in range(n):
-            hl_for_word = highlight_ass if highlight_ass else None
-            word_events.extend(
-                _layer1_word_events(
-                    mode,
-                    anim_type,
-                    toks[i],
-                    w_starts[i],
-                    anim_ends[i],
-                    centers[i][0],
-                    centers[i][1],
-                    has_outline,
-                    hl_for_word,
-                    word_layer=word_layer,
-                    base_shadow_opacity=base_shadow_opacity,
-                )
-            )
-
-    # Collect all state-change timestamps in [line.start, line.end] for base line events
-    cuts = {float(line.start), float(line.end)}
-    for i in range(n):
-        cuts.add(w_starts[i])
-        cuts.add(w_ends[i])
-        cuts.add(anim_ends[i])
-    sorted_cuts = sorted(t for t in cuts if float(line.start) - 1e-6 <= t <= float(line.end) + 1e-6)
-
-    sweep_hl = highlight_ass or ass_color(sub_cfg["highlight_color"])
-
-    for t0, t1 in zip(sorted_cuts, sorted_cuts[1:]):
-        if t1 - t0 <= 1e-4:
-            continue
-        mid = (t0 + t1) / 2.0
-        row_strs: list[str] = []
-        for row in breaks:
-            parts: list[str] = []
-            for idx in row:
-                tok = toks[idx]
-                is_spoken = w_starts[idx] <= mid < w_ends[idx]
-                is_animating = w_starts[idx] <= mid < anim_ends[idx]
-
-                if mode == "word":
-                    if mid < w_starts[idx] or is_animating:
-                        parts.append(f"{{{hide_tag}}}{tok}{{{show_tag}}}")
-                    elif highlight_ass and is_spoken:
-                        parts.append(f"{{\\1c{highlight_ass}&}}{tok}{{\\1c{primary_ass}&}}")
-                    else:
-                        parts.append(tok)
-                else:  # active
-                    if anim_type == "sweep":
-                        if is_spoken:
-                            cs = max(1, round((w_ends[idx] - w_starts[idx]) * 100))
-                            parts.append(
-                                f"{{\\1c{sweep_hl}&\\2c{primary_ass}&\\kf{cs}}}{tok}{{\\1c{primary_ass}&\\2c{primary_ass}&}}"
-                            )
-                        else:
-                            parts.append(tok)
-                    elif anim_type == "dim":
-                        if is_spoken:
-                            if highlight_ass:
-                                parts.append(f"{{\\1c{highlight_ass}&}}{tok}{{\\1c{primary_ass}&}}")
-                            else:
-                                parts.append(tok)
-                        else:
-                            parts.append(f"{{{dim_tag}}}{tok}{{{show_tag}}}")
-                    else:
-                        if is_animating:
-                            parts.append(f"{{{hide_tag}}}{tok}{{{show_tag}}}")
-                        elif highlight_ass and is_spoken:
-                            parts.append(f"{{\\1c{highlight_ass}&}}{tok}{{\\1c{primary_ass}&}}")
-                        else:
-                            parts.append(tok)
-            row_strs.append(glue.join(parts))
-        body = "\\N".join(row_strs)
-        base_events.append(
-            f"Dialogue: {text_layer},{ass_timestamp(t0)},{ass_timestamp(t1)},Sub,,0,0,0,,{base_prefix}{body}"
+    tags = _BaseWordTags(
+        primary_ass=ass_color(sub_cfg["color"]),
+        highlight_ass=highlight_ass,
+        sweep_hl=highlight_ass or ass_color(sub_cfg["highlight_color"]),
+        hide_tag="\\alpha&HFF&",
+        show_tag=text_alpha_tag("&H00&", 1.0, base_shadow_opacity),
+        dim_tag=text_alpha_tag(ass_alpha(DIM_OPACITY), DIM_OPACITY, base_shadow_opacity),
+    )
+    base_events.extend(
+        _build_base_caption_events(
+            line, breaks, toks, timings, mode, anim_type, glue, text_layer, base_prefix, tags
         )
-
+    )
     if text_layer == word_layer:
         # libass draws later events of one layer on top: base rows first keeps popping words above their neighbors.
         return [*events, *base_events, *word_events]

@@ -28,6 +28,10 @@ PRESET_IDS = [
     "kotak-sorot",
     "kata-besar",
     "tegas-bayangan",
+    "neon-biru",
+    "elegan",
+    "komik",
+    "ceria",
 ]
 
 
@@ -45,7 +49,7 @@ def presets_file(tmp_path, monkeypatch):
     style_presets._load.cache_clear()
 
 
-def test_eighteen_presets_in_order():
+def test_twenty_two_presets_in_order():
     assert [p.id for p in load_presets()] == PRESET_IDS
 
 
@@ -87,23 +91,87 @@ def test_v19b_preset_values():
 
     besar = _preset("kata-besar").style["subtitle"]
     assert besar["highlight_scale"] == 1.4
-    assert besar["shadow"] == {"enabled": True, "color": "#000000", "opacity": 0.6, "distance": 6}
+    assert besar["shadow"] == {"enabled": True, "color": "#000000", "opacity": 0.6, "distance": 6, "softness": 0}
     assert (besar["words_per_line"], besar["position"]) == (2, {"anchor": "middle", "offset_y": 0})
 
     tegas = _preset("tegas-bayangan").style
     for region in ("subtitle", "hook"):
         assert tegas[region]["outline_width"] == 0
-        assert tegas[region]["shadow"] == {"enabled": True, "color": "#000000", "opacity": 0.8, "distance": 8}
+        assert tegas[region]["shadow"] == {"enabled": True, "color": "#000000", "opacity": 0.8, "distance": 8, "softness": 0}
+
+
+def test_v19c_preset_values():
+    neon_hijau = _preset("neon-hijau").style
+    green_glow = {"enabled": True, "color": "#5BD600", "strength": 1.0, "size": 12}
+    assert neon_hijau["subtitle"]["glow"] == green_glow
+    assert neon_hijau["hook"]["glow"] == green_glow
+    assert neon_hijau["font_family"] == "Archivo Black"
+    assert neon_hijau["subtitle"]["highlight_color"] == "#B6FF3B"
+
+    blue_glow = {"enabled": True, "color": "#00B7FF", "strength": 1.0, "size": 12}
+    biru = _preset("neon-biru").style
+    assert biru["font_family"] == "Montserrat ExtraBold"
+    assert biru["subtitle"]["mode"] == "line"
+    assert biru["subtitle"]["outline_width"] == 0
+    assert biru["subtitle"]["words_per_line"] == 3
+    assert biru["subtitle"]["glow"] == blue_glow
+    assert biru["subtitle"]["animation"] == {"mode": "word", "type": "fade"}
+    assert biru["hook"]["glow"] == blue_glow
+    assert biru["hook"]["outline_width"] == 0
+    assert biru["hook"]["animation"] == {"in": "zoom", "out": "fade"}
+
+    soft_shadow = {"enabled": True, "color": "#000000", "opacity": 0.7, "distance": 6, "softness": 10}
+    elegan = _preset("elegan").style
+    assert elegan["font_family"] == "Poppins Black"
+    assert elegan["subtitle"]["size"] == 96
+    assert elegan["subtitle"]["highlight_color"] == "#FFE9C2"
+    assert elegan["subtitle"]["highlight_font"] == "DM Serif Display Italic"
+    assert elegan["subtitle"]["highlight_scale"] == 1.3
+    assert elegan["subtitle"]["outline_width"] == 0
+    assert elegan["subtitle"]["words_per_line"] == 3
+    assert elegan["subtitle"]["shadow"] == soft_shadow
+    assert elegan["subtitle"]["animation"]["mode"] == "none"
+    assert elegan["hook"]["shadow"] == soft_shadow
+    assert elegan["hook"]["outline_width"] == 0
+    assert elegan["hook"]["animation"] == {"in": "fade", "out": "fade"}
+
+    komik = _preset("komik").style
+    assert komik["font_family"] == "Bangers"
+    assert komik["subtitle"]["size"] == 130
+    assert komik["subtitle"]["uppercase"] is True
+    assert komik["subtitle"]["highlight_color"] == "#FFE14D"
+    assert komik["subtitle"]["highlight_scale"] == 1.2
+    assert komik["subtitle"]["outline_width"] == 10
+    assert komik["subtitle"]["words_per_line"] == 3
+    assert komik["subtitle"]["animation"] == {"mode": "active", "type": "bounce"}
+    assert (komik["hook"]["color"], komik["hook"]["size"], komik["hook"]["outline_width"]) == ("#FFE14D", 120, 9)
+    assert komik["hook"]["animation"] == {"in": "pop", "out": "fade"}
+
+    ceria = _preset("ceria").style
+    assert ceria["font_family"] == "Lilita One"
+    assert ceria["subtitle"]["size"] == 92
+    assert ceria["subtitle"]["highlight_color"] == "#FF9ED2"
+    assert ceria["subtitle"]["highlight_font"] == "Caveat Brush"
+    assert ceria["subtitle"]["highlight_scale"] == 1.15
+    assert ceria["subtitle"]["outline_width"] == 8
+    assert ceria["subtitle"]["words_per_line"] == 3
+    assert ceria["subtitle"]["animation"] == {"mode": "active", "type": "pop"}
+    assert (ceria["hook"]["color"], ceria["hook"]["outline_width"]) == ("#FF9ED2", 7)
+    assert ceria["hook"]["animation"] == {"in": "pop", "out": "fade"}
 
 
 def test_emphasis_presets_use_a_supported_animation():
     emphasized = []
     for preset in load_presets():
         subtitle = preset.style["subtitle"]
-        if subtitle["highlight_scale"] > 1 or subtitle["highlight_box"]["enabled"]:
+        if (
+            subtitle["highlight_scale"] > 1
+            or subtitle["highlight_box"]["enabled"]
+            or subtitle["highlight_font"] is not None
+        ):
             emphasized.append(preset.id)
-            assert emphasis_supported(subtitle) and emphasis_active(subtitle), preset.id
-    assert emphasized == ["kotak-sorot", "kata-besar"]
+            assert emphasis_supported(subtitle) and emphasis_active(subtitle, preset.style["font_family"]), preset.id
+    assert emphasized == ["kotak-sorot", "kata-besar", "elegan", "komik", "ceria"]
 
 
 def test_switching_away_clears_emphasis_and_shadow():
@@ -135,6 +203,11 @@ def test_whitelist_leaves_out_user_choices():
 def test_preset_keys_allow_emphasis_and_shadow():
     assert {"highlight_scale", "highlight_box", "shadow"} <= set(PRESET_KEYS["subtitle"])
     assert "shadow" in PRESET_KEYS["hook"]
+
+
+def test_preset_keys_allow_glow_and_highlight_font():
+    assert {"highlight_font", "glow"} <= set(PRESET_KEYS["subtitle"])
+    assert "glow" in PRESET_KEYS["hook"]
 
 
 @pytest.mark.parametrize("preset_id", PRESET_IDS)

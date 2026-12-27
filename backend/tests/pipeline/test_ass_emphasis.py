@@ -196,3 +196,87 @@ def test_word_on_highlight_box_has_no_outline(animation):
     assert {plain_text(row) for row in boxed if r"\bord0" in row[9]} == {"dua"}
     scaled = events_at(_ass({"highlight_scale": 1.4, "animation": animation}), "Sub", 0.85)
     assert all(r"\bord0" not in row[9] for row in scaled)
+
+
+def test_second_font_tags_on_active_word_only():
+    ass = _ass({"highlight_font": "Lilita One"})
+    events = {plain_text(row): row for row in events_at(ass, "Sub", 1.0)}
+    assert set(events) == {"satu", "dua", "tiga"}
+    assert r"\fnLilita One\fs76\b0" in events["dua"][9]
+    placed = active_word_layout(ROWS, FAMILY, SIZE, "bottom", 420, " ", (0, 1), 1.0, "Lilita One")[0]
+    for word in placed:
+        assert position(events[word.text]) == (round(word.cx), round(word.cy))
+        assert (r"\fn" in events[word.text][9]) == (word.text == "dua")
+
+
+def test_second_font_bold_flag_normalizes_to_one():
+    from app.pipeline.ass_emphasis import word_font_tags
+    from app.pipeline.caption_layout import WordFont
+
+    assert word_font_tags(None) == ""
+    assert word_font_tags(WordFont("Lilita One", 76)) == r"\fnLilita One\fs76\b0"
+    assert word_font_tags(WordFont("Rubik Bold", 80)) == r"\fnRubik\fs80\b1"
+
+
+def test_second_font_tags_in_animation_and_rest():
+    ass = _ass({"highlight_font": "Lilita One", "animation": {"mode": "active", "type": "pop"}})
+    anim_row = next(row[9] for row in events_at(ass, "Sub", 0.81) if plain_text(row) == "dua")
+    rest_row = next(row[9] for row in events_at(ass, "Sub", 1.15) if plain_text(row) == "dua")
+    assert r"\fnLilita One\fs76\b0" in anim_row
+    assert r"\fnLilita One\fs76\b0" in rest_row
+
+
+def test_second_font_without_scale_or_box_uses_emphasis_path():
+    ass = _ass({"highlight_font": "Bangers", "highlight_scale": 1.0, "highlight_box": {"enabled": False}})
+    events = events_at(ass, "Sub", 1.0)
+    assert len(events) == 3
+    active = next(row[9] for row in events if plain_text(row) == "dua")
+    assert r"\fnBangers\fs111\b0" in active
+
+
+def test_highlight_box_keeps_main_font_height():
+    plain_ass = _ass({"highlight_box": HIGHLIGHT_BOX})
+    sec_ass = _ass({"highlight_font": "Bangers", "highlight_box": HIGHLIGHT_BOX})
+    plain_box = events_at(plain_ass, "SubBox", 1.0)[0]
+    sec_box = events_at(sec_ass, "SubBox", 1.0)[0]
+    assert position(sec_box)[1] == position(plain_box)[1]
+    placed = active_word_layout(ROWS, FAMILY, SIZE, "bottom", 420, " ", (0, 1), 1.0, "Bangers")[0][1]
+    assert position(sec_box)[0] == round(placed.cx)
+
+    def extents(box_row):
+        drawing = box_row[9].split(r"\p1}")[1]
+        xs = [int(n) for n in re.findall(r"[mlb ](\d+) \d+", drawing)]
+        ys = [int(n) for n in re.findall(r"\d+ (\d+)", drawing)]
+        return max(xs), max(ys)
+
+    _, plain_h = extents(plain_box)
+    sec_w, sec_h = extents(sec_box)
+    assert sec_h == plain_h
+    assert sec_w == pytest.approx(placed.width + 20, abs=1)
+
+
+def test_line_box_fits_second_font():
+    row = ["INI", "KALIMAT", "PANJANG"]
+    line = SubtitleLine(id=1, start=0.0, end=2.0, text=" ".join(row), words=[])
+    style = deep_merge(
+        default_style(),
+        {
+            "font_family": "Bebas Neue",
+            "subtitle": {
+                "mode": "highlight_word",
+                "size": 140,
+                "highlight_font": "Archivo Black",
+                "box": {"enabled": True, "padding": 16},
+            },
+            "hook": {"enabled": False},
+        },
+    )
+    ass = build_ass_v2([line], "", 0.0, style, [], 3.0, language="id")
+    drawing = dialogues(ass, "SubBox")[0][9].split(r"\p1}")[1]
+    xs = [int(n) for n in re.findall(r"[mlb ](\d+) \d+", drawing)]
+    want = widest_active_row(row, "Bebas Neue", 140, " ", 1.0, "Archivo Black") + 32
+    assert max(xs) == pytest.approx(want, abs=1)
+
+
+def test_same_family_bytes_unchanged():
+    assert _ass({"highlight_font": FAMILY}) == _ass({})

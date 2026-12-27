@@ -219,7 +219,7 @@ def test_emphasis_and_shadow_defaults():
     assert sub["highlight_box"] == {
         "enabled": False, "color": "#FFD21F", "opacity": 1.0, "radius": 12, "padding": 10,
     }
-    shadow = {"enabled": False, "color": "#000000", "opacity": 0.6, "distance": 6}
+    shadow = {"enabled": False, "color": "#000000", "opacity": 0.6, "distance": 6, "softness": 0}
     assert sub["shadow"] == shadow
     assert eff["hook"]["shadow"] == shadow
 
@@ -242,6 +242,41 @@ def test_emphasis_and_shadow_defaults():
     ],
 )
 def test_emphasis_bounds_rejected(override):
+    with pytest.raises(AppError) as exc:
+        effective_style(default_style(), override)
+    assert exc.value.code == "VALIDATION"
+
+
+def test_glow_softness_and_highlight_font_defaults():
+    eff = effective_style(default_style(), {})
+    glow = {"enabled": False, "color": "#00B7FF", "strength": 1.0, "size": 12}
+    assert eff["subtitle"]["glow"] == glow
+    assert eff["hook"]["glow"] == glow
+    assert eff["subtitle"]["shadow"]["softness"] == 0
+    assert eff["hook"]["shadow"]["softness"] == 0
+    assert eff["subtitle"]["highlight_font"] is None
+
+    old_style = default_style()
+    old_style["subtitle"].pop("glow", None)
+    old_style["subtitle"].pop("highlight_font", None)
+    old_style["subtitle"]["shadow"].pop("softness", None)
+    old_style["hook"].pop("glow", None)
+    old_style["hook"]["shadow"].pop("softness", None)
+    assert effective_style(old_style, {}) == eff
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"subtitle": {"glow": {"size": 3}}},
+        {"subtitle": {"glow": {"size": 25}}},
+        {"hook": {"glow": {"strength": 1.1}}},
+        {"subtitle": {"shadow": {"softness": 21}}},
+        {"hook": {"shadow": {"softness": -1}}},
+        {"subtitle": {"highlight_font": "Arial"}},
+    ],
+)
+def test_glow_bounds_rejected(override):
     with pytest.raises(AppError) as exc:
         effective_style(default_style(), override)
     assert exc.value.code == "VALIDATION"

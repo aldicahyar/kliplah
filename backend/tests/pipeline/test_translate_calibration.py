@@ -156,9 +156,11 @@ def test_analyze_tracks_separate_moments_and_materials_models(tmp_path):
                 "shorts": {"title": "S", "caption": "C", "hashtags": ["#a"]},
             })
 
+    from app.pipeline.analyze import AnalyzeOptions, analyze
+
     picks = analyze(
         t, meta, StubMomentsLLM(), max_clips=2, min_sec=15, max_sec=35,
-        checkpoint_dir=tmp_path / "ck", materials_llm=StubMaterialsLLM(),
+        checkpoint_dir=tmp_path / "ck", options=AnalyzeOptions(materials_llm=StubMaterialsLLM()),
     )
     assert len(picks) == 1
     cand, _ = picks[0]
