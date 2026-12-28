@@ -139,6 +139,7 @@ export interface StylePresetTileProps {
   active: boolean;
   locked: boolean;
   onApply: (preset: StylePreset) => void;
+  hideName?: boolean;
 }
 
 export const StylePresetTile = memo(function StylePresetTile({
@@ -146,6 +147,7 @@ export const StylePresetTile = memo(function StylePresetTile({
   active,
   locked,
   onApply,
+  hideName = false,
 }: StylePresetTileProps) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -176,7 +178,7 @@ export const StylePresetTile = memo(function StylePresetTile({
       onBlur={() => setFocused(false)}
     >
       <PresetSample preset={preset} timeS={moving ? loopTime(elapsedS) : null} />
-      <span className="style-preset-name">{preset.name}</span>
+      {hideName ? null : <span className="style-preset-name">{preset.name}</span>}
     </button>
   );
 });

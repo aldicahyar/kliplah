@@ -12,9 +12,10 @@ export interface BlockMenuProps {
   anchor: { x: number; y: number };
   items: BlockMenuItem[];
   onClose: () => void;
+  label?: string;
 }
 
-export function BlockMenu({ anchor, items, onClose }: BlockMenuProps) {
+export function BlockMenu({ anchor, items, onClose, label = "Aksi blok" }: BlockMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const focusSubRef = useRef<string | null>(null);
   const [openSubId, setOpenSubId] = useState<string | null>(null);
@@ -98,7 +99,7 @@ export function BlockMenu({ anchor, items, onClose }: BlockMenuProps) {
       ref={menuRef}
       className="editor-block-menu"
       role="menu"
-      aria-label="Aksi blok"
+      aria-label={label}
       style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
       onKeyDown={handleMenuKeyDown}
     >

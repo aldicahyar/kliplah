@@ -63,6 +63,8 @@ export function ConfirmDialog({
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault();
+          // React closes the dialog before the event reaches window, where Escape would act on the page behind it.
+          event.stopPropagation();
           onClose();
         }
       }}

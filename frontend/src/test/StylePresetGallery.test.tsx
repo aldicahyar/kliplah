@@ -72,9 +72,11 @@ describe("StylePresetGallery", () => {
   let fetchMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
-    fetchMock = vi.fn((url: string) =>
-      url.includes("style-presets") ? json({ presets: PRESETS }) : json({ fonts: [] }),
-    );
+    fetchMock = vi.fn((url: string) => {
+      if (url.includes("/api/system/style-presets")) return json({ presets: PRESETS });
+      if (url.includes("/api/style-presets")) return json({ presets: [] });
+      return json({ fonts: [] });
+    });
     vi.stubGlobal("fetch", fetchMock);
   });
 
@@ -101,9 +103,11 @@ describe("StylePresetGallery", () => {
     const wanted = ["kotak-sorot", "kata-besar", "tegas-bayangan"];
     const presets = bundledPresets.filter((p) => wanted.includes(p.id));
     expect(presets.map((p) => p.id)).toEqual(wanted);
-    fetchMock.mockImplementation((url: string) =>
-      url.includes("style-presets") ? json({ presets }) : json({ fonts: [] }),
-    );
+    fetchMock.mockImplementation((url: string) => {
+      if (url.includes("/api/system/style-presets")) return json({ presets });
+      if (url.includes("/api/style-presets")) return json({ presets: [] });
+      return json({ fonts: [] });
+    });
     renderGallery();
     const tile = async (name: string) =>
       screen.findByRole("button", { name: new RegExp(`^Terapkan preset ${name}:`) });
@@ -121,9 +125,11 @@ describe("StylePresetGallery", () => {
     const wanted = ["neon-hijau", "neon-biru", "elegan", "komik", "ceria"];
     const presets = bundledPresets.filter((p) => wanted.includes(p.id));
     expect(presets.map((p) => p.id)).toEqual(wanted);
-    fetchMock.mockImplementation((url: string) =>
-      url.includes("style-presets") ? json({ presets }) : json({ fonts: [] }),
-    );
+    fetchMock.mockImplementation((url: string) => {
+      if (url.includes("/api/system/style-presets")) return json({ presets });
+      if (url.includes("/api/style-presets")) return json({ presets: [] });
+      return json({ fonts: [] });
+    });
     renderGallery();
     const tile = async (name: string) =>
       screen.findByRole("button", { name: new RegExp(`^Terapkan preset ${name}:`) });
@@ -184,7 +190,11 @@ describe("StylePresetGallery", () => {
   });
 
   it("shows loading, then an error when the list cannot be read", async () => {
-    fetchMock.mockImplementation(() => json({ detail: "x" }, 500));
+    fetchMock.mockImplementation((url: string) => {
+      if (url.includes("/api/system/style-presets")) return json({ detail: "x" }, 500);
+      if (url.includes("/api/style-presets")) return json({ presets: [] });
+      return json({ fonts: [] });
+    });
     renderGallery();
     expect(screen.getByText("Memuat preset...")).toBeInTheDocument();
     expect(await screen.findByRole("alert")).toHaveTextContent("Preset gaya gagal dimuat.");
@@ -237,9 +247,11 @@ describe("StylePresetGallery", () => {
         },
       },
     };
-    fetchMock.mockImplementation((url: string) =>
-      url.includes("style-presets") ? json({ presets: [pilPreset] }) : json({ fonts: [] }),
-    );
+    fetchMock.mockImplementation((url: string) => {
+      if (url.includes("/api/system/style-presets")) return json({ presets: [pilPreset] });
+      if (url.includes("/api/style-presets")) return json({ presets: [] });
+      return json({ fonts: [] });
+    });
     renderGallery();
     const tile = await screen.findByRole("button", {
       name: "Terapkan preset Pil Hitam: Gaya Pil Hitam.",

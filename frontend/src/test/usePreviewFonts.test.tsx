@@ -69,7 +69,11 @@ describe("usePreviewFonts", () => {
     ];
     vi.stubGlobal(
       "fetch",
-      vi.fn((url: string) => json(url.includes("style-presets") ? { presets } : { fonts: FONTS })),
+      vi.fn((url: string) => {
+        if (url.includes("/api/system/style-presets")) return json({ presets });
+        if (url.includes("/api/style-presets")) return json({ presets: [] });
+        return json({ fonts: FONTS });
+      }),
     );
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -77,6 +81,46 @@ describe("usePreviewFonts", () => {
       </QueryClientProvider>,
     );
     await screen.findByRole("button", { name: /^Terapkan preset Ceria:/ });
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledWith("Lilita One", "/api/system/fonts/LilitaOne-Regular.ttf");
+      expect(spy).toHaveBeenCalledWith("Caveat Brush", "/api/system/fonts/CaveatBrush-Regular.ttf");
+    });
+  });
+
+  it("gallery loads main and second fonts of user presets", async () => {
+    const spy = vi.spyOn(fontLoader, "ensureFontLoaded").mockResolvedValue(undefined);
+    const userPresets = [
+      {
+        id: "u1",
+        name: "Buatan",
+        style: {
+          font_family: "Lilita One",
+          subtitle: {
+            mode: "highlight_word",
+            highlight_font: "Caveat Brush",
+            animation: { mode: "active", type: "pop" },
+          },
+          hook: {},
+        },
+        problem: null,
+        created_at: "2026-12-27T00:00:00Z",
+        updated_at: "2026-12-27T00:00:00Z",
+      },
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        if (url.includes("/api/system/style-presets")) return json({ presets: [] });
+        if (url.includes("/api/style-presets")) return json({ presets: userPresets });
+        return json({ fonts: FONTS });
+      }),
+    );
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <StylePresetGallery docStyle={{}} locked={false} dispatch={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    await screen.findByRole("button", { name: "Terapkan preset Buatan: Preset buatan sendiri." });
     await waitFor(() => {
       expect(spy).toHaveBeenCalledWith("Lilita One", "/api/system/fonts/LilitaOne-Regular.ttf");
       expect(spy).toHaveBeenCalledWith("Caveat Brush", "/api/system/fonts/CaveatBrush-Regular.ttf");
