@@ -716,3 +716,29 @@ def test_immediate_rolls_back_when_commit_fails(tmp_path):
         assert con.execute("SELECT count(*) FROM child").fetchone()[0] == 0
     finally:
         con.close()
+
+
+def test_v16_db_without_user_presets_gets_the_table(tmp_path):
+    engine = get_engine(Settings(data_dir=tmp_path))
+    init_db(engine)
+    with session_scope(engine) as s:
+        p = Project(id="p1")
+        s.add(p)
+
+    con = sqlite3.connect(tmp_path / DB_FILENAME)
+    try:
+        con.execute("DROP TABLE user_style_preset")
+        con.commit()
+    finally:
+        con.close()
+
+    init_db(engine)
+    assert _versions(engine) == [16]
+    with engine.connect() as conn:
+        tables = {
+            r[0]
+            for r in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))
+        }
+        assert "user_style_preset" in tables
+    with session_scope(engine) as s:
+        assert s.get(Project, "p1") is not None

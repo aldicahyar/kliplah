@@ -174,6 +174,17 @@ class StyleTemplate(SQLModel, table=True):
     updated_at: datetime = _ts()
 
 
+class UserStylePreset(SQLModel, table=True):
+    __tablename__ = "user_style_preset"
+
+    id: str = Field(default_factory=_uuid, primary_key=True)
+    name: str
+    name_key: str = Field(unique=True)
+    style: dict = Field(default_factory=dict, sa_column=_json(nullable=False))
+    created_at: datetime = _ts()
+    updated_at: datetime = _ts()
+
+
 class Asset(SQLModel, table=True):
     id: str = Field(default_factory=_uuid, primary_key=True)
     type: str = "logo"

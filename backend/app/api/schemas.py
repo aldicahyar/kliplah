@@ -823,3 +823,16 @@ class ActivityRecentOut(BaseModel):
 class ActivityOut(BaseModel):
     active: list[ActivityActiveOut]
     recent: list[ActivityRecentOut]
+
+
+class UserStylePresetOut(BaseModel):
+    id: str
+    name: str
+    style: dict[str, Any] | None
+    problem: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class UserStylePresetsOut(BaseModel):
+    presets: list[UserStylePresetOut]

@@ -11,9 +11,12 @@ from pydantic import BaseModel, ValidationError
 
 from app.core.config import REPO_DIR
 from app.core.errors import AppError
+from app.domain.fonts import selectable_families
 from app.domain.style import deep_merge, default_style, effective_style
 
 PRESETS_PATH = REPO_DIR / "shared" / "style_presets.json"
+INCOMPLETE_STYLE_MESSAGE = "Gaya klip belum lengkap. Tunggu sampai klip tersimpan, lalu coba lagi."
+UNREADABLE_PRESET_MESSAGE = "Isi preset ini tidak bisa dibaca."
 
 # Keys a preset may set. Everything else (language mode, logo, background, color filter, on/off switches) is a
 # choice of the user that a preset must not touch. ``None`` marks a plain value instead of a section.
@@ -44,18 +47,43 @@ def _invalid(preset_id: str, reason: str) -> AppError:
     return AppError("VALIDATION", f"Preset gaya '{preset_id}' tidak valid: {reason}")
 
 
-def _check_keys(preset: StylePreset) -> None:
-    for key, value in preset.style.items():
+def _check_keys(preset_id: str, style: dict) -> None:
+    for key, value in style.items():
         if key not in PRESET_KEYS:
-            raise _invalid(preset.id, f"kunci '{key}' tidak boleh diatur preset.")
+            raise _invalid(preset_id, f"kunci '{key}' tidak boleh diatur preset.")
         allowed = PRESET_KEYS[key]
         if allowed is None:
             continue
         if not isinstance(value, dict):
-            raise _invalid(preset.id, f"'{key}' harus berupa objek.")
+            raise _invalid(preset_id, f"'{key}' harus berupa objek.")
         for sub_key in value:
             if sub_key not in allowed:
-                raise _invalid(preset.id, f"kunci '{key}.{sub_key}' tidak boleh diatur preset.")
+                raise _invalid(preset_id, f"kunci '{key}.{sub_key}' tidak boleh diatur preset.")
+
+
+def _has_all_preset_keys(style: dict) -> bool:
+    for key, allowed in PRESET_KEYS.items():
+        if key not in style:
+            return False
+        if allowed is None:
+            continue
+        section = style[key]
+        if not isinstance(section, dict) or any(sub_key not in section for sub_key in allowed):
+            return False
+    return True
+
+
+def _missing_font(stored: dict) -> str | None:
+    families = set(selectable_families())
+    main = stored.get("font_family")
+    if isinstance(main, str) and main not in families:
+        return main
+    subtitle = stored.get("subtitle")
+    if isinstance(subtitle, dict):
+        highlight = subtitle.get("highlight_font")
+        if isinstance(highlight, str) and highlight not in families:
+            return highlight
+    return None
 
 
 def _pick_preset_keys(style: dict) -> dict:
@@ -65,8 +93,35 @@ def _pick_preset_keys(style: dict) -> dict:
     }
 
 
+def preset_style_from_clip(style: dict) -> dict:
+    """Validate a full clip style and return only ``PRESET_KEYS``; reject incomplete originals."""
+    if not isinstance(style, dict):
+        raise AppError("VALIDATION", "Gaya tidak valid: harus berupa objek.")
+    # Validate first so invalid keys/values fail with their specific message; check completeness on raw input
+    # because effective_style fills missing fields with defaults.
+    full = effective_style(style, {})
+    if not _has_all_preset_keys(style):
+        raise AppError("VALIDATION", INCOMPLETE_STYLE_MESSAGE)
+    return _pick_preset_keys(full)
+
+
+def read_preset_style(stored: object) -> tuple[dict | None, str | None]:
+    """Read and normalize one stored user preset without mutating it or raising on corrupt data."""
+    if not isinstance(stored, dict):
+        return None, UNREADABLE_PRESET_MESSAGE
+    missing = _missing_font(stored)
+    if missing is not None:
+        return None, f"Huruf '{missing}' tidak tersedia lagi."
+    try:
+        _check_keys("user", stored)
+        full = apply_preset(default_style(), stored)
+    except AppError:
+        return None, UNREADABLE_PRESET_MESSAGE
+    return _pick_preset_keys(full), None
+
+
 def _resolve(preset: StylePreset) -> StylePreset:
-    _check_keys(preset)
+    _check_keys(preset.id, preset.style)
     try:
         full = apply_preset(default_style(), preset.style)
     except AppError as exc:
