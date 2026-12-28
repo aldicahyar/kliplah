@@ -139,12 +139,20 @@ uv run python -m app.cli recover       # kembalikan job yang tertinggal ke antre
 
 CLI menulis ke database yang sama dengan API, dan tanpa opsi tambahan menjalankan job project-nya sendiri secara langsung.
 
-- **Unduhan per rentang (`--range`):** setiap rentang diunduh maksimal `720p` (`range_max_height`: `480`, `720`, atau `1080`) lalu di-encode cepat (`libx264 ultrafast`, output klip akhir tetap `1080x1920`) supaya batas waktu tepat tanpa membebani CPU laptop. Jumlah thread CPU diatur lewat `encode_threads` (default `cpu_count - 2`, minimal `1`, mis. `config set encode_threads 4`). Video penuh tetap diunduh sesuai `MAX_VIDEO_HEIGHT` (`1080p`) tanpa encode ulang.
+- **Unduhan per rentang (`--range`):** setiap rentang diunduh maksimal `720p` (`range_max_height`: `480`, `720`, atau `1080`) lalu di-encode cepat (`libx264 ultrafast`, ukuran klip akhir tetap mengikuti rasionya, misalnya `1080x1920`) supaya batas waktu tepat tanpa membebani CPU laptop. Jumlah thread CPU diatur lewat `encode_threads` (default `cpu_count - 2`, minimal `1`, mis. `config set encode_threads 4`). Video penuh tetap diunduh sesuai `MAX_VIDEO_HEIGHT` (`1080p`) tanpa encode ulang.
 
 - **Saat `scripts/dev.py` sedang berjalan**, tambahkan `--queue-only` (untuk `run`, `export-transcript`, `analyze`, `import-moments`) supaya CLI hanya mengantrekan job dan worker yang memprosesnya.
 - **`recover` hanya untuk saat tidak ada worker yang berjalan.** Perintah ini mengembalikan job `running` dan klip `rendering` yang tertinggal (misalnya karena laptop mati) ke antrean. Jika dijalankan saat `dev.py` aktif, job yang sedang dikerjakan worker ikut dianggap tertinggal. Worker sendiri melakukan pemulihan ini otomatis setiap kali menyala.
 
 Hasil render ada di `DATA_DIR/projects/<id>/clips/<clip_id>/`: `final.mp4` dan `captions.txt` (judul, caption, dan hashtag per platform). Semua tahap menyimpan checkpoint, jadi proses yang terhenti (laptop mati, Ollama tertutup) dilanjutkan dari tahap terakhir. Error sementara diulang otomatis sampai 3 kali.
+
+## Rasio keluaran
+
+Setiap klip punya satu rasio: `9:16` (bawaan), `3:4`, `4:5`, `1:1`, `4:3`, `16:9`, `21:9`, atau `2.39:1`. Saat ini rasio diatur lewat API; pilihan bergambar di editor menyusul. `PATCH /api/clips/{id}` dengan `{"aspect": "16:9"}` mengubah rasio klip, `POST /api/clips/{id}/duplicate` dengan `{"aspect": "1:1"}` membuat salinan klip berasio lain, dan `clip_aspect` saat membuat project menentukan rasio semua klip barunya. Mengubah rasio menandai klip yang sudah dirender agar dirender ulang.
+
+Daftar rasio ada di `shared/canvas_aspects.json`. Untuk menambah rasio, tambahkan satu entri (lebar dan tinggi genap, lebar paling banyak 2580 px, `legacy_framing: false`), lalu jalankan `uv run python -m scripts.export_canvas_cases` di folder `backend` untuk memperbarui kasus uji bersama, dan jalankan tesnya.
+
+Rasio disimpan di skema basis data 17. Sesudah basis data dibuka versi ini, versi Kliplah sebelumnya menolak membukanya.
 
 ## Batas yang diketahui
 

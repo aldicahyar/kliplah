@@ -49,6 +49,7 @@ function makeProject(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
     last_completed_stage: "translate",
     stage_timings: null,
     whisper_model: "medium",
+    clip_aspect: "9:16",
     frame_mode: "auto",
     source_resolution_class: null,
     keep_source: false,

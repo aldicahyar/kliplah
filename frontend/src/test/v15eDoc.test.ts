@@ -13,6 +13,7 @@ function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
     id: "clip-1",
     project_id: "proj-1",
     kind: "single",
+    aspect: "9:16",
     origin: "ai",
     rank: 1,
     score: 80,

@@ -699,6 +699,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/clips/{clip_id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Gandakan klip ke rasio lain */
+        post: operations["duplicate_api_clips__clip_id__duplicate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/clips/{clip_id}/uploads": {
         parameters: {
             query?: never;
@@ -1683,6 +1700,8 @@ export interface components {
             project_id: string | null;
             /** Kind */
             kind: string;
+            /** Aspect */
+            aspect: string;
             /** Origin */
             origin: string;
             /** Rank */
@@ -1829,6 +1848,8 @@ export interface components {
             project_id: string | null;
             /** Kind */
             kind: string;
+            /** Aspect */
+            aspect: string;
             /** Origin */
             origin: string;
             /** Rank */
@@ -1988,6 +2009,8 @@ export interface components {
             project_id: string | null;
             /** Kind */
             kind: string;
+            /** Aspect */
+            aspect: string;
             /** Origin */
             origin: string;
             /** Rank */
@@ -2120,6 +2143,11 @@ export interface components {
             tokens?: number | null;
             /** Tok Per Sec */
             tok_per_sec?: number | null;
+        };
+        /** DuplicateClipIn */
+        DuplicateClipIn: {
+            /** Aspect */
+            aspect: string;
         };
         /** EmojiItemOut */
         EmojiItemOut: {
@@ -2607,6 +2635,8 @@ export interface components {
             style_template_id?: string | null;
             /** Frame Mode */
             frame_mode?: string | null;
+            /** Clip Aspect */
+            clip_aspect?: string | null;
             /** Download Max Height */
             download_max_height?: number | null;
             /** Url */
@@ -2706,6 +2736,8 @@ export interface components {
              * @default auto
              */
             frame_mode: string;
+            /** Clip Aspect */
+            clip_aspect: string;
             /** Download Max Height */
             download_max_height?: number | null;
             /** Source Width */
@@ -2829,6 +2861,8 @@ export interface components {
              * @default auto
              */
             frame_mode: string;
+            /** Clip Aspect */
+            clip_aspect: string;
             /** Download Max Height */
             download_max_height?: number | null;
             /** Source Width */
@@ -3344,6 +3378,8 @@ export interface components {
             style_template_id?: string | null;
             /** Frame Mode */
             frame_mode?: string | null;
+            /** Clip Aspect */
+            clip_aspect?: string | null;
             /** Title */
             title?: string | null;
             /** Duration Sec */
@@ -6382,6 +6418,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClipOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    duplicate_api_clips__clip_id__duplicate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DuplicateClipIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClipWithStyleOut"];
                 };
             };
             /** @description Bad Request */

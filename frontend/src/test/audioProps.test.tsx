@@ -16,6 +16,7 @@ function makeClip(): ClipWithStyleOut {
     id: "clip-1",
     project_id: "proj-1",
     kind: "short",
+    aspect: "9:16",
     origin: "auto",
     rank: 1,
     score: 90,

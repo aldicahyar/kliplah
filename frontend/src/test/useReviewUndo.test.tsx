@@ -13,6 +13,7 @@ function makeClip(id: string, hook = `Hook ${id}`): ClipCrossItem {
     id,
     project_id: "proj-1",
     kind: "single",
+    aspect: "9:16",
     origin: "ai",
     rank: 1,
     score: 85,

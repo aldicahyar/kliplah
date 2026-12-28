@@ -1,0 +1,23 @@
+{
+  "default": "9:16",
+  "reference_height": 1920,
+  "framing": { "narrow_focus_y": 0.3333, "narrow_tolerance": 0.005 },
+  "aspects": [
+    { "id": "9:16", "width": 1080, "height": 1920, "label": "9:16", "note": "TikTok, Reels, Shorts",
+      "safe_area_pct": { "top": 8, "bottom": 20, "left": 0, "right": 12 }, "legacy_framing": true },
+    { "id": "3:4", "width": 1080, "height": 1440, "label": "3:4", "note": "Feed tegak",
+      "safe_area_pct": { "top": 5, "bottom": 5, "left": 5, "right": 5 }, "legacy_framing": false },
+    { "id": "4:5", "width": 1080, "height": 1350, "label": "4:5", "note": "Feed IG dan FB",
+      "safe_area_pct": { "top": 5, "bottom": 5, "left": 5, "right": 5 }, "legacy_framing": false },
+    { "id": "1:1", "width": 1080, "height": 1080, "label": "1:1", "note": "Feed kotak",
+      "safe_area_pct": { "top": 5, "bottom": 5, "left": 5, "right": 5 }, "legacy_framing": false },
+    { "id": "4:3", "width": 1440, "height": 1080, "label": "4:3", "note": "Video gaya klasik",
+      "safe_area_pct": { "top": 5, "bottom": 5, "left": 5, "right": 5 }, "legacy_framing": false },
+    { "id": "16:9", "width": 1920, "height": 1080, "label": "16:9", "note": "YouTube, bukan Shorts",
+      "safe_area_pct": { "top": 5, "bottom": 5, "left": 5, "right": 5 }, "legacy_framing": false },
+    { "id": "21:9", "width": 2520, "height": 1080, "label": "21:9", "note": "Sinema, bukan untuk Reels",
+      "safe_area_pct": { "top": 5, "bottom": 5, "left": 5, "right": 5 }, "legacy_framing": false },
+    { "id": "2.39:1", "width": 2580, "height": 1080, "label": "2.39:1", "note": "Sinema, bukan untuk Reels",
+      "safe_area_pct": { "top": 5, "bottom": 5, "left": 5, "right": 5 }, "legacy_framing": false }
+  ]
+}
