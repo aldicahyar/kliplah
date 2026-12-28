@@ -23,6 +23,99 @@ export interface PickerOption<V extends string> {
 /** `timeS` is null under reduced motion: the sample then draws its own still frame. */
 export type RenderSample<V extends string> = (value: V, timeS: number | null) => ReactNode;
 
+export interface PickerDialogProps {
+  open: boolean;
+  title: string;
+  description: string;
+  onClose: () => void;
+  initialFocusRef?: RefObject<HTMLElement | null>;
+  className?: string;
+  children: ReactNode;
+}
+
+/** Shared native `<dialog>` frame with Escape, backdrop click guard, and focus restoration. */
+export function PickerDialog({
+  open,
+  title,
+  description,
+  onClose,
+  initialFocusRef,
+  className,
+  children,
+}: PickerDialogProps) {
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const pressedOutsideRef = useRef(false);
+  const closingFromEffectRef = useRef(false);
+  const titleId = useId();
+  const descriptionId = useId();
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open && !dialog.open) {
+      closingFromEffectRef.current = false;
+      previousFocusRef.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      dialog.showModal();
+      initialFocusRef?.current?.focus();
+    } else if (!open && dialog.open) {
+      closingFromEffectRef.current = true;
+      dialog.close();
+      previousFocusRef.current?.focus();
+      previousFocusRef.current = null;
+    }
+  }, [open, initialFocusRef]);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className={className ? `anim-picker ${className}` : "anim-picker"}
+      aria-labelledby={titleId}
+      aria-describedby={descriptionId}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      // Browsers may close a dialog without a cancel event; ignore programmatic close() events and still-open races.
+      onClose={() => {
+        if (closingFromEffectRef.current) {
+          closingFromEffectRef.current = false;
+          return;
+        }
+        if (dialogRef.current?.open) return;
+        onClose();
+      }}
+      // Escape closes the dialog before window listeners run, so they could not tell it was open.
+      onKeyDown={(event) => event.stopPropagation()}
+      // A press that starts on a tile and ends outside also clicks the dialog; it is not a dismissal.
+      onMouseDown={(event) => {
+        pressedOutsideRef.current = event.target === dialogRef.current;
+      }}
+      onClick={(event) => {
+        if (event.target === dialogRef.current && pressedOutsideRef.current) onClose();
+      }}
+    >
+      {open ? (
+        <div className="anim-picker-inner">
+          <div className="anim-picker-head">
+            <h2 id={titleId} className="anim-picker-title">
+              {title}
+            </h2>
+            <button type="button" className="editor-btn anim-picker-close" onClick={onClose}>
+              Tutup (Esc)
+            </button>
+          </div>
+          <p id={descriptionId} className="anim-picker-description">
+            {description}
+          </p>
+          {children}
+        </div>
+      ) : null}
+    </dialog>
+  );
+}
+
 interface PickerGridProps<V extends string> {
   label: string;
   options: ReadonlyArray<PickerOption<V>>;
@@ -105,66 +198,17 @@ export function AnimationPickerModal<V extends string>({
   onClose,
   ...grid
 }: AnimationPickerModalProps<V>) {
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
   const initialTileRef = useRef<HTMLButtonElement | null>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
-  const pressedOutsideRef = useRef(false);
-  const titleId = useId();
-  const descriptionId = useId();
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && !dialog.open) {
-      previousFocusRef.current =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      dialog.showModal();
-      initialTileRef.current?.focus();
-    } else if (!open && dialog.open) {
-      dialog.close();
-      previousFocusRef.current?.focus();
-      previousFocusRef.current = null;
-    }
-  }, [open]);
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="anim-picker"
-      aria-labelledby={titleId}
-      aria-describedby={descriptionId}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      // Browsers may close a dialog without a cancel event; the state must follow or the trigger dies.
+    <PickerDialog
+      open={open}
+      title={title}
+      description={description}
       onClose={onClose}
-      // Escape closes the dialog before window listeners run, so they could not tell it was open.
-      onKeyDown={(event) => event.stopPropagation()}
-      // A press that starts on a tile and ends outside also clicks the dialog; it is not a dismissal.
-      onMouseDown={(event) => {
-        pressedOutsideRef.current = event.target === dialogRef.current;
-      }}
-      onClick={(event) => {
-        if (event.target === dialogRef.current && pressedOutsideRef.current) onClose();
-      }}
+      initialFocusRef={initialTileRef}
     >
-      {open ? (
-        <div className="anim-picker-inner">
-          <div className="anim-picker-head">
-            <h2 id={titleId} className="anim-picker-title">
-              {title}
-            </h2>
-            <button type="button" className="editor-btn anim-picker-close" onClick={onClose}>
-              Tutup (Esc)
-            </button>
-          </div>
-          <p id={descriptionId} className="anim-picker-description">
-            {description}
-          </p>
-          <PickerGrid label={title} initialTileRef={initialTileRef} {...grid} />
-        </div>
-      ) : null}
-    </dialog>
+      <PickerGrid label={title} initialTileRef={initialTileRef} {...grid} />
+    </PickerDialog>
   );
 }

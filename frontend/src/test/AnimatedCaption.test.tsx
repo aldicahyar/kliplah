@@ -35,6 +35,7 @@ const BASE_STYLE = {
 
 function makePlayback(outTime: number): UseClipPlaybackResult {
   return {
+    sourceSize: null,
     videoRef: { current: null },
     blurCanvasRef: { current: null },
     segments: [],
@@ -46,7 +47,6 @@ function makePlayback(outTime: number): UseClipPlaybackResult {
     isEnded: false,
     looping: false,
     setLooping: () => {},
-    videoAspect: 16 / 9,
     mediaError: null,
     prefs: { volume: 1, muted: false, rate: 1 },
     updatePrefs: () => {},
@@ -318,6 +318,7 @@ describe("AnimatedCaption", () => {
       words: [],
     }));
     const doc: EditDoc = {
+      aspect: "9:16",
       pieces: [{ project_id: "p1", start: 0, end: 60 }],
       hook_text: "Hook Uji",
       subtitles: lines,
@@ -386,6 +387,7 @@ describe("AnimatedCaption", () => {
 
   it("hook box animates with text", () => {
     const doc: EditDoc = {
+      aspect: "9:16",
       pieces: [{ project_id: "p1", start: 0, end: 10 }],
       hook_text: "Hook Kotak",
       subtitles: [],

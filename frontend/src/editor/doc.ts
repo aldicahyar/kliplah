@@ -1,5 +1,6 @@
 import { applyAudioAction, type AudioAction } from "./audio/audioEdit";
 import { audioFromClip, type ClipAudio } from "./audio/clipAudio";
+import { CANVASES, canvasFor } from "./canvas";
 import {
   NEUTRAL,
   type ColorValues,
@@ -85,6 +86,7 @@ export interface TextPreset {
 }
 
 export interface EditDoc {
+  aspect: string;
   pieces: ClipPiece[];
   hook_text: string;
   subtitles: SubtitleLine[];
@@ -109,6 +111,7 @@ export interface DocContext {
 }
 
 export type EditAction =
+  | { type: "setAspect"; aspect: string }
   | { type: "setHookText"; text: string }
   | { type: "setStyle"; path: string[]; value: unknown }
   | { type: "replaceStyle"; style: Record<string, unknown> }
@@ -433,6 +436,7 @@ export function docFromClip(clip: ClipWithStyleOut): EditDoc {
   });
 
   return {
+    aspect: canvasFor(clip.aspect).id,
     pieces,
     hook_text: clip.hook_text ?? "",
     subtitles,
@@ -461,6 +465,11 @@ export function reduceDoc(doc: EditDoc, action: EditAction, ctx: DocContext): Ed
 
 function applyAction(doc: EditDoc, action: EditAction, ctx: DocContext): EditDoc {
   switch (action.type) {
+    case "setAspect": {
+      if (!CANVASES.some((c) => c.id === action.aspect)) return doc;
+      if (action.aspect === doc.aspect) return doc;
+      return { ...doc, aspect: action.aspect };
+    }
     case "setHookText": {
       if (action.text === doc.hook_text) return doc;
       return { ...doc, hook_text: action.text };
@@ -1137,6 +1146,11 @@ export function diffDocToPatch(base: EditDoc, doc: EditDoc): ClipPatch | null {
       patch.layout_segments = serializeSegmentsForPatch(doc.layout_segments);
       hasChanges = true;
     }
+  }
+
+  if (base.aspect !== doc.aspect) {
+    patch.aspect = doc.aspect;
+    hasChanges = true;
   }
 
   if (base.hook_text !== doc.hook_text) {

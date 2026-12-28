@@ -1,7 +1,8 @@
 import type { CSSProperties, ReactNode } from "react";
 import type { PreviewGlowStyle, PreviewShadowStyle, TextEffectStyle } from "../../lib/clipPreview";
+import { useOutputCanvas } from "../CanvasContext";
+import { DEFAULT_CANVAS, type OutputCanvas } from "../canvas";
 import { shadowOffset } from "../emphasis";
-import { CANVAS_HEIGHT_PX } from "../textBox";
 import { blurSigmaPx, glowSpread } from "../textGlow";
 import { shadowFilter } from "./textOverlayStyle";
 
@@ -15,7 +16,8 @@ export interface TextCopySpec {
   vars: CopyVars;
 }
 
-const pxToCqh = (px: number): string => `${((px / CANVAS_HEIGHT_PX) * 100).toFixed(4)}cqh`;
+const pxToCqh = (px: number, outputCanvas: OutputCanvas): string =>
+  `${((px / outputCanvas.height) * 100).toFixed(4)}cqh`;
 
 /** Pulls the effect fields shared by `TextEffects` and `AnimatedTextOverlay` from a preview style. */
 export function toTextEffectStyle(region: {
@@ -31,18 +33,21 @@ export function toTextEffectStyle(region: {
 }
 
 /** Blurred silhouette copies in draw order: soft shadow first, then glow. */
-export function textCopySpecs(effects: TextEffectStyle | null): TextCopySpec[] {
+export function textCopySpecs(
+  effects: TextEffectStyle | null,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
+): TextCopySpec[] {
   if (!effects) return [];
-  const outline = pxToCqh(effects.assOutlinePx);
+  const outline = pxToCqh(effects.assOutlinePx, outputCanvas);
   const copies: TextCopySpec[] = [];
   const { shadow, glow } = effects;
   if (shadow && shadow.softness > 0) {
     const offset = shadowOffset(shadow.distance);
-    const offsetCqh = pxToCqh(offset);
+    const offsetCqh = pxToCqh(offset, outputCanvas);
     copies.push({
       kind: "shade",
       opacity: shadow.opacity,
-      filter: `blur(${pxToCqh(blurSigmaPx(shadow.softness))})`,
+      filter: `blur(${pxToCqh(blurSigmaPx(shadow.softness), outputCanvas)})`,
       transform: offset > 0 ? `translate(${offsetCqh}, ${offsetCqh})` : undefined,
       vars: {
         "--copy-color": shadow.color,
@@ -55,20 +60,26 @@ export function textCopySpecs(effects: TextEffectStyle | null): TextCopySpec[] {
     copies.push({
       kind: "glow",
       opacity: glow.strength,
-      filter: `blur(${pxToCqh(blurSigmaPx(glow.size))})`,
+      filter: `blur(${pxToCqh(blurSigmaPx(glow.size), outputCanvas)})`,
       transform: undefined,
       vars: {
         "--copy-color": glow.color,
         "--copy-outline": outline,
-        "--copy-spread": pxToCqh(glowSpread(glow.size)),
+        "--copy-spread": pxToCqh(glowSpread(glow.size), outputCanvas),
       },
     });
   }
   return copies;
 }
 
-export function hasAnyTextEffect(effects: TextEffectStyle | null): boolean {
-  return textCopySpecs(effects).length > 0 || shadowFilter(effects?.shadow ?? null) !== undefined;
+export function hasAnyTextEffect(
+  effects: TextEffectStyle | null,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
+): boolean {
+  return (
+    textCopySpecs(effects, outputCanvas).length > 0 ||
+    shadowFilter(effects?.shadow ?? null, outputCanvas) !== undefined
+  );
 }
 
 export interface TextEffectsProps {
@@ -83,8 +94,9 @@ export interface TextEffectsProps {
  * (avoiding overlapping translucent `text-shadow` layers). With no active effects, returns `children` unchanged.
  */
 export function TextEffects({ effects, block = false, children }: TextEffectsProps) {
-  const copies = textCopySpecs(effects);
-  const hardFilter = shadowFilter(effects?.shadow ?? null);
+  const outputCanvas = useOutputCanvas();
+  const copies = textCopySpecs(effects, outputCanvas);
+  const hardFilter = shadowFilter(effects?.shadow ?? null, outputCanvas);
   if (copies.length === 0 && !hardFilter) return <>{children}</>;
 
   const display = block ? "block" : "inline-block";

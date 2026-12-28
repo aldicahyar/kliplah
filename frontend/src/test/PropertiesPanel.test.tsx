@@ -46,6 +46,7 @@ function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
 
 function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
   return {
+    aspect: "9:16",
     pieces: [{ project_id: "proj-1", start: 10, end: 30 }],
     hook_text: "Judul hook",
     effects: [],
@@ -139,6 +140,7 @@ function renderProps(
     trim?: (p: ClipWithStyleOut["pieces"]) => Promise<void>;
     onOpenStyle?: () => void;
     onSelect?: (s: Selection) => void;
+    sourceSize?: { width: number; height: number } | null;
   } = {},
 ) {
   const dispatch = opts.dispatch ?? vi.fn();
@@ -170,6 +172,7 @@ function renderProps(
         trim={trim as never}
         sentences={[]}
         sourceDuration={60}
+        sourceSize={opts.sourceSize}
         onOpenStyle={onOpenStyle}
       />,
     ),
@@ -336,6 +339,32 @@ describe("editor/PropertiesPanel", () => {
       key: "zoom",
       value: 2.5,
     });
+  });
+
+  it.each([
+    ["one source", "proj-1", true],
+    ["two sources", "proj-2", false],
+  ])("Part: knobs without room in a clip cut from %s (playhead elsewhere)", (_, secondProject, disabled) => {
+    const segment = { layout: "face_crop" as const, params: { x: 0.5, zoom: 1 }, user_override: true };
+    renderProps(
+      { kind: "part", index: 1 },
+      {
+        sourceSize: { width: 1920, height: 1080 },
+        doc: makeDoc({
+          pieces: [
+            { project_id: "proj-1", start: 10, end: 20 },
+            { project_id: secondProject, start: 40, end: 50 },
+          ],
+          layout_segments: [
+            { ...segment, start: 0, end: 10, piece_index: 0 },
+            { ...segment, start: 10, end: 20, piece_index: 1 },
+          ],
+        }),
+      },
+    );
+    const focusY = screen.getByLabelText("Posisi atas-bawah");
+    if (disabled) expect(focusY).toBeDisabled();
+    else expect(focusY).toBeEnabled();
   });
 
   it("Logo: supports 5 anchors, min size 24, and opacity", () => {

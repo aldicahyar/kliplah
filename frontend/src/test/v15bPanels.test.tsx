@@ -19,6 +19,7 @@ import { EditorTimeline } from "../editor/timeline/EditorTimeline";
 
 function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
   return {
+    aspect: "9:16",
     pieces: [{ project_id: "p1", start: 0, end: 20 }],
     hook_text: "Hook",
     subtitles: [

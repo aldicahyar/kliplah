@@ -1,3 +1,11 @@
+import {
+  DEFAULT_CANVAS,
+  captionMaxWidth,
+  roundHalfUp,
+  type OutputCanvas,
+} from "../editor/canvas";
+import { roundHalfToEven } from "./roundHalfToEven";
+
 export const HOOK_BASE_SIZE = 96;
 export const HOOK_MAX_CHARS_PER_LINE = 18;
 
@@ -64,20 +72,18 @@ function clusterUnits(token: string): Array<[string, number]> {
   return units;
 }
 
-function roundHalfToEven(n: number): number {
-  const f = Math.floor(n);
-  const diff = n - f;
-  if (Math.abs(diff - 0.5) < 1e-12) {
-    return f % 2 === 0 ? f : f + 1;
-  }
-  return Math.round(n);
-}
-
-export function hookMaxWidth(hookSize: number): number {
-  if (hookSize <= HOOK_BASE_SIZE) {
-    return HOOK_MAX_CHARS_PER_LINE;
-  }
-  return Math.max(1, roundHalfToEven((HOOK_MAX_CHARS_PER_LINE * HOOK_BASE_SIZE) / hookSize));
+export function hookMaxWidth(
+  hookSize: number,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
+): number {
+  const base =
+    hookSize <= HOOK_BASE_SIZE
+      ? HOOK_MAX_CHARS_PER_LINE
+      : Math.max(1, roundHalfToEven((HOOK_MAX_CHARS_PER_LINE * HOOK_BASE_SIZE) / hookSize));
+  return Math.max(
+    1,
+    roundHalfUp((base * captionMaxWidth(outputCanvas)) / captionMaxWidth(DEFAULT_CANVAS)),
+  );
 }
 
 export function wrapText(text: string, maxWidth: number, sep = "\n"): string {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useProjectDetail } from "../api/projects";
 import {
   locateOutputTime,
   normalizeClipPieces,
@@ -6,6 +7,7 @@ import {
   resolvePiecePlaybackSegments,
   type PlaybackSegment,
 } from "./clipPreview";
+import { renderSourceSize, type SourceSize } from "./framing";
 import { readPlayerPrefs, writePlayerPrefs, type PlayerPrefs } from "./playerPrefs";
 
 export interface UseClipPlaybackOptions {
@@ -34,7 +36,8 @@ export interface UseClipPlaybackResult {
   isEnded: boolean;
   looping: boolean;
   setLooping: React.Dispatch<React.SetStateAction<boolean>>;
-  videoAspect: number;
+  /** Original source size of the piece on screen (what the renderer crops from), not the proxy size. */
+  sourceSize: SourceSize | null;
   mediaError: string | null;
   prefs: PlayerPrefs;
   updatePrefs: (next: PlayerPrefs) => void;
@@ -55,6 +58,19 @@ export interface UseClipPlaybackResult {
 
 const FRAME_SEC = 1 / 30;
 const MOMENT_EPS_S = 0.001;
+
+export function drawBlurBackdrop(
+  canvas: HTMLCanvasElement | null,
+  video: HTMLVideoElement | null,
+): void {
+  if (!canvas || !video || video.readyState < 2) return;
+  try {
+    const ctx = canvas.getContext("2d");
+    if (ctx) ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+  } catch {
+    // keep previous background
+  }
+}
 
 export function useClipPlayback({
   clipId,
@@ -85,7 +101,7 @@ export function useClipPlayback({
   const [prefs, setPrefs] = useState<PlayerPrefs>(() => readPlayerPrefs());
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [outTime, setOutTime] = useState(0);
-  const [videoAspect, setVideoAspect] = useState(16 / 9);
+  const [videoEntry, setVideoEntry] = useState<{ key: string; size: SourceSize } | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const blurCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -95,6 +111,18 @@ export function useClipPlayback({
   const pendingSeekTimeRef = useRef<number | null>(null);
 
   const activeSegment = segments[segmentIndex] ?? segments[0] ?? null;
+  const sourceKey = `${clipId ?? ""}|${activeSegment?.src ?? ""}`;
+  const videoSize = videoEntry?.key === sourceKey ? videoEntry.size : null;
+  const activeProjectId = activeSegment ? normalizedPieces[activeSegment.index]?.projectId : undefined;
+  const activeProject = useProjectDetail(activeProjectId).data?.project;
+  const recordedWidth = activeProject?.source_width ?? 0;
+  const recordedHeight = activeProject?.source_height ?? 0;
+  const sourceSize = useMemo(() => {
+    if (!videoSize) return null;
+    const recorded =
+      recordedWidth > 0 && recordedHeight > 0 ? { width: recordedWidth, height: recordedHeight } : null;
+    return renderSourceSize(videoSize, recorded);
+  }, [videoSize, recordedWidth, recordedHeight]);
   const totalDuration =
     typeof durationSec === "number" && durationSec > 0
       ? durationSec
@@ -404,7 +432,10 @@ export function useClipPlayback({
     const video = videoRef.current;
     if (!video || !activeSegment) return;
     if (video.videoWidth > 0 && video.videoHeight > 0) {
-      setVideoAspect(video.videoWidth / video.videoHeight);
+      setVideoEntry({
+        key: sourceKey,
+        size: { width: video.videoWidth, height: video.videoHeight },
+      });
     }
     applyPrefsToVideo(video, prefs);
     const targetTime = pendingSeekTimeRef.current ?? activeSegment.localStart;
@@ -419,7 +450,7 @@ export function useClipPlayback({
       setIsPlaying(true);
       void video.play?.()?.catch(() => {});
     }
-  }, [activeSegment, applyPrefsToVideo, prefs, segmentIndex, segments]);
+  }, [activeSegment, applyPrefsToVideo, prefs, segmentIndex, segments, sourceKey]);
 
   const onTimeUpdate = useCallback(() => {
     const video = videoRef.current;
@@ -445,7 +476,7 @@ export function useClipPlayback({
     isEnded,
     looping,
     setLooping,
-    videoAspect,
+    sourceSize,
     mediaError,
     prefs,
     updatePrefs,

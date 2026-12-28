@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ApiError } from "../api/client";
 import { LoadingRule } from "./LoadingRule";
 import { useUpdateClipLayout, type ClipWithStyleOut } from "../api/clips";
@@ -9,18 +9,21 @@ import {
   activeSubtitleAt,
   activeSubtitleLineAt,
   buildHookTextShadow,
-  cropObjectPositionPct,
   DEFAULT_ASS_EM_SCALE,
   extractClipSentences,
   hookVisibleAt,
   layoutLabel,
   normalizeClipPieces,
   previewStyleFromEffective,
-  SUBTITLE_MARGIN_PCT,
+  subtitleMarginPct,
   wholeClipLayout,
   type HookOverlayStyle,
   type SubtitleOverlayStyle,
 } from "../lib/clipPreview";
+import { canvasFor } from "../editor/canvas";
+import { CanvasProvider } from "../editor/CanvasContext";
+import { logoAnchorStyle } from "../editor/stageGeometry";
+import { useStageFraming } from "../editor/stage/useStageFraming";
 import { TextBoxLayer, resolveStageSubtitleBox } from "../editor/stage/TextBoxLayer";
 import { StageCaption } from "../editor/stage/StageCaption";
 import { TextEffects, toTextEffectStyle } from "../editor/stage/TextEffects";
@@ -37,11 +40,11 @@ import {
   shownLanguage,
   type CaptionLanguages,
 } from "../editor/captionLanguage";
-import { CANVAS_CENTER_X_PX, CANVAS_CENTER_Y_PX, centeredBoxRects } from "../editor/textBox";
+import { centeredBoxRects } from "../editor/textBox";
 import { usePreviewFonts } from "../lib/usePreviewFonts";
 import type { Overlay } from "../lib/overlayEdit";
 import { PLAYBACK_RATES } from "../lib/playerPrefs";
-import { useClipPlayback } from "../lib/useClipPlayback";
+import { drawBlurBackdrop, useClipPlayback } from "../lib/useClipPlayback";
 import { hookMaxWidth, wrapText } from "../lib/wrapText";
 
 export interface PlayerCommand {
@@ -54,6 +57,7 @@ export interface PlayerCommand {
 export interface ClipSourcePlayerProps {
   clipId: string;
   projectId: string;
+  aspect?: string | null;
   pieces: unknown;
   projectRanges: number[][] | null | undefined;
   hookText: string;
@@ -93,29 +97,11 @@ export interface ClipSourcePlayerProps {
   onClose?: () => void;
 }
 
-const LOGO_MARGIN_PX = 48;
 const FACECAM_LAYOUT_SET = new Set(["facecam_gameplay", "gameplay_full", "facecam_full"]);
+const EMPTY_PARAMS: Record<string, unknown> = {};
 
 function clamp01(n: number): number {
   return Math.round(Math.max(0, Math.min(1, n)) * 10000) / 10000;
-}
-
-function logoAnchorStyle(anchor: string): Record<string, string> {
-  const mx = `${((LOGO_MARGIN_PX / 1080) * 100).toFixed(3)}%`;
-  const my = `${((LOGO_MARGIN_PX / 1920) * 100).toFixed(3)}%`;
-  switch (anchor) {
-    case "top-left":
-      return { top: my, left: mx };
-    case "top-center":
-      return { top: my, left: "50%", transform: "translateX(-50%)" };
-    case "bottom-left":
-      return { bottom: my, left: mx };
-    case "bottom-right":
-      return { bottom: my, right: mx };
-    case "top-right":
-    default:
-      return { top: my, right: mx };
-  }
 }
 
 function formatSecShort(sec: number): string {
@@ -132,6 +118,7 @@ function formatSecShort(sec: number): string {
 export function ClipSourcePlayer({
   clipId,
   projectId,
+  aspect = null,
   pieces,
   projectRanges,
   hookText,
@@ -182,7 +169,6 @@ export function ClipSourcePlayer({
     isEnded,
     looping,
     setLooping,
-    videoAspect,
     mediaError,
     prefs,
     updatePrefs,
@@ -205,30 +191,27 @@ export function ClipSourcePlayer({
     playButtonRef.current?.focus({ preventScroll: true });
   }, [clipId]);
 
+  const outputCanvas = canvasFor(aspect);
   const activeLayout = activeLayoutAt(layoutSegments, outTime);
   const layoutName = activeLayout?.layout ?? "fit_blur";
-  const isCrop = layoutName === "face_crop";
-  const isFitLayout = layoutName === "fit_blur" || layoutName === "fit_solid";
+  const isCrop = layoutName === "face_crop" || layoutName === "gameplay_full";
+
+  useEffect(() => {
+    if (!isPlaying && !isCrop) drawBlurBackdrop(blurCanvasRef.current, videoRef.current);
+  }, [isPlaying, isCrop, outputCanvas.width, outputCanvas.height, blurCanvasRef, videoRef]);
   const isFacecamLayout = FACECAM_LAYOUT_SET.has(layoutName);
-  const fitY =
-    isFitLayout && typeof activeLayout?.params?.y === "number"
-      ? (activeLayout.params.y as number)
-      : layoutName === "fit_solid"
-        ? -0.15
-        : 0;
-  const fitScale =
-    isFitLayout && typeof activeLayout?.params?.scale === "number"
-      ? (activeLayout.params.scale as number)
-      : 1;
-  const fitTransform =
-    isFitLayout && (fitY !== 0 || fitScale !== 1)
-      ? `translateY(${Math.round(fitY * 1000) / 10}%) scale(${fitScale})`
-      : undefined;
+  const activeParams = activeLayout?.params ?? EMPTY_PARAMS;
+  const framing = useStageFraming({
+    layout: layoutName,
+    params: activeParams,
+    sourceSize: playback.sourceSize,
+    outputCanvas,
+  });
   const bgRecord = effectiveStyle?.background as Record<string, unknown> | undefined;
   const solidColor =
     layoutName === "fit_solid"
-      ? typeof activeLayout?.params?.color === "string"
-        ? (activeLayout.params.color as string)
+      ? typeof activeParams.color === "string"
+        ? activeParams.color
         : typeof bgRecord?.color === "string"
           ? bgRecord.color
           : undefined
@@ -243,15 +226,10 @@ export function ClipSourcePlayer({
     startY: number;
     moved: boolean;
   } | null>(null);
-  const cropX = typeof activeLayout?.params?.x === "number" ? (activeLayout.params.x as number) : 0.5;
-  const cropZoom =
-    typeof activeLayout?.params?.zoom === "number" && (activeLayout.params.zoom as number) > 1
-      ? (activeLayout.params.zoom as number)
-      : 1;
   const fontsQuery = useFonts();
   const effPreview = useMemo(
-    () => (effectiveStyle ? previewStyleFromEffective(effectiveStyle, fontsQuery.data) : null),
-    [effectiveStyle, fontsQuery.data],
+    () => (effectiveStyle ? previewStyleFromEffective(effectiveStyle, fontsQuery.data, outputCanvas) : null),
+    [effectiveStyle, fontsQuery.data, outputCanvas],
   );
   const resolvedHookStyle = effPreview ? effPreview.hook : hookStyle;
   const resolvedSubStyle = effPreview ? effPreview.subtitle : subtitleStyle;
@@ -365,7 +343,13 @@ export function ClipSourcePlayer({
     );
   }
 
+  const wrapStyle: CSSProperties & { "--canvas-ratio": string } = {
+    aspectRatio: `${outputCanvas.width} / ${outputCanvas.height}`,
+    "--canvas-ratio": String(outputCanvas.width / outputCanvas.height),
+  };
+
   return (
+    <CanvasProvider value={outputCanvas}>
     <div
       className="clip-source-player"
       onClick={(e) => e.stopPropagation()}
@@ -374,7 +358,7 @@ export function ClipSourcePlayer({
     >
       <div className="clip-source-head">
         <span className="caps clip-source-badge">
-          Pratinjau 9:16 — perkiraan hasil akhir
+          {`Pratinjau ${outputCanvas.id}: perkiraan hasil akhir`}
         </span>
         {segments.length > 1 ? (
           <span className="tabular key-footnote">
@@ -392,6 +376,7 @@ export function ClipSourcePlayer({
         <div
           ref={videoWrapRef}
           className={`clip-source-video-wrap${isCrop ? " is-crop" : " is-fit"}`}
+          style={wrapStyle}
           data-layout={layoutName}
         >
           {!isCrop ? (
@@ -400,34 +385,23 @@ export function ClipSourcePlayer({
               className={`clip-source-backdrop${layoutName === "fit_solid" ? " is-solid" : ""}`}
               style={solidColor ? { backgroundColor: solidColor } : undefined}
               width={48}
-              height={85}
+              height={Math.round((48 * outputCanvas.height) / outputCanvas.width)}
               aria-hidden="true"
             />
           ) : null}
           <video
             ref={videoRef}
             className="clip-source-video"
-            style={
-              isCrop
-                ? {
-                    objectFit: "cover",
-                    objectPosition: `${cropObjectPositionPct(cropX, videoAspect)}% 50%`,
-                    transform: cropZoom > 1 ? `scale(${cropZoom})` : undefined,
-                  }
-                : {
-                    objectFit: "contain",
-                    transform: fitTransform,
-                  }
-            }
+            style={framing.videoStyle}
             preload="metadata"
             playsInline
             {...videoProps}
           />
 
           {hookVisibleAt(resolvedHookStyle, outTime) && hookText.trim() ? (() => {
-            const wrapped = effPreview ? wrapText(hookText, hookMaxWidth(effPreview.hook.assSize)) : hookText;
+            const wrapped = effPreview ? wrapText(hookText, hookMaxWidth(effPreview.hook.assSize, outputCanvas)) : hookText;
             const hkRects = effPreview?.hook.box.enabled
-              ? centeredBoxRects(wrapped.split("\n"), effPreview.fontFamily, effPreview.hook.assSize, CANVAS_CENTER_X_PX, CANVAS_CENTER_Y_PX, effPreview.hook.box)
+              ? centeredBoxRects(wrapped.split("\n"), effPreview.fontFamily, effPreview.hook.assSize, outputCanvas.width / 2, outputCanvas.height / 2, effPreview.hook.box, effPreview.hook.box.width, outputCanvas)
               : [];
             return (
               <div
@@ -437,7 +411,7 @@ export function ClipSourcePlayer({
                   ...(effPreview
                     ? {
                         ...anchorPositionStyle(effPreview.hook.anchor, effPreview.hook.offsetPct),
-                        ...hookTextStyle(effPreview.hook, effPreview.fontFamily),
+                        ...hookTextStyle(effPreview.hook, effPreview.fontFamily, outputCanvas),
                       }
                     : {
                         top: `${resolvedHookStyle.topPct}%`,
@@ -464,7 +438,7 @@ export function ClipSourcePlayer({
             const subAnimation = activeSubLine?.animation ?? effPreview?.subtitle.animation;
             const emphasis = effPreview && subAnimation ? resolveEmphasis(effPreview.subtitle, subAnimation) : null;
             const subBoxInfo = effPreview && subLineObj
-              ? resolveStageSubtitleBox(subLineObj, effPreview, languageMode, subtitleLanguage, emphasis)
+              ? resolveStageSubtitleBox(subLineObj, effPreview, languageMode, subtitleLanguage, emphasis, outputCanvas)
               : null;
             return (
               <>
@@ -481,8 +455,8 @@ export function ClipSourcePlayer({
                           ...(effPreview
                             ? anchorPositionStyle(effPreview.subtitle.anchor, effPreview.subtitle.offsetPct)
                             : { bottom: `${resolvedSubStyle.bottomPct}%` }),
-                          left: `${SUBTITLE_MARGIN_PCT}%`,
-                          right: `${SUBTITLE_MARGIN_PCT}%`,
+                          left: `${subtitleMarginPct(outputCanvas)}%`,
+                          right: `${subtitleMarginPct(outputCanvas)}%`,
                           textWrap: "balance",
                         }),
                     ...(effPreview ? { fontFamily: effPreview.fontFamily } : {}),
@@ -539,7 +513,7 @@ export function ClipSourcePlayer({
                 .map((o) => {
                   const isSelected = o.id === selectedOverlayId;
                   const lblFamily = effPreview?.fontFamily ?? "Montserrat ExtraBold";
-                  const lblData = labelBoxData(o, lblFamily, labelLanguage);
+                  const lblData = labelBoxData(o, lblFamily, labelLanguage, outputCanvas);
                   const lblText = lblData ? lblData.wrappedText : (o.text ?? "");
 
                   const deltaPos = (
@@ -570,7 +544,7 @@ export function ClipSourcePlayer({
                         left: `${o.x * 100}%`,
                         top: `${o.y * 100}%`,
                         transform: `translate(-50%, -50%) rotate(${-o.rotation}deg)`,
-                        ...labelTextStyle(o, lblFamily, effPreview?.emScale ?? DEFAULT_ASS_EM_SCALE, lblData !== null),
+                        ...labelTextStyle(o, lblFamily, effPreview?.emScale ?? DEFAULT_ASS_EM_SCALE, lblData !== null, outputCanvas),
                       }}
                       onPointerDown={
                         isSelected && onOverlayMove
@@ -679,8 +653,8 @@ export function ClipSourcePlayer({
               alt="Logo klip"
               className="clip-logo-overlay"
               style={{
-                ...logoAnchorStyle(logo.anchor),
-                width: `${(logo.size / 1080) * 100}%`,
+                ...logoAnchorStyle(logo.anchor, outputCanvas),
+                width: `${(logo.size / outputCanvas.width) * 100}%`,
                 opacity: logo.opacity,
               }}
             />
@@ -851,5 +825,6 @@ export function ClipSourcePlayer({
         )}
       </div>
     </div>
+    </CanvasProvider>
   );
 }

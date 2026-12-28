@@ -1,14 +1,17 @@
+import {
+  DEFAULT_CANVAS,
+  MAX_CANVAS_WIDTH,
+  REFERENCE_HEIGHT,
+  toReferenceOffset,
+  type OutputCanvas,
+} from "./canvas";
 import type { LogoAnchor } from "./logoAnchors";
 
-export const CANVAS_W = 1080;
-export const CANVAS_H = 1920;
+export const CANVAS_W = DEFAULT_CANVAS.width;
+export const CANVAS_H = DEFAULT_CANVAS.height;
+export const MAX_SHAPE_HEIGHT = REFERENCE_HEIGHT;
 export const GUIDE_SNAP_PX = 8;
-
-export const SAFE_AREA_PCT = {
-  topPct: 8,
-  bottomPct: 20,
-  rightPct: 12,
-} as const;
+export const LOGO_MARGIN_PX = 48;
 
 export interface StageBox {
   left: number;
@@ -26,7 +29,7 @@ export interface DOMRectLike {
   height: number;
 }
 
-export type Guide = "vcenter" | "hcenter" | "safe-top" | "safe-bottom" | "safe-right";
+export type Guide = "vcenter" | "hcenter" | "safe-top" | "safe-bottom" | "safe-left" | "safe-right";
 
 export type StageElementKind =
   | "label"
@@ -47,17 +50,45 @@ const SIZE_LIMITS: Record<StageElementKind, readonly [number, number]> = {
   subtitle: [20, 140],
   arrow: [16, 400],
   emoji: [16, 400],
-  shape: [8, 1920],
+  shape: [8, MAX_CANVAS_WIDTH],
   sticker: [24, 1080],
 };
 
-const LOGO_ANCHOR_POSITIONS: ReadonlyArray<{ anchor: LogoAnchor; nx: number; ny: number }> = [
-  { anchor: "top-left", nx: 48 / CANVAS_W, ny: 48 / CANVAS_H },
-  { anchor: "top-center", nx: 0.5, ny: 48 / CANVAS_H },
-  { anchor: "top-right", nx: 1 - 48 / CANVAS_W, ny: 48 / CANVAS_H },
-  { anchor: "bottom-left", nx: 48 / CANVAS_W, ny: 1 - 48 / CANVAS_H },
-  { anchor: "bottom-right", nx: 1 - 48 / CANVAS_W, ny: 1 - 48 / CANVAS_H },
-];
+function logoAnchorPositions(
+  outputCanvas: OutputCanvas,
+): ReadonlyArray<{ anchor: LogoAnchor; nx: number; ny: number }> {
+  const mx = LOGO_MARGIN_PX / outputCanvas.width;
+  const my = LOGO_MARGIN_PX / outputCanvas.height;
+  return [
+    { anchor: "top-left", nx: mx, ny: my },
+    { anchor: "top-center", nx: 0.5, ny: my },
+    { anchor: "top-right", nx: 1 - mx, ny: my },
+    { anchor: "bottom-left", nx: mx, ny: 1 - my },
+    { anchor: "bottom-right", nx: 1 - mx, ny: 1 - my },
+  ];
+}
+
+/** Inline positioning for a logo anchored 48 canvas px from the edge. */
+export function logoAnchorStyle(
+  anchor: string,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
+): Record<string, string> {
+  const mx = `${((LOGO_MARGIN_PX / outputCanvas.width) * 100).toFixed(3)}%`;
+  const my = `${((LOGO_MARGIN_PX / outputCanvas.height) * 100).toFixed(3)}%`;
+  switch (anchor) {
+    case "top-left":
+      return { top: my, left: mx };
+    case "top-center":
+      return { top: my, left: "50%", transform: "translateX(-50%)" };
+    case "bottom-left":
+      return { bottom: my, left: mx };
+    case "bottom-right":
+      return { bottom: my, right: mx };
+    case "top-right":
+    default:
+      return { top: my, right: mx };
+  }
+}
 
 function clamp(n: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, n));
@@ -84,10 +115,14 @@ export function canvasToScreen(nx: number, ny: number, box: StageBox): { x: numb
 }
 
 /** Snap normalized coordinates to the nearest of the 5 supported logo anchors. */
-export function nearestLogoAnchor(nx: number, ny: number): LogoAnchor {
+export function nearestLogoAnchor(
+  nx: number,
+  ny: number,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
+): LogoAnchor {
   let best: LogoAnchor = "top-right";
   let bestDist = Infinity;
-  for (const cand of LOGO_ANCHOR_POSITIONS) {
+  for (const cand of logoAnchorPositions(outputCanvas)) {
     const dx = nx - cand.nx;
     const dy = ny - cand.ny;
     const dist = dx * dx + dy * dy;
@@ -100,34 +135,40 @@ export function nearestLogoAnchor(nx: number, ny: number): LogoAnchor {
 }
 
 /**
- * Compute anchor and integer offset_y from an element's canvas-pixel top and height (1920px height).
+ * Compute anchor and reference 1920 px offset_y from canvas-px top and height on `outputCanvas`.
  * Anchor is chosen by which vertical third contains the element center, keeping the box in-frame.
  */
 export function verticalPosition(
   topPx: number,
   heightPx: number,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
 ): { anchor: "top" | "middle" | "bottom"; offset_y: number } {
-  const h = Math.max(0, Math.min(CANVAS_H, heightPx));
-  const clampedTop = clamp(topPx, 0, Math.max(0, CANVAS_H - h));
+  const canvasH = outputCanvas.height;
+  const h = Math.max(0, Math.min(canvasH, heightPx));
+  const clampedTop = clamp(topPx, 0, Math.max(0, canvasH - h));
   const center = clampedTop + h / 2;
 
-  if (center < CANVAS_H / 3) {
+  if (center < canvasH / 3) {
+    const offsetY = toReferenceOffset(clampedTop, outputCanvas);
     return {
       anchor: "top",
-      offset_y: Math.round(clamp(clampedTop, 0, 800)),
+      offset_y: Math.round(clamp(offsetY, 0, 800)) || 0,
     };
   }
-  if (center > (2 * CANVAS_H) / 3) {
+  if (center > (2 * canvasH) / 3) {
     const bottomPx = clampedTop + h;
+    const offsetY = toReferenceOffset(canvasH - bottomPx, outputCanvas);
     return {
       anchor: "bottom",
-      offset_y: Math.round(clamp(CANVAS_H - bottomPx, 0, 800)),
+      offset_y: Math.round(clamp(offsetY, 0, 800)) || 0,
     };
   }
-  const maxMiddleOffset = Math.max(0, Math.min(900, Math.floor(CANVAS_H / 2 - h / 2)));
+  const refH = (h * REFERENCE_HEIGHT) / canvasH;
+  const maxMiddleOffset = Math.max(0, Math.min(900, Math.floor(REFERENCE_HEIGHT / 2 - refH / 2)));
+  const offsetY = toReferenceOffset(center - canvasH / 2, outputCanvas);
   return {
     anchor: "middle",
-    offset_y: Math.round(clamp(center - CANVAS_H / 2, -maxMiddleOffset, maxMiddleOffset)),
+    offset_y: Math.round(clamp(offsetY, -maxMiddleOffset, maxMiddleOffset)) || 0,
   };
 }
 
@@ -138,6 +179,7 @@ export function guideSnap(
   rect: DOMRectLike,
   box: StageBox,
   safeArea: boolean,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
 ): { dx: number; dy: number; guides: Guide[] } {
   const cx = rect.left + rect.width / 2;
   const cy = rect.top + rect.height / 2;
@@ -152,11 +194,16 @@ export function guideSnap(
   ];
 
   if (safeArea) {
-    const safeTop = box.top + (SAFE_AREA_PCT.topPct / 100) * box.height;
-    const safeBottom = box.top + ((100 - SAFE_AREA_PCT.bottomPct) / 100) * box.height;
-    const safeRight = box.left + ((100 - SAFE_AREA_PCT.rightPct) / 100) * box.width;
+    const pct = outputCanvas.safeAreaPct;
+    const safeTop = box.top + (pct.top / 100) * box.height;
+    const safeBottom = box.top + ((100 - pct.bottom) / 100) * box.height;
+    const safeRight = box.left + ((100 - pct.right) / 100) * box.width;
     yCandidates.push({ guide: "safe-top", delta: safeTop - rect.top });
     yCandidates.push({ guide: "safe-bottom", delta: safeBottom - rect.bottom });
+    if (pct.left > 0) {
+      const safeLeft = box.left + (pct.left / 100) * box.width;
+      xCandidates.push({ guide: "safe-left", delta: safeLeft - rect.left });
+    }
     xCandidates.push({ guide: "safe-right", delta: safeRight - rect.right });
   }
 
@@ -230,9 +277,9 @@ export function resizeBox(
   } = {},
 ): { w: number; h: number } {
   const minW = opts.minW ?? 8;
-  const maxW = opts.maxW ?? 1920;
+  const maxW = opts.maxW ?? MAX_CANVAS_WIDTH;
   const minH = opts.minH ?? 8;
-  const maxH = opts.maxH ?? 1920;
+  const maxH = opts.maxH ?? DEFAULT_CANVAS.height;
   const rad = (rotationDeg * Math.PI) / 180;
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
@@ -329,24 +376,4 @@ export function nextInStack(stack: ReadonlyArray<string>, currentKey: string | n
   const idx = stack.indexOf(currentKey);
   if (idx === -1) return stack[0];
   return stack[(idx + 1) % stack.length];
-}
-
-/**
- * Compute new normalized `x` (0..1) for `face_crop` pan so the video content moves 1:1 with the pointer.
- */
-export function faceCropPanX(
-  startX: number,
-  dxScreen: number,
-  canvasWidth: number,
-  videoAspect: number,
-  zoom: number,
-): number {
-  const clampedStart = clamp(startX, 0, 1);
-  if (canvasWidth <= 0) return clampedStart;
-  const aspect = Number.isFinite(videoAspect) && videoAspect > 0 ? videoAspect : 16 / 9;
-  const cropW = 9 / 16 / aspect;
-  if (cropW >= 1) return clampedStart;
-  const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
-  const next = clampedStart - ((dxScreen / canvasWidth) * cropW) / safeZoom;
-  return r4(clamp(next, 0, 1));
 }

@@ -1,7 +1,9 @@
 import { useEffect, useRef, type CSSProperties, type KeyboardEvent, type MutableRefObject, type RefObject } from "react";
+import { useOutputCanvas } from "../CanvasContext";
+import { DEFAULT_CANVAS, type OutputCanvas } from "../canvas";
 import { clamp01, type EditAction } from "../doc";
 import { COORD_SHIFT_STEP, COORD_STEP } from "../effectUi";
-import { CANVAS, hasZoomPan, videoEffectState, zoomWindow, type ZoomEffect } from "../videoEffects";
+import { hasZoomPan, videoEffectState, zoomWindow, type ZoomEffect } from "../videoEffects";
 import type { LayoutSegment } from "../../lib/layoutEdit";
 
 export interface StageVideoFxVisual {
@@ -17,21 +19,22 @@ export function computeStageVideoFx(
   effects: ReadonlyArray<ZoomEffect>,
   segments: ReadonlyArray<LayoutSegment>,
   unzoomed: boolean,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
 ): StageVideoFxVisual {
   const hasAny =
     effects.length > 0 || segments.some((s, i) => i > 0 && s.transition != null);
   if (!hasAny) {
     return { scale: 1, x0: 0, y0: 0, wrapStyle: undefined, colorStyle: null };
   }
-  const st = videoEffectState(outTime, effects, segments);
+  const st = videoEffectState(outTime, effects, segments, outputCanvas);
   const scale = unzoomed ? 1 : st.scale;
   const x0 = unzoomed ? 0 : st.x0;
   const y0 = unzoomed ? 0 : st.y0;
 
   let wrapStyle: CSSProperties | undefined;
   if (scale > 1) {
-    const txPct = -((x0 * scale) / CANVAS[0]) * 100;
-    const tyPct = -((y0 * scale) / CANVAS[1]) * 100;
+    const txPct = -((x0 * scale) / outputCanvas.width) * 100;
+    const tyPct = -((y0 * scale) / outputCanvas.height) * 100;
     wrapStyle = {
       transformOrigin: "0 0",
       transform: `translate(${txPct.toFixed(4)}%, ${tyPct.toFixed(4)}%) scale(${Number(scale.toFixed(5))})`,
@@ -84,6 +87,7 @@ export function ZoomCenterOverlay({
   onDragChange,
   startPointerSession,
 }: ZoomCenterOverlayProps) {
+  const outputCanvas = useOutputCanvas();
   const kbdCacheRef = useRef<Record<string, { x: number; y: number }>>({});
   const dragPointRef = useRef<"start" | "end">("start");
 
@@ -95,8 +99,8 @@ export function ZoomCenterOverlay({
 
   const panOn = hasZoomPan(selectedZoom);
   const toVis = (px: number, py: number): [number, number] => [
-    !dragging && fxScale > 1 ? (px - fxX0 / CANVAS[0]) * fxScale : px,
-    !dragging && fxScale > 1 ? (py - fxY0 / CANVAS[1]) * fxScale : py,
+    !dragging && fxScale > 1 ? (px - fxX0 / outputCanvas.width) * fxScale : px,
+    !dragging && fxScale > 1 ? (py - fxY0 / outputCanvas.height) * fxScale : py,
   ];
   const [visAX, visAY] = toVis(selectedZoom.x, selectedZoom.y);
   const [visBX, visBY] = panOn
@@ -107,7 +111,7 @@ export function ZoomCenterOverlay({
   const outlineCx = activePoint === "end" ? (selectedZoom.end_x ?? selectedZoom.x) : selectedZoom.x;
   const outlineCy = activePoint === "end" ? (selectedZoom.end_y ?? selectedZoom.y) : selectedZoom.y;
   const [wx0, wy0] = dragging
-    ? zoomWindow(selectedZoom.scale, outlineCx, outlineCy)
+    ? zoomWindow(selectedZoom.scale, outlineCx, outlineCy, outputCanvas)
     : [0, 0];
 
   const handleMarkerKeyDown = (
@@ -183,8 +187,8 @@ export function ZoomCenterOverlay({
           data-testid="zoom-window-outline"
           className="editor-stage-zoom-outline"
           style={{
-            left: `${((wx0 / CANVAS[0]) * 100).toFixed(4)}%`,
-            top: `${((wy0 / CANVAS[1]) * 100).toFixed(4)}%`,
+            left: `${((wx0 / outputCanvas.width) * 100).toFixed(4)}%`,
+            top: `${((wy0 / outputCanvas.height) * 100).toFixed(4)}%`,
             width: `${(100 / selectedZoom.scale).toFixed(4)}%`,
             height: `${(100 / selectedZoom.scale).toFixed(4)}%`,
           }}
@@ -195,15 +199,15 @@ export function ZoomCenterOverlay({
         <svg
           data-testid="zoom-pan-line"
           className="editor-stage-motion-path"
-          viewBox={`0 0 ${CANVAS[0]} ${CANVAS[1]}`}
+          viewBox={`0 0 ${outputCanvas.width} ${outputCanvas.height}`}
           preserveAspectRatio="none"
           aria-hidden="true"
         >
           <line
-            x1={visAX * CANVAS[0]}
-            y1={visAY * CANVAS[1]}
-            x2={visBX * CANVAS[0]}
-            y2={visBY * CANVAS[1]}
+            x1={visAX * outputCanvas.width}
+            y1={visAY * outputCanvas.height}
+            x2={visBX * outputCanvas.width}
+            y2={visBY * outputCanvas.height}
             stroke="var(--ink-soft)"
             strokeWidth="3"
           />

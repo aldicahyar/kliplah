@@ -11,6 +11,8 @@ import {
 } from "../api/projects";
 import { useAiProviders, useHealth, useLanguages, useProfiles, useSystemSettings, useStyleTemplates } from "../api/system";
 import { FRAME_MODE_OPTIONS, formatBytesMb, formatTimecode, parseRangePairs } from "../lib/format";
+import { DEFAULT_CANVAS } from "../editor/canvas";
+import { ClipAspectField } from "./ClipAspectField";
 import { EditorialDropdown } from "./EditorialDropdown";
 import { LocalProbePanel, ProbePanel } from "./ProbePanel";
 import {
@@ -93,6 +95,7 @@ export function ProjectForm() {
   const [templateTouched, setTemplateTouched] = useState(false);
   const [frameMode, setFrameMode] = useState("auto");
   const [frameModeTouched, setFrameModeTouched] = useState(false);
+  const [clipAspect, setClipAspect] = useState(DEFAULT_CANVAS.id);
   const [downloadMaxHeight, setDownloadMaxHeight] = useState<number | null>(null);
 
   const [maxClipsRaw, setMaxClipsRaw] = useState("");
@@ -345,6 +348,7 @@ export function ProjectForm() {
           max_clip_sec: maxClipSec,
           style_template_id: styleTemplateId || null,
           frame_mode: frameMode,
+          clip_aspect: clipAspect,
           download_max_height: probedUrl === trimmedUrl ? downloadMaxHeight : null,
         });
       } else {
@@ -385,6 +389,7 @@ export function ProjectForm() {
         formData.append("transcript_source", transcriptSource);
         formData.append("moment_source", momentSource);
         formData.append("frame_mode", frameMode);
+        formData.append("clip_aspect", clipAspect);
         if (maxClips !== null) {
           formData.append("max_clips", String(maxClips));
         }
@@ -820,6 +825,8 @@ export function ProjectForm() {
           />
         </div>
       </div>
+
+      <ClipAspectField value={clipAspect} onChange={setClipAspect} disabled={isSubmitting} />
 
       <details className="form-advanced">
         <summary className="caps">Lanjutan</summary>

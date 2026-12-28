@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { effectiveFocusY, panRoom, type SourceSize } from "../../lib/framing";
 import {
   availableLayouts,
   LAYOUT_LABELS,
@@ -7,6 +8,7 @@ import {
   type LayoutSegment,
 } from "../../lib/layoutEdit";
 import { formatClock } from "../../lib/subtitleEdit";
+import { DEFAULT_CANVAS, type OutputCanvas } from "../canvas";
 import { NEUTRAL, type ColorValues } from "../colorFilter";
 import type { EditAction } from "../doc";
 import { ColorSliders } from "./ColorSliders";
@@ -17,6 +19,8 @@ export interface PartPropsView {
   clipColorFilter?: ColorValues;
   hasFacecam: boolean;
   locked: boolean;
+  sourceSize?: SourceSize | null;
+  outputCanvas?: OutputCanvas;
   dispatch: (a: EditAction) => void;
   preview: (a: EditAction) => void;
   commit: () => void;
@@ -26,6 +30,7 @@ const DEBOUNCE_MS = 400;
 
 const PARAM_LABELS: Record<string, string> = {
   x: "Posisi horizontal (X)",
+  focus_y: "Posisi atas-bawah",
   zoom: "Zoom",
   y: "Posisi vertikal (Y)",
   scale: "Skala",
@@ -39,6 +44,8 @@ export function PartProps({
   clipColorFilter = NEUTRAL,
   hasFacecam,
   locked,
+  sourceSize = null,
+  outputCanvas = DEFAULT_CANVAS,
   dispatch,
   preview,
   commit,
@@ -48,6 +55,11 @@ export function PartProps({
   commitRef.current = commit;
   const dragColorIndexRef = useRef<number | null>(null);
   const dragValuesRef = useRef<ColorValues | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    setDrafts({});
+  }, [segment.layout]);
 
   useEffect(() => {
     return () => {
@@ -81,6 +93,10 @@ export function PartProps({
   const currentInEditable = editable.includes(segment.layout as (typeof editable)[number]);
   const ranges = LAYOUT_PARAM_RANGES[segment.layout] ?? {};
   const isStack = segment.layout === "stack";
+  const room =
+    sourceSize !== null
+      ? panRoom(segment.layout, segment.params ?? {}, sourceSize, outputCanvas)
+      : null;
 
   return (
     <div className="editor-props-body">
@@ -109,10 +125,18 @@ export function PartProps({
       </label>
 
       {Object.entries(ranges).map(([key, spec]) => {
+        const rawVal = segment.params?.[key];
         const val =
-          typeof segment.params?.[key] === "number"
-            ? (segment.params[key] as number)
-            : spec.default;
+          typeof rawVal === "number"
+            ? rawVal
+            : key === "focus_y" && sourceSize !== null
+              ? Math.round(effectiveFocusY(segment.params ?? {}, sourceSize, outputCanvas) * 1000) /
+                1000
+              : spec.default;
+        const hasNoRoom =
+          room !== null &&
+          ((key === "x" && !room.x) || ((key === "y" || key === "focus_y") && !room.y));
+        const displayVal = drafts[key] ?? String(val);
         return (
           <label key={key} className="editor-field">
             <span>{PARAM_LABELS[key] ?? key}</span>
@@ -121,15 +145,26 @@ export function PartProps({
               min={spec.min}
               max={spec.max}
               step={0.05}
-              value={val}
-              disabled={locked}
+              value={displayVal}
+              disabled={locked || hasNoRoom}
               onChange={(e) => {
-                const num = Number(e.target.value);
+                const raw = e.target.value;
+                setDrafts((prev) => ({ ...prev, [key]: raw }));
+                if (raw.trim() === "") return;
+                const num = Number(raw);
                 if (Number.isFinite(num)) {
                   previewParam(key, num);
                 }
               }}
-              onBlur={flushCommit}
+              onBlur={() => {
+                setDrafts((prev) => {
+                  if (!Object.prototype.hasOwnProperty.call(prev, key)) return prev;
+                  const next = { ...prev };
+                  delete next[key];
+                  return next;
+                });
+                flushCommit();
+              }}
             />
           </label>
         );

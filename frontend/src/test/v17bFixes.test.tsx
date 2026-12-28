@@ -16,6 +16,11 @@ describe("keepMomentOnTrim on clips built from several videos", () => {
       { project_id: "a", start: firstStart, end: 110 },
       { project_id: "b", start: 100, end: 110 },
     ];
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
+    const client = new QueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
     const { result, rerender } = renderHook(
       ({ pieces }) =>
         useClipPlayback({
@@ -25,7 +30,7 @@ describe("keepMomentOnTrim on clips built from several videos", () => {
           projectRanges: null,
           keepMomentOnTrim: true,
         }),
-      { initialProps: { pieces: piecesFrom(100) } },
+      { initialProps: { pieces: piecesFrom(100) }, wrapper },
     );
     const video = document.createElement("video");
     Object.assign(result.current.videoRef, { current: video });

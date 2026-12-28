@@ -9,6 +9,7 @@ import {
 
 function makeDoc(): EditDoc {
   return {
+    aspect: "9:16",
     pieces: [
       { project_id: "p1", start: 10, end: 20 },
       { project_id: "p1", start: 30, end: 40 },

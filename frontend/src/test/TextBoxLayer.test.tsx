@@ -13,6 +13,7 @@ import type { UseClipPlaybackResult } from "../lib/useClipPlayback";
 
 function makePlayback(outTime: number): UseClipPlaybackResult {
   return {
+    sourceSize: null,
     videoRef: { current: null },
     blurCanvasRef: { current: null },
     segments: [],
@@ -24,7 +25,6 @@ function makePlayback(outTime: number): UseClipPlaybackResult {
     isEnded: false,
     looping: false,
     setLooping: () => {},
-    videoAspect: 16 / 9,
     mediaError: null,
     prefs: { volume: 1, muted: false, rate: 1 },
     updatePrefs: () => {},
@@ -111,6 +111,7 @@ describe("TextBoxLayer and boxed stage preview", () => {
 
   it("boxed subtitle renders explicit rows with SVG box and no CSS background-color", () => {
     const doc: EditDoc = {
+      aspect: "9:16",
       pieces: [{ project_id: "p1", start: 0, end: 10 }],
       hook_text: "Hook Bulat",
       subtitles: [
@@ -235,6 +236,7 @@ describe("TextBoxLayer and boxed stage preview", () => {
 
   it("labelBoxRotates keeps the SVG box inside the rotated label element", () => {
     const doc: EditDoc = {
+      aspect: "9:16",
       pieces: [{ project_id: "p1", start: 0, end: 10 }],
       hook_text: "",
       subtitles: [],

@@ -20,6 +20,7 @@ const CATALOG: SoundCatalog = {
 
 function makeDoc(audio: ClipAudio, subtitles = [{ id: 1, start: 4, end: 6, text: "ada 3 pesawat" }]): EditDoc {
   return {
+    aspect: "9:16",
     pieces: [{ project_id: "p1", start: 0, end: 20 }],
     hook_text: "Pesawat hebat",
     subtitles,

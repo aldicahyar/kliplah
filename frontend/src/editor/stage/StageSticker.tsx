@@ -1,6 +1,6 @@
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import { emojiFileUrl, type Overlay, type StickerSource, type StickerStyle } from "../../lib/overlayEdit";
-import { CANVAS_H, CANVAS_W } from "../stageGeometry";
+import { useOutputCanvas } from "../CanvasContext";
 import { readStickerKeyframes, stickerState } from "../stickerKeyframes";
 import { screenSpaceInnerStyle } from "./StageShape";
 
@@ -58,12 +58,13 @@ export function StageSticker({
   onKeyDown,
   children,
 }: StageStickerProps) {
+  const outputCanvas = useOutputCanvas();
   const st = readStickerStyle(overlay);
   const hasKf = readStickerKeyframes(overlay).length > 0;
   // Keyframe motion is video content, so skipAnimation keeps keyframes active under reduced-motion.
-  const kfVisual = hasKf ? stickerState(overlay, outTime, { skipAnimation: true }) : null;
-  const drawX = kfVisual ? kfVisual.cxPx / CANVAS_W : overlay.x;
-  const drawY = kfVisual ? kfVisual.cyPx / CANVAS_H : overlay.y;
+  const kfVisual = hasKf ? stickerState(overlay, outTime, { skipAnimation: true }, outputCanvas) : null;
+  const drawX = kfVisual ? kfVisual.cxPx / outputCanvas.width : overlay.x;
+  const drawY = kfVisual ? kfVisual.cyPx / outputCanvas.height : overlay.y;
   const drawSize = kfVisual ? kfVisual.sizePx : st.size;
   const drawOpacity = kfVisual ? kfVisual.opacity : st.opacity;
   const { url, h, label } = stickerMediaInfo(overlay.source, drawSize);
@@ -83,6 +84,7 @@ export function StageSticker({
     outTime - overlay.start,
     overlay.end - overlay.start,
     reducedMotion,
+    outputCanvas,
   );
 
   return (
@@ -97,8 +99,8 @@ export function StageSticker({
       style={{
         left: `${drawX * 100}%`,
         top: `${drawY * 100}%`,
-        width: `${(drawSize / CANVAS_W) * 100}%`,
-        height: `${(h / CANVAS_H) * 100}%`,
+        width: `${(drawSize / outputCanvas.width) * 100}%`,
+        height: `${(h / outputCanvas.height) * 100}%`,
         transform: `translate(-50%, -50%) rotate(${-overlay.rotation}deg)`,
       }}
       onKeyDown={onKeyDown}

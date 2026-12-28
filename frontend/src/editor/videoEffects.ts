@@ -1,5 +1,5 @@
 import table from "../../../shared/video_effects.json";
-import { CANVAS_H, CANVAS_W } from "./stageGeometry";
+import { DEFAULT_CANVAS, type OutputCanvas } from "./canvas";
 import { ease as easeV15a } from "./textAnimation";
 
 export type ZoomMotion = "instant" | "smooth" | "slow";
@@ -93,7 +93,7 @@ export const PAN_CURVE: string = table.zoom.pan_curve;
 if (!ALLOWED_EASE_CURVES.has(PAN_CURVE)) {
   throw new Error(`Kurva pan zoom '${PAN_CURVE}' tidak dikenal.`);
 }
-export const CANVAS: readonly [number, number] = [CANVAS_W, CANVAS_H];
+export const CANVAS: readonly [number, number] = [DEFAULT_CANVAS.width, DEFAULT_CANVAS.height];
 
 export function clampUnit(v: number): number {
   return Math.max(0, Math.min(1, v));
@@ -228,9 +228,15 @@ export function effectiveTransitions(
   return out;
 }
 
-export function zoomWindow(scale: number, cx: number, cy: number): [number, number] {
+export function zoomWindow(
+  scale: number,
+  cx: number,
+  cy: number,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
+): [number, number] {
   if (scale <= 1) return [0, 0];
-  const [w, h] = CANVAS;
+  const w = outputCanvas.width;
+  const h = outputCanvas.height;
   const winW = w / scale;
   const winH = h / scale;
   const x0 = Math.max(0, Math.min(cx * w - winW / 2, w - winW));
@@ -269,6 +275,7 @@ export function videoEffectState(
   t: number,
   effects: ReadonlyArray<ZoomEffect>,
   segments: ReadonlyArray<SegmentWithTransitionLike>,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
 ): VideoEffectState {
   let activeBlock: ZoomEffect | null = null;
   for (const eff of effects) {
@@ -311,6 +318,6 @@ export function videoEffectState(
   }
 
   const totalScale = blockScale * ztScale;
-  const [x0, y0] = zoomWindow(totalScale, cx, cy);
+  const [x0, y0] = zoomWindow(totalScale, cx, cy, outputCanvas);
   return { scale: totalScale, x0, y0, color, alpha };
 }

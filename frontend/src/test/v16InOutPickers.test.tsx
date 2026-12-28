@@ -16,6 +16,7 @@ import { openPicker, pickAnimation, renderWithClient, tileNames } from "./animat
 
 function makeDoc(hookText: string, animation: { in: string; out: string }): EditDoc {
   return {
+    aspect: "9:16",
     pieces: [],
     hook_text: hookText,
     subtitles: [],

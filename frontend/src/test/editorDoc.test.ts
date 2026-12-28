@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ClipWithStyleOut } from "../api/clips";
+import { CANVASES } from "../editor/canvas";
 import {
   diffDocToPatch,
   docFromClip,
@@ -771,5 +772,23 @@ describe("editor/doc V15b color filter actions", () => {
     expect(withStk.overlays[0].y).toBe(0.5);
     expect(withStk.overlays[1].x).toBe(0.5);
     expect(withStk.overlays[1].y).toBe(0.5);
+  });
+
+  it("V20b: setAspect changes only the aspect and ignores same or unknown ids", () => {
+    const doc = docFromClip(makeClip());
+    const next = reduceDoc(doc, { type: "setAspect", aspect: "16:9" }, defaultCtx);
+    expect(next).toEqual({ ...doc, aspect: "16:9" });
+    expect(diffDocToPatch(doc, next)).toEqual({ aspect: "16:9" });
+    expect(reduceDoc(doc, { type: "setAspect", aspect: doc.aspect }, defaultCtx)).toBe(doc);
+    expect(reduceDoc(doc, { type: "setAspect", aspect: "2:1" }, defaultCtx)).toBe(doc);
+  });
+
+  it("V20b: every aspect and back gives the same document", () => {
+    const doc = docFromClip(makeClip());
+    let d = doc;
+    for (const c of CANVASES) {
+      d = reduceDoc(d, { type: "setAspect", aspect: c.id }, defaultCtx);
+    }
+    expect(reduceDoc(d, { type: "setAspect", aspect: doc.aspect }, defaultCtx)).toEqual(doc);
   });
 });

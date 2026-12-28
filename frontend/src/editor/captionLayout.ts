@@ -1,7 +1,8 @@
 import metricsData from "../../../shared/font_metrics.json";
 import type { CaptionAnimation, SubtitleLine, SubtitleWord } from "../api/clips";
+import { DEFAULT_CANVAS, captionMaxWidth } from "./canvas";
 
-export const CAPTION_MAX_WIDTH = 1080 - 2 * 60;
+export const CAPTION_MAX_WIDTH = captionMaxWidth(DEFAULT_CANVAS);
 const NO_SPACE_LANGUAGES = new Set(["ja", "zh", "th"]);
 
 export interface TimedWord {

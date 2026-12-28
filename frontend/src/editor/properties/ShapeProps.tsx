@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { Overlay, ShapeStyle } from "../../lib/overlayEdit";
 import { formatClock } from "../../lib/subtitleEdit";
 import type { EditAction } from "../doc";
+import { MAX_CANVAS_WIDTH } from "../canvas";
+import { MAX_SHAPE_HEIGHT } from "../stageGeometry";
 import { InOutAnimationPickers } from "../picker/InOutAnimationPickers";
 import { OverlayObjectSample } from "../picker/OverlayObjectSample";
 import type { Selection } from "../selection";
@@ -187,7 +189,7 @@ export function ShapeProps({
           <input
             type="number"
             min={8}
-            max={1920}
+            max={MAX_CANVAS_WIDTH}
             value={wDraft}
             disabled={locked}
             onChange={(e) => {
@@ -196,7 +198,7 @@ export function ShapeProps({
               if (raw.trim() === "") return;
               const n = Number(raw);
               if (Number.isFinite(n) && n >= 8) {
-                patchStyle({ w: Math.min(1920, Math.round(n)) });
+                patchStyle({ w: Math.min(MAX_CANVAS_WIDTH, Math.round(n)) });
               }
             }}
             onBlur={() => {
@@ -204,7 +206,7 @@ export function ShapeProps({
               const clamped =
                 wDraft.trim() === "" || !Number.isFinite(n)
                   ? w
-                  : Math.max(8, Math.min(1920, Math.round(n)));
+                  : Math.max(8, Math.min(MAX_CANVAS_WIDTH, Math.round(n)));
               setWDraft(String(clamped));
               if (clamped !== w) patchStyle({ w: clamped });
               flushCommit();
@@ -217,7 +219,7 @@ export function ShapeProps({
           <input
             type="number"
             min={isLine ? 2 : 8}
-            max={isLine ? 80 : 1920}
+            max={isLine ? 80 : MAX_SHAPE_HEIGHT}
             value={hDraft}
             disabled={locked}
             onChange={(e) => {
@@ -226,7 +228,7 @@ export function ShapeProps({
               if (raw.trim() === "") return;
               const n = Number(raw);
               const lo = isLine ? 2 : 8;
-              const hi = isLine ? 80 : 1920;
+              const hi = isLine ? 80 : MAX_SHAPE_HEIGHT;
               if (Number.isFinite(n) && n >= lo) {
                 patchStyle({ h: Math.min(hi, Math.round(n)) });
               }
@@ -234,7 +236,7 @@ export function ShapeProps({
             onBlur={() => {
               const n = Number(hDraft);
               const lo = isLine ? 2 : 8;
-              const hi = isLine ? 80 : 1920;
+              const hi = isLine ? 80 : MAX_SHAPE_HEIGHT;
               const clamped =
                 hDraft.trim() === "" || !Number.isFinite(n)
                   ? h

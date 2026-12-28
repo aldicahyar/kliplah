@@ -415,6 +415,7 @@ function makeTestClip(): ClipWithStyleOut {
 
 function makeTestDoc(): EditDoc {
   return {
+    aspect: "9:16",
     pieces: [{ project_id: "proj-1", start: 0, end: 10 }],
     hook_text: "Judul hook",
     effects: [],

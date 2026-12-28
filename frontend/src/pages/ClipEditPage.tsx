@@ -3,5 +3,5 @@ import { ClipEditor } from "../editor/ClipEditor";
 
 export function ClipEditPage() {
   const { clipId } = useParams<{ clipId: string }>();
-  return <ClipEditor clipId={clipId ?? ""} />;
+  return <ClipEditor key={clipId ?? ""} clipId={clipId ?? ""} />;
 }

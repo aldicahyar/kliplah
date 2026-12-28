@@ -9,6 +9,7 @@ import type { UseClipPlaybackResult } from "../lib/useClipPlayback";
 
 function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
   return {
+    aspect: "9:16",
     pieces: [{ project_id: "proj-1", start: 0, end: 15 }],
     hook_text: "Judul hook aktif",
     subtitles: [{ id: 1, start: 0.5, end: 5.0, text: "Subtitel aktif" }],
@@ -72,6 +73,7 @@ const defaultCtx: DocContext = {
 
 function makePlayback(overrides: Partial<UseClipPlaybackResult> = {}): UseClipPlaybackResult {
   return {
+    sourceSize: null,
     videoRef: { current: null },
     blurCanvasRef: { current: null },
     segments: [
@@ -99,7 +101,6 @@ function makePlayback(overrides: Partial<UseClipPlaybackResult> = {}): UseClipPl
     isEnded: false,
     looping: false,
     setLooping: vi.fn(),
-    videoAspect: 16 / 9,
     mediaError: null,
     prefs: { volume: 1, muted: false, rate: 1 },
     updatePrefs: vi.fn(),

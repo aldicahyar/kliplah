@@ -34,6 +34,7 @@ const UNTRANSLATED: SubtitleLine = {
 
 function makeDoc(line: SubtitleLine, languageMode: LanguageMode, animation: "none" | "word"): EditDoc {
   return {
+    aspect: "9:16",
     pieces: [{ project_id: "p1", start: 0, end: 10 }],
     hook_text: "",
     subtitles: [line],
@@ -69,6 +70,7 @@ function makeCtx(language: string): DocContext {
 }
 
 const PLAYBACK: UseClipPlaybackResult = {
+  sourceSize: null,
   videoRef: { current: null },
   blurCanvasRef: { current: null },
   segments: [],
@@ -80,7 +82,6 @@ const PLAYBACK: UseClipPlaybackResult = {
   isEnded: false,
   looping: false,
   setLooping: () => {},
-  videoAspect: 16 / 9,
   mediaError: null,
   prefs: { volume: 1, muted: false, rate: 1 },
   updatePrefs: () => {},

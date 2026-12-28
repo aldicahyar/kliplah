@@ -3,6 +3,7 @@ import type { ClipCrossItem, PlatformName } from "../api/clips";
 import { useProjectTranscript } from "../api/projects";
 import type { PlatformLimits } from "../api/system";
 import type { CaptionLanguages } from "../editor/captionLanguage";
+import { canvasFor } from "../editor/canvas";
 import { formatModelLabel } from "../lib/aiReport";
 import {
   buildHookTextShadow,
@@ -189,10 +190,12 @@ export function ClipEntry({
   const captionLabel = timecodeRange ? `${timecodeRange} · ${durationLabel}` : durationLabel;
   const hookOptions = Array.isArray(clip.hook_options) ? clip.hook_options.filter(Boolean) : [];
   const modelLabel = formatModelLabel(clip.generated_by_model);
+  const clipCanvas = canvasFor(clip.aspect);
   const durationWarning = buildDurationWarning(effectiveDurationSec, platformLimits);
   const hookStyle = resolveHookOverlayStyle(
     projectStyle,
     (clip.style_override as Record<string, unknown> | undefined) ?? null,
+    clipCanvas,
   );
   const showHookOverlay = previewEnabled && hookStyle.enabled && Boolean(clip.hook_text?.trim());
 
@@ -252,6 +255,49 @@ export function ClipEntry({
             >
               <div className="clip-thumb-frame">
                 {!thumbFailed ? (
+                  <div
+                    className="clip-thumb-media"
+                    style={{ aspectRatio: `${clipCanvas.width} / ${clipCanvas.height}` }}
+                  >
+                    <img
+                      src={`/api/clips/${clip.id}/thumbnail`}
+                      alt={`Cuplikan ${headline}`}
+                      className="clip-thumb-img"
+                      loading="lazy"
+                      onError={() => setThumbFailed(true)}
+                    />
+                    {showHookOverlay ? (
+                      <span
+                        className="clip-hook-overlay"
+                        aria-hidden="true"
+                        style={{
+                          top: `${hookStyle.topPct}%`,
+                          color: hookStyle.color,
+                          textShadow: buildHookTextShadow(
+                            hookStyle.outlineColor,
+                            hookStyle.outlineWidthPx,
+                          ),
+                        }}
+                      >
+                        {clip.hook_text}
+                      </span>
+                    ) : null}
+                  </div>
+                ) : (
+                  <div className="clip-thumb-placeholder" aria-hidden="true">
+                    <span className="caps">{clipCanvas.id}</span>
+                    <span className="tabular">{durationLabel}</span>
+                  </div>
+                )}
+              </div>
+            </button>
+          ) : (
+            <div className="clip-thumb-frame">
+              {!thumbFailed ? (
+                <div
+                  className="clip-thumb-media"
+                  style={{ aspectRatio: `${clipCanvas.width} / ${clipCanvas.height}` }}
+                >
                   <img
                     src={`/api/clips/${clip.id}/thumbnail`}
                     alt={`Cuplikan ${headline}`}
@@ -259,43 +305,10 @@ export function ClipEntry({
                     loading="lazy"
                     onError={() => setThumbFailed(true)}
                   />
-                ) : (
-                  <div className="clip-thumb-placeholder" aria-hidden="true">
-                    <span className="caps">9:16</span>
-                    <span className="tabular">{durationLabel}</span>
-                  </div>
-                )}
-                {showHookOverlay ? (
-                  <span
-                    className="clip-hook-overlay"
-                    aria-hidden="true"
-                    style={{
-                      top: `${hookStyle.topPct}%`,
-                      color: hookStyle.color,
-                      textShadow: buildHookTextShadow(
-                        hookStyle.outlineColor,
-                        hookStyle.outlineWidthPx,
-                      ),
-                    }}
-                  >
-                    {clip.hook_text}
-                  </span>
-                ) : null}
-              </div>
-            </button>
-          ) : (
-            <div className="clip-thumb-frame">
-              {!thumbFailed ? (
-                <img
-                  src={`/api/clips/${clip.id}/thumbnail`}
-                  alt={`Cuplikan ${headline}`}
-                  className="clip-thumb-img"
-                  loading="lazy"
-                  onError={() => setThumbFailed(true)}
-                />
+                </div>
               ) : (
                 <div className="clip-thumb-placeholder" aria-hidden="true">
-                  <span className="caps">9:16</span>
+                  <span className="caps">{clipCanvas.id}</span>
                   <span className="tabular">{durationLabel}</span>
                 </div>
               )}
@@ -315,6 +328,7 @@ export function ClipEntry({
             <span className="caps">{clip.project_content_type}</span>
           ) : null}
           {clip.category ? <span className="caps">{clip.category}</span> : null}
+          <span className="caps tabular">{clipCanvas.id}</span>
           <span className="tabular">{durationLabel}</span>
           {modelLabel ? (
             <span className="caps clip-model-tag">{modelLabel}</span>
@@ -368,6 +382,7 @@ export function ClipEntry({
           <ReviewClipPlayer
             clipId={clip.id}
             projectId={clip.project_id}
+            aspect={clip.aspect}
             pieces={effectivePieces}
             projectRanges={projectRanges}
             hookText={clip.hook_text}
@@ -380,6 +395,7 @@ export function ClipEntry({
             subtitleStyle={resolveSubtitleOverlayStyle(
               projectStyle,
               (clip.style_override as Record<string, unknown> | undefined) ?? null,
+              clipCanvas,
             )}
             durationSec={effectiveDurationSec}
             playerCommand={playerCommand}

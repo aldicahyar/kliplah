@@ -2,8 +2,9 @@ import emphasisTable from "../../../shared/emphasis.json";
 import textBoxTable from "../../../shared/text_box.json";
 import type { CaptionAnimation } from "../api/clips";
 import type { EffectiveSubtitlePreviewStyle, PreviewBoxStyle } from "../lib/clipPreview";
+import { DEFAULT_CANVAS, captionMaxWidth, type OutputCanvas } from "./canvas";
 import { CAPTION_MAX_WIDTH, fontMetrics, lineHeight, textWidth, type TimedWord } from "./captionLayout";
-import { CANVAS_CENTER_X_PX, rowCenterYs, textBoxRects, type BoxRect } from "./textBox";
+import { rowCenterYs, textBoxRects, type BoxRect } from "./textBox";
 
 export const HIGHLIGHT_SCALE_MIN = emphasisTable.scale_min;
 export const HIGHLIGHT_SCALE_MAX = emphasisTable.scale_max;
@@ -50,9 +51,17 @@ export function highlightBoxRects(
   size: number,
   rowY: number,
   padding: number,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
 ): BoxRect[] {
   if (!word.font) {
-    return textBoxRects([{ text: word.text, size: size * word.scale, centerY: rowY }], family, padding, "text", word.cx);
+    return textBoxRects(
+      [{ text: word.text, size: size * word.scale, centerY: rowY }],
+      family,
+      padding,
+      "text",
+      word.cx,
+      outputCanvas,
+    );
   }
   const padV = Math.round(padding * textBoxTable.pad_v_ratio);
   const w = word.width + 2 * padding;
@@ -112,9 +121,15 @@ export function secondFont(
 }
 
 /** `scale`, lowered to the largest whole percent that keeps the row inside the caption width. */
-function fittingScale(rowWidth: number, wordWidth: number, scale: number, minScale = 1): number {
-  if (wordWidth <= 0 || rowWidth + wordWidth * (scale - 1) <= CAPTION_MAX_WIDTH) return scale;
-  const fitting = Math.floor((1 + (CAPTION_MAX_WIDTH - rowWidth) / wordWidth) * 100) / 100;
+function fittingScale(
+  rowWidth: number,
+  wordWidth: number,
+  scale: number,
+  minScale = 1,
+  maxWidth = CAPTION_MAX_WIDTH,
+): number {
+  if (wordWidth <= 0 || rowWidth + wordWidth * (scale - 1) <= maxWidth) return scale;
+  const fitting = Math.floor((1 + (maxWidth - rowWidth) / wordWidth) * 100) / 100;
   return Math.max(minScale, fitting);
 }
 
@@ -125,16 +140,17 @@ function activeWordMetrics(
   size: number,
   scale: number,
   highlightFamily?: string | null,
+  maxWidth = CAPTION_MAX_WIDTH,
 ): { width: number; scale: number; font: WordFont | null } {
   const mainWidth = textWidth(word, family, size);
   const font = secondFont(word, family, size, highlightFamily);
   if (!font) {
-    const finalScale = fittingScale(rowWidth, mainWidth, scale);
+    const finalScale = fittingScale(rowWidth, mainWidth, scale, 1, maxWidth);
     return { width: mainWidth * finalScale, scale: finalScale, font: null };
   }
   const secondWidth = textWidth(word, font.family, font.size);
   const baseRowWidth = rowWidth - mainWidth + secondWidth;
-  const finalScale = fittingScale(baseRowWidth, secondWidth, scale, 0.5);
+  const finalScale = fittingScale(baseRowWidth, secondWidth, scale, 0.5, maxWidth);
   return { width: secondWidth * finalScale, scale: finalScale, font };
 }
 
@@ -149,8 +165,10 @@ export function activeWordLayout(
   active: { row: number; index: number } | null,
   scale: number,
   highlightFamily?: string | null,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
 ): PlacedWord[][] {
-  const rowYs = rowCenterYs(rows.length, family, size, anchor, offsetY);
+  const rowYs = rowCenterYs(rows.length, family, size, anchor, offsetY, outputCanvas);
+  const maxWidth = captionMaxWidth(outputCanvas);
   const glueWidth = textWidth(glue, family, size);
   const mainBase = baselineOffset(family);
   return rows.map((row, r) => {
@@ -167,6 +185,7 @@ export function activeWordLayout(
         size,
         scale,
         highlightFamily,
+        maxWidth,
       );
       widths[idx] = metrics.width;
       scales[idx] = metrics.scale;
@@ -176,7 +195,7 @@ export function activeWordLayout(
       }
     }
     const rowWidth = widths.reduce((sum, w) => sum + w, 0) + glueWidth * (row.length - 1);
-    let left = CANVAS_CENTER_X_PX - rowWidth / 2;
+    let left = outputCanvas.width / 2 - rowWidth / 2;
     return row.map((text, i) => {
       const cx = left + widths[i] / 2;
       left += widths[i] + glueWidth;
@@ -193,11 +212,13 @@ export function widestActiveRow(
   glue: string,
   scale: number,
   highlightFamily?: string | null,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
 ): number {
+  const maxWidth = captionMaxWidth(outputCanvas);
   const rowWidth = textWidth(row.join(glue), family, size);
   return row.reduce((widest, word) => {
     const mainWidth = textWidth(word, family, size);
-    const metrics = activeWordMetrics(rowWidth, word, family, size, scale, highlightFamily);
+    const metrics = activeWordMetrics(rowWidth, word, family, size, scale, highlightFamily, maxWidth);
     return Math.max(widest, rowWidth - mainWidth + metrics.width);
   }, rowWidth);
 }
@@ -212,9 +233,10 @@ export function widenRowRects(
   scale: number,
   padding: number,
   highlightFamily?: string | null,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
 ): BoxRect[] {
   return rects.map((rect, r) => {
-    const w = widestActiveRow(rows[r], family, size, glue, scale, highlightFamily) + 2 * padding;
+    const w = widestActiveRow(rows[r], family, size, glue, scale, highlightFamily, outputCanvas) + 2 * padding;
     return { ...rect, x: rect.x + (rect.w - w) / 2, w };
   });
 }

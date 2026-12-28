@@ -8,6 +8,7 @@ import type { TimelineView } from "../editor/timelineMath";
 
 function makeDoc(): EditDoc {
   return {
+    aspect: "9:16",
     pieces: [
       { project_id: "p1", start: 0, end: 10 },
       { project_id: "p1", start: 20, end: 30 },

@@ -949,7 +949,10 @@
     {"aspect": "2.39:1", "layout": "fit_solid", "params": {}, "src_w": 1440, "src_h": 1080, "expected": {"kind": "fit", "x": 570.0, "y": 0.0, "w": 1440.0, "h": 1080.0}},
     {"aspect": "2.39:1", "layout": "fit_solid", "params": {"y": 0.5}, "src_w": 1440, "src_h": 1080, "expected": {"kind": "fit", "x": 570.0, "y": 0.0, "w": 1440.0, "h": 1080.0}},
     {"aspect": "2.39:1", "layout": "fit_solid", "params": {"y": 0.5, "scale": 0.5}, "src_w": 1440, "src_h": 1080, "expected": {"kind": "fit", "x": 930.0, "y": 540.0, "w": 720.0, "h": 540.0}},
-    {"aspect": "2.39:1", "layout": "fit_solid", "params": {"y": 0.5, "scale": 1.5}, "src_w": 1440, "src_h": 1080, "expected": {"kind": "fit", "x": 210.0, "y": 0.0, "w": 2160.0, "h": 1620.0}}
+    {"aspect": "2.39:1", "layout": "fit_solid", "params": {"y": 0.5, "scale": 1.5}, "src_w": 1440, "src_h": 1080, "expected": {"kind": "fit", "x": 210.0, "y": 0.0, "w": 2160.0, "h": 1620.0}},
+    {"aspect": "4:3", "layout": "fit_blur", "params": {"y": 0.0, "scale": 0.7}, "src_w": 1920, "src_h": 1080, "expected": {"kind": "fit", "x": 216.0, "y": 257.0, "w": 1008.0, "h": 566.0}},
+    {"aspect": "3:4", "layout": "fit_blur", "params": {"y": 0.1, "scale": 1.14}, "src_w": 1080, "src_h": 1350, "expected": {"kind": "fit", "x": -76.0, "y": 0.0, "w": 1232.0, "h": 1538.0}},
+    {"aspect": "21:9", "layout": "face_crop", "params": {"x": 0.4, "zoom": 2.0}, "src_w": 1078, "src_h": 1920, "expected": {"kind": "crop", "x": -751.333333, "y": -2643.652174, "w": 5030.666667, "h": 9015.652174}}
   ],
   "zoom_window": [
     {"aspect": "1:1", "scale": 1.0, "cx": 0.5, "cy": 0.5, "expected": [0.0, 0.0]},

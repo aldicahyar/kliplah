@@ -11,6 +11,7 @@ import {
 
 function makeDoc(label: string): EditDoc {
   return {
+    aspect: "9:16",
     pieces: [{ project_id: "p1", start: 0, end: 10 }],
     hook_text: label,
     subtitles: [],

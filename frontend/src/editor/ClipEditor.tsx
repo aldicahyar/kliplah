@@ -44,6 +44,11 @@ import {
 } from "./timeline/EditorTimeline";
 import { clampZoom, type TimelineView } from "./timelineMath";
 import { useEditorDoc } from "./useEditorDoc";
+import { canvasFor } from "./canvas";
+import { CanvasProvider } from "./CanvasContext";
+import { AspectCreatedBanner } from "./aspect/AspectCreatedBanner";
+import { AspectPicker } from "./aspect/AspectPicker";
+import { useAspectActions } from "./aspect/useAspectActions";
 
 export interface ClipEditorProps {
   clipId: string;
@@ -483,6 +488,13 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
     }
   };
 
+  const aspectActions = useAspectActions({
+    clipId: clip?.id ?? clipId,
+    locked,
+    flushNow,
+    dispatch: editor.dispatch,
+  });
+
   if (isLoading) {
     return (
       <div className="theme-dark editor-root editor-empty">
@@ -505,6 +517,8 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
       </div>
     );
   }
+
+  const outputCanvas = canvasFor(doc.aspect);
 
   return (
     <div className="theme-dark editor-root">
@@ -634,6 +648,15 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
         </div>
       ) : null}
 
+      {aspectActions.created ? (
+        <AspectCreatedBanner
+          created={aspectActions.created}
+          locked={locked}
+          flushNow={flushNow}
+          onDismiss={aspectActions.dismiss}
+        />
+      ) : null}
+
       <div className={`editor-workspace${category === "audio" || category === "gaya" ? " is-library-wide" : ""}`}>
         <aside
           className={`editor-library${isNarrow ? " is-drawer" : ""}${
@@ -665,27 +688,47 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
         </aside>
 
         <main className="editor-stage" aria-label="Pratinjau klip">
-          <EditorStage
-            clipId={clip.id}
-            docRevision={editor.docRevision}
-            flushNow={flushNow}
-            doc={doc}
-            ctx={editor.ctx}
-            playback={playback}
-            fonts={fontsQuery.data}
-            selection={selection}
-            onSelect={setSelection}
-            safeArea={safeArea}
-            onToggleSafeArea={handleToggleSafeArea}
-            dispatch={editor.dispatch}
-            preview={editor.preview}
-            commit={editor.commit}
-            cancel={editor.cancel}
-            locked={locked}
-            trimPending={trimPending}
-            showOriginal={showOriginal}
-            projectStyle={projectStyle}
-          />
+          <CanvasProvider value={outputCanvas}>
+            <EditorStage
+              clipId={clip.id}
+              docRevision={editor.docRevision}
+              flushNow={flushNow}
+              doc={doc}
+              ctx={editor.ctx}
+              playback={playback}
+              fonts={fontsQuery.data}
+              selection={selection}
+              onSelect={setSelection}
+              safeArea={safeArea}
+              onToggleSafeArea={handleToggleSafeArea}
+              stageActions={
+                <AspectPicker
+                  doc={doc}
+                  ctx={editor.ctx}
+                  playerTime={playback.outTime}
+                  effectiveStyle={doc.style}
+                  fonts={fontsQuery.data}
+                  getFrameSource={getFrameSource}
+                  sourceSize={playback.sourceSize}
+                  locked={locked}
+                  trimPending={trimPending}
+                  onChange={aspectActions.change}
+                  onDuplicate={aspectActions.duplicate}
+                  duplicating={aspectActions.duplicating}
+                  error={aspectActions.error}
+                  onClearError={aspectActions.clearError}
+                />
+              }
+              dispatch={editor.dispatch}
+              preview={editor.preview}
+              commit={editor.commit}
+              cancel={editor.cancel}
+              locked={locked}
+              trimPending={trimPending}
+              showOriginal={showOriginal}
+              projectStyle={projectStyle}
+            />
+          </CanvasProvider>
         </main>
 
         <aside
@@ -714,6 +757,8 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
               transcriptQuery.data?.duration ??
               null
             }
+            sourceSize={playback.sourceSize}
+            outputCanvas={outputCanvas}
             projectMinSec={projectQuery.data?.project?.min_clip_sec ?? null}
             projectMaxSec={projectQuery.data?.project?.max_clip_sec ?? null}
             projectStyle={projectStyle}

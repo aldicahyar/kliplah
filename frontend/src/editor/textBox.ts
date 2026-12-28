@@ -9,10 +9,11 @@ import {
   textWidth,
   tokenizeText,
 } from "./captionLayout";
+import { DEFAULT_CANVAS, captionMaxWidth, type OutputCanvas } from "./canvas";
 import { svgPath, type ShapeContour } from "./shapes";
 
-export const CANVAS_WIDTH_PX = 1080;
-export const CANVAS_HEIGHT_PX = 1920;
+export const CANVAS_WIDTH_PX = DEFAULT_CANVAS.width;
+export const CANVAS_HEIGHT_PX = DEFAULT_CANVAS.height;
 export const ORIGINAL_FONT_SCALE = 0.72;
 /** How far an unboxed, animated original ends above the center of the first main row, in main rows. */
 export const ANIMATED_ORIGINAL_OFFSET_ROWS = textBoxTable.animated_original_offset_rows;
@@ -57,7 +58,8 @@ export function textBoxRects(
   family: string,
   padding: number,
   widthMode: "text" | "full",
-  centerX = CANVAS_CENTER_X_PX,
+  centerX?: number,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
 ): BoxRect[] {
   if (rows.length === 0) return [];
   const padV = Math.round(padding * PAD_V_RATIO);
@@ -69,13 +71,14 @@ export function textBoxRects(
       if (row.centerY - halfH < top) top = row.centerY - halfH;
       if (row.centerY + halfH > bottom) bottom = row.centerY + halfH;
     }
-    return [{ x: 0, y: top, w: CANVAS_WIDTH_PX, h: bottom - top }];
+    return [{ x: 0, y: top, w: outputCanvas.width, h: bottom - top }];
   }
+  const resolvedCenterX = centerX ?? outputCanvas.width / 2;
   return rows.map((row) => {
     const w = textWidth(row.text, family, row.size) + 2 * padding;
     const h = lineHeight(family, row.size) + 2 * padV;
     return {
-      x: centerX - w / 2,
+      x: resolvedCenterX - w / 2,
       y: row.centerY - h / 2,
       w,
       h,
@@ -194,17 +197,18 @@ export function rowCenterYs(
   size: number,
   anchor: string,
   offsetY: number,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
 ): number[] {
   if (nRows <= 0) return [];
   const lh = lineHeight(family, size);
   const out: number[] = [];
   for (let r = 0; r < nRows; r += 1) {
     if (anchor === "bottom") {
-      out.push(CANVAS_HEIGHT_PX - offsetY - (nRows - 1 - r + 0.5) * lh);
+      out.push(outputCanvas.height - offsetY - (nRows - 1 - r + 0.5) * lh);
     } else if (anchor === "top") {
       out.push(offsetY + (r + 0.5) * lh);
     } else {
-      out.push(CANVAS_HEIGHT_PX / 2 + offsetY + (r - (nRows - 1) / 2) * lh);
+      out.push(outputCanvas.height / 2 + offsetY + (r - (nRows - 1) / 2) * lh);
     }
   }
   return out;
@@ -230,6 +234,7 @@ export function centeredBoxRects(
   centerY: number,
   box: PreviewBoxStyle,
   widthMode: "text" | "full" = box.width,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
 ): BoxRect[] {
   if (rowTexts.length === 0 || !box.enabled) return [];
   const lh = lineHeight(family, size);
@@ -238,7 +243,7 @@ export function centeredBoxRects(
     size,
     centerY: centerY + (r - (rowTexts.length - 1) / 2) * lh,
   }));
-  return textBoxRects(rows, family, box.padding, widthMode, centerX);
+  return textBoxRects(rows, family, box.padding, widthMode, centerX, outputCanvas);
 }
 
 export interface OriginalRows {
@@ -248,11 +253,16 @@ export interface OriginalRows {
 }
 
 /** Rows of the original text; they wrap only at spaces because its language is not known here. */
-export function originalRows(original: string | null, family: string, captionSize: number): OriginalRows {
+export function originalRows(
+  original: string | null,
+  family: string,
+  captionSize: number,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
+): OriginalRows {
   const size = Math.max(1, Math.round(captionSize * ORIGINAL_FONT_SCALE));
   const words = original?.trim() ? original.trim().split(/\s+/) : [];
   return {
-    rows: balanceBreakLines(words, family, size, CAPTION_MAX_WIDTH, " ").map((row) => row.join(" ")),
+    rows: balanceBreakLines(words, family, size, captionMaxWidth(outputCanvas), " ").map((row) => row.join(" ")),
     size,
     lineHeightPx: lineHeight(family, size),
   };
@@ -272,13 +282,14 @@ export function subtitleBoxLayout(
   anchor: string,
   offsetY: number,
   box: PreviewBoxStyle,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
 ): SubtitleBoxLayout {
-  const rowYs = rowCenterYs(rowTexts.length, family, size, anchor, offsetY);
-  const original = originalRows(origText, family, size);
+  const rowYs = rowCenterYs(rowTexts.length, family, size, anchor, offsetY, outputCanvas);
+  const original = originalRows(origText, family, size, outputCanvas);
   const lowestOriginalY =
     rowYs.length > 0
       ? rowYs[0] - lineHeight(family, size) / 2 - original.lineHeightPx / 2
-      : rowCenterYs(1, family, original.size, anchor, offsetY)[0];
+      : rowCenterYs(1, family, original.size, anchor, offsetY, outputCanvas)[0];
   // A long original grows upwards, away from the main rows.
   const boxRows: TextRow[] = original.rows.map((text, i) => ({
     text,
@@ -290,7 +301,7 @@ export function subtitleBoxLayout(
   });
   const first = boxRows[0];
   return {
-    rects: box.enabled ? textBoxRects(boxRows, family, box.padding, box.width) : [],
-    topPx: first ? first.centerY - lineHeight(family, first.size) / 2 : CANVAS_HEIGHT_PX / 2,
+    rects: box.enabled ? textBoxRects(boxRows, family, box.padding, box.width, undefined, outputCanvas) : [],
+    topPx: first ? first.centerY - lineHeight(family, first.size) / 2 : outputCanvas.height / 2,
   };
 }

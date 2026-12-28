@@ -17,6 +17,7 @@ import type { NormalizedPiece, TranscriptSentence } from "../lib/clipPreview";
 
 function makeDoc(): EditDoc {
   return {
+    aspect: "9:16",
     pieces: [
       { project_id: "p1", start: 20, end: 30 },
       { project_id: "p1", start: 40, end: 50 },

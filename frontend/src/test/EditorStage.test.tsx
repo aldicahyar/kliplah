@@ -2,12 +2,15 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { renderWithQuery as render } from "./renderWithQuery";
 import { DEFAULT_AUDIO } from "../editor/audio/clipAudio";
+import { CanvasProvider } from "../editor/CanvasContext";
+import { canvasFor } from "../editor/canvas";
 import type { DocContext, EditDoc } from "../editor/doc";
-import { EditorStage, SAFE_AREA } from "../editor/stage/EditorStage";
+import { EditorStage } from "../editor/stage/EditorStage";
 import type { UseClipPlaybackResult } from "../lib/useClipPlayback";
 
 function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
   return {
+    aspect: "9:16",
     pieces: [{ project_id: "proj-1", start: 0, end: 15 }],
     hook_text: "Judul hook aktif",
     subtitles: [
@@ -65,6 +68,7 @@ const defaultCtx: DocContext = {
 
 function makePlayback(overrides: Partial<UseClipPlaybackResult> = {}): UseClipPlaybackResult {
   return {
+    sourceSize: null,
     videoRef: { current: null },
     blurCanvasRef: { current: null },
     segments: [
@@ -92,7 +96,6 @@ function makePlayback(overrides: Partial<UseClipPlaybackResult> = {}): UseClipPl
     isEnded: false,
     looping: false,
     setLooping: vi.fn(),
-    videoAspect: 16 / 9,
     mediaError: null,
     prefs: { volume: 1, muted: false, rate: 1 },
     updatePrefs: vi.fn(),
@@ -325,8 +328,7 @@ describe("editor/EditorStage", () => {
     expect(pauseBtn.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   });
 
-  it("renders safe area guide lines using SAFE_AREA constants when toggled on", () => {
-    expect(SAFE_AREA).toEqual({ topPct: 8, bottomPct: 20, rightPct: 12 });
+  it("renders the 9:16 safe area guide lines when toggled on", () => {
     const onToggle = vi.fn();
     const { container } = render(
       <EditorStage
@@ -997,7 +999,7 @@ describe("editor/EditorStage", () => {
       <EditorStage
         doc={cropDoc}
         ctx={defaultCtx}
-        playback={makePlayback({ outTime: 2.5 })}
+        playback={makePlayback({ outTime: 2.5, sourceSize: { width: 1920, height: 1080 } })}
         selection={{ kind: "part", index: 0 }}
         onSelect={onSelect}
         safeArea={false}
@@ -1045,7 +1047,7 @@ describe("editor/EditorStage", () => {
       <EditorStage
         doc={cropDoc}
         ctx={defaultCtx}
-        playback={makePlayback({ outTime: 2.5 })}
+        playback={makePlayback({ outTime: 2.5, sourceSize: { width: 1920, height: 1080 } })}
         selection={{ kind: "part", index: 1 }}
         onSelect={onSelect}
         safeArea={false}
@@ -1069,7 +1071,7 @@ describe("editor/EditorStage", () => {
       <EditorStage
         doc={cropDoc}
         ctx={defaultCtx}
-        playback={makePlayback({ outTime: 7 })}
+        playback={makePlayback({ outTime: 7, sourceSize: { width: 1920, height: 1080 } })}
         selection={{ kind: "part", index: 1 }}
         onSelect={onSelect}
         safeArea={false}
@@ -1266,7 +1268,7 @@ describe("editor/EditorStage", () => {
       <EditorStage
         doc={cropDoc}
         ctx={defaultCtx}
-        playback={makePlayback({ outTime: 2.5 })}
+        playback={makePlayback({ outTime: 2.5, sourceSize: { width: 1920, height: 1080 } })}
         selection={{ kind: "part", index: 0 }}
         onSelect={onSelect}
         safeArea={false}
@@ -1374,6 +1376,209 @@ describe("editor/EditorStage", () => {
     expect(preview).not.toHaveBeenCalled();
     vi.advanceTimersByTime(500);
     expect(commit).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it("V20b: stage tracks aspect without remounting video, applies 5% safe area, and handles framing drag rooms", () => {
+    const preview = vi.fn();
+    const commit = vi.fn();
+    const HD = { width: 1920, height: 1080 };
+    const cropDoc = makeDoc({
+      aspect: "16:9",
+      overlays: [],
+      hook_text: "",
+      subtitles: [],
+      style: { font: { family: "Poppins" }, hook: { enabled: false }, subtitle: { enabled: false }, logo: null },
+      layout_segments: [
+        { start: 0, end: 15, layout: "face_crop", params: { x: 0.5, zoom: 1 }, piece_index: 0, user_override: true },
+      ],
+    });
+    const { container, rerender } = render(
+      <CanvasProvider value={canvasFor("16:9")}>
+        <EditorStage
+          doc={cropDoc}
+          ctx={defaultCtx}
+          playback={makePlayback({ outTime: 2.5, sourceSize: HD })}
+          selection={{ kind: "part", index: 0 }}
+          onSelect={vi.fn()}
+          safeArea={true}
+          onToggleSafeArea={vi.fn()}
+          preview={preview}
+          commit={commit}
+          cancel={vi.fn()}
+        />
+      </CanvasProvider>,
+    );
+    const canvasEl = container.querySelector(".editor-stage-canvas") as HTMLElement;
+    const videoBefore = container.querySelector("video");
+    expect(canvasEl.style.aspectRatio).toBe("1920 / 1080");
+    expect(parseFloat(canvasEl.style.getPropertyValue("--canvas-ratio"))).toBeCloseTo(1.7778, 3);
+    const safeAreaEl = container.querySelector(".editor-safe-area") as HTMLElement;
+    expect(safeAreaEl.style.top).toBe("5%");
+    expect(safeAreaEl.style.bottom).toBe("5%");
+    expect(safeAreaEl.style.left).toBe("5%");
+    expect(safeAreaEl.style.right).toBe("5%");
+
+    // Switching aspect does not remount <video>
+    rerender(
+      <CanvasProvider value={canvasFor("21:9")}>
+        <EditorStage
+          doc={{ ...cropDoc, aspect: "21:9" }}
+          ctx={defaultCtx}
+          playback={makePlayback({ outTime: 2.5, sourceSize: HD })}
+          selection={{ kind: "part", index: 0 }}
+          onSelect={vi.fn()}
+          safeArea={true}
+          onToggleSafeArea={vi.fn()}
+          preview={preview}
+          commit={commit}
+          cancel={vi.fn()}
+        />
+      </CanvasProvider>,
+    );
+    expect(container.querySelector("video")).toBe(videoBefore);
+    expect(canvasEl.style.aspectRatio).toBe("2520 / 1080");
+
+    // Diagonal drag on 21:9 zoom 1 sends only focus_y (no x room)
+    Object.defineProperty(canvasEl, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ left: 0, top: 0, right: 630, bottom: 270, width: 630, height: 270 }),
+    });
+    fireEvent(canvasEl, new MouseEvent("pointerdown", { bubbles: true, clientX: 300, clientY: 135, button: 0 }));
+    fireEvent(window, new MouseEvent("pointermove", { bubbles: true, clientX: 400, clientY: 185 }));
+    fireEvent(window, new MouseEvent("pointerup", { bubbles: true, clientX: 400, clientY: 185 }));
+    expect(preview.mock.calls.some((c) => c[0]?.key === "x")).toBe(false);
+    expect(preview).toHaveBeenCalledWith(expect.objectContaining({ type: "setPartParam", key: "focus_y" }));
+
+    // Zoom 2 diagonal drag sends both x and focus_y inside one commit
+    preview.mockClear();
+    commit.mockClear();
+    const zoom2Doc = {
+      ...cropDoc,
+      aspect: "16:9",
+      layout_segments: [
+        { start: 0, end: 15, layout: "face_crop" as const, params: { x: 0.5, zoom: 2 }, piece_index: 0, user_override: true },
+      ],
+    };
+    rerender(
+      <CanvasProvider value={canvasFor("16:9")}>
+        <EditorStage
+          doc={zoom2Doc}
+          ctx={defaultCtx}
+          playback={makePlayback({ outTime: 2.5, sourceSize: HD })}
+          selection={{ kind: "part", index: 0 }}
+          onSelect={vi.fn()}
+          safeArea={false}
+          onToggleSafeArea={vi.fn()}
+          preview={preview}
+          commit={commit}
+          cancel={vi.fn()}
+        />
+      </CanvasProvider>,
+    );
+    const rafQueue: FrameRequestCallback[] = [];
+    const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    });
+    const flushRaf = () => {
+      while (rafQueue.length > 0) rafQueue.shift()?.(performance.now());
+    };
+    fireEvent(canvasEl, new MouseEvent("pointerdown", { bubbles: true, clientX: 300, clientY: 135, button: 0 }));
+    fireEvent(window, new MouseEvent("pointermove", { bubbles: true, clientX: 360, clientY: 165 }));
+    flushRaf();
+    // Move back to dx=0 while dy remains offset -> x must reset to start (0.5)
+    fireEvent(window, new MouseEvent("pointermove", { bubbles: true, clientX: 300, clientY: 165 }));
+    flushRaf();
+    fireEvent(window, new MouseEvent("pointerup", { bubbles: true, clientX: 300, clientY: 165 }));
+    rafSpy.mockRestore();
+    expect(preview).toHaveBeenCalledWith(expect.objectContaining({ type: "setPartParam", key: "x" }));
+    expect(preview).toHaveBeenCalledWith(expect.objectContaining({ type: "setPartParam", key: "focus_y" }));
+    expect(preview.mock.calls.filter((c) => c[0]?.key === "x").at(-1)?.[0]).toMatchObject({ value: 0.5 });
+    expect(commit).toHaveBeenCalledTimes(1);
+
+    // fit_solid 16:9 with 16:9 source has no y room -> drag sends nothing
+    preview.mockClear();
+    const fitDoc = {
+      ...cropDoc,
+      aspect: "16:9",
+      layout_segments: [
+        { start: 0, end: 15, layout: "fit_solid" as const, params: { y: -0.15, scale: 1 }, piece_index: 0, user_override: true },
+      ],
+    };
+    rerender(
+      <CanvasProvider value={canvasFor("16:9")}>
+        <EditorStage
+          doc={fitDoc}
+          ctx={defaultCtx}
+          playback={makePlayback({ outTime: 2.5, sourceSize: HD })}
+          selection={{ kind: "part", index: 0 }}
+          onSelect={vi.fn()}
+          safeArea={false}
+          onToggleSafeArea={vi.fn()}
+          preview={preview}
+          commit={commit}
+          cancel={vi.fn()}
+        />
+      </CanvasProvider>,
+    );
+    fireEvent(canvasEl, new MouseEvent("pointerdown", { bubbles: true, clientX: 300, clientY: 135, button: 0 }));
+    fireEvent(window, new MouseEvent("pointermove", { bubbles: true, clientX: 300, clientY: 200 }));
+    fireEvent(window, new MouseEvent("pointerup", { bubbles: true, clientX: 300, clientY: 200 }));
+    expect(preview).not.toHaveBeenCalled();
+  });
+
+  it("V20b: press without movement keeps offset_y unchanged in 16:9 and arrow keys still nudge it", () => {
+    vi.useFakeTimers();
+    const preview = vi.fn();
+    const commit = vi.fn();
+    const subDoc = makeDoc({
+      aspect: "16:9",
+      hook_text: "",
+      overlays: [],
+      style: {
+        font: { family: "Poppins" },
+        hook: { enabled: false },
+        subtitle: { enabled: true, size: 56, color: "#FFFFFF", position: { anchor: "bottom", offset_y: 333 } },
+        logo: null,
+      },
+    });
+    const { container } = render(
+      <CanvasProvider value={canvasFor("16:9")}>
+        <EditorStage
+          doc={subDoc}
+          ctx={defaultCtx}
+          playback={makePlayback({ outTime: 2.5, sourceSize: { width: 1920, height: 1080 } })}
+          selection={{ kind: "line", id: 1 }}
+          onSelect={vi.fn()}
+          safeArea={false}
+          onToggleSafeArea={vi.fn()}
+          preview={preview}
+          commit={commit}
+          cancel={vi.fn()}
+        />
+      </CanvasProvider>,
+    );
+    const canvasEl = container.querySelector(".editor-stage-canvas") as HTMLElement;
+    const subEl = container.querySelector('[data-stage-key="subtitle:1"]') as HTMLElement;
+    Object.defineProperty(canvasEl, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ left: 0, top: 0, right: 960, bottom: 540, width: 960, height: 540 }),
+    });
+    Object.defineProperty(subEl, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ left: 100, top: 380, right: 860, bottom: 430, width: 760, height: 50 }),
+    });
+    fireEvent(canvasEl, new MouseEvent("pointerdown", { bubbles: true, clientX: 400, clientY: 400, button: 0 }));
+    fireEvent(window, new MouseEvent("pointerup", { bubbles: true, clientX: 400, clientY: 400 }));
+    expect(preview).not.toHaveBeenCalled();
+    expect(commit).not.toHaveBeenCalled();
+
+    subEl.focus();
+    fireEvent.keyDown(subEl, { key: "ArrowUp" });
+    expect(preview).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "setStyle", path: ["subtitle", "position"] }),
+    );
     vi.useRealTimers();
   });
 

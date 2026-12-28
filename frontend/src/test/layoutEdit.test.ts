@@ -4,7 +4,9 @@ import {
   BOUNDARY_NUDGE_SEC,
   canMergeWithNext,
   canSplitAt,
+  defaultParamsForLayout,
   LAYOUT_LABELS,
+  LAYOUT_PARAM_RANGES,
   mergeSegmentWithNext,
   MIN_PART_SEC,
   moveBoundary,
@@ -202,5 +204,22 @@ describe("layoutEdit", () => {
     expect(canSplitAt(segs, 18, [])).toBe(false);
     expect(canMergeWithNext(segs, 0)).toBe(false);
     expect(canMergeWithNext(segs, 1)).toBe(false);
+  });
+
+  it("default params never contain focus_y", () => {
+    expect(LAYOUT_PARAM_RANGES.face_crop.focus_y).toEqual({
+      min: 0,
+      max: 1,
+      default: 0.5,
+      optional: true,
+    });
+    expect(LAYOUT_PARAM_RANGES.gameplay_full.focus_y).toEqual({
+      min: 0,
+      max: 1,
+      default: 0.5,
+      optional: true,
+    });
+    expect(defaultParamsForLayout("face_crop")).toEqual({ x: 0.5, zoom: 1 });
+    expect(defaultParamsForLayout("gameplay_full")).toEqual({ x: 0.5, zoom: 1 });
   });
 });

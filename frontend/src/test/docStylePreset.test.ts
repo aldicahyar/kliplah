@@ -15,6 +15,7 @@ const CTX: DocContext = {
 
 function makeDoc(line: Partial<SubtitleLine> = {}, subtitle: Record<string, unknown> = {}): EditDoc {
   return {
+    aspect: "9:16",
     pieces: [{ project_id: "p", start: 0, end: 20 }],
     hook_text: "Hook",
     effects: [],

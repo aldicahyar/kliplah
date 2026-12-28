@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { canvasFor } from "../editor/canvas";
 import {
   canvasToScreen,
-  faceCropPanX,
   guideSnap,
   hitStack,
+  logoAnchorStyle,
   nearestLogoAnchor,
   nextInStack,
   resizeBox,
@@ -140,18 +141,6 @@ describe("editor/stageGeometry", () => {
     expect(nextInStack([], null)).toBeNull();
   });
 
-  it("Penting 1: computes 1:1 faceCropPanX with cropW and zoom, clamped 0..1", () => {
-    // Canvas 200px, source 16:9, zoom 1, pointer +100px -> x drops by 0.1582
-    expect(faceCropPanX(0.5, 100, 200, 16 / 9, 1)).toBeCloseTo(0.5 - 0.1582, 3);
-    // zoom 2 -> drops by 0.0791
-    expect(faceCropPanX(0.5, 100, 200, 16 / 9, 2)).toBeCloseTo(0.5 - 0.0791, 3);
-    // cropW >= 1 -> x unchanged
-    expect(faceCropPanX(0.5, 100, 200, 9 / 16, 1)).toBe(0.5);
-    // Clamped 0..1
-    expect(faceCropPanX(0.1, 400, 200, 16 / 9, 1)).toBe(0);
-    expect(faceCropPanX(0.9, -400, 200, 16 / 9, 1)).toBe(1);
-  });
-
   it("V15c: clamps sticker resizeSize to [24, 1080] and resizeBox handles edges, rotation, Shift, and lines", () => {
     expect(resizeSize("sticker", 160, 100, 5)).toBe(24);
     expect(resizeSize("sticker", 160, 100, 1000)).toBe(1080);
@@ -164,5 +153,43 @@ describe("editor/stageGeometry", () => {
     expect(resizeBox("e", 200, 100, 0, -30, 90)).toEqual({ w: 260, h: 100 });
     // Line only adjusts width (clamped [8, 1920]) and preserves h (thickness)
     expect(resizeBox("e", 320, 8, 50, 20, 0, { lineOnly: true })).toEqual({ w: 420, h: 8 });
+  });
+
+  it("V20b: verticalPosition converts canvas px to reference 1920 px", () => {
+    expect(verticalPosition(1080 - 236 - 100, 100, canvasFor("16:9"))).toEqual({
+      anchor: "bottom",
+      offset_y: 420,
+    });
+    expect(verticalPosition(200, 100, canvasFor("9:16"))).toEqual({
+      anchor: "top",
+      offset_y: 200,
+    });
+  });
+
+  it("V20b: guideSnap snaps to safe-left only when left safe area is non-zero", () => {
+    const wideBox: StageBox = { left: 0, top: 0, width: 1000, height: 500 };
+    const snap169 = guideSnap(
+      { left: 53, top: 100, right: 153, bottom: 140, width: 100, height: 40 },
+      wideBox,
+      true,
+      canvasFor("16:9"),
+    );
+    expect(snap169.dx).toBeCloseTo(-3, 5);
+    expect(snap169.guides).toContain("safe-left");
+
+    const snap916 = guideSnap(
+      { left: 3, top: 100, right: 103, bottom: 140, width: 100, height: 40 },
+      wideBox,
+      true,
+      canvasFor("9:16"),
+    );
+    expect(snap916.guides).not.toContain("safe-left");
+  });
+
+  it("V20b: logoAnchorStyle scales 48 px margin against outputCanvas", () => {
+    expect(logoAnchorStyle("top-left", canvasFor("16:9"))).toEqual({
+      left: "2.500%",
+      top: "4.444%",
+    });
   });
 });

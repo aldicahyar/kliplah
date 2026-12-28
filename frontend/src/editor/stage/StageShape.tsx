@@ -1,5 +1,7 @@
 import { useMemo, type KeyboardEvent, type ReactNode } from "react";
 import type { Overlay, ShapeStyle } from "../../lib/overlayEdit";
+import { useOutputCanvas } from "../CanvasContext";
+import { DEFAULT_CANVAS, type OutputCanvas } from "../canvas";
 import { SHAPE_LABELS, legacyArrowContours, shapeContours, svgPath, type ShapeKind } from "../shapes";
 import { animStyle, inOutAnimState } from "./AnimatedCaption";
 
@@ -33,8 +35,9 @@ export function screenSpaceStyleFromAnim(
   st: ReturnType<typeof inOutAnimState>,
   overlayRotation: number,
   baseOpacity: number,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
 ) {
-  const style = animStyle(st);
+  const style = animStyle(st, 100 / outputCanvas.height);
   const finalOpacity = Number((baseOpacity * st.opacity).toFixed(4));
   if (
     style.transform &&
@@ -57,9 +60,10 @@ export function screenSpaceInnerStyle(
   elapsed: number,
   total: number,
   reducedMotion: boolean,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
 ) {
   const st = inOutAnimState(inType, outType, elapsed, total, 0, reducedMotion);
-  return screenSpaceStyleFromAnim(st, overlayRotation, baseOpacity);
+  return screenSpaceStyleFromAnim(st, overlayRotation, baseOpacity, outputCanvas);
 }
 
 export function StageShape({
@@ -72,6 +76,7 @@ export function StageShape({
   onKeyDown,
   children,
 }: StageShapeProps) {
+  const outputCanvas = useOutputCanvas();
   const st = readShapeStyle(overlay);
   const hollow = st.fill === null;
   const d = useMemo(() => {
@@ -92,7 +97,7 @@ export function StageShape({
     0,
     reducedMotion,
   );
-  const innerStyle = screenSpaceStyleFromAnim(stAnim, overlay.rotation, st.opacity);
+  const innerStyle = screenSpaceStyleFromAnim(stAnim, overlay.rotation, st.opacity, outputCanvas);
   const animScale = stAnim.scale > 0.05 ? stAnim.scale : 1;
   const strokeWidth = !hollow && st.outline_width > 0 ? (st.outline_width * 2) / animScale : 0;
   const invisibleHollow = hollow && st.outline_width <= 0;
@@ -109,8 +114,8 @@ export function StageShape({
       style={{
         left: `${overlay.x * 100}%`,
         top: `${overlay.y * 100}%`,
-        width: `${(st.w / 1080) * 100}%`,
-        height: `${(st.h / 1920) * 100}%`,
+        width: `${(st.w / outputCanvas.width) * 100}%`,
+        height: `${(st.h / outputCanvas.height) * 100}%`,
         transform: `translate(-50%, -50%) rotate(${-overlay.rotation}deg)`,
       }}
       onKeyDown={onKeyDown}
@@ -161,6 +166,7 @@ export function LegacyArrow({
   onKeyDown: (e: KeyboardEvent<HTMLElement>) => void;
   children?: ReactNode;
 }) {
+  const outputCanvas = useOutputCanvas();
   const s = overlay.style ?? {};
   const size = typeof s.size === "number" ? s.size : 160;
   const fill = typeof s.color === "string" ? s.color : "#FF3B3B";
@@ -183,8 +189,8 @@ export function LegacyArrow({
       style={{
         left: `${overlay.x * 100}%`,
         top: `${overlay.y * 100}%`,
-        width: `${(w / 1080) * 100}%`,
-        height: `${(h / 1920) * 100}%`,
+        width: `${(w / outputCanvas.width) * 100}%`,
+        height: `${(h / outputCanvas.height) * 100}%`,
         transform: `translate(-50%, -50%) rotate(${-overlay.rotation}deg)`,
         border: "none",
         background: "transparent",

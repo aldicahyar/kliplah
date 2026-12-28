@@ -1,0 +1,267 @@
+import { useEffect, useMemo, useRef, type CSSProperties } from "react";
+import type { FontOption } from "../../api/system";
+import {
+  activeLayoutAt,
+  previewStyleFromEffective,
+  subtitleMarginPct,
+} from "../../lib/clipPreview";
+import { sourceBox, type SourceSize } from "../../lib/framing";
+import { hookMaxWidth, wrapText } from "../../lib/wrapText";
+import { CanvasProvider } from "../CanvasContext";
+import type { OutputCanvas } from "../canvas";
+import { lineCaptionLanguage, readLanguageMode } from "../captionLanguage";
+import type { DocContext, EditDoc } from "../doc";
+import { resolveEmphasis } from "../emphasis";
+import { StageCaption } from "../stage/StageCaption";
+import { TextBoxLayer, resolveStageSubtitleBox } from "../stage/TextBoxLayer";
+import { toTextEffectStyle } from "../stage/TextEffects";
+import {
+  anchorPositionStyle,
+  hookTextStyle,
+  subtitleTextStyle,
+} from "../stage/textOverlayStyle";
+import { centeredBoxRects } from "../textBox";
+
+export interface AspectTileProps {
+  outputCanvas: OutputCanvas;
+  doc: EditDoc;
+  ctx?: DocContext;
+  playerTime: number;
+  effectiveStyle: Record<string, unknown>;
+  fonts?: ReadonlyArray<FontOption>;
+  frameVideo: HTMLVideoElement | null;
+  sourceSize: SourceSize | null;
+  frameTick: number;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+const TILE_CANVAS_MAX_SIDE = 240;
+const EMPTY_PARAMS: Record<string, unknown> = {};
+
+function tileCanvasSize(outputCanvas: OutputCanvas): { width: number; height: number } {
+  const longest = Math.max(outputCanvas.width, outputCanvas.height);
+  const scale = TILE_CANVAS_MAX_SIDE / longest;
+  return {
+    width: Math.max(2, Math.round((outputCanvas.width * scale) / 2) * 2),
+    height: Math.max(2, Math.round((outputCanvas.height * scale) / 2) * 2),
+  };
+}
+
+function drawTileFrame(
+  canvasEl: HTMLCanvasElement,
+  video: HTMLVideoElement | null,
+  sourceSize: SourceSize | null,
+  layoutName: string,
+  params: Record<string, unknown>,
+  solidColor: string | undefined,
+  outputCanvas: OutputCanvas,
+): void {
+  const ctx = canvasEl.getContext("2d");
+  if (!ctx) return;
+
+  ctx.fillStyle = layoutName === "fit_solid" && solidColor ? solidColor : "#0f100a";
+  ctx.fillRect(0, 0, canvasEl.width, canvasEl.height);
+
+  if (!video || video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) {
+    return;
+  }
+
+  const srcSize = sourceSize ?? { width: video.videoWidth, height: video.videoHeight };
+  if (layoutName === "fit_blur") {
+    const coverScale = Math.max(canvasEl.width / srcSize.width, canvasEl.height / srcSize.height);
+    const bgW = srcSize.width * coverScale;
+    const bgH = srcSize.height * coverScale;
+    ctx.save();
+    try {
+      ctx.filter = "blur(8px) brightness(0.65)";
+      ctx.drawImage(video, (canvasEl.width - bgW) / 2, (canvasEl.height - bgH) / 2, bgW, bgH);
+    } catch (err) {
+      console.warn("Gagal menggambar latar blur rasio %s.", outputCanvas.id, err);
+    } finally {
+      ctx.restore();
+    }
+  }
+  try {
+    const box = sourceBox(layoutName, params, srcSize, outputCanvas);
+    const scaleX = canvasEl.width / outputCanvas.width;
+    const scaleY = canvasEl.height / outputCanvas.height;
+    ctx.drawImage(
+      video,
+      box.x * scaleX,
+      box.y * scaleY,
+      box.width * scaleX,
+      box.height * scaleY,
+    );
+  } catch (err) {
+    console.warn("Gagal menggambar pratinjau rasio %s.", outputCanvas.id, err);
+  }
+}
+
+/** Miniature static preview of a clip in a target `OutputCanvas` with hook and subtitle text. */
+export function AspectTile({
+  outputCanvas,
+  doc,
+  ctx,
+  playerTime,
+  effectiveStyle,
+  fonts,
+  frameVideo,
+  sourceSize,
+  frameTick,
+}: AspectTileProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const size = useMemo(() => tileCanvasSize(outputCanvas), [outputCanvas]);
+  const activeLayout = activeLayoutAt(doc.layout_segments, playerTime);
+  const layoutName = activeLayout?.layout ?? "fit_blur";
+  const activeParams = activeLayout?.params ?? EMPTY_PARAMS;
+  const bgRecord = isRecord(effectiveStyle.background) ? effectiveStyle.background : undefined;
+  const solidColor =
+    layoutName === "fit_solid"
+      ? typeof activeParams.color === "string"
+        ? activeParams.color
+        : typeof bgRecord?.color === "string"
+          ? bgRecord.color
+          : undefined
+      : undefined;
+
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+    drawTileFrame(el, frameVideo, sourceSize, layoutName, activeParams, solidColor, outputCanvas);
+  }, [frameVideo, sourceSize, frameTick, layoutName, activeParams, solidColor, outputCanvas, size]);
+
+  const effPreview = useMemo(
+    () => previewStyleFromEffective(effectiveStyle, fonts, outputCanvas),
+    [effectiveStyle, fonts, outputCanvas],
+  );
+  const hookText = effPreview.hook.enabled ? doc.hook_text.trim() : "";
+  const wrappedHook = hookText
+    ? wrapText(hookText, hookMaxWidth(effPreview.hook.assSize, outputCanvas))
+    : "";
+  const hookRects =
+    wrappedHook && effPreview.hook.box.enabled
+      ? centeredBoxRects(
+          wrappedHook.split("\n"),
+          effPreview.fontFamily,
+          effPreview.hook.assSize,
+          outputCanvas.width / 2,
+          outputCanvas.height / 2,
+          effPreview.hook.box,
+          effPreview.hook.box.width,
+          outputCanvas,
+        )
+      : [];
+
+  const subLine = effPreview.subtitle.enabled
+    ? (doc.subtitles.find((l) => playerTime >= l.start && playerTime <= l.end) ??
+      doc.subtitles[0] ??
+      null)
+    : null;
+  const subLangMode = readLanguageMode(effectiveStyle);
+  const hasVisibleSub = Boolean(
+    subLine &&
+      (subLangMode === "original"
+        ? (subLine.text_original ?? subLine.text).trim()
+        : subLine.text.trim() || (subLangMode === "bilingual" && subLine.text_original?.trim())),
+  );
+  const subLang = subLine && ctx ? lineCaptionLanguage(subLine, effectiveStyle, ctx) : null;
+  const subEmphasis = subLine
+    ? resolveEmphasis(effPreview.subtitle, subLine.animation ?? effPreview.subtitle.animation)
+    : null;
+  const subBoxInfo =
+    subLine && hasVisibleSub
+      ? resolveStageSubtitleBox(subLine, effPreview, subLangMode, subLang, subEmphasis, outputCanvas)
+      : null;
+  const hasSubBoxRects = Boolean(subBoxInfo && subBoxInfo.rects.length > 0);
+  const subMargin = subtitleMarginPct(outputCanvas);
+
+  const boxStyle: CSSProperties & { "--canvas-ratio": string } = {
+    aspectRatio: `${outputCanvas.width} / ${outputCanvas.height}`,
+    "--canvas-ratio": String(outputCanvas.width / outputCanvas.height),
+  };
+
+  return (
+    <div className="aspect-tile-frame" aria-hidden="true" inert>
+      <div className="aspect-tile-box" style={boxStyle}>
+        <canvas
+          ref={canvasRef}
+          className="aspect-tile-canvas"
+          width={size.width}
+          height={size.height}
+        />
+        <CanvasProvider value={outputCanvas}>
+          {wrappedHook ? (
+            <div
+              className="clip-hook-overlay"
+              style={{
+                ...anchorPositionStyle(effPreview.hook.anchor, effPreview.hook.offsetPct),
+                ...hookTextStyle(effPreview.hook, effPreview.fontFamily, outputCanvas),
+              }}
+            >
+              {hookRects.length > 0 ? (
+                <TextBoxLayer rects={hookRects} box={effPreview.hook.box} local />
+              ) : null}
+              <span style={{ position: "relative", zIndex: 1 }}>{wrappedHook}</span>
+            </div>
+          ) : null}
+
+          {subLine && hasVisibleSub ? (
+            <>
+              {subBoxInfo && hasSubBoxRects ? (
+                <TextBoxLayer
+                  rects={subBoxInfo.rects}
+                  box={effPreview.subtitle.box}
+                  className="editor-box-layer-sub"
+                />
+              ) : null}
+              <div
+                className="clip-subtitle-overlay"
+                style={{
+                  ...(subBoxInfo
+                    ? {
+                        top: `${subBoxInfo.topPct}%`,
+                        bottom: "auto",
+                        left: hasSubBoxRects ? "0%" : `${subMargin}%`,
+                        right: hasSubBoxRects ? "0%" : `${subMargin}%`,
+                      }
+                    : {
+                        ...anchorPositionStyle(
+                          effPreview.subtitle.anchor,
+                          effPreview.subtitle.offsetPct,
+                        ),
+                        left: `${subMargin}%`,
+                        right: `${subMargin}%`,
+                      }),
+                  ...subtitleTextStyle(effPreview, outputCanvas),
+                }}
+              >
+                <StageCaption
+                  line={subLine}
+                  clipAnimation={subLine.animation ?? effPreview.subtitle.animation}
+                  outTime={playerTime}
+                  style={{
+                    fontFamily: effPreview.fontFamily,
+                    size: effPreview.subtitle.assSize,
+                    color: effPreview.subtitle.color,
+                    highlightColor: effPreview.subtitle.highlightColor,
+                    mode: effPreview.subtitle.mode,
+                    uppercase: effPreview.subtitle.uppercase,
+                    languageMode: subLangMode,
+                  }}
+                  language={subLang}
+                  reducedMotion={true}
+                  boxed={hasSubBoxRects}
+                  emphasis={subEmphasis}
+                  effects={toTextEffectStyle(effPreview.subtitle)}
+                />
+              </div>
+            </>
+          ) : null}
+        </CanvasProvider>
+      </div>
+    </div>
+  );
+}

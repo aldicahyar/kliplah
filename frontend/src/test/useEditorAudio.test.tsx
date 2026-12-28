@@ -269,10 +269,18 @@ describe("useEditorAudio", () => {
   });
 });
 
+function withQueryClient() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+}
+
 describe("useClipPlayback editor options", () => {
   beforeEach(() => {
     vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
     vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 200 }));
   });
 
   it("video volume includes voice level and editor ignores stored 2x rate while keeping it stored", () => {
@@ -289,6 +297,7 @@ describe("useClipPlayback editor options", () => {
         voiceLevel: 0.5,
         lockRate: true,
       }),
+      { wrapper: withQueryClient() },
     );
     const video = document.createElement("video");
     Object.assign(result.current.videoRef, { current: video });
@@ -310,7 +319,10 @@ describe("useClipPlayback editor options", () => {
           projectRanges: [],
           keepMomentOnTrim: true,
         }),
-      { initialProps: { pieces: [{ project_id: "p1", start: 100, end: 130 }] } },
+      {
+        initialProps: { pieces: [{ project_id: "p1", start: 100, end: 130 }] },
+        wrapper: withQueryClient(),
+      },
     );
     const video = document.createElement("video");
     video.setAttribute("src", "/api/projects/p1/proxy");
@@ -339,7 +351,10 @@ describe("useClipPlayback editor options", () => {
           pieces,
           projectRanges: [],
         }),
-      { initialProps: { pieces: [{ project_id: "p1", start: 100, end: 130 }] } },
+      {
+        initialProps: { pieces: [{ project_id: "p1", start: 100, end: 130 }] },
+        wrapper: withQueryClient(),
+      },
     );
     const video = document.createElement("video");
     video.setAttribute("src", "/api/projects/p1/proxy");

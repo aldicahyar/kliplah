@@ -1,11 +1,11 @@
 import { useMemo, type CSSProperties } from "react";
 import type { SubtitleLine } from "../../api/clips";
 import type { EffectivePreviewStyle, PreviewBoxStyle } from "../../lib/clipPreview";
+import { useOutputCanvas } from "../CanvasContext";
+import { DEFAULT_CANVAS, captionMaxWidth, type OutputCanvas } from "../canvas";
 import { glueForLanguage, normalizeLine } from "../captionLayout";
 import { widenRowRects, type Emphasis } from "../emphasis";
 import {
-  CANVAS_HEIGHT_PX,
-  CANVAS_WIDTH_PX,
   boxSvgPath,
   boxedWrappedRows,
   subtitleBoxLayout,
@@ -28,6 +28,7 @@ export function resolveStageSubtitleBox(
   languageMode: "target" | "bilingual" | "original",
   language: string | null,
   emphasis: Emphasis | null = null,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
 ): StageSubtitleBoxInfo | null {
   const { subtitle, fontFamily } = preview;
   if (!subtitle.box.enabled && !emphasis) return null;
@@ -37,7 +38,13 @@ export function resolveStageSubtitleBox(
     language,
   });
   const glue = glueForLanguage(language);
-  const rows = boxedWrappedRows(norm.text, fontFamily, subtitle.assSize, language);
+  const rows = boxedWrappedRows(
+    norm.text,
+    fontFamily,
+    subtitle.assSize,
+    language,
+    captionMaxWidth(outputCanvas),
+  );
   const rowsText = rows.map((r) => r.join(glue));
   if (rowsText.length === 0 && !norm.original) return null;
   const layout = subtitleBoxLayout(
@@ -48,6 +55,7 @@ export function resolveStageSubtitleBox(
     subtitle.anchor,
     subtitle.offsetY,
     subtitle.box,
+    outputCanvas,
   );
   let { rects } = layout;
   // A full-width box already spans every row, however wide the active word grows.
@@ -56,11 +64,19 @@ export function resolveStageSubtitleBox(
     rects = [
       ...rects.slice(0, firstMainRow),
       ...widenRowRects(
-        rects.slice(firstMainRow), rows, fontFamily, subtitle.assSize, glue, emphasis.scale, subtitle.box.padding, emphasis.font,
+        rects.slice(firstMainRow),
+        rows,
+        fontFamily,
+        subtitle.assSize,
+        glue,
+        emphasis.scale,
+        subtitle.box.padding,
+        emphasis.font,
+        outputCanvas,
       ),
     ];
   }
-  return { rects, topPct: (layout.topPx / CANVAS_HEIGHT_PX) * 100 };
+  return { rects, topPct: (layout.topPx / outputCanvas.height) * 100 };
 }
 
 export interface TextBoxLayerProps {
@@ -79,6 +95,7 @@ export function TextBoxLayer({
   className,
   style,
 }: TextBoxLayerProps) {
+  const outputCanvas = useOutputCanvas();
   const geom = useMemo(() => {
     if (!box.enabled || rects.length === 0) return null;
     const bounds = unionBounds(rects);
@@ -100,8 +117,8 @@ export function TextBoxLayer({
           position: "absolute",
           left: "50%",
           top: "50%",
-          width: `${(geom.bounds.w / CANVAS_HEIGHT_PX) * 100}cqh`,
-          height: `${(geom.bounds.h / CANVAS_HEIGHT_PX) * 100}cqh`,
+          width: `${(geom.bounds.w / outputCanvas.height) * 100}cqh`,
+          height: `${(geom.bounds.h / outputCanvas.height) * 100}cqh`,
           transform: "translate(-50%, -50%)",
           pointerEvents: "none",
           overflow: "visible",
@@ -121,7 +138,7 @@ export function TextBoxLayer({
 
   return (
     <svg
-      viewBox={`0 0 ${CANVAS_WIDTH_PX} ${CANVAS_HEIGHT_PX}`}
+      viewBox={`0 0 ${outputCanvas.width} ${outputCanvas.height}`}
       width="100%"
       height="100%"
       preserveAspectRatio="none"

@@ -136,7 +136,6 @@ describe("clipPreview helpers", () => {
 import {
   activeLayoutAt,
   activeSubtitleAt,
-  cropObjectPositionPct,
   hookVisibleAt,
   layoutLabel,
   locateOutputTime,
@@ -157,14 +156,6 @@ describe("layout-aware preview helpers", () => {
     expect(activeLayoutAt(segs, 99)?.layout).toBe("face_crop"); // past the end: last segment
     expect(activeLayoutAt([], 1)).toBeNull();
     expect(activeLayoutAt("bad", 1)).toBeNull();
-  });
-
-  it("maps a face crop x to the same window the renderer cuts", () => {
-    // 16:9 source: crop width 0.3164; x=0.5 centered, x at the edges clamps
-    expect(cropObjectPositionPct(0.5, 16 / 9)).toBeCloseTo(50, 5);
-    expect(cropObjectPositionPct(0.05, 16 / 9)).toBe(0);
-    expect(cropObjectPositionPct(0.98, 16 / 9)).toBe(100);
-    expect(cropObjectPositionPct(0.6893, 16 / 9)).toBeCloseTo(77.7, 1);
   });
 
   it("turns the player position into clip output time across pieces", () => {

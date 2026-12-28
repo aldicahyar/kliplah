@@ -1,6 +1,6 @@
 import table from "../../../shared/sticker_keyframes.json";
 import { readStickerStyle, type Overlay } from "../lib/overlayEdit";
-import { CANVAS_H, CANVAS_W } from "./stageGeometry";
+import { DEFAULT_CANVAS, type OutputCanvas } from "./canvas";
 import { duration, fitInOut, stateAt } from "./textAnimation";
 import { clampUnit, ease } from "./videoEffects";
 
@@ -151,6 +151,7 @@ export function stickerState(
   overlay: Overlay,
   t: number,
   opts?: { skipAnimation?: boolean },
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
 ): StickerState {
   const style = readStickerStyle(overlay.style);
   const baseSize = typeof style.size === "number" ? style.size : 160;
@@ -171,8 +172,8 @@ export function stickerState(
     ? [0, 0, 1, 1]
     : animDeltas(overlay.start, overlay.end, style.animation, t);
   return {
-    cxPx: x * CANVAS_W + dx,
-    cyPx: y * CANVAS_H + dy,
+    cxPx: x * outputCanvas.width + dx,
+    cyPx: y * outputCanvas.height + dy,
     sizePx: baseSize * kfScale * animScale,
     opacity: baseOpacity * kfOp * animOp,
   };

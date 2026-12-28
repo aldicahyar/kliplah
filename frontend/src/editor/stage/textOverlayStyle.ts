@@ -10,12 +10,10 @@ import {
   type PreviewShadowStyle,
 } from "../../lib/clipPreview";
 import type { Overlay } from "../../lib/overlayEdit";
+import { DEFAULT_CANVAS, captionMaxWidth, type OutputCanvas } from "../canvas";
 import { glueForLanguage, lineHeight } from "../captionLayout";
 import { shadowOffset } from "../emphasis";
 import {
-  CANVAS_CENTER_X_PX,
-  CANVAS_CENTER_Y_PX,
-  CANVAS_HEIGHT_PX,
   boxedWrappedRows,
   centeredBoxRects,
   type BoxRect,
@@ -42,20 +40,27 @@ export function anchorPositionStyle(anchor: PreviewAnchor, offsetPct: number): R
 }
 
 /** CSS filter of a hard text shadow, or undefined when off, softened, or zero-offset. */
-export function shadowFilter(shadow: PreviewShadowStyle | null): string | undefined {
+export function shadowFilter(
+  shadow: PreviewShadowStyle | null,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
+): string | undefined {
   if (!shadow || shadow.softness > 0) return undefined;
   const offsetPx = shadowOffset(shadow.distance);
   if (offsetPx <= 0) return undefined;
-  const offset = `${((offsetPx / CANVAS_HEIGHT_PX) * 100).toFixed(4)}cqh`;
+  const offset = `${((offsetPx / outputCanvas.height) * 100).toFixed(4)}cqh`;
   const alpha = Math.round(shadow.opacity * 255)
     .toString(16)
     .padStart(2, "0");
   return `drop-shadow(${offset} ${offset} 0 ${shadow.color}${alpha})`;
 }
 
-export function hookTextStyle(hook: EffectiveHookPreviewStyle, fontFamily: string): CSSProperties {
+export function hookTextStyle(
+  hook: EffectiveHookPreviewStyle,
+  fontFamily: string,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
+): CSSProperties {
   const lhCqh = hook.box.enabled
-    ? (lineHeight(fontFamily, hook.assSize) / CANVAS_HEIGHT_PX) * 100
+    ? (lineHeight(fontFamily, hook.assSize) / outputCanvas.height) * 100
     : hook.lineHeightPct;
   return {
     fontSize: `${hook.fontPct}cqh`,
@@ -71,10 +76,13 @@ export function hookTextStyle(hook: EffectiveHookPreviewStyle, fontFamily: strin
   };
 }
 
-export function subtitleTextStyle(preview: EffectivePreviewStyle): CSSProperties {
+export function subtitleTextStyle(
+  preview: EffectivePreviewStyle,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
+): CSSProperties {
   const { subtitle, fontFamily } = preview;
   const lhCqh = subtitle.box.enabled
-    ? (lineHeight(fontFamily, subtitle.assSize) / CANVAS_HEIGHT_PX) * 100
+    ? (lineHeight(fontFamily, subtitle.assSize) / outputCanvas.height) * 100
     : subtitle.lineHeightPct;
   return {
     fontFamily,
@@ -98,13 +106,14 @@ export function labelTextStyle(
   fontFamily: string,
   emScale: number,
   hasBox = labelBox(overlay) !== null,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
 ): CSSProperties {
   const size = labelSize(overlay);
   const lhCqh = hasBox
-    ? (lineHeight(fontFamily, size) / CANVAS_HEIGHT_PX) * 100
-    : assLineHeightCqh(size);
+    ? (lineHeight(fontFamily, size) / outputCanvas.height) * 100
+    : assLineHeightCqh(size, outputCanvas);
   return {
-    fontSize: `${assSizeToCqh(size, emScale)}cqh`,
+    fontSize: `${assSizeToCqh(size, emScale, outputCanvas)}cqh`,
     lineHeight: `${lhCqh}cqh`,
     color: typeof overlay.style?.color === "string" ? overlay.style.color : LABEL_DEFAULT_COLOR,
     fontFamily,
@@ -141,22 +150,30 @@ export function labelBoxData(
   overlay: Overlay,
   fontFamily: string,
   language: string | null,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
 ): LabelBoxRenderData | null {
   const box = labelBox(overlay);
   const text = (overlay.text ?? "").trim();
   if (!box || !text) return null;
   const size = labelSize(overlay);
   const glue = glueForLanguage(language);
-  const rows = boxedWrappedRows(text, fontFamily, size, language).map((r) => r.join(glue));
+  const rows = boxedWrappedRows(
+    text,
+    fontFamily,
+    size,
+    language,
+    captionMaxWidth(outputCanvas),
+  ).map((r) => r.join(glue));
   const rowTexts = rows.length > 0 ? rows : [text];
   const rects = centeredBoxRects(
     rowTexts,
     fontFamily,
     size,
-    CANVAS_CENTER_X_PX,
-    CANVAS_CENTER_Y_PX,
+    outputCanvas.width / 2,
+    outputCanvas.height / 2,
     box,
     "text",
+    outputCanvas,
   );
   return {
     box,

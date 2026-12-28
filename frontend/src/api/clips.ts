@@ -59,6 +59,7 @@ export interface SubtitleLine {
 }
 
 export type ClipPatch = Partial<{
+  aspect: string;
   subtitles: SubtitleLine[];
   style_override: Record<string, unknown>;
   pieces: ClipPiece[];
@@ -149,6 +150,16 @@ export async function restoreClip(clipId: string): Promise<ClipOut> {
 
 export async function renderClip(clipId: string): Promise<ClipOut> {
   return apiFetch<ClipOut>(`/api/clips/${clipId}/render`, { method: "POST" });
+}
+
+export async function duplicateClip(
+  clipId: string,
+  aspect: string,
+): Promise<ClipWithStyleOut> {
+  return apiFetch<ClipWithStyleOut>(`/api/clips/${clipId}/duplicate`, {
+    method: "POST",
+    body: JSON.stringify({ aspect }),
+  });
 }
 
 export async function bulkClips(
@@ -393,6 +404,15 @@ export function useRenderClip() {
   const invalidate = useInvalidateClips();
   return useMutation({
     mutationFn: (clipId: string) => renderClip(clipId),
+    onSuccess: invalidate,
+  });
+}
+
+export function useDuplicateClip() {
+  const invalidate = useInvalidateClips();
+  return useMutation({
+    mutationFn: ({ clipId, aspect }: { clipId: string; aspect: string }) =>
+      duplicateClip(clipId, aspect),
     onSuccess: invalidate,
   });
 }

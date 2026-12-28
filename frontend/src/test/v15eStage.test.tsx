@@ -29,6 +29,7 @@ const kfSticker = {
 
 function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
   return {
+    aspect: "9:16",
     pieces: [{ project_id: "proj-1", start: 0, end: 15 }],
     hook_text: "Hook",
     subtitles: [],
@@ -64,6 +65,7 @@ const ctx: DocContext = {
 
 function makePlayback(outTime = 3.0): UseClipPlaybackResult {
   return {
+    sourceSize: null,
     videoRef: { current: null },
     blurCanvasRef: { current: null },
     segments: [{ index: 0, src: "/p", localStart: 0, localEnd: 15, sourceStart: 0, sourceEnd: 15 }],
@@ -75,7 +77,6 @@ function makePlayback(outTime = 3.0): UseClipPlaybackResult {
     isEnded: false,
     looping: false,
     setLooping: vi.fn(),
-    videoAspect: 16 / 9,
     mediaError: null,
     prefs: { volume: 1, muted: false, rate: 1 },
     updatePrefs: vi.fn(),

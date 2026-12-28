@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClipWithStyleOut } from "../api/clips";
 import { ClipSourcePlayer, type ClipSourcePlayerProps } from "../components/ClipSourcePlayer";
 import { CAPTION_MAX_WIDTH, textWidth } from "../editor/captionLayout";
+import { canvasFor, DEFAULT_CANVAS } from "../editor/canvas";
+import { sourceBox } from "../lib/framing";
+import { hookMaxWidth, wrapText } from "../lib/wrapText";
 import { resolveHookOverlayStyle } from "../lib/clipPreview";
 import { PLAYER_PREFS_KEY } from "../lib/playerPrefs";
 
@@ -294,13 +297,18 @@ describe("ClipSourcePlayer", () => {
     expect(screen.getByRole("button", { name: "Wajah" })).toBeDisabled();
   });
 
-  it("fit_blur applies y and scale", () => {
+  it("fit_blur applies y and scale via sourceBox", () => {
     const { container } = renderPlayer({
       layoutSegments: [{ start: 0, end: 10, layout: "fit_blur", params: { y: -0.2, scale: 1.2 } }],
     });
     const video = container.querySelector("video.clip-source-video") as HTMLVideoElement;
-    expect(video.style.transform).toContain("translateY(-20%)");
-    expect(video.style.transform).toContain("scale(1.2)");
+    Object.defineProperty(video, "videoWidth", { value: 1920, configurable: true });
+    Object.defineProperty(video, "videoHeight", { value: 1080, configurable: true });
+    fireEvent.loadedMetadata(video);
+    const box = sourceBox("fit_blur", { y: -0.2, scale: 1.2 }, { width: 1920, height: 1080 }, DEFAULT_CANVAS);
+    expect(video.style.objectFit).toBe("fill");
+    expect(parseFloat(video.style.width)).toBeCloseTo((box.width / DEFAULT_CANVAS.width) * 100, 3);
+    expect(parseFloat(video.style.top)).toBeCloseTo((box.y / DEFAULT_CANVAS.height) * 100, 3);
   });
 
   it("facecam layout shows approximate note", () => {
@@ -328,7 +336,46 @@ describe("ClipSourcePlayer", () => {
       layoutSegments: [{ start: 0, end: 10, layout: "fit_solid", params: {} }],
     });
     const video = container.querySelector("video.clip-source-video") as HTMLVideoElement;
-    expect(video.style.transform).toBe("translateY(-15%) scale(1)");
+    Object.defineProperty(video, "videoWidth", { value: 1920, configurable: true });
+    Object.defineProperty(video, "videoHeight", { value: 1080, configurable: true });
+    fireEvent.loadedMetadata(video);
+    const box = sourceBox("fit_solid", {}, { width: 1920, height: 1080 }, DEFAULT_CANVAS);
+    expect(video.style.objectFit).toBe("fill");
+    expect(parseFloat(video.style.top)).toBeCloseTo((box.y / DEFAULT_CANVAS.height) * 100, 3);
+  });
+
+  it("V20b: renders 16:9 aspect heading, frame ratio, sourceBox video, subtitle margin, and hook wrap", () => {
+    const wide = canvasFor("16:9");
+    const hookText = "Satu kalimat hook yang cukup panjang untuk menguji pembungkusan baris";
+    const { container } = renderPlayer({
+      aspect: "16:9",
+      hookText,
+      layoutSegments: [{ start: 0, end: 10, layout: "face_crop", params: { x: 0.5, zoom: 2 } }],
+      subtitles: [{ id: 1, start: 0, end: 5, text: "Baris uji" }],
+      effectiveStyle: {
+        font: { family: "Poppins" },
+        hook: { enabled: true, duration_sec: 5, size: 72, color: "#FFFFFF" },
+        subtitle: { enabled: true, size: 72, color: "#FFFFFF", position: { anchor: "bottom", offset_y: 420 } },
+      },
+    });
+    expect(screen.getByText("Pratinjau 16:9: perkiraan hasil akhir")).toBeInTheDocument();
+    const wrap = container.querySelector(".clip-source-video-wrap") as HTMLElement;
+    expect(wrap.style.aspectRatio).toBe("1920 / 1080");
+
+    const video = container.querySelector("video.clip-source-video") as HTMLVideoElement;
+    Object.defineProperty(video, "videoWidth", { value: 1920, configurable: true });
+    Object.defineProperty(video, "videoHeight", { value: 1080, configurable: true });
+    fireEvent.loadedMetadata(video);
+    const expectedBox = sourceBox("face_crop", { x: 0.5, zoom: 2 }, { width: 1920, height: 1080 }, wide);
+    expect(parseFloat(video.style.left)).toBeCloseTo((expectedBox.x / wide.width) * 100, 3);
+    expect(parseFloat(video.style.width)).toBeCloseTo((expectedBox.width / wide.width) * 100, 3);
+
+    const sub = screen.getByTestId("clip-subtitle-overlay");
+    expect(parseFloat(sub.style.bottom)).toBeCloseTo((236 / 1080) * 100, 2);
+
+    const hookEl = container.querySelector(".clip-hook-overlay") as HTMLElement;
+    const expectedHook = wrapText(hookText, hookMaxWidth(72, wide));
+    expect(hookEl.textContent).toBe(expectedHook);
   });
 
   it("arrow key moves selected label 1% and shift arrow moves 5% with debounce flag", () => {

@@ -43,6 +43,7 @@ describe("splitting and merging lines of a project spoken in Japanese", () => {
 
   function docWith(subtitles: SubtitleLine[]): EditDoc {
     return {
+      aspect: "9:16",
       hook_text: "",
       pieces: [],
       subtitles,

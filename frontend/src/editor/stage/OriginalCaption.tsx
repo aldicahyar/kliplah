@@ -1,13 +1,11 @@
 import type { CSSProperties } from "react";
+import { useOutputCanvas } from "../CanvasContext";
 import { lineHeight } from "../captionLayout";
 import {
   ANIMATED_ORIGINAL_OFFSET_ROWS,
-  CANVAS_HEIGHT_PX,
   ORIGINAL_FONT_SCALE,
   originalRows,
 } from "../textBox";
-
-const cqh = (px: number) => `${(px / CANVAS_HEIGHT_PX) * 100}cqh`;
 
 interface OriginalCaptionProps {
   text: string;
@@ -20,7 +18,9 @@ interface OriginalCaptionProps {
 
 /** Smaller original text above a caption, placed like the render. */
 export function OriginalCaption({ text, fontFamily, captionSize, boxed, animated }: OriginalCaptionProps) {
-  const original = originalRows(text, fontFamily, captionSize);
+  const outputCanvas = useOutputCanvas();
+  const cqh = (px: number) => `${(px / outputCanvas.height) * 100}cqh`;
+  const original = originalRows(text, fontFamily, captionSize, outputCanvas);
   // Without a box libass wraps and stacks the rows itself: one font size each, without the line gap of the
   // font. The balanced wrapping of the browser is closer to that than `originalRows`, which boxes need.
   const rowHeight = cqh(boxed ? original.lineHeightPx : original.size);

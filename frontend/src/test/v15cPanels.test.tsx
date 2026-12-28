@@ -18,6 +18,7 @@ import { openPicker } from "./animationPickerHelpers";
 
 function makeDoc(overlays: Overlay[] = []): EditDoc {
   return {
+    aspect: "9:16",
     pieces: [{ project_id: "p1", start: 0, end: 20 }],
     hook_text: "Judul",
     subtitles: [],

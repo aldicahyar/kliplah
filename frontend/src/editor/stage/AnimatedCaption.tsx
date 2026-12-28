@@ -1,7 +1,8 @@
 import { Fragment, type CSSProperties, type ReactNode } from "react";
 import type { CaptionAnimation, SubtitleLine } from "../../api/clips";
+import { useOutputCanvas } from "../CanvasContext";
+import { DEFAULT_CANVAS, captionMaxWidth } from "../canvas";
 import {
-  CAPTION_MAX_WIDTH,
   balanceBreakLines,
   breakLines,
   effectiveWords,
@@ -9,11 +10,10 @@ import {
   lineHeight,
   normalizeLine,
 } from "../captionLayout";
-import { CANVAS_HEIGHT_PX } from "../textBox";
 import { type AnimState, fitInOut, stateAt } from "../textAnimation";
 import { OriginalCaption } from "./OriginalCaption";
 
-const DEFAULT_CQH_PER_PX = 100 / 1920;
+const DEFAULT_CQH_PER_PX = 100 / DEFAULT_CANVAS.height;
 
 export function animStyle(
   state: AnimState,
@@ -113,6 +113,9 @@ export function AnimatedCaption({
   reducedMotion,
   boxed = false,
 }: AnimatedCaptionProps) {
+  const outputCanvas = useOutputCanvas();
+  const cqhPerPx = 100 / outputCanvas.height;
+  const maxWidth = captionMaxWidth(outputCanvas);
   const norm = normalizeLine(line, {
     uppercase: style.uppercase,
     languageMode: style.languageMode,
@@ -122,7 +125,7 @@ export function AnimatedCaption({
   const words = effectiveWords(norm, language);
   const glue = glueForLanguage(language);
   const isHighlightWord = style.mode === "highlight_word";
-  const mainLhCqh = (lineHeight(style.fontFamily, style.size) / CANVAS_HEIGHT_PX) * 100;
+  const mainLhCqh = lineHeight(style.fontFamily, style.size) * cqhPerPx;
 
   const originalNode = norm.original ? (
     <OriginalCaption
@@ -149,7 +152,7 @@ export function AnimatedCaption({
           words.map((w) => w.text),
           style.fontFamily,
           style.size,
-          CAPTION_MAX_WIDTH,
+          maxWidth,
           glue,
         );
         return (
@@ -175,7 +178,7 @@ export function AnimatedCaption({
         words.map((w) => w.text),
         style.fontFamily,
         style.size,
-        CAPTION_MAX_WIDTH,
+        maxWidth,
         glue,
       );
       let flatIdx = 0;
@@ -247,7 +250,7 @@ export function AnimatedCaption({
   const wordTexts = words.map((w) => w.text);
   const breaks: number[][] = boxed
     ? (() => {
-        const balanced = balanceBreakLines(wordTexts, style.fontFamily, style.size, CAPTION_MAX_WIDTH, glue);
+        const balanced = balanceBreakLines(wordTexts, style.fontFamily, style.size, maxWidth, glue);
         const idxRows: number[][] = [];
         let cursor = 0;
         for (const r of balanced) {
@@ -256,7 +259,7 @@ export function AnimatedCaption({
         }
         return idxRows;
       })()
-    : breakLines(wordTexts, style.fontFamily, style.size, CAPTION_MAX_WIDTH, glue);
+    : breakLines(wordTexts, style.fontFamily, style.size, maxWidth, glue);
 
   const activeSpokenIdx = words.findIndex((w, i) => {
     const wEnd = i + 1 < words.length ? words[i + 1].start : norm.end;
@@ -289,7 +292,7 @@ export function AnimatedCaption({
             chars: w.text.length,
             gap: effAnim.type === "typewriter" ? gap : undefined,
           });
-          wordStyle = { ...wordStyle, ...animStyle(st) };
+          wordStyle = { ...wordStyle, ...animStyle(st, cqhPerPx) };
           if (st.chars !== null) {
             const shown = w.text.slice(0, st.chars);
             const hidden = w.text.slice(st.chars);
@@ -342,7 +345,7 @@ export function AnimatedCaption({
         } else {
           if (isSpoken) {
             const st = stateAt("active", effAnim.type, outTime - w.start, { gap });
-            wordStyle = { ...wordStyle, ...animStyle(st) };
+            wordStyle = { ...wordStyle, ...animStyle(st, cqhPerPx) };
             if (isHighlightWord) {
               wordStyle.color = style.highlightColor;
             }

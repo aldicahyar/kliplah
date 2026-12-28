@@ -1,4 +1,10 @@
 import type { CaptionAnimation } from "../api/clips";
+import {
+  DEFAULT_CANVAS,
+  captionMaxWidth,
+  toCanvasOffset,
+  type OutputCanvas,
+} from "../editor/canvas";
 
 export interface NormalizedPiece {
   projectId: string;
@@ -154,6 +160,7 @@ export function extractClipSentences(
 export function resolveHookOverlayStyle(
   projectStyle: Record<string, unknown> | null | undefined,
   clipStyleOverride: Record<string, unknown> | null | undefined,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
 ): HookOverlayStyle {
   const projHook = (projectStyle?.hook as Record<string, unknown> | undefined) ?? {};
   const clipHook = (clipStyleOverride?.hook as Record<string, unknown> | undefined) ?? {};
@@ -191,7 +198,10 @@ export function resolveHookOverlayStyle(
         ? projPos.offset_y
         : 260;
 
-  const topPct = Math.max(6, Math.min(35, Math.round((rawOffsetY / 1920) * 100)));
+  const topPct = Math.max(
+    6,
+    Math.min(35, Math.round((toCanvasOffset(rawOffsetY, outputCanvas) / outputCanvas.height) * 100)),
+  );
   const outlineWidthPx = Math.max(1, Math.min(3, Math.round(rawOutline / 3.5)));
   const isValidDuration = (v: unknown): v is number | "full" =>
     v === "full" || (typeof v === "number" && Number.isFinite(v) && v > 0);
@@ -250,13 +260,11 @@ export interface SubtitleOverlayStyle {
   outlineColor: string;
   outlineWidthPx: number;
   uppercase: boolean;
-  /** Subtitle bottom edge, % of the 9:16 frame height from the bottom (render `offset_y` / 1920). */
+  /** Subtitle bottom edge, % of the output frame height from the bottom. */
   bottomPct: number;
-  /** Font size as % of the frame height (render `size` / 1920). */
+  /** Font size as % of the output frame height. */
   fontPct: number;
 }
-
-const OUTPUT_H = 1920;
 
 function isSegment(v: unknown): v is LayoutSegmentLike {
   if (!v || typeof v !== "object") return false;
@@ -270,15 +278,6 @@ export function activeLayoutAt(segments: unknown, t: number): LayoutSegmentLike 
   const segs = segments.filter(isSegment);
   if (segs.length === 0) return null;
   return segs.find((s) => t >= s.start && t < s.end) ?? (t >= segs[segs.length - 1].end ? segs[segs.length - 1] : segs[0]);
-}
-
-/** CSS `object-position` x % that shows the same 9:16 window the renderer crops at face `x` (0..1). */
-export function cropObjectPositionPct(x: number, videoAspect: number): number {
-  const aspect = Number.isFinite(videoAspect) && videoAspect > 0 ? videoAspect : 16 / 9;
-  const cropW = 9 / 16 / aspect;
-  if (cropW >= 1) return 50;
-  const p = (x - cropW / 2) / (1 - cropW);
-  return Math.min(100, Math.max(0, p * 100));
 }
 
 export function hookVisibleAt(style: HookOverlayStyle, t: number): boolean {
@@ -344,12 +343,13 @@ const isBool = (v: unknown): v is boolean => typeof v === "boolean";
 export function resolveSubtitleOverlayStyle(
   projectStyle: Record<string, unknown> | null | undefined,
   clipStyleOverride: Record<string, unknown> | null | undefined,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
 ): SubtitleOverlayStyle {
   const proj = (projectStyle?.subtitle as Record<string, unknown> | undefined) ?? {};
   const clip = (clipStyleOverride?.subtitle as Record<string, unknown> | undefined) ?? {};
   const projPos = (proj.position as Record<string, unknown> | undefined) ?? {};
   const clipPos = (clip.position as Record<string, unknown> | undefined) ?? {};
-  const offsetY = pick(clipPos, projPos, "offset_y", isNum, 420);
+  const offsetY = toCanvasOffset(pick(clipPos, projPos, "offset_y", isNum, 420), outputCanvas);
   const size = pick(clip, proj, "size", isNum, 104);
   const outline = pick(clip, proj, "outline_width", isNum, 8);
   return {
@@ -358,8 +358,8 @@ export function resolveSubtitleOverlayStyle(
     outlineColor: pick(clip, proj, "outline_color", isStr, "#000000"),
     outlineWidthPx: Math.max(1, Math.min(3, Math.round(outline / 3.5))),
     uppercase: pick(clip, proj, "uppercase", isBool, false),
-    bottomPct: (offsetY / OUTPUT_H) * 100,
-    fontPct: (size / OUTPUT_H) * 100,
+    bottomPct: (offsetY / outputCanvas.height) * 100,
+    fontPct: (size / outputCanvas.height) * 100,
   };
 }
 
@@ -456,9 +456,15 @@ export interface EffectivePreviewStyle {
 }
 
 export const DEFAULT_ASS_EM_SCALE = 0.64;
-export const OUTPUT_W = 1080;
-export const SUBTITLE_MARGIN_PCT = (60 / OUTPUT_W) * 100;
-export const SUBTITLE_WIDTH_PCT = ((OUTPUT_W - 60 - 60) / OUTPUT_W) * 100;
+
+export function subtitleMarginPct(outputCanvas: OutputCanvas = DEFAULT_CANVAS): number {
+  return ((outputCanvas.width - captionMaxWidth(outputCanvas)) / 2 / outputCanvas.width) * 100;
+}
+export function subtitleWidthPct(outputCanvas: OutputCanvas = DEFAULT_CANVAS): number {
+  return (captionMaxWidth(outputCanvas) / outputCanvas.width) * 100;
+}
+export const SUBTITLE_MARGIN_PCT = subtitleMarginPct(DEFAULT_CANVAS);
+export const SUBTITLE_WIDTH_PCT = subtitleWidthPct(DEFAULT_CANVAS);
 
 export function resolveAssEmScale(
   fontFamily: string | null | undefined,
@@ -478,12 +484,19 @@ export function resolveAssEmScale(
   return DEFAULT_ASS_EM_SCALE;
 }
 
-export function assSizeToCqh(assSize: number, emScale: number): number {
-  return ((assSize * emScale) / OUTPUT_H) * 100;
+export function assSizeToCqh(
+  assSize: number,
+  emScale: number,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
+): number {
+  return ((assSize * emScale) / outputCanvas.height) * 100;
 }
 
-export function assLineHeightCqh(assSize: number): number {
-  return (assSize / OUTPUT_H) * 100;
+export function assLineHeightCqh(
+  assSize: number,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
+): number {
+  return (assSize / outputCanvas.height) * 100;
 }
 
 export interface SubtitleWordLike {
@@ -591,6 +604,7 @@ function previewOutlineWidthPx(outlineWidth: number, box: PreviewBoxStyle): numb
 export function previewStyleFromEffective(
   style: Record<string, unknown> | null | undefined,
   fonts?: ReadonlyArray<FontScaleEntry>,
+  outputCanvas: OutputCanvas = DEFAULT_CANVAS,
 ): EffectivePreviewStyle {
   const root = style ?? {};
   const fontObj = (root.font as Record<string, unknown> | undefined) ?? {};
@@ -607,8 +621,8 @@ export function previewStyleFromEffective(
   const emScale = resolveAssEmScale(fontFamily, fonts);
 
   const hkAnchor = asAnchor(hkPos.anchor, "top");
-  const hkOffsetY = isNum(hkPos.offset_y) ? hkPos.offset_y : 260;
-  const hkOffsetPct = (hkOffsetY / OUTPUT_H) * 100;
+  const hkOffsetY = toCanvasOffset(isNum(hkPos.offset_y) ? hkPos.offset_y : 260, outputCanvas);
+  const hkOffsetPct = (hkOffsetY / outputCanvas.height) * 100;
   const hkTopPct = hkAnchor === "top" ? hkOffsetPct : hkAnchor === "center" ? 50 : 100 - hkOffsetPct;
   const hkSize = isNum(hk.size) ? hk.size : 84;
   const hkOutline = isNum(hk.outline_width) ? hk.outline_width : 7;
@@ -616,8 +630,8 @@ export function previewStyleFromEffective(
   const hkBox = readBox(hk.box);
 
   const subAnchor = asAnchor(subPos.anchor, "bottom");
-  const subOffsetY = isNum(subPos.offset_y) ? subPos.offset_y : 420;
-  const subOffsetPct = (subOffsetY / OUTPUT_H) * 100;
+  const subOffsetY = toCanvasOffset(isNum(subPos.offset_y) ? subPos.offset_y : 420, outputCanvas);
+  const subOffsetPct = (subOffsetY / outputCanvas.height) * 100;
   const subSize = isNum(sub.size) ? sub.size : 104;
   const subOutline = isNum(sub.outline_width) ? sub.outline_width : 8;
   const subBox = readBox(sub.box);
@@ -635,8 +649,8 @@ export function previewStyleFromEffective(
       anchor: hkAnchor,
       offsetPct: hkOffsetPct,
       offsetY: hkOffsetY,
-      fontPct: assSizeToCqh(hkSize, emScale),
-      lineHeightPct: assLineHeightCqh(hkSize),
+      fontPct: assSizeToCqh(hkSize, emScale, outputCanvas),
+      lineHeightPct: assLineHeightCqh(hkSize, outputCanvas),
       assSize: hkSize,
       box: hkBox,
       shadow: readShadow(hk.shadow),
@@ -652,8 +666,8 @@ export function previewStyleFromEffective(
       highlightColor: isStr(sub.highlight_color) ? sub.highlight_color : "#FFE14D",
       uppercase: isBool(sub.uppercase) ? sub.uppercase : false,
       bottomPct: subAnchor === "bottom" ? subOffsetPct : subAnchor === "center" ? 50 : 100 - subOffsetPct,
-      fontPct: assSizeToCqh(subSize, emScale),
-      lineHeightPct: assLineHeightCqh(subSize),
+      fontPct: assSizeToCqh(subSize, emScale, outputCanvas),
+      lineHeightPct: assLineHeightCqh(subSize, outputCanvas),
       assSize: subSize,
       anchor: subAnchor,
       offsetPct: subOffsetPct,

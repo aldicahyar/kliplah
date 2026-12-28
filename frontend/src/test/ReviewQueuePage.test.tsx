@@ -644,7 +644,7 @@ describe("ReviewQueuePage (/tinjau)", () => {
     const video = container.querySelector("video") as HTMLVideoElement | null;
     expect(video).not.toBeNull();
     expect(video?.getAttribute("src")).toBe("/api/projects/proj-ranged/proxy?range=1");
-    expect(screen.getByText("Pratinjau 9:16 — perkiraan hasil akhir")).toBeInTheDocument();
+    expect(screen.getByText("Pratinjau 9:16: perkiraan hasil akhir")).toBeInTheDocument();
     expect(await screen.findByText("Kalimat pertama di bagian satu.")).toBeInTheDocument();
     expect(screen.getByText("Kalimat lanjutan di bagian dua.")).toBeInTheDocument();
     expect(screen.queryByText("Kalimat di luar klip.")).not.toBeInTheDocument();
@@ -798,12 +798,16 @@ describe("ReviewQueuePage (/tinjau)", () => {
     const video = container.querySelector("video") as HTMLVideoElement;
     const wrap = container.querySelector(".clip-source-video-wrap") as HTMLElement;
 
-    // t = 1 s: whole frame over a blurred backdrop, never object-fit: cover; first subtitle line shown
+    // t = 1 s: whole frame over a blurred backdrop, never cropped; first subtitle line shown
+    Object.defineProperty(video, "videoWidth", { value: 1920, configurable: true });
+    Object.defineProperty(video, "videoHeight", { value: 1080, configurable: true });
+    fireEvent.loadedMetadata(video);
     Object.defineProperty(video, "currentTime", { value: 101, writable: true, configurable: true });
     fireEvent.timeUpdate(video);
     await waitFor(() => expect(screen.getByTestId("clip-subtitle-overlay")).toHaveTextContent("kenapa kuenya"));
     expect(wrap.dataset.layout).toBe("fit_blur");
-    expect(video.style.objectFit).toBe("contain");
+    expect(video.style.objectFit).toBe("fill");
+    expect(parseFloat(video.style.height)).toBeLessThan(50);
     expect(container.querySelector(".clip-source-backdrop")).not.toBeNull();
     expect(screen.getByText("Tata letak saat ini: Penuh + latar blur")).toBeInTheDocument();
     const sub = screen.getByTestId("clip-subtitle-overlay");
@@ -814,8 +818,9 @@ describe("ReviewQueuePage (/tinjau)", () => {
     fireEvent.timeUpdate(video);
     await waitFor(() => expect(screen.getByTestId("clip-subtitle-overlay")).toHaveTextContent("besar sekali"));
     expect(wrap.dataset.layout).toBe("face_crop");
-    expect(video.style.objectFit).toBe("cover");
-    expect(video.style.objectPosition.startsWith("77.")).toBe(true);
+    expect(video.style.objectFit).toBe("fill");
+    expect(parseFloat(video.style.left)).toBeLessThan(-100);
+    expect(parseFloat(video.style.width)).toBeGreaterThan(300);
     expect(screen.getByText("Tata letak saat ini: Wajah")).toBeInTheDocument();
 
     // t = 8 s: no subtitle line on screen
@@ -1000,13 +1005,13 @@ describe("ReviewQueuePage (/tinjau)", () => {
     thumbBtn.focus();
     await user.click(thumbBtn);
 
-    const videoEl = await screen.findByText(/Pratinjau 9:16 — perkiraan hasil akhir/i);
+    const videoEl = await screen.findByText(/Pratinjau 9:16: perkiraan hasil akhir/i);
     expect(videoEl).toBeInTheDocument();
     const playCallsBefore = playMock.mock.calls.length;
 
     await user.keyboard(" ");
 
-    expect(screen.getByText(/Pratinjau 9:16 — perkiraan hasil akhir/i)).toBeInTheDocument();
+    expect(screen.getByText(/Pratinjau 9:16: perkiraan hasil akhir/i)).toBeInTheDocument();
     expect(document.querySelectorAll("video").length).toBe(1);
     expect(playMock.mock.calls.length + pauseMock.mock.calls.length).toBeGreaterThan(playCallsBefore);
   });

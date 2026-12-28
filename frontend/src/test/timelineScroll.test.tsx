@@ -15,6 +15,7 @@ const SCROLL_CLIENT_HEIGHT_PX = 120;
 
 function makeDoc(): EditDoc {
   return {
+    aspect: "9:16",
     pieces: [{ project_id: "p1", start: 0, end: 60 }],
     hook_text: "Judul hook",
     subtitles: [{ id: 1, start: 0.5, end: 3.0, text: "Baris satu" }],

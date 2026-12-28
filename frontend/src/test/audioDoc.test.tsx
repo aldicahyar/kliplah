@@ -162,6 +162,7 @@ describe("audio document integration", () => {
 
   it("diffDocToPatch sends audio in both pieces-changed and normal branches", () => {
     const base: EditDoc = {
+      aspect: "9:16",
       pieces: [{ project_id: "p1", start: 0, end: 10 }],
       hook_text: "H",
       subtitles: [],
@@ -219,6 +220,7 @@ describe("audio document integration", () => {
     expect(removeCommand(null)).toBeNull();
 
     const doc: EditDoc = {
+      aspect: "9:16",
       pieces: [{ project_id: "p1", start: 0, end: 10 }],
       hook_text: "",
       subtitles: [],

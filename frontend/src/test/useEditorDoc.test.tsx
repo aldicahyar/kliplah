@@ -1043,4 +1043,72 @@ describe("editor/useEditorDoc", () => {
     expect("layout_segments" in sent).toBe(false);
     expect("effects" in sent).toBe(false);
   });
+
+  it("V20b: undo and redo step back and forth across setAspect", async () => {
+    let current = makeClip();
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+      if ((init?.method ?? "GET").toUpperCase() === "PATCH") {
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        current = { ...current, ...body };
+        return jsonResponse(current);
+      }
+      return jsonResponse(current);
+    });
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useEditorDoc("clip-1", { language: "id", hasFacecam: false }), {
+      wrapper,
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    act(() => {
+      result.current.dispatch({ type: "setAspect", aspect: "16:9" });
+    });
+    expect(result.current.doc?.aspect).toBe("16:9");
+    act(() => {
+      result.current.undo();
+    });
+    expect(result.current.doc?.aspect).toBe("9:16");
+    act(() => {
+      result.current.redo();
+    });
+    expect(result.current.doc?.aspect).toBe("16:9");
+  });
+
+  it("V20b: aspect and pending text are saved together", async () => {
+    let current = makeClip();
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+      if ((init?.method ?? "GET").toUpperCase() === "PATCH") {
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        current = { ...current, ...body };
+        return jsonResponse(current);
+      }
+      return jsonResponse(current);
+    });
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useEditorDoc("clip-1", { language: "id", hasFacecam: false }), {
+      wrapper,
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    act(() => {
+      result.current.dispatch({ type: "setHookText", text: "Hook bersama" });
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    act(() => {
+      result.current.dispatch({ type: "setAspect", aspect: "4:5" });
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    const patchCalls = fetchMock.mock.calls.filter(
+      (c) => String(c[1]?.method ?? "GET").toUpperCase() === "PATCH",
+    );
+    expect(patchCalls).toHaveLength(1);
+    const sent = JSON.parse(String(patchCalls[0][1]!.body));
+    expect(sent).toEqual({ hook_text: "Hook bersama", aspect: "4:5" });
+  });
 });

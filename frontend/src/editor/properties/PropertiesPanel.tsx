@@ -1,6 +1,9 @@
-import { memo } from "react";
+import { memo, useSyncExternalStore } from "react";
 import type { ClipPiece, ClipWithStyleOut } from "../../api/clips";
-import type { TranscriptSentence } from "../../lib/clipPreview";
+import { activeLayoutAt, type TranscriptSentence } from "../../lib/clipPreview";
+import type { SourceSize } from "../../lib/framing";
+import type { LayoutSegment } from "../../lib/layoutEdit";
+import { DEFAULT_CANVAS, type OutputCanvas } from "../canvas";
 import type { DocContext, EditAction, EditDoc } from "../doc";
 import type { PlayheadStore } from "../playheadStore";
 import { lineCaptionLanguage } from "../captionLanguage";
@@ -38,6 +41,8 @@ export interface PropertiesPanelProps {
   trim: (pieces: ClipPiece[]) => Promise<TrimResult>;
   sentences: TranscriptSentence[];
   sourceDuration: number | null;
+  sourceSize?: SourceSize | null;
+  outputCanvas?: OutputCanvas;
   projectMinSec?: number | null;
   projectMaxSec?: number | null;
   projectStyle?: Record<string, unknown>;
@@ -49,6 +54,37 @@ export interface PropertiesPanelProps {
   audition?: SoundAudition;
   voiceLoudnessError?: boolean;
   onRetryVoiceLoudness?: () => void;
+}
+
+const noopSubscribe = () => () => {};
+
+function PartPropsWithPieceSource({
+  hasSeveralSources,
+  layoutSegments,
+  playheadStore,
+  segment,
+  sourceSize,
+  ...rest
+}: Omit<Parameters<typeof PartProps>[0], "sourceSize" | "segment"> & {
+  hasSeveralSources: boolean;
+  layoutSegments: LayoutSegment[];
+  playheadStore?: PlayheadStore;
+  segment: LayoutSegment;
+  sourceSize: SourceSize | null;
+}) {
+  // Primitive selector: re-renders only when the playhead crosses into another compilation piece.
+  const activePiece = useSyncExternalStore(
+    hasSeveralSources && playheadStore ? playheadStore.subscribe : noopSubscribe,
+    () =>
+      hasSeveralSources && playheadStore
+        ? activeLayoutAt(layoutSegments, playheadStore.get())?.piece_index
+        : undefined,
+    () => undefined,
+  );
+  // `sourceSize` belongs to the piece on screen, so it says nothing about a part cut from another project.
+  const isOtherSource = hasSeveralSources && segment.piece_index !== activePiece;
+  const partSourceSize = isOtherSource ? null : sourceSize;
+  return <PartProps segment={segment} sourceSize={partSourceSize} {...rest} />;
 }
 
 export const PropertiesPanel = memo(function PropertiesPanel({
@@ -65,6 +101,8 @@ export const PropertiesPanel = memo(function PropertiesPanel({
   trim,
   sentences,
   sourceDuration,
+  sourceSize = null,
+  outputCanvas = DEFAULT_CANVAS,
   projectMinSec = null,
   projectMaxSec = null,
   projectStyle,
@@ -167,13 +205,18 @@ export const PropertiesPanel = memo(function PropertiesPanel({
     const segment = doc.layout_segments[selection.index];
     if (segment) {
       return (
-        <PartProps
+        <PartPropsWithPieceSource
           key={selection.index}
           index={selection.index}
           segment={segment}
+          hasSeveralSources={new Set(doc.pieces.map((p) => p.project_id ?? clip.project_id)).size > 1}
+          layoutSegments={doc.layout_segments}
+          playheadStore={playheadStore}
           clipColorFilter={readClipFilter(doc.style, projectStyle)}
           hasFacecam={ctx.hasFacecam}
           locked={locked}
+          sourceSize={sourceSize}
+          outputCanvas={outputCanvas}
           dispatch={dispatch}
           preview={preview}
           commit={commit}

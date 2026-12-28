@@ -1,7 +1,8 @@
 import type { CSSProperties } from "react";
 import { assSizeToCqh, type PreviewBoxStyle, type TextEffectStyle } from "../../lib/clipPreview";
+import { useOutputCanvas } from "../CanvasContext";
+import { captionMaxWidth, type OutputCanvas } from "../canvas";
 import {
-  CAPTION_MAX_WIDTH,
   balanceBreakLines,
   effectiveWords,
   fontMetrics,
@@ -18,7 +19,7 @@ import {
   type Emphasis,
   type PlacedWord,
 } from "../emphasis";
-import { CANVAS_CENTER_X_PX, CANVAS_HEIGHT_PX, ORIGINAL_FONT_SCALE, originalRows, rowCenterYs } from "../textBox";
+import { ORIGINAL_FONT_SCALE, originalRows, rowCenterYs } from "../textBox";
 import { stateAt } from "../textAnimation";
 import { animStyle, type AnimatedCaptionProps } from "./AnimatedCaption";
 import { TextBoxLayer } from "./TextBoxLayer";
@@ -29,7 +30,7 @@ export interface EmphasisCaptionProps extends Omit<AnimatedCaptionProps, "boxed"
   effects: TextEffectStyle | null;
 }
 
-const cqh = (px: number) => (px / CANVAS_HEIGHT_PX) * 100;
+const pxToCqh = (px: number, outputCanvas: OutputCanvas) => (px / outputCanvas.height) * 100;
 
 /** Row and position of the word at `flatIndex`, counted in reading order. */
 function locateWord(rows: string[][], flatIndex: number): { row: number; index: number } | null {
@@ -42,10 +43,14 @@ function locateWord(rows: string[][], flatIndex: number): { row: number; index: 
 }
 
 /** Center of a word inside the caption block, whose text rows start `topPx` below its top. */
-function wordCenter(word: PlacedWord, topPx: number): Pick<CSSProperties, "left" | "top"> {
+function wordCenter(
+  word: PlacedWord,
+  topPx: number,
+  outputCanvas: OutputCanvas,
+): Pick<CSSProperties, "left" | "top"> {
   return {
-    left: `calc(50% + ${cqh(word.cx - CANVAS_CENTER_X_PX).toFixed(4)}cqh)`,
-    top: `${cqh(topPx + word.cy).toFixed(4)}cqh`,
+    left: `calc(50% + ${pxToCqh(word.cx - outputCanvas.width / 2, outputCanvas).toFixed(4)}cqh)`,
+    top: `${pxToCqh(topPx + word.cy, outputCanvas).toFixed(4)}cqh`,
   };
 }
 
@@ -56,6 +61,7 @@ function HighlightBoxLayer({
   size,
   rowY,
   topPx,
+  outputCanvas,
 }: {
   word: PlacedWord;
   box: PreviewBoxStyle;
@@ -63,18 +69,26 @@ function HighlightBoxLayer({
   size: number;
   rowY: number;
   topPx: number;
+  outputCanvas: OutputCanvas;
 }) {
-  const rects = highlightBoxRects(word, family, size, rowY, box.padding);
-  return <TextBoxLayer rects={rects} box={box} local style={wordCenter({ ...word, cy: rowY }, topPx)} />;
+  const rects = highlightBoxRects(word, family, size, rowY, box.padding, outputCanvas);
+  return (
+    <TextBoxLayer
+      rects={rects}
+      box={box}
+      local
+      style={wordCenter({ ...word, cy: rowY }, topPx, outputCanvas)}
+    />
+  );
 }
 
 /** Size and family of a placed word; second-font words convert matched ASS size directly to cqh. */
-function wordFontStyle(word: PlacedWord): CSSProperties {
+function wordFontStyle(word: PlacedWord, outputCanvas: OutputCanvas): CSSProperties {
   if (!word.font) return { fontSize: `${word.scale}em` };
   const emScale = fontMetrics(word.font.family).ass_em_scale;
   return {
     fontFamily: word.font.family,
-    fontSize: `${assSizeToCqh(word.font.size, emScale) * word.scale}cqh`,
+    fontSize: `${assSizeToCqh(word.font.size, emScale, outputCanvas) * word.scale}cqh`,
   };
 }
 
@@ -102,6 +116,9 @@ export function EmphasisCaption({
   emphasis,
   effects,
 }: EmphasisCaptionProps) {
+  const outputCanvas = useOutputCanvas();
+  const cqh = (px: number) => pxToCqh(px, outputCanvas);
+  const cqhPerPx = 100 / outputCanvas.height;
   const { fontFamily, size } = style;
   const norm = normalizeLine(line, {
     uppercase: style.uppercase,
@@ -111,27 +128,35 @@ export function EmphasisCaption({
   const animation = norm.animation ?? clipAnimation;
   const words: TimedWord[] = effectiveWords(norm, language);
   const glue = glueForLanguage(language);
-  const rows = balanceBreakLines(words.map((w) => w.text), fontFamily, size, CAPTION_MAX_WIDTH, glue);
+  const rows = balanceBreakLines(
+    words.map((w) => w.text),
+    fontFamily,
+    size,
+    captionMaxWidth(outputCanvas),
+    glue,
+  );
   const intervals = words.map((_, i) => activeInterval(words, i, norm.start, norm.end));
   const activeIdx = intervals.findIndex(([start, end]) => outTime >= start && outTime < end);
   const activePos = locateWord(rows, activeIdx);
-  const rowYs = rowCenterYs(rows.length, fontFamily, size, "top", 0);
+  const rowYs = rowCenterYs(rows.length, fontFamily, size, "top", 0, outputCanvas);
   // Measured from the top of the first text row, so the block does not need to know its place on the canvas.
   const placed = activeWordLayout(
-    rows, fontFamily, size, "top", 0, glue, activePos, emphasis.scale, emphasis.font,
+    rows, fontFamily, size, "top", 0, glue, activePos, emphasis.scale, emphasis.font, outputCanvas,
   ).flat();
 
   const lineHeightPx = lineHeight(fontFamily, size);
-  const original = originalRows(norm.original, fontFamily, size);
+  const original = originalRows(norm.original, fontFamily, size, outputCanvas);
   const originalHeightPx = original.rows.length * original.lineHeightPx;
   const widthPx = Math.max(
     0,
-    ...rows.map((row) => widestActiveRow(row, fontFamily, size, glue, emphasis.scale, emphasis.font)),
+    ...rows.map((row) =>
+      widestActiveRow(row, fontFamily, size, glue, emphasis.scale, emphasis.font, outputCanvas),
+    ),
   );
   const activeMotion = (): CSSProperties => {
     if (reducedMotion || animation.mode !== "active") return {};
     const [start, end] = intervals[activeIdx];
-    return animStyle(stateAt("active", animation.type, outTime - start, { gap: end - start }));
+    return animStyle(stateAt("active", animation.type, outTime - start, { gap: end - start }), cqhPerPx);
   };
 
   return (
@@ -154,6 +179,7 @@ export function EmphasisCaption({
           size={size}
           rowY={rowYs[activePos.row]}
           topPx={originalHeightPx}
+          outputCanvas={outputCanvas}
         />
       ) : null}
       <TextEffects effects={effects} block>
@@ -180,9 +206,9 @@ export function EmphasisCaption({
             data-word-index={i}
             style={{
               position: "absolute",
-              ...wordCenter(word, originalHeightPx),
+              ...wordCenter(word, originalHeightPx, outputCanvas),
               transform: "translate(-50%, -50%)",
-              ...wordFontStyle(word),
+              ...wordFontStyle(word, outputCanvas),
               ...(i === activeIdx ? activeWordStyle(style.highlightColor, emphasis.box) : {}),
             }}
           >

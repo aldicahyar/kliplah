@@ -10,6 +10,7 @@ import { TEXT_PRESETS } from "../editor/textPresets";
 
 function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
   return {
+    aspect: "9:16",
     pieces: [{ project_id: "proj-1", start: 0, end: 20 }],
     hook_text: "Judul hook",
     effects: [],

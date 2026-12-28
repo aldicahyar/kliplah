@@ -1507,4 +1507,49 @@ describe("ProjectForm", () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByText(/belum terunduh; project pertama akan mengunduhnya lebih dulu\./)).not.toBeInTheDocument();
   });
+
+  it("V20b: sends clip_aspect in both YouTube JSON and local upload FormData", async () => {
+    const user = userEvent.setup();
+    let ytBody: Record<string, unknown> | null = null;
+    let uploadedAspect: FormDataEntryValue | null = null;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.endsWith("/api/system/profiles")) return jsonResponse(PROFILES_RESPONSE);
+      if (url.endsWith("/api/system/languages")) return jsonResponse(LANGUAGES_RESPONSE);
+      if (url.endsWith("/api/style-templates")) return jsonResponse(STYLES_RESPONSE);
+      if (url.endsWith("/api/projects") && method === "POST") {
+        ytBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return jsonResponse({ id: "p-yt" }, 201);
+      }
+      if (url.endsWith("/api/projects/probe-file") && method === "POST") {
+        return jsonResponse({ title: "Video lokal", duration: 60, upload_token: "tok-1" });
+      }
+      if (url.endsWith("/api/projects/upload") && method === "POST") {
+        if (init?.body instanceof FormData) {
+          uploadedAspect = init.body.get("clip_aspect");
+        }
+        return jsonResponse({ id: "p-up" }, 201);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderProjectForm();
+    const aspectGroup = await screen.findByRole("radiogroup", { name: "Rasio awal klip" });
+    expect(within(aspectGroup).getByRole("radio", { name: /9:16/ })).toBeChecked();
+    await user.click(within(aspectGroup).getByRole("radio", { name: /16:9/ }));
+    await user.type(screen.getByLabelText("URL YouTube"), "https://www.youtube.com/watch?v=abc123");
+    await user.click(screen.getByRole("button", { name: /Mulai proses project/i }));
+    await waitFor(() => expect(ytBody).not.toBeNull());
+    expect(ytBody).toMatchObject({ clip_aspect: "16:9" });
+
+    await user.click(screen.getByRole("radio", { name: "Unggah file lokal" }));
+    const fileInput = screen.getByLabelText("File video lokal", { selector: "input" }) as HTMLInputElement;
+    const file = new File(["video"], "uji.mp4", { type: "video/mp4" });
+    await user.upload(fileInput, file);
+    await waitFor(() => expect(screen.getByText(/uji\.mp4/)).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: /Mulai proses project/i }));
+    await waitFor(() => expect(uploadedAspect).toBe("16:9"));
+  });
 });

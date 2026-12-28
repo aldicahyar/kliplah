@@ -32,6 +32,7 @@ export interface ParamRange {
   min: number;
   max: number;
   default: number;
+  optional?: boolean;
 }
 
 export const MIN_PART_SEC = 0.5;
@@ -42,6 +43,7 @@ export const LAYOUT_PARAM_RANGES: Record<Layout, Record<string, ParamRange>> = {
   face_crop: {
     x: { min: 0, max: 1, default: 0.5 },
     zoom: { min: ZOOM_RANGE[0], max: ZOOM_RANGE[1], default: 1 },
+    focus_y: { min: 0, max: 1, default: 0.5, optional: true },
   },
   fit_blur: {
     y: { min: -0.5, max: 0.5, default: 0 },
@@ -58,6 +60,7 @@ export const LAYOUT_PARAM_RANGES: Record<Layout, Record<string, ParamRange>> = {
   gameplay_full: {
     x: { min: 0, max: 1, default: 0.5 },
     zoom: { min: ZOOM_RANGE[0], max: ZOOM_RANGE[1], default: 1 },
+    focus_y: { min: 0, max: 1, default: 0.5, optional: true },
   },
   facecam_full: {},
   stack: {},
@@ -102,6 +105,7 @@ export function defaultParamsForLayout(layout: Layout): Record<string, unknown> 
   const ranges = LAYOUT_PARAM_RANGES[layout];
   const out: Record<string, unknown> = {};
   for (const [key, spec] of Object.entries(ranges)) {
+    if (spec.optional) continue;
     out[key] = spec.default;
   }
   if (layout === "fit_solid") {
@@ -338,6 +342,15 @@ export function setSegmentParam(
   key: string,
   value: unknown,
 ): LayoutSegment {
+  if (value === undefined) {
+    const nextParams = { ...segment.params };
+    delete nextParams[key];
+    return {
+      ...segment,
+      params: nextParams,
+      user_override: true,
+    };
+  }
   const ranges = LAYOUT_PARAM_RANGES[segment.layout];
   const spec = ranges?.[key];
   let nextValue = value;

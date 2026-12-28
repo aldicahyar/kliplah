@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import type { TextEffectStyle } from "../../lib/clipPreview";
+import { useOutputCanvas } from "../CanvasContext";
 import { animStyle, inOutAnimState } from "./AnimatedCaption";
 import { hasAnyTextEffect, textCopySpecs } from "./TextEffects";
 import { shadowFilter } from "./textOverlayStyle";
@@ -32,6 +33,7 @@ export function AnimatedTextOverlay({
   boxLayer,
   effects = null,
 }: AnimatedTextOverlayProps) {
+  const outputCanvas = useOutputCanvas();
   const state = inOutAnimState(inType, outType, elapsed, total, charCount, reducedMotion);
   const letters =
     state.chars !== null ? (
@@ -42,9 +44,9 @@ export function AnimatedTextOverlay({
     ) : (
       text
     );
-  const { opacity, ...motion } = animStyle(state);
+  const { opacity, ...motion } = animStyle(state, 100 / outputCanvas.height);
 
-  if (!hasAnyTextEffect(effects)) {
+  if (!hasAnyTextEffect(effects, outputCanvas)) {
     return (
       <span
         className="editor-anim-inner"
@@ -67,8 +69,8 @@ export function AnimatedTextOverlay({
     );
   }
 
-  const copies = textCopySpecs(effects);
-  const hardFilter = shadowFilter(effects?.shadow ?? null);
+  const copies = textCopySpecs(effects, outputCanvas);
+  const hardFilter = shadowFilter(effects?.shadow ?? null, outputCanvas);
   const motionStyle: CSSProperties = {
     display: "inline-block",
     transformOrigin: "center",

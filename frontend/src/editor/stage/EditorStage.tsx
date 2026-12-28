@@ -1,13 +1,12 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { FontOption } from "../../api/system";
 import {
   activeLayoutAt,
   activeSubtitleAt,
   activeSubtitleLineAt,
-  cropObjectPositionPct,
   hookVisibleAt,
   previewStyleFromEffective,
-  SUBTITLE_MARGIN_PCT,
+  subtitleMarginPct,
 } from "../../lib/clipPreview";
 import { usePreviewFonts } from "../../lib/usePreviewFonts";
 import { LAYOUT_PARAM_RANGES } from "../../lib/layoutEdit";
@@ -22,9 +21,11 @@ import {
 } from "../../lib/overlayEdit";
 import { SHAPE_KINDS, type ShapeKind } from "../shapes";
 import { activeLineId, formatClock } from "../../lib/subtitleEdit";
-import type { UseClipPlaybackResult } from "../../lib/useClipPlayback";
+import { drawBlurBackdrop, type UseClipPlaybackResult } from "../../lib/useClipPlayback";
 import { hookMaxWidth, wrapText } from "../../lib/wrapText";
 import type { DocContext, EditAction, EditDoc } from "../doc";
+import { useOutputCanvas } from "../CanvasContext";
+import { MAX_CANVAS_WIDTH, toCanvasOffset } from "../canvas";
 import { lineCaptionLanguage } from "../captionLanguage";
 import { colorMatrix, readClipFilter, resolveFilter } from "../colorFilter";
 import { nextOverlayId } from "../ids";
@@ -33,10 +34,10 @@ import { TEXT_PRESETS } from "../textPresets";
 import { useReducedMotion } from "../useReducedMotion";
 import { computeStageVideoFx, ZoomCenterOverlay } from "./ZoomCenterOverlay";
 import {
-  CANVAS_H,
-  faceCropPanX,
   guideSnap,
   hitStack,
+  logoAnchorStyle,
+  MAX_SHAPE_HEIGHT,
   nearestLogoAnchor,
   nextInStack,
   resizeBox,
@@ -49,6 +50,7 @@ import {
   type ResizeEdge,
   type StageElementKind,
 } from "../stageGeometry";
+import { useStageFraming } from "./useStageFraming";
 import {
   IconPause,
   IconPlay,
@@ -64,7 +66,7 @@ import { AnimatedTextOverlay } from "./AnimatedTextOverlay";
 import { resolveEmphasis } from "../emphasis";
 import { StageCaption } from "./StageCaption";
 import { TextBoxLayer, resolveStageSubtitleBox } from "./TextBoxLayer";
-import { CANVAS_CENTER_X_PX, CANVAS_CENTER_Y_PX, centeredBoxRects } from "../textBox";
+import { centeredBoxRects } from "../textBox";
 import {
   LABEL_DEFAULT_SIZE,
   anchorPositionStyle,
@@ -130,11 +132,7 @@ function parseStickerDropPayload(raw: string): ValidStickerDropPayload | null {
   return null;
 }
 
-export const SAFE_AREA = {
-  topPct: 8,
-  bottomPct: 20,
-  rightPct: 12,
-} as const;
+const EMPTY_PARAMS: Record<string, unknown> = {};
 
 export interface EditorStageProps {
   clipId?: string;
@@ -148,6 +146,7 @@ export interface EditorStageProps {
   onSelect: (sel: Selection) => void;
   safeArea: boolean;
   onToggleSafeArea: () => void;
+  stageActions?: ReactNode;
   dispatch?: (action: EditAction) => void;
   preview?: (action: EditAction) => void;
   commit?: () => void;
@@ -161,7 +160,6 @@ export interface EditorStageProps {
 const DRAG_THRESHOLD_PX = 3;
 const KBD_DEBOUNCE_MS = 400;
 const ARROW_OR_EMOJI_DEFAULT_SIZE = 160;
-const LOGO_MARGIN_PX = 48;
 const FACECAM_LAYOUT_SET = new Set(["facecam_gameplay", "gameplay_full", "facecam_full"]);
 const CORNERS = ["nw", "ne", "sw", "se"] as const;
 const BOX_EDGES: readonly ResizeEdge[] = ["nw", "ne", "sw", "se", "n", "e", "s", "w"];
@@ -188,24 +186,6 @@ function sortOverlaysForStage(overlays: ReadonlyArray<Overlay>): Overlay[] {
 
 function clamp01(n: number): number {
   return Math.round(Math.max(0, Math.min(1, n)) * 10000) / 10000;
-}
-
-function logoAnchorStyle(anchor: string): Record<string, string> {
-  const mx = `${((LOGO_MARGIN_PX / 1080) * 100).toFixed(3)}%`;
-  const my = `${((LOGO_MARGIN_PX / 1920) * 100).toFixed(3)}%`;
-  switch (anchor) {
-    case "top-left":
-      return { top: my, left: mx };
-    case "top-center":
-      return { top: my, left: "50%", transform: "translateX(-50%)" };
-    case "bottom-left":
-      return { bottom: my, left: mx };
-    case "bottom-right":
-      return { bottom: my, right: mx };
-    case "top-right":
-    default:
-      return { top: my, right: mx };
-  }
 }
 
 function selectionFromStageKey(key: string): Selection {
@@ -272,6 +252,7 @@ export function EditorStage({
   onSelect,
   safeArea,
   onToggleSafeArea,
+  stageActions,
   dispatch,
   preview,
   commit,
@@ -288,13 +269,13 @@ export function EditorStage({
     outTime,
     duration,
     playing,
-    videoAspect,
     mediaError,
     play: _play,
     videoProps,
   } = playback;
   void _play;
 
+  const outputCanvas = useOutputCanvas();
   const canvasRef = useRef<HTMLDivElement>(null);
   const inlineRef = useRef<HTMLTextAreaElement>(null);
   const [activeGuides, setActiveGuides] = useState<Guide[]>([]);
@@ -309,8 +290,8 @@ export function EditorStage({
   const [dragging, setDragging] = useState(false);
   const [draggingZoomCenter, setDraggingZoomCenter] = useState(false);
   const fxVisual = useMemo(
-    () => computeStageVideoFx(outTime, doc.effects, doc.layout_segments, draggingZoomCenter),
-    [outTime, doc.effects, doc.layout_segments, draggingZoomCenter],
+    () => computeStageVideoFx(outTime, doc.effects, doc.layout_segments, draggingZoomCenter, outputCanvas),
+    [outTime, doc.effects, doc.layout_segments, draggingZoomCenter, outputCanvas],
   );
   const selectedZoom =
     selection?.kind === "effect" ? (doc.effects.find((e) => e.id === selection.id) ?? null) : null;
@@ -415,7 +396,10 @@ export function EditorStage({
 
   const reducedMotion = useReducedMotion();
 
-  const effPreview = useMemo(() => previewStyleFromEffective(doc.style, fonts), [doc.style, fonts]);
+  const effPreview = useMemo(
+    () => previewStyleFromEffective(doc.style, fonts, outputCanvas),
+    [doc.style, fonts, outputCanvas],
+  );
 
   usePreviewFonts([effPreview.fontFamily, effPreview.subtitle.highlightFont]);
 
@@ -438,40 +422,39 @@ export function EditorStage({
   );
   const svgFilterUrl = matrixValues ? `url(#${svgFilterId})` : null;
   const layoutName = activeLayout?.layout ?? "fit_blur";
-  const isCrop = layoutName === "face_crop";
+  const isCrop = layoutName === "face_crop" || layoutName === "gameplay_full";
   const isFitLayout = layoutName === "fit_blur" || layoutName === "fit_solid";
   const isFacecamLayout = FACECAM_LAYOUT_SET.has(layoutName);
-
-  const fitY =
-    isFitLayout && typeof activeLayout?.params?.y === "number"
-      ? (activeLayout.params.y as number)
-      : layoutName === "fit_solid"
-        ? -0.15
-        : 0;
+  const activeParams = activeLayout?.params ?? EMPTY_PARAMS;
+  const framing = useStageFraming({
+    layout: layoutName,
+    params: activeParams,
+    sourceSize: playback.sourceSize,
+    outputCanvas,
+  });
+  const canvasStyle: CSSProperties & { "--canvas-ratio": string } = {
+    aspectRatio: `${outputCanvas.width} / ${outputCanvas.height}`,
+    "--canvas-ratio": String(outputCanvas.width / outputCanvas.height),
+  };
   const fitScale =
-    isFitLayout && typeof activeLayout?.params?.scale === "number"
-      ? (activeLayout.params.scale as number)
-      : 1;
-  const fitTransform =
-    isFitLayout && (fitY !== 0 || fitScale !== 1)
-      ? `translateY(${Math.round(fitY * 1000) / 10}%) scale(${fitScale})`
-      : undefined;
+    isFitLayout && typeof activeParams.scale === "number" ? activeParams.scale : 1;
 
   const bgRecord = doc.style.background as Record<string, unknown> | undefined;
   const solidColor =
     layoutName === "fit_solid"
-      ? typeof activeLayout?.params?.color === "string"
-        ? (activeLayout.params.color as string)
+      ? typeof activeParams.color === "string"
+        ? activeParams.color
         : typeof bgRecord?.color === "string"
           ? bgRecord.color
           : undefined
       : undefined;
 
-  const cropX = typeof activeLayout?.params?.x === "number" ? (activeLayout.params.x as number) : 0.5;
   const cropZoom =
-    typeof activeLayout?.params?.zoom === "number" && (activeLayout.params.zoom as number) > 1
-      ? (activeLayout.params.zoom as number)
-      : 1;
+    typeof activeParams.zoom === "number" && activeParams.zoom > 1 ? activeParams.zoom : 1;
+
+  useEffect(() => {
+    if (!playing && !isCrop) drawBlurBackdrop(blurCanvasRef.current, videoRef.current);
+  }, [playing, isCrop, outputCanvas.width, outputCanvas.height, blurCanvasRef, videoRef]);
 
   const wheelTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wheelZoomCacheRef = useRef<number | null>(null);
@@ -819,13 +802,13 @@ export function EditorStage({
         const startH = typeof sh.h === "number" ? sh.h : 160;
         const shapeKind = typeof sh.shape === "string" ? sh.shape : "rect";
         startPointerSession(e.pointerId, e.clientX, e.clientY, (px, py, shiftKey) => {
-          const dxCanvas = ((px - e.clientX) / canvasBox.width) * 1080;
-          const dyCanvas = ((py - e.clientY) / canvasBox.height) * CANVAS_H;
+          const dxCanvas = ((px - e.clientX) / canvasBox.width) * outputCanvas.width;
+          const dyCanvas = ((py - e.clientY) / canvasBox.height) * outputCanvas.height;
           const next = resizeBox(edge ?? "se", startW, startH, dxCanvas, dyCanvas, ov.rotation, {
             keepAspect: shiftKey,
             lineOnly: shapeKind === "line",
-            maxW: 1920,
-            maxH: shapeKind === "line" ? 80 : 1920,
+            maxW: MAX_CANVAS_WIDTH,
+            maxH: shapeKind === "line" ? 80 : MAX_SHAPE_HEIGHT,
           });
           previewRef.current?.({
             type: "updateOverlay",
@@ -890,25 +873,38 @@ export function EditorStage({
           selection.index === activePartIndex &&
           (isCrop || isFitLayout)
         ) {
-          const key = isCrop ? "x" : "y";
-          const range = LAYOUT_PARAM_RANGES[isCrop ? "face_crop" : "fit_blur"][key];
-          const startVal = isCrop ? cropX : fitY;
+          const touchedAxes = new Set<string>();
+          const startValues: Record<string, unknown> = {
+            x: typeof activeParams.x === "number" ? activeParams.x : 0.5,
+            focus_y: activeParams.focus_y,
+            y: typeof activeParams.y === "number" ? activeParams.y : layoutName === "fit_solid" ? -0.15 : 0,
+          };
           startPointerSession(e.pointerId, e.clientX, e.clientY, (px, py) => {
-            const nextVal = isCrop
-              ? faceCropPanX(startVal, px - e.clientX, canvasBox.width, videoAspect, cropZoom)
-              : Math.round(
-                  Math.max(
-                    range.min,
-                    Math.min(range.max, startVal + (py - e.clientY) / canvasBox.height),
-                  ) * 1000,
-                ) / 1000;
-            previewRef.current?.({
-              type: "setPartParam",
-              index: activePartIndex,
-              key,
-              value: nextVal,
-            });
-            return nextVal === startVal;
+            const dxCanvas = ((px - e.clientX) / canvasBox.width) * outputCanvas.width;
+            const dyCanvas = ((py - e.clientY) / canvasBox.height) * outputCanvas.height;
+            const patch = framing.drag(dxCanvas, dyCanvas);
+            const entries = Object.entries(patch);
+            for (const key of Object.keys(patch)) touchedAxes.add(key);
+            if (entries.length === 0) return true;
+            for (const key of touchedAxes) {
+              if (!Object.prototype.hasOwnProperty.call(patch, key)) {
+                previewRef.current?.({
+                  type: "setPartParam",
+                  index: activePartIndex,
+                  key,
+                  value: startValues[key],
+                });
+              }
+            }
+            for (const [key, value] of entries) {
+              previewRef.current?.({
+                type: "setPartParam",
+                index: activePartIndex,
+                key,
+                value,
+              });
+            }
+            return false;
           });
         }
       } else {
@@ -968,7 +964,7 @@ export function EditorStage({
             width: elRect.width,
             height: elRect.height,
           };
-          const snap = guideSnap(shifted, canvasBox, safeAreaRef.current);
+          const snap = guideSnap(shifted, canvasBox, safeAreaRef.current, outputCanvas);
           finalDx += snap.dx;
           finalDy += snap.dy;
           setActiveGuides(snap.guides);
@@ -980,13 +976,13 @@ export function EditorStage({
       });
     } else if (chosenKey === "hook" || chosenKey.startsWith("subtitle:")) {
       const styleKey = chosenKey === "hook" ? "hook" : "subtitle";
-      const startTopPx = ((elRect.top - canvasBox.top) / canvasBox.height) * CANVAS_H;
-      const heightPx = (elRect.height / canvasBox.height) * CANVAS_H;
+      const startTopPx = ((elRect.top - canvasBox.top) / canvasBox.height) * outputCanvas.height;
+      const heightPx = (elRect.height / canvasBox.height) * outputCanvas.height;
       const prevPos = ((curDoc.style[styleKey] as Record<string, unknown> | undefined)?.position ??
         {}) as { anchor?: string; offset_y?: number };
       startPointerSession(e.pointerId, e.clientX, e.clientY, (_px, py) => {
-        const dyPx = ((py - e.clientY) / canvasBox.height) * CANVAS_H;
-        const pos = verticalPosition(startTopPx + dyPx, heightPx);
+        const dyPx = ((py - e.clientY) / canvasBox.height) * outputCanvas.height;
+        const pos = verticalPosition(startTopPx + dyPx, heightPx, outputCanvas);
         previewRef.current?.({ type: "setStyle", path: [styleKey, "position"], value: pos });
         return pos.anchor === prevPos.anchor && pos.offset_y === prevPos.offset_y;
       });
@@ -995,7 +991,7 @@ export function EditorStage({
       const startAnchor = typeof logoRec.anchor === "string" ? logoRec.anchor : "top-right";
       startPointerSession(e.pointerId, e.clientX, e.clientY, (px, py) => {
         const { nx, ny } = screenToCanvas(px, py, canvasBox);
-        const nextAnchor = nearestLogoAnchor(nx, ny);
+        const nextAnchor = nearestLogoAnchor(nx, ny, outputCanvas);
         previewRef.current?.({ type: "setLogo", logo: { ...logoRec, anchor: nextAnchor } });
         return nextAnchor === startAnchor;
       });
@@ -1030,7 +1026,7 @@ export function EditorStage({
       e.preventDefault();
       e.stopPropagation();
       const styleKey = stageKey === "hook" ? "hook" : "subtitle";
-      const stepPx = Math.round((e.shiftKey ? 0.05 : 0.01) * CANVAS_H);
+      const stepPx = Math.round((e.shiftKey ? 0.05 : 0.01) * outputCanvas.height);
       const dyPx = e.key === "ArrowUp" ? -stepPx : stepPx;
       const canvas = canvasRef.current;
       const el = e.currentTarget;
@@ -1043,22 +1039,27 @@ export function EditorStage({
         ?.position ?? {}) as { anchor?: string; offset_y?: number };
       const curPos = cachedPos ?? docPos;
       if (!cachedPos && canvasBox && canvasBox.height > 0 && elRect.height > 0) {
-        topPx = ((elRect.top - canvasBox.top) / canvasBox.height) * CANVAS_H;
-        heightPx = (elRect.height / canvasBox.height) * CANVAS_H;
+        topPx = ((elRect.top - canvasBox.top) / canvasBox.height) * outputCanvas.height;
+        heightPx = (elRect.height / canvasBox.height) * outputCanvas.height;
       } else {
         heightPx =
           canvasBox && canvasBox.height > 0 && elRect.height > 0
-            ? (elRect.height / canvasBox.height) * CANVAS_H
+            ? (elRect.height / canvasBox.height) * outputCanvas.height
             : 80;
-        const off = typeof curPos.offset_y === "number" ? curPos.offset_y : 120;
+        const off = cachedPos
+          ? toCanvasOffset(cachedPos.offset_y ?? 0, outputCanvas)
+          : styleKey === "hook"
+            ? effPreview.hook.offsetY
+            : effPreview.subtitle.offsetY;
+        const anchor = cachedPos ? cachedPos.anchor : docPos.anchor;
         topPx =
-          curPos.anchor === "bottom"
-            ? CANVAS_H - off - heightPx
-            : curPos.anchor === "middle"
-              ? CANVAS_H / 2 + off - heightPx / 2
+          anchor === "bottom"
+            ? outputCanvas.height - off - heightPx
+            : anchor === "middle"
+              ? outputCanvas.height / 2 + off - heightPx / 2
               : off;
       }
-      const nextPos = verticalPosition(topPx + dyPx, heightPx);
+      const nextPos = verticalPosition(topPx + dyPx, heightPx, outputCanvas);
       if (nextPos.anchor === curPos.anchor && nextPos.offset_y === curPos.offset_y) return;
       kbdVertCacheRef.current[styleKey] = nextPos;
       previewRef.current?.({ type: "setStyle", path: [styleKey, "position"], value: nextPos });
@@ -1233,6 +1234,7 @@ export function EditorStage({
         <div
           ref={canvasRef}
           className={`clip-source-video-wrap editor-stage-canvas${isCrop ? " is-crop" : " is-fit"}`}
+          style={canvasStyle}
           data-layout={layoutName}
           onPointerDown={handleCanvasPointerDown}
           onPointerMove={renderPreview.onPointerMove}
@@ -1316,7 +1318,7 @@ export function EditorStage({
                     : undefined
                 }
                 width={48}
-                height={85}
+                height={Math.round((48 * outputCanvas.height) / outputCanvas.width)}
                 aria-hidden="true"
               />
             ) : null}
@@ -1326,18 +1328,7 @@ export function EditorStage({
                 ref={videoRef}
                 className="clip-source-video"
                 style={
-                  isCrop
-                    ? {
-                        objectFit: "cover",
-                        objectPosition: `${cropObjectPositionPct(cropX, videoAspect)}% 50%`,
-                        transform: cropZoom > 1 ? `scale(${cropZoom})` : undefined,
-                        ...(svgFilterUrl ? { filter: svgFilterUrl } : {}),
-                      }
-                    : {
-                        objectFit: "contain",
-                        transform: fitTransform,
-                        ...(svgFilterUrl ? { filter: svgFilterUrl } : {}),
-                      }
+                  svgFilterUrl ? { ...framing.videoStyle, filter: svgFilterUrl } : framing.videoStyle
                 }
                 preload="metadata"
                 playsInline
@@ -1365,9 +1356,18 @@ export function EditorStage({
               typeof effPreview.hook.durationSec === "number"
                 ? effPreview.hook.durationSec
                 : duration;
-            const wrappedHook = wrapText(doc.hook_text, hookMaxWidth(effPreview.hook.assSize));
+            const wrappedHook = wrapText(doc.hook_text, hookMaxWidth(effPreview.hook.assSize, outputCanvas));
             const hookBoxRects = effPreview.hook.box.enabled
-              ? centeredBoxRects(wrappedHook.split("\n"), effPreview.fontFamily, effPreview.hook.assSize, CANVAS_CENTER_X_PX, CANVAS_CENTER_Y_PX, effPreview.hook.box)
+              ? centeredBoxRects(
+                  wrappedHook.split("\n"),
+                  effPreview.fontFamily,
+                  effPreview.hook.assSize,
+                  outputCanvas.width / 2,
+                  outputCanvas.height / 2,
+                  effPreview.hook.box,
+                  effPreview.hook.box.width,
+                  outputCanvas,
+                )
               : [];
             const hookBoxSvg = hookBoxRects.length > 0 ? <TextBoxLayer rects={hookBoxRects} box={effPreview.hook.box} local /> : undefined;
             return (
@@ -1381,7 +1381,7 @@ export function EditorStage({
                 }`}
                 style={{
                   ...anchorPositionStyle(effPreview.hook.anchor, effPreview.hook.offsetPct),
-                  ...hookTextStyle(effPreview.hook, effPreview.fontFamily),
+                  ...hookTextStyle(effPreview.hook, effPreview.fontFamily, outputCanvas),
                 }}
                 onKeyDown={(e) => handleElementKeyDown(e, "hook")}
                 onDoubleClick={(e) => {
@@ -1439,7 +1439,7 @@ export function EditorStage({
               ? resolveEmphasis(effPreview.subtitle, fullSubLine.animation ?? effPreview.subtitle.animation)
               : null;
             const subBoxInfo = fullSubLine
-              ? resolveStageSubtitleBox(fullSubLine, effPreview, subLangMode, subLang, emphasis)
+              ? resolveStageSubtitleBox(fullSubLine, effPreview, subLangMode, subLang, emphasis, outputCanvas)
               : null;
             return (
               <>
@@ -1468,11 +1468,11 @@ export function EditorStage({
                       ? { top: `${subBoxInfo.topPct}%`, bottom: "auto", left: "0%", right: "0%" }
                       : {
                           ...anchorPositionStyle(effPreview.subtitle.anchor, effPreview.subtitle.offsetPct),
-                          left: `${SUBTITLE_MARGIN_PCT}%`,
-                          right: `${SUBTITLE_MARGIN_PCT}%`,
+                          left: `${subtitleMarginPct(outputCanvas)}%`,
+                          right: `${subtitleMarginPct(outputCanvas)}%`,
                           textWrap: isAnimatedSub ? undefined : "balance",
                         }),
-                    ...subtitleTextStyle(effPreview),
+                    ...subtitleTextStyle(effPreview, outputCanvas),
                   }}
                   onKeyDown={(e) =>
                     handleElementKeyDown(
@@ -1549,7 +1549,7 @@ export function EditorStage({
               const lIn = lblAnim.in ?? "none";
               const lOut = lblAnim.out ?? "none";
               const isEditingLabel = editing?.kind === "label" && editing.id === o.id;
-              const lblData = labelBoxData(o, effPreview.fontFamily, ctx.language);
+              const lblData = labelBoxData(o, effPreview.fontFamily, ctx.language, outputCanvas);
               const lblText = lblData ? lblData.wrappedText : (o.text ?? "");
               const lblBoxSvg = lblData ? <TextBoxLayer rects={lblData.rects} box={lblData.box} local /> : undefined;
               return (
@@ -1566,7 +1566,7 @@ export function EditorStage({
                     left: `${o.x * 100}%`,
                     top: `${o.y * 100}%`,
                     transform: `translate(-50%, -50%) rotate(${-o.rotation}deg)`,
-                    ...labelTextStyle(o, effPreview.fontFamily, effPreview.emScale, lblData !== null),
+                    ...labelTextStyle(o, effPreview.fontFamily, effPreview.emScale, lblData !== null, outputCanvas),
                   }}
                   onKeyDown={(e) => handleElementKeyDown(e, stageKey)}
                   onDoubleClick={(e) => {
@@ -1695,8 +1695,8 @@ export function EditorStage({
                 style={{
                   left: `${o.x * 100}%`,
                   top: `${o.y * 100}%`,
-                  width: `${(emoSize / 1080) * 100}%`,
-                  height: `${(emoSize / 1920) * 100}%`,
+                  width: `${(emoSize / outputCanvas.width) * 100}%`,
+                  height: `${(emoSize / outputCanvas.height) * 100}%`,
                   transform: `translate(-50%, -50%) rotate(${o.rotation}deg)`,
                 }}
                 onKeyDown={(e) => handleElementKeyDown(e, stageKey)}
@@ -1733,8 +1733,8 @@ export function EditorStage({
                 selection?.kind === "logo" && !previewVisible ? " is-selected" : ""
               }`}
               style={{
-                ...logoAnchorStyle(logoObj.anchor),
-                width: `${(logoObj.size / 1080) * 100}%`,
+                ...logoAnchorStyle(logoObj.anchor, outputCanvas),
+                width: `${(logoObj.size / outputCanvas.width) * 100}%`,
               }}
               onKeyDown={(e) => handleElementKeyDown(e, "logo")}
             >
@@ -1774,7 +1774,7 @@ export function EditorStage({
               className="editor-stage-guide is-horizontal"
               data-guide="safe-top"
               aria-hidden="true"
-              style={{ top: `${SAFE_AREA.topPct}%` }}
+              style={{ top: `${outputCanvas.safeAreaPct.top}%` }}
             />
           ) : null}
           {activeGuides.includes("safe-bottom") ? (
@@ -1782,7 +1782,15 @@ export function EditorStage({
               className="editor-stage-guide is-horizontal"
               data-guide="safe-bottom"
               aria-hidden="true"
-              style={{ top: `${100 - SAFE_AREA.bottomPct}%` }}
+              style={{ top: `${100 - outputCanvas.safeAreaPct.bottom}%` }}
+            />
+          ) : null}
+          {activeGuides.includes("safe-left") ? (
+            <div
+              className="editor-stage-guide is-vertical"
+              data-guide="safe-left"
+              aria-hidden="true"
+              style={{ left: `${outputCanvas.safeAreaPct.left}%` }}
             />
           ) : null}
           {activeGuides.includes("safe-right") ? (
@@ -1790,7 +1798,7 @@ export function EditorStage({
               className="editor-stage-guide is-vertical"
               data-guide="safe-right"
               aria-hidden="true"
-              style={{ left: `${100 - SAFE_AREA.rightPct}%` }}
+              style={{ left: `${100 - outputCanvas.safeAreaPct.right}%` }}
             />
           ) : null}
 
@@ -1799,10 +1807,10 @@ export function EditorStage({
               className="editor-safe-area"
               aria-hidden="true"
               style={{
-                top: `${SAFE_AREA.topPct}%`,
-                bottom: `${SAFE_AREA.bottomPct}%`,
-                right: `${SAFE_AREA.rightPct}%`,
-                left: "0%",
+                top: `${outputCanvas.safeAreaPct.top}%`,
+                bottom: `${outputCanvas.safeAreaPct.bottom}%`,
+                right: `${outputCanvas.safeAreaPct.right}%`,
+                left: `${outputCanvas.safeAreaPct.left}%`,
               }}
             />
           ) : null}
@@ -1881,6 +1889,7 @@ export function EditorStage({
           >
             Area aman
           </button>
+          {stageActions}
         </div>
       </div>
 
