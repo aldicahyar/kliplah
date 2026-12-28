@@ -5,6 +5,7 @@ import type { SoundCatalog } from "../audio/soundCatalog";
 import { lineCaptionLanguage } from "../captionLanguage";
 import type { DocContext, EditAction, EditDoc } from "../doc";
 import { nextOverlayId } from "../ids";
+import { useNotice } from "../../components/notice/NoticeProvider";
 
 export interface AutoSfxBoxProps {
   doc: EditDoc;
@@ -25,6 +26,7 @@ export function AutoSfxBox({ doc, ctx, locked, sounds, dispatch }: AutoSfxBoxPro
     AUDIO_MIX_TABLE.auto.default_density as Density,
   );
   const [message, setMessage] = useState<string | null>(null);
+  const { pushNotice } = useNotice();
 
   const hasAuto = doc.audio.sfx.some((s) => s.auto);
   const hookCfg = doc.style.hook as Record<string, unknown> | undefined;
@@ -53,7 +55,8 @@ export function AutoSfxBox({ doc, ctx, locked, sounds, dispatch }: AutoSfxBoxPro
       return;
     }
     dispatch({ type: "replaceAutoSfx", items });
-    setMessage(`${items.length} efek dipasang. Efek yang Anda pasang atau ubah sendiri tidak disentuh.`);
+    setMessage(null);
+    pushNotice({ message: `${items.length} efek dipasang. Efek yang Anda pasang atau ubah sendiri tidak disentuh.` });
   };
 
   const handleClear = () => {

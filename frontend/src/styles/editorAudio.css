@@ -43,12 +43,6 @@
   cursor: not-allowed;
 }
 
-.editor-audio-status {
-  margin: 0;
-  color: var(--ink);
-  font-size: 12px;
-}
-
 .editor-audio-error {
   display: flex;
   flex-direction: column;

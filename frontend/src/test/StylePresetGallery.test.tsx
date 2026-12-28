@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StylePresetGallery } from "../editor/library/StylePresetGallery";
 import type { EditAction } from "../editor/doc";
 import { applyPresetToStyle } from "../editor/stylePresets";
+import { NoticeProvider } from "../components/notice/NoticeProvider";
+import { capsule } from "./noticeHarness";
 
 function makePreset(id: string, name: string, wordsPerLine: number, color: string) {
   return {
@@ -61,7 +63,7 @@ function renderGallery(locked = false) {
       </QueryClientProvider>
     );
   }
-  render(<Editor />);
+  render(<Editor />, { wrapper: NoticeProvider });
   return dispatch;
 }
 
@@ -157,15 +159,14 @@ describe("StylePresetGallery", () => {
     fireEvent.click(await findTile("Satu"));
     expect(dispatch).toHaveBeenCalledTimes(1);
     expect(dispatch).toHaveBeenCalledWith({ type: "applyStylePreset", presetStyle: PRESETS[0].style });
-    expect(screen.getByRole("status")).toHaveTextContent('Preset "Satu" diterapkan.');
+    expect(capsule()).toHaveTextContent('Preset "Satu" diterapkan.');
   });
 
-  it("drops the message once the preset is no longer in use", async () => {
+  it("reports once in the capsule and keeps no message in the gallery", async () => {
     renderGallery();
     fireEvent.click(await findTile("Satu"));
-    expect(screen.getByRole("status")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Urungkan" }));
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(capsule()).toHaveTextContent('Preset "Satu" diterapkan.');
   });
 
   it("a tile locked under the pointer stops and stays still after unlocking", async () => {

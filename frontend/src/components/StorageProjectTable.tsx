@@ -3,6 +3,7 @@ import { ApiError } from "../api/client";
 import { formatSize, useArchiveProject, type StorageProject } from "../api/storage";
 import { PROJECT_STATUS_LABELS } from "../lib/format";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { useNotice } from "./notice/NoticeProvider";
 import { RestoreButton } from "./RestoreButton";
 
 const ARCHIVABLE = new Set(["ready", "cancelled"]);
@@ -223,12 +224,13 @@ export interface StorageProjectTableProps {
   projects: StorageProject[];
   archiveAfterDays: number;
   suggestions: Set<string>;
-  onMessage: (message: string) => void;
+  onFailure: (message: string | null) => void;
 }
 
 /** Per-project usage table with confirmed archiving and expandable archived rows. */
-export function StorageProjectTable({ projects, archiveAfterDays, suggestions, onMessage }: StorageProjectTableProps) {
+export function StorageProjectTable({ projects, archiveAfterDays, suggestions, onFailure }: StorageProjectTableProps) {
   const archive = useArchiveProject();
+  const { pushNotice } = useNotice();
   const [target, setTarget] = useState<StorageProject | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
@@ -247,17 +249,18 @@ export function StorageProjectTable({ projects, archiveAfterDays, suggestions, o
     if (!target) {
       return;
     }
+    onFailure(null);
     archive.mutate(target.id, {
       onSuccess: (res) => {
-        onMessage(
-          res.failed.length > 0
-            ? `${res.failed.length} berkas tidak bisa dihapus (sedang dipakai). Coba lagi nanti.`
-            : `Project diarsipkan, ${formatSize(res.freed_bytes)} dibebaskan.`,
-        );
+        if (res.failed.length > 0) {
+          onFailure(`${res.failed.length} berkas tidak bisa dihapus (sedang dipakai). Coba lagi nanti.`);
+        } else {
+          pushNotice({ message: `Project diarsipkan, ${formatSize(res.freed_bytes)} dibebaskan.` });
+        }
         setTarget(null);
       },
       onError: (err) => {
-        onMessage(err instanceof ApiError || err instanceof Error ? err.message : "Gagal mengarsipkan project.");
+        onFailure(err instanceof ApiError || err instanceof Error ? err.message : "Gagal mengarsipkan project.");
         setTarget(null);
       },
     });

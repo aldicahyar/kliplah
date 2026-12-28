@@ -11,6 +11,7 @@ import {
   type StorageReport,
 } from "../api/storage";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { useNotice } from "./notice/NoticeProvider";
 import { StorageProjectTable, formatDate } from "./StorageProjectTable";
 
 export const SETTINGS_TOP_PROJECTS = 4;
@@ -44,8 +45,13 @@ export function errorText(err: unknown): string {
   return err instanceof ApiError || err instanceof Error ? err.message : "Terjadi kesalahan.";
 }
 
-/** Summary line, warnings and the last action message. */
-export function StorageOverview({ data, message }: { data: StorageReport; message: string | null }) {
+interface StorageActionProps {
+  data: StorageReport;
+  onFailure: (message: string | null) => void;
+}
+
+/** Summary line, warnings and the last failed action. */
+export function StorageOverview({ data, failure }: { data: StorageReport; failure: string | null }) {
   const modelsTotal = (data.models.ollama ?? 0) + (data.models.whisper ?? 0) + (data.models.face ?? 0);
   return (
     <>
@@ -59,9 +65,9 @@ export function StorageOverview({ data, message }: { data: StorageReport; messag
           {w}
         </p>
       ))}
-      {message ? (
-        <p className="storage-message" role="status">
-          {message}
+      {failure ? (
+        <p className="storage-warning" role="alert">
+          {failure}
         </p>
       ) : null}
     </>
@@ -69,25 +75,29 @@ export function StorageOverview({ data, message }: { data: StorageReport; messag
 }
 
 /** Orphan folders with a confirmed "Bersihkan sisa". */
-export function StorageOrphans({ data, onMessage }: { data: StorageReport; onMessage: (m: string) => void }) {
+export function StorageOrphans({ data, onFailure }: StorageActionProps) {
   const cleanup = useCleanupOrphans();
+  const { pushNotice } = useNotice();
   const [confirm, setConfirm] = useState(false);
   const orphanBytes = data.orphans.reduce((sum, o) => sum + o.bytes, 0);
 
   const handleCleanup = () => {
+    onFailure(null);
     cleanup.mutate(
       data.orphans.map((o) => o.path_name),
       {
         onSuccess: (res) => {
-          onMessage(
-            res.failed.length > 0
-              ? `${res.failed.length} berkas tidak bisa dihapus (sedang dipakai). Coba lagi nanti.`
-              : `${res.removed.length} folder sisa dihapus, ${formatSize(res.freed_bytes)} dibebaskan.`,
-          );
+          if (res.failed.length > 0) {
+            onFailure(`${res.failed.length} berkas tidak bisa dihapus (sedang dipakai). Coba lagi nanti.`);
+          } else {
+            pushNotice({
+              message: `${res.removed.length} folder sisa dihapus, ${formatSize(res.freed_bytes)} dibebaskan.`,
+            });
+          }
           setConfirm(false);
         },
         onError: (err) => {
-          onMessage(errorText(err));
+          onFailure(errorText(err));
           setConfirm(false);
         },
       },
@@ -136,8 +146,9 @@ export function StorageOrphans({ data, onMessage }: { data: StorageReport; onMes
   );
 }
 
-function StorageLimitsForm({ data, onMessage }: { data: StorageReport; onMessage: (m: string) => void }) {
+function StorageLimitsForm({ data, onFailure }: StorageActionProps) {
   const saveLimits = useUpdateStorageLimits();
+  const { pushNotice } = useNotice();
   const [draft, setDraft] = useState<LimitsDraft>(() => toDraft(data.limits));
   const [error, setError] = useState<string | null>(null);
 
@@ -149,10 +160,11 @@ function StorageLimitsForm({ data, onMessage }: { data: StorageReport; onMessage
       return;
     }
     setError(null);
+    onFailure(null);
     saveLimits.mutate(Object.fromEntries(parsed) as StorageLimits, {
       onSuccess: (saved) => {
         setDraft(toDraft(saved));
-        onMessage("Batas penyimpanan disimpan.");
+        pushNotice({ message: "Batas penyimpanan disimpan." });
       },
       onError: (err) => setError(errorText(err)),
     });
@@ -193,7 +205,7 @@ function StorageLimitsForm({ data, onMessage }: { data: StorageReport; onMessage
 export function StorageSection() {
   const headingId = useId();
   const report = useStorageReport();
-  const [message, setMessage] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
   const data = report.data;
 
   useEffect(() => {
@@ -220,19 +232,19 @@ export function StorageSection() {
 
       {data ? (
         <>
-          <StorageOverview data={data} message={message} />
+          <StorageOverview data={data} failure={failure} />
           <StorageProjectTable
             projects={top}
             archiveAfterDays={data.limits.archive_after_days}
             suggestions={new Set(data.archive_suggestions)}
-            onMessage={setMessage}
+            onFailure={setFailure}
           />
           <p>
             <Link to="/penyimpanan" className="link-act">
               {`Kelola penyimpanan (${data.projects.length} project)`}
             </Link>
           </p>
-          <StorageLimitsForm data={data} onMessage={setMessage} />
+          <StorageLimitsForm data={data} onFailure={setFailure} />
         </>
       ) : null}
     </section>

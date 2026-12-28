@@ -21,6 +21,7 @@ import {
   undoHistory,
   type History,
 } from "./history";
+import { useNotice } from "../components/notice/NoticeProvider";
 
 export const AUTOSAVE_MS = 800;
 
@@ -41,7 +42,6 @@ export interface UseEditorDocResult {
   trimPending: boolean;
   saveState: SaveState;
   saveError: string | null;
-  notice: string | null;
   canUndo: boolean;
   canRedo: boolean;
   dispatch: (action: EditAction) => void;
@@ -103,7 +103,7 @@ export function useEditorDoc(
   const [pendingDebounce, setPendingDebounce] = useState(false);
   const [trimLock, setTrimLock] = useState(false);
   const [trimCheckTick, setTrimCheckTick] = useState(0);
-  const [notice, setNotice] = useState<string | null>(null);
+  const { pushNotice } = useNotice();
 
   const initializedClipIdRef = useRef<string | null>(null);
   const prevLockedRef = useRef(false);
@@ -204,7 +204,6 @@ export function useEditorDoc(
       setDocState(nextBaseDoc);
       setDocRevision((r) => r + 1);
       setHistoryState(historyRef.current);
-      setNotice(null);
     }
     prevLockedRef.current = nowLocked;
   }, [clip]);
@@ -311,7 +310,6 @@ export function useEditorDoc(
     commitVersionRef.current += 1;
     setDocRevision((r) => r + 1);
     setHistoryState(historyRef.current);
-    setNotice(null);
     scheduleAutosave();
   }, [scheduleAutosave]);
 
@@ -330,7 +328,6 @@ export function useEditorDoc(
       setDocState(next);
       setDocRevision((r) => r + 1);
       setHistoryState(historyRef.current);
-      setNotice(null);
       scheduleAutosave();
     },
     [scheduleAutosave],
@@ -351,15 +348,14 @@ export function useEditorDoc(
       if (base && !piecesEqual(base.pieces, res.doc.pieces)) {
         clearDebounce();
         if (isUndo) {
-          setNotice("Pangkas diurungkan. Beberapa baris subtitel kini bertanda disunting.");
+          pushNotice({ message: "Pangkas diurungkan. Beberapa baris subtitel kini bertanda disunting." });
         }
         void enqueueSave();
       } else {
-        setNotice(null);
         scheduleAutosave();
       }
     },
-    [clearDebounce, enqueueSave, scheduleAutosave],
+    [clearDebounce, enqueueSave, pushNotice, scheduleAutosave],
   );
 
   const undo = useCallback(() => {
@@ -406,7 +402,6 @@ export function useEditorDoc(
           setBaseDocState(nextDoc);
           setDocState(nextDoc);
           setDocRevision((r) => r + 1);
-          setNotice(null);
           return { status: "ok" };
         }
         return {
@@ -471,7 +466,6 @@ export function useEditorDoc(
     trimPending: trimPending || trimLock,
     saveState,
     saveError: visibleSaveError,
-    notice,
     canUndo: historyState.past.length > 0,
     canRedo: historyState.future.length > 0,
     dispatch,

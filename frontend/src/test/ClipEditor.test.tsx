@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "../App";
 import type { ClipWithStyleOut } from "../api/clips";
 import { ClipEditor } from "../editor/ClipEditor";
+import { NoticeProvider } from "../components/notice/NoticeProvider";
 
 function LocationEcho() {
   const loc = useLocation();
@@ -75,9 +76,11 @@ function renderAtEdit(initialEntry = "/siap-render/clip-1/sunting") {
   });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={[initialEntry]}>
-        <AppRoutes />
-      </MemoryRouter>
+      <NoticeProvider>
+        <MemoryRouter initialEntries={[initialEntry]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </NoticeProvider>
     </QueryClientProvider>,
   );
 }

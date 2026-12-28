@@ -21,7 +21,7 @@ export const REVIEW_SHORTCUT_GROUPS: ShortcutGroup[] = [
     items: [
       { keys: ["A"], label: "Setuju ke siap render" },
       { keys: ["X"], label: "Tolak" },
-      { keys: ["Z"], label: "Batalkan keputusan terakhir (6 detik)" },
+      { keys: ["Z"], label: "Urungkan keputusan terakhir (6 detik)" },
       { keys: ["Esc"], label: "Batal pilih" },
     ],
   },
@@ -55,7 +55,7 @@ export const REVIEW_FOOTNOTE_ITEMS: ShortcutItem[] = [
   { keys: ["Spasi"], label: "putar/jeda" },
   { keys: ["A"], label: "setuju" },
   { keys: ["X"], label: "tolak" },
-  { keys: ["Z"], label: "batalkan" },
+  { keys: ["Z"], label: "urungkan" },
   { keys: ["?"], label: "semua pintasan" },
 ];
 

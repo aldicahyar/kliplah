@@ -14,6 +14,7 @@ import { ClipEntry } from "../components/ClipEntry";
 import { EditorialDropdown } from "../components/EditorialDropdown";
 import { EditorialProgressBar } from "../components/EditorialProgressBar";
 import { LoadingRule } from "../components/LoadingRule";
+import { useNotice } from "../components/notice/NoticeProvider";
 import { PlatformColophon } from "../components/PlatformColophon";
 import { StatusNotice } from "../components/StatusNotice";
 import { formatElapsedSince, formatStageDuration, formatStallNotice } from "../lib/format";
@@ -103,7 +104,8 @@ export function RenderedPage() {
   const [shouldPoll, setShouldPoll] = useState<boolean>(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [copiedClipId, setCopiedClipId] = useState<string | null>(null);
-  const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const { pushNotice } = useNotice();
 
   const projectsQuery = useProjects({ refetchInterval: false });
   const uploadParams = resolveUploadFilter(uploadFilter);
@@ -182,25 +184,24 @@ export function RenderedPage() {
   };
 
   const handleRerender = (clipId: string) => {
-    setFeedbackNotice(null);
     renderMutation.mutate(clipId, {
       onSuccess: () => {
-        setFeedbackNotice("Klip dimasukkan kembali ke antrean render.");
+        pushNotice({ message: "Klip dimasukkan kembali ke antrean render." });
       },
     });
   };
 
   const handleToggleUpload = (clipId: string, platform: PlatformName, uploaded: boolean) => {
-    setFeedbackNotice(null);
     uploadMutation.mutate({ clipId, platform, uploaded });
   };
 
   const handleCopyCaption = async (clipId: string, copyText: string) => {
+    setCopyError(null);
     try {
       await navigator.clipboard.writeText(copyText);
       setCopiedClipId(clipId);
     } catch {
-      setFeedbackNotice("Gagal menyalin caption ke papan klip.");
+      setCopyError("Gagal menyalin caption ke papan klip.");
     }
   };
 
@@ -300,8 +301,8 @@ export function RenderedPage() {
         <StatusNotice role="alert" title="GAGAL MEMUAT CATATAN RENDER" message={activeError} />
       ) : null}
 
-      {feedbackNotice ? (
-        <StatusNotice role="status" title="PEMBARUAN RENDER" message={feedbackNotice} />
+      {copyError ? (
+        <StatusNotice role="alert" title="GAGAL MENYALIN" message={copyError} />
       ) : null}
 
       {clipsQuery.isLoading ? (

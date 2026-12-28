@@ -10,7 +10,6 @@ export interface LastDecision {
   kind: ReviewDecision;
   ids: string[];
   message: string;
-  startedAt: number;
   bulk?: boolean;
 }
 
@@ -62,19 +61,17 @@ export function useReviewUndo({
   const [leavingIds, setLeavingIds] = useState<Set<string>>(() => new Set());
   const [snapshots, setSnapshots] = useState<Map<string, SnapshotEntry>>(() => new Map());
   const [last, setLast] = useState<LastDecision | null>(null);
-  const [undoPending, setUndoPending] = useState(false);
 
   const hiddenRef = useRef<Set<string>>(hiddenIds);
   const leavingRef = useRef<Set<string>>(leavingIds);
   const lastRef = useRef<LastDecision | null>(last);
-  const undoPendingRef = useRef(undoPending);
+  // The decision being undone: only that one is blocked, a newer decision can be undone meanwhile.
+  const undoingRef = useRef<LastDecision | null>(null);
   const exitTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
-  const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   hiddenRef.current = hiddenIds;
   leavingRef.current = leavingIds;
   lastRef.current = last;
-  undoPendingRef.current = undoPending;
 
   useEffect(() => {
     return () => {
@@ -82,10 +79,6 @@ export function useReviewUndo({
         clearTimeout(timer);
       }
       exitTimersRef.current.clear();
-      if (undoTimerRef.current) {
-        clearTimeout(undoTimerRef.current);
-        undoTimerRef.current = null;
-      }
     };
   }, []);
 
@@ -223,17 +216,10 @@ export function useReviewUndo({
           kind,
           ids: okIds,
           message: describeDecision(kind, okClips, candidates.length > 1),
-          startedAt: Date.now(),
           bulk: candidates.length > 1,
         };
         lastRef.current = nextLast;
         setLast(nextLast);
-        if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
-        undoTimerRef.current = setTimeout(() => {
-          undoTimerRef.current = null;
-          lastRef.current = null;
-          setLast(null);
-        }, UNDO_MS);
       }
 
       return { ok: okIds, failed: failedIds };
@@ -241,29 +227,30 @@ export function useReviewUndo({
     [items, reducedMotion, send, clearExitForIds, unhideIds],
   );
 
+  /** The capsule showing `decision` is gone, so its undo chance is over. */
+  const expireLast = useCallback((decision: LastDecision) => {
+    if (lastRef.current !== decision) return;
+    lastRef.current = null;
+    setLast(null);
+  }, []);
+
   const undo = useCallback(async (): Promise<string[] | null> => {
     const currentLast = lastRef.current;
-    if (!currentLast || undoPendingRef.current) {
+    if (!currentLast || undoingRef.current === currentLast) {
       return null;
     }
-    undoPendingRef.current = true;
-    setUndoPending(true);
+    undoingRef.current = currentLast;
     try {
       await (currentLast.bulk ? restore(currentLast.ids, true) : restore(currentLast.ids));
-      if (undoTimerRef.current) {
-        clearTimeout(undoTimerRef.current);
-        undoTimerRef.current = null;
-      }
       clearExitForIds(currentLast.ids);
       unhideIds(currentLast.ids);
-      lastRef.current = null;
-      setLast(null);
       return currentLast.ids;
     } finally {
-      undoPendingRef.current = false;
-      setUndoPending(false);
+      // Success or failure, this decision is used up.
+      expireLast(currentLast);
+      if (undoingRef.current === currentLast) undoingRef.current = null;
     }
-  }, [restore, clearExitForIds, unhideIds]);
+  }, [restore, clearExitForIds, unhideIds, expireLast]);
 
   const visibleItems = useMemo(() => {
     const base = items.filter((c) => !hiddenIds.has(c.id));
@@ -284,7 +271,7 @@ export function useReviewUndo({
     leavingIds,
     decide,
     last,
+    expireLast,
     undo,
-    undoPending,
   };
 }

@@ -5,6 +5,8 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StorageSection } from "../components/StorageSection";
 import { StoragePage } from "../pages/StoragePage";
+import { NoticeProvider } from "../components/notice/NoticeProvider";
+import { capsule, queryCapsule } from "./noticeHarness";
 
 const GB = 1024 ** 3;
 const MB = 1024 ** 2;
@@ -129,7 +131,9 @@ function renderWith(ui: React.ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>{ui}</MemoryRouter>
+      <NoticeProvider>
+        <MemoryRouter>{ui}</MemoryRouter>
+      </NoticeProvider>
     </QueryClientProvider>,
   );
 }
@@ -215,7 +219,7 @@ describe("StorageSection (Pengaturan)", () => {
     await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Ya, arsipkan" }));
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url === "/api/projects/p-big/archive")).toBe(true));
     await waitFor(() => expect(calls.filter((c) => c.url === "/api/system/storage").length).toBeGreaterThan(1));
-    expect(await screen.findByText("Project diarsipkan, 850 MB dibebaskan.")).toBeInTheDocument();
+    await waitFor(() => expect(capsule()).toHaveTextContent("Project diarsipkan, 850 MB dibebaskan."));
   });
 
   it("validates and saves limits", async () => {
@@ -235,6 +239,7 @@ describe("StorageSection (Pengaturan)", () => {
       const put = calls.find((c) => c.method === "PUT");
       expect(put?.body).toEqual({ data_max_gb: 1, disk_min_free_gb: 20, archive_after_days: 14 });
     });
+    await waitFor(() => expect(capsule()).toHaveTextContent("Batas penyimpanan disimpan."));
   });
 
   it("shows warnings from the report", async () => {
@@ -286,7 +291,7 @@ describe("StoragePage (/penyimpanan)", () => {
     expect(await within(dialog).findByText("Perkiraan unduhan sekitar 820 MB.")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Ya, pulihkan" }));
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url === "/api/projects/p-arch/restore")).toBe(true));
-    expect(await screen.findByText("Pemulihan video masuk antrean.")).toBeInTheDocument();
+    await waitFor(() => expect(capsule()).toHaveTextContent("Pemulihan video masuk antrean."));
   });
 
   it("restore dialog shows the disk warning", async () => {
@@ -322,7 +327,7 @@ describe("StoragePage (/penyimpanan)", () => {
       const post = calls.find((c) => c.url === "/api/system/storage/cleanup-orphans");
       expect(post?.body).toEqual({ names: ["projects/W_-dyVlXbLA", "projects/1b532e65"] });
     });
-    expect(await screen.findByText("2 folder sisa dihapus, 408 MB dibebaskan.")).toBeInTheDocument();
+    await waitFor(() => expect(capsule()).toHaveTextContent("2 folder sisa dihapus, 408 MB dibebaskan."));
   });
 
   it("shows partial-failure message", async () => {
@@ -338,7 +343,25 @@ describe("StoragePage (/penyimpanan)", () => {
     renderWith(<StoragePage />);
     await user.click(await screen.findByRole("button", { name: "Bersihkan sisa" }));
     await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Ya, hapus" }));
-    expect(await screen.findByText("1 berkas tidak bisa dihapus (sedang dipakai). Coba lagi nanti.")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "1 berkas tidak bisa dihapus (sedang dipakai). Coba lagi nanti.",
+    );
+    expect(queryCapsule()).toBeNull();
+  });
+
+  it("a failed video restore stays in the page as an alert", async () => {
+    mockFetch({
+      "POST /api/projects/p-arch/restore": () => json({ error: { code: "NO_SPACE", message: "Ruang disk penuh." } }, 409),
+    });
+    const user = userEvent.setup();
+    renderWith(<StoragePage />);
+    await screen.findByRole("table", { name: "Pemakaian per project" });
+    await user.click(screen.getByRole("button", { name: "Diarsipkan" }));
+    await user.click(screen.getByRole("button", { name: "Rincian" }));
+    await user.click(screen.getByRole("button", { name: "Pulihkan video" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Ya, pulihkan" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ruang disk penuh.");
+    expect(queryCapsule()).toBeNull();
   });
 
   it("pages after 20 projects", async () => {

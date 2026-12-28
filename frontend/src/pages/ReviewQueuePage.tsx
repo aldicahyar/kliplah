@@ -24,7 +24,6 @@ import { EditorialDropdown } from "../components/EditorialDropdown";
 import { MaterialsStatusRow } from "../components/MaterialsStatusRow";
 import { ShortcutHelp } from "../components/ShortcutHelp";
 import { StatusNotice } from "../components/StatusNotice";
-import { UndoBar } from "../components/UndoBar";
 import type { CaptionLanguages } from "../editor/captionLanguage";
 import { describeAiReport } from "../lib/aiReport";
 import type { TranscriptSentence } from "../lib/clipPreview";
@@ -33,7 +32,10 @@ import { reviewFootnote } from "../lib/reviewShortcuts";
 import { resolveProjectSearchTitle } from "../lib/search";
 import { useClipTrim } from "../lib/useClipTrim";
 import { useHighlightScroll, useLocateHighlightPage } from "../lib/useHighlightScroll";
-import { UNDO_MS, useReviewUndo, type ReviewDecision } from "../lib/useReviewUndo";
+import { useNotice } from "../components/notice/NoticeProvider";
+import { latestFailure } from "../lib/latestFailure";
+import { useReviewNotice } from "../lib/useReviewNotice";
+import { useReviewUndo, type ReviewDecision } from "../lib/useReviewUndo";
 
 const PAGE_SIZE = 20;
 
@@ -67,7 +69,7 @@ export function ReviewQueuePage() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [focusedClipId, setFocusedClipId] = useState<string | null>(null);
   const [confirmRejectBelow, setConfirmRejectBelow] = useState<boolean>(false);
-  const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
+  const { pushNotice } = useNotice();
   const [partialBulkError, setPartialBulkError] = useState<string | null>(null);
   const [hookErrorState, setHookErrorState] = useState<{ clipId: string; message: string } | null>(
     null,
@@ -115,6 +117,7 @@ export function ReviewQueuePage() {
   const items = clipsQuery.data?.items ?? [];
   const total = clipsQuery.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const { refetch: refetchClips } = clipsQuery;
 
   const sendDecision = useCallback(
     async (kind: ReviewDecision, ids: string[]): Promise<string[]> => {
@@ -138,12 +141,15 @@ export function ReviewQueuePage() {
         await restoreMutation.mutateAsync(ids[0]);
         return;
       }
-      await bulkMutation.mutateAsync({ ids, action: "restore" });
+      const res = await bulkMutation.mutateAsync({ ids, action: "restore" });
+      // The bulk endpoint succeeds even when some clips could not be restored.
+      const failed = Object.keys(res.errors ?? {}).length;
+      if (failed > 0) setPartialBulkError(`${failed} klip gagal dipulihkan.`);
     },
     [restoreMutation, bulkMutation],
   );
 
-  const { visibleItems, leavingIds, decide, last, undo, undoPending } = useReviewUndo({
+  const { visibleItems, leavingIds, decide, last, expireLast, undo } = useReviewUndo({
     items,
     send: sendDecision,
     restore: restoreDecision,
@@ -259,7 +265,6 @@ export function ReviewQueuePage() {
   const handleDecide = useCallback(
     async (kind: ReviewDecision, targetClips: ClipCrossItem[]) => {
       if (targetClips.length === 0) return;
-      setFeedbackNotice(null);
       setPartialBulkError(null);
 
       try {
@@ -307,7 +312,6 @@ export function ReviewQueuePage() {
   );
 
   const handleUndo = useCallback(async () => {
-    setFeedbackNotice(null);
     setPartialBulkError(null);
     try {
       const restored = await undo();
@@ -316,9 +320,12 @@ export function ReviewQueuePage() {
         setFocusedClipId(restored[0]);
       }
     } catch {
-      // Error surfaced via restoreMutation.error / bulkMutation.error in StatusNotice
+      // The message shows through restoreMutation.error / bulkMutation.error; show what the server has.
+      void refetchClips();
     }
-  }, [undo]);
+  }, [undo, refetchClips]);
+
+  useReviewNotice({ last, onUndo: () => void handleUndo(), onExpire: expireLast });
 
   const handleBulkDecision = (kind: ReviewDecision) => {
     if (selectedIds.length === 0) return;
@@ -329,7 +336,6 @@ export function ReviewQueuePage() {
   };
 
   const handleConfirmRejectBelow = () => {
-    setFeedbackNotice(null);
     setPartialBulkError(null);
     rejectBelowMutation.mutate(
       { minScore, projectId: projectId || null },
@@ -337,7 +343,7 @@ export function ReviewQueuePage() {
         onSuccess: (res) => {
           setConfirmRejectBelow(false);
           setSelectedIds([]);
-          setFeedbackNotice(`${res.rejected_count} klip di bawah skor ${minScore} ditolak.`);
+          pushNotice({ message: `${res.rejected_count} klip di bawah skor ${minScore} ditolak.` });
         },
       },
     );
@@ -487,12 +493,13 @@ export function ReviewQueuePage() {
   const activeError =
     partialBulkError ||
     clipsQuery.error?.message ||
-    readyMutation.error?.message ||
-    rejectMutation.error?.message ||
-    restoreMutation.error?.message ||
-    bulkMutation.error?.message ||
-    rejectBelowMutation.error?.message ||
-    null; // hook errors are shown in their clip card only (Minor: no duplicate alert)
+    latestFailure([ // hook errors are shown in their clip card only (Minor: no duplicate alert)
+      { message: readyMutation.error?.message, at: readyMutation.submittedAt },
+      { message: rejectMutation.error?.message, at: rejectMutation.submittedAt },
+      { message: restoreMutation.error?.message, at: restoreMutation.submittedAt },
+      { message: bulkMutation.error?.message, at: bulkMutation.submittedAt },
+      { message: rejectBelowMutation.error?.message, at: rejectBelowMutation.submittedAt },
+    ]);
 
   const sidebarExtra = (
     <div className="filter-rail">
@@ -598,10 +605,6 @@ export function ReviewQueuePage() {
 
       {activeError ? (
         <StatusNotice role="alert" title="GAGAL MEMPROSES ANTREAN" message={activeError} />
-      ) : null}
-
-      {feedbackNotice ? (
-        <StatusNotice role="status" title="PEMBARUAN ANTREAN" message={feedbackNotice} />
       ) : null}
 
       {aiNotices.length > 0 ? (
@@ -764,26 +767,15 @@ export function ReviewQueuePage() {
         </div>
       )}
 
-      {last || selectedIds.length > 0 ? (
+      {selectedIds.length > 0 ? (
         <div className="review-dock">
-          {last ? (
-            <UndoBar
-              message={last.message}
-              startedAt={last.startedAt}
-              durationMs={UNDO_MS}
-              pending={undoPending}
-              onUndo={() => void handleUndo()}
-            />
-          ) : null}
-          {selectedIds.length > 0 ? (
-            <BulkActionBar
-              count={selectedIds.length}
-              pending={bulkMutation.isPending}
-              onReady={() => handleBulkDecision("ready")}
-              onReject={() => handleBulkDecision("reject")}
-              onClear={() => setSelectedIds([])}
-            />
-          ) : null}
+          <BulkActionBar
+            count={selectedIds.length}
+            pending={bulkMutation.isPending}
+            onReady={() => handleBulkDecision("ready")}
+            onReject={() => handleBulkDecision("reject")}
+            onClear={() => setSelectedIds([])}
+          />
         </div>
       ) : null}
 

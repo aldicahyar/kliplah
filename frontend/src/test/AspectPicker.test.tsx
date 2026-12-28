@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { AspectPicker } from "../editor/aspect/AspectPicker";
 import { CANVASES } from "../editor/canvas";
@@ -222,6 +222,18 @@ describe("editor/aspect/AspectPicker", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Klip belum bisa digandakan karena project ini sedang dianalisis. Tunggu sampai analisisnya selesai.",
     );
+  });
+
+  it("closes after a successful duplicate even if it was reopened meanwhile", async () => {
+    let finish: (ok: boolean) => void = () => undefined;
+    renderPicker({ onDuplicate: () => new Promise<boolean>((done) => (finish = done)) });
+    const trigger = () => screen.getByRole("button", { name: "Rasio: 9:16" });
+    fireEvent.click(trigger());
+    fireEvent.click(screen.getByRole("button", { name: /Gandakan/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Tutup/i }));
+    fireEvent.click(trigger());
+    await act(async () => finish(true));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("calls onClearError when closing, reopening, or selecting a different tile", () => {

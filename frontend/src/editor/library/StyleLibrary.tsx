@@ -13,6 +13,7 @@ import { EmphasisControls } from "../properties/EmphasisControls";
 import { GlowControls, readGlowValues } from "../properties/GlowControls";
 import { ShadowControls, readShadowValues } from "../properties/ShadowControls";
 import { StylePresetGallery } from "./StylePresetGallery";
+import { useNotice } from "../../components/notice/NoticeProvider";
 
 export interface StyleLibraryProps {
   clipId: string;
@@ -79,7 +80,7 @@ export function StyleLibrary({
 
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [templateName, setTemplateName] = useState("");
-  const [templateMsg, setTemplateMsg] = useState<string | null>(null);
+  const { pushNotice } = useNotice();
   const [templateErr, setTemplateErr] = useState<string | null>(null);
   const subSize = getNum(doc.style, ["subtitle", "size"], 56);
   const hookSize = getNum(doc.style, ["hook", "size"], 64);
@@ -142,7 +143,7 @@ export function StyleLibrary({
       type: "replaceStyle",
       style: (tpl.style ?? {}) as Record<string, unknown>,
     });
-    setTemplateMsg(`Templat "${tpl.name}" diterapkan.`);
+    pushNotice({ message: `Templat "${tpl.name}" diterapkan.` });
     setTemplateErr(null);
   };
 
@@ -150,11 +151,10 @@ export function StyleLibrary({
     const name = templateName.trim();
     if (!name || locked) return;
     setTemplateErr(null);
-    setTemplateMsg(null);
     try {
       await saveTemplateMutation.mutateAsync({ clipId, name });
       setTemplateName("");
-      setTemplateMsg(`Disimpan sebagai templat "${name}".`);
+      pushNotice({ message: `Disimpan sebagai templat "${name}".` });
     } catch (err) {
       setTemplateErr(err instanceof ApiError ? err.message : "Gagal menyimpan templat.");
     }
@@ -454,13 +454,12 @@ export function StyleLibrary({
         onClick={() => {
           void projectStyle;
           dispatch({ type: "replaceStyle", style: {} });
-          setTemplateMsg("Dikembalikan ke gaya project.");
+          pushNotice({ message: "Dikembalikan ke gaya project." });
         }}
       >
         Kembalikan ke gaya project
       </button>
 
-      {templateMsg ? <p className="key-footnote">{templateMsg}</p> : null}
       {templateErr ? (
         <p className="editor-field-error" role="alert">
           {templateErr}

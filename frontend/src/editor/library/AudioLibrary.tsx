@@ -165,11 +165,6 @@ export function AudioLibrary({
         <p className="key-footnote">
           Bisa pilih banyak berkas sekaligus. Pastikan Anda berhak memakainya.
         </p>
-        {uploader.added > 0 ? (
-          <p className="editor-audio-status" role="status">
-            {`${uploader.added} berkas ditambahkan.`}
-          </p>
-        ) : null}
         {uploader.failures.map((f, idx) => (
           <p key={`${f.name}-${idx}`} className="editor-field-error" role="alert">
             {`${f.name}: ${f.message}`}

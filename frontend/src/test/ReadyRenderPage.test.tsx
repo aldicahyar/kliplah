@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "../App";
+import { NoticeProvider } from "../components/notice/NoticeProvider";
+import { capsule, queryCapsule } from "./noticeHarness";
 import type { ClipCrossItem, ClipCrossListResponse } from "../api/clips";
 import type { RenderQueueStatus } from "../api/system";
 
@@ -115,9 +117,11 @@ function renderReadyPage() {
   });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={["/siap-render"]}>
-        <AppRoutes />
-      </MemoryRouter>
+      <NoticeProvider>
+        <MemoryRouter initialEntries={["/siap-render"]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </NoticeProvider>
     </QueryClientProvider>,
   );
 }
@@ -283,6 +287,8 @@ describe("ReadyRenderPage (/siap-render)", () => {
 
     expect(await within(rail).findByText("ANTREAN RENDER: DIJEDA")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Lanjutkan antrean" })).toBeInTheDocument();
+    expect(capsule()).toHaveTextContent("Antrean render dijeda sementara.");
+    expect(screen.queryByText("PEMBARUAN ANTREAN RENDER")).not.toBeInTheDocument();
 
     const railResumeBtn = within(rail).getByRole("button", { name: "Lanjutkan" });
     await user.click(railResumeBtn);
@@ -341,6 +347,7 @@ describe("ReadyRenderPage (/siap-render)", () => {
     await waitFor(() => {
       expect(renderCalls).toEqual(["clip-1"]);
     });
+    await waitFor(() => expect(capsule()).toHaveTextContent("Klip dimasukkan ke antrean render."));
 
     const rejectButtons = screen.getAllByRole("button", { name: "Tolak" });
     await user.click(rejectButtons[0]);
@@ -394,9 +401,11 @@ describe("ReadyRenderPage (/siap-render)", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={["/siap-render?highlight=clip-r2"]}>
-          <AppRoutes />
-        </MemoryRouter>
+        <NoticeProvider>
+          <MemoryRouter initialEntries={["/siap-render?highlight=clip-r2"]}>
+            <AppRoutes />
+          </MemoryRouter>
+        </NoticeProvider>
       </QueryClientProvider>,
     );
 
@@ -478,5 +487,134 @@ describe("ReadyRenderPage (/siap-render)", () => {
     const links = screen.getAllByRole("link", { name: "Sunting lanjutan" });
     expect(links).toHaveLength(1);
     expect(links[0]).toHaveAttribute("href", "/siap-render/clip-idle/sunting");
+  });
+});
+
+describe("ReadyRenderPage kapsul", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function stubReady(options: { queued?: boolean; readyStatus?: number; renderStatus?: number; bulkOk?: string[]; holdRestore?: Promise<void> } = {}) {
+    const clip = makeClip({
+      id: "clip-1",
+      hook_text: "Klip siap satu",
+      active_render_job: options.queued
+        ? { id: "job-1", status: "queued", progress: 0, error_code: null, error_message: null }
+        : null,
+    });
+    // A second clip that stays in the list, for tests that need another row during an undo.
+    const others = options.holdRestore ? [makeClip({ id: "clip-9", hook_text: "Klip lain" })] : [];
+    let currentClips = [clip, ...others];
+    const posts: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.includes("/api/system/render-queue")) return jsonResponse(makeRenderQueue());
+      if (init?.method === "POST") posts.push(url);
+      if (url === "/api/clips/bulk") {
+        return jsonResponse({ ok: options.bulkOk ?? [], errors: { "clip-1": "INVALID_STATE" } });
+      }
+      if (url === "/api/clips/clip-1/reject") {
+        currentClips = currentClips.filter((c) => c.id !== "clip-1");
+        return jsonResponse({ ...clip, status: "rejected" });
+      }
+      if (url === "/api/clips/clip-1/render" && options.renderStatus) {
+        return jsonResponse({ error: { code: "ARCHIVED", message: "Project sudah diarsipkan." } }, options.renderStatus);
+      }
+      if (url === "/api/clips/clip-1/restore" && options.holdRestore) await options.holdRestore;
+      if (url === "/api/clips/clip-1/restore") return jsonResponse({ ...clip, status: "proposed" });
+      if (url === "/api/clips/clip-1/ready") {
+        if (options.readyStatus) {
+          return jsonResponse({ error: { code: "INVALID_STATE", message: "Klip belum bisa ditandai siap." } }, options.readyStatus);
+        }
+        currentClips = [clip];
+        return jsonResponse({ ...clip, status: "ready" });
+      }
+      if (url.includes("/api/clips")) return jsonResponse(makeClipList(currentClips));
+      return jsonResponse({}, 404);
+    });
+    return posts;
+  }
+
+  async function rejectFirst() {
+    const user = userEvent.setup();
+    renderReadyPage();
+    await screen.findByText("Klip siap satu");
+    await user.click(screen.getAllByRole("button", { name: "Tolak" })[0]);
+    await waitFor(() => expect(queryCapsule()).not.toBeNull());
+    return user;
+  }
+
+  it("Tolak offers Urungkan, which restores and then marks ready", async () => {
+    const posts = stubReady();
+    const user = await rejectFirst();
+    expect(capsule()).toHaveTextContent("Klip dipindahkan ke arsip ditolak.");
+    await user.click(within(capsule()).getByRole("button", { name: "Urungkan" }));
+    await waitFor(() =>
+      expect(posts).toEqual(["/api/clips/clip-1/reject", "/api/clips/clip-1/restore", "/api/clips/clip-1/ready"]),
+    );
+    expect(await screen.findByText("Klip siap satu")).toBeInTheDocument();
+  });
+
+  it("says that the render queue of a rejected queued clip was cancelled", async () => {
+    stubReady({ queued: true });
+    await rejectFirst();
+    expect(capsule()).toHaveTextContent("Klip ditolak. Antrean rendernya dibatalkan.");
+  });
+
+  it("shows a page error when marking ready fails after the restore", async () => {
+    stubReady({ readyStatus: 409 });
+    const user = await rejectFirst();
+    await user.click(within(capsule()).getByRole("button", { name: "Urungkan" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Klip belum bisa ditandai siap.");
+    expect(screen.queryByText("Klip siap satu")).not.toBeInTheDocument();
+  });
+
+  it("a failed undo is not hidden behind an older error", async () => {
+    const user = userEvent.setup();
+    stubReady({ renderStatus: 409, readyStatus: 409 });
+    renderReadyPage();
+    await screen.findByText("Klip siap satu");
+    await user.click(screen.getByRole("button", { name: /Render klip ini/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Project sudah diarsipkan.");
+    await user.click(screen.getByRole("button", { name: "Tolak" }));
+    await waitFor(() => expect(queryCapsule()).not.toBeNull());
+    await user.click(within(capsule()).getByRole("button", { name: "Urungkan" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Klip belum bisa ditandai siap."));
+  });
+
+  it("a partly failed bulk render reports both, and a later success clears the alert", async () => {
+    const user = userEvent.setup();
+    stubReady({ bulkOk: ["clip-2"] });
+    renderReadyPage();
+    await screen.findByText("Klip siap satu");
+    await user.click(screen.getByRole("button", { name: /Render semua/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("1 klip gagal dimasukkan ke antrean render.");
+    expect(capsule()).toHaveTextContent("1 klip dimasukkan ke antrean render.");
+    await user.click(screen.getByRole("button", { name: /Render klip ini/i }));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  });
+
+  it("locks the clip actions while an undo is in flight", async () => {
+    let release: () => void = () => undefined;
+    stubReady({ holdRestore: new Promise<void>((done) => (release = done)) });
+    const user = await rejectFirst();
+    await screen.findByText("Klip lain");
+    await waitFor(() => expect(screen.queryByText("Klip siap satu")).not.toBeInTheDocument());
+    await user.click(within(capsule()).getByRole("button", { name: "Urungkan" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Tolak" })).toBeDisabled());
+    release();
+    await screen.findByText("Klip siap satu");
+  });
+
+  it("keeps a failed bulk render on the page, not in the capsule", async () => {
+    const user = userEvent.setup();
+    stubReady();
+    renderReadyPage();
+    await screen.findByText("Klip siap satu");
+    await user.click(screen.getByRole("button", { name: /Render semua/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("1 klip gagal dimasukkan ke antrean render.");
+    expect(queryCapsule()).toBeNull();
   });
 });

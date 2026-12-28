@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "../App";
+import { NoticeProvider } from "../components/notice/NoticeProvider";
+import { capsule } from "./noticeHarness";
 import type { ClipCrossItem, ClipCrossListResponse } from "../api/clips";
 import type { ProjectSummary } from "../api/projects";
 import { EditorialProgressBar } from "../components/EditorialProgressBar";
@@ -172,9 +174,11 @@ function renderSelesaiPage() {
   });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={["/selesai"]}>
-        <AppRoutes />
-      </MemoryRouter>
+      <NoticeProvider>
+        <MemoryRouter initialEntries={["/selesai"]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </NoticeProvider>
     </QueryClientProvider>,
   );
 }
@@ -325,6 +329,7 @@ describe("RenderedPage (/selesai)", () => {
     await waitFor(() => {
       expect(renderCalls).toEqual(["clip-failed"]);
     });
+    await waitFor(() => expect(capsule()).toHaveTextContent("Klip dimasukkan kembali ke antrean render."));
   });
 
   it("toggles PlatformColophon via PATCH /api/clips/{id}/uploads and copies caption without triggering render", async () => {
@@ -402,6 +407,10 @@ describe("RenderedPage (/selesai)", () => {
     expect(writeTextMock.mock.calls[0][0]).toContain("Validasi ide ke calon pembeli");
     expect(writeTextMock.mock.calls[0][0]).toContain("#startup");
     expect(renderCalls).toHaveLength(0);
+
+    writeTextMock.mockRejectedValueOnce(new Error("papan klip ditolak"));
+    await user.click(screen.getByRole("button", { name: /Salin caption|Tersalin|disalin/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Gagal menyalin caption ke papan klip.");
   });
 
   it("renders empty state, error state, and pagination", async () => {
@@ -657,9 +666,11 @@ describe("RenderedPage (/selesai)", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={["/selesai?highlight=clip-ren-hi"]}>
-          <AppRoutes />
-        </MemoryRouter>
+        <NoticeProvider>
+          <MemoryRouter initialEntries={["/selesai?highlight=clip-ren-hi"]}>
+            <AppRoutes />
+          </MemoryRouter>
+        </NoticeProvider>
       </QueryClientProvider>,
     );
 

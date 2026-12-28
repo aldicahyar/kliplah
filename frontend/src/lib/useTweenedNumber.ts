@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-function prefersReducedMotion(): boolean {
+export function prefersReducedMotion(): boolean {
   return (
     typeof window !== "undefined" &&
     typeof window.matchMedia === "function" &&

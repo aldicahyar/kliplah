@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "../App";
 import type { ProjectSummary } from "../api/projects";
 import { ProjectRow } from "../components/ProjectRow";
+import { NoticeProvider } from "../components/notice/NoticeProvider";
+import { capsule } from "./noticeHarness";
 
 const HEALTHY_SYSTEM = {
   ffmpeg: true,
@@ -108,9 +110,11 @@ function renderProjectsApp() {
   });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={["/"]}>
-        <AppRoutes />
-      </MemoryRouter>
+      <NoticeProvider>
+        <MemoryRouter initialEntries={["/"]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </NoticeProvider>
     </QueryClientProvider>,
   );
 }
@@ -1142,6 +1146,7 @@ describe("ProjectsPage (/)", () => {
     await waitFor(() => {
       expect(capturedPatch).toEqual({ min_clip_sec: 20, max_clip_sec: 70 });
     });
+    await waitFor(() => expect(capsule()).toHaveTextContent(/Batas durasi klip (tersimpan|diperbarui untuk tahap Momen)\./));
 
     const activeCard = screen.getByText("Video Sedang Momen").closest("article")!;
     const activeScope = within(activeCard);
@@ -1188,15 +1193,13 @@ describe("ProjectsPage (/)", () => {
     await user.click(card.getByRole("button", { name: "Terapkan ke klip" }));
 
     await waitFor(() => expect(bodies).toEqual([{ frame_mode: "full" }]));
-    expect(await card.findByText("Tata letak 3 klip diganti.")).toBeInTheDocument();
+    await waitFor(() => expect(capsule()).toHaveTextContent("Tata letak 3 klip diganti."));
 
     await user.click(card.getByRole("button", { name: "Ganti bingkai" }));
     await user.click(card.getByRole("button", { name: /bingkai baru/i }));
     await user.click(screen.getByRole("option", { name: "Fokus wajah" }));
     await user.click(card.getByRole("button", { name: "Terapkan ke klip" }));
-    expect(
-      await card.findByText("Tata letak 2 klip diganti. 1 klip tanpa wajah terdeteksi tidak diubah."),
-    ).toBeInTheDocument();
+    await waitFor(() => expect(capsule()).toHaveTextContent("Tata letak 2 klip diganti. 1 klip tanpa wajah terdeteksi tidak diubah."));
   });
 
   it("shows reanalyze moments confirmation naming only proposed+ready count and disables while any project job is running (P-09)", async () => {

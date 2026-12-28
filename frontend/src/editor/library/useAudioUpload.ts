@@ -3,6 +3,7 @@ import { useCallback, useState } from "react";
 import { ApiError } from "../../api/client";
 import { SYSTEM_KEYS, uploadAsset } from "../../api/system";
 import { AUDIO_MIX_TABLE } from "../audio/clipAudio";
+import { useNotice } from "../../components/notice/NoticeProvider";
 
 const BYTES_PER_MB = 1024 * 1024;
 const MAX_UPLOAD_BYTES = AUDIO_MIX_TABLE.upload.max_mb * BYTES_PER_MB;
@@ -15,14 +16,13 @@ export interface AudioUploadFailure {
 export interface AudioUploadState {
   upload: (files: File[]) => Promise<void>;
   progress: { done: number; total: number } | null;
-  added: number;
   failures: AudioUploadFailure[];
 }
 
 export function useAudioUpload(kind: "music" | "sfx"): AudioUploadState {
   const queryClient = useQueryClient();
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
-  const [added, setAdded] = useState(0);
+  const { pushNotice } = useNotice();
   const [failures, setFailures] = useState<AudioUploadFailure[]>([]);
 
   const upload = useCallback(
@@ -31,7 +31,6 @@ export function useAudioUpload(kind: "music" | "sfx"): AudioUploadState {
       const total = files.length;
       let okCount = 0;
       const nextFailures: AudioUploadFailure[] = [];
-      setAdded(0);
       setFailures([]);
 
       for (let i = 0; i < total; i += 1) {
@@ -56,14 +55,14 @@ export function useAudioUpload(kind: "music" | "sfx"): AudioUploadState {
       }
 
       setProgress(null);
-      setAdded(okCount);
       setFailures(nextFailures);
       if (okCount > 0) {
+        pushNotice({ message: `${okCount} berkas ditambahkan.` });
         await queryClient.invalidateQueries({ queryKey: SYSTEM_KEYS.audioAssets(kind, true) });
       }
     },
-    [kind, queryClient],
+    [kind, pushNotice, queryClient],
   );
 
-  return { upload, progress, added, failures };
+  return { upload, progress, failures };
 }

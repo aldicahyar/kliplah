@@ -46,9 +46,9 @@ import { clampZoom, type TimelineView } from "./timelineMath";
 import { useEditorDoc } from "./useEditorDoc";
 import { canvasFor } from "./canvas";
 import { CanvasProvider } from "./CanvasContext";
-import { AspectCreatedBanner } from "./aspect/AspectCreatedBanner";
 import { AspectPicker } from "./aspect/AspectPicker";
 import { useAspectActions } from "./aspect/useAspectActions";
+import { useAspectCreatedNotice } from "./aspect/useAspectCreatedNotice";
 
 export interface ClipEditorProps {
   clipId: string;
@@ -106,7 +106,6 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
     trimPending,
     saveState,
     saveError,
-    notice,
     canUndo,
     canRedo,
     undo,
@@ -494,6 +493,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
     flushNow,
     dispatch: editor.dispatch,
   });
+  useAspectCreatedNotice({ clipId: clip?.id ?? clipId, created: aspectActions.created, locked, flushNow });
 
   if (isLoading) {
     return (
@@ -630,12 +630,6 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
         </div>
       ) : null}
 
-      {notice ? (
-        <div className="editor-banner" role="status">
-          {notice}
-        </div>
-      ) : null}
-
       {renderError ? (
         <div className="editor-banner is-error" role="alert">
           {renderError}
@@ -646,15 +640,6 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
         <div className="editor-banner is-error" role="alert">
           {trimError}
         </div>
-      ) : null}
-
-      {aspectActions.created ? (
-        <AspectCreatedBanner
-          created={aspectActions.created}
-          locked={locked}
-          flushNow={flushNow}
-          onDismiss={aspectActions.dismiss}
-        />
       ) : null}
 
       <div className={`editor-workspace${category === "audio" || category === "gaya" ? " is-library-wide" : ""}`}>

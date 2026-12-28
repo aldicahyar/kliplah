@@ -57,10 +57,8 @@ export function AspectPicker({
   const initialTileRef = useRef<HTMLButtonElement | null>(null);
   const tileRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const retriedRef = useRef(false);
-  const sessionRef = useRef(0);
 
   const openPicker = () => {
-    sessionRef.current += 1;
     const idx = Math.max(0, CANVASES.findIndex((c) => c.id === doc.aspect));
     setSelected(doc.aspect);
     setFocusIndex(idx);
@@ -73,7 +71,6 @@ export function AspectPicker({
   };
 
   const closePicker = () => {
-    sessionRef.current += 1;
     onClearError?.();
     setOpen(false);
   };
@@ -111,9 +108,9 @@ export function AspectPicker({
 
   const handleDuplicateClick = async () => {
     if (duplicating || trimPending) return;
-    const mySession = sessionRef.current;
     const ok = await onDuplicate(selected);
-    if (ok && sessionRef.current === mySession) closePicker();
+    // The result arrives as a capsule with a button, which an open dialog would block.
+    if (ok) closePicker();
   };
 
   return (

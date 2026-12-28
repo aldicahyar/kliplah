@@ -13,6 +13,7 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { focusIfLost } from "../../lib/focusIfLost";
 import { PresetNameForm } from "./PresetNameForm";
 import { UserPresetTile, type PresetDialogKind } from "./UserPresetTile";
+import { useNotice } from "../../components/notice/NoticeProvider";
 
 interface DialogState {
   kind: PresetDialogKind;
@@ -28,16 +29,14 @@ export interface UserPresetSectionProps {
   docStyle: Record<string, unknown>;
   locked: boolean;
   onApply: (preset: StylePreset) => void;
-  /** `null` clears the previous message. */
-  onNotice: (text: string | null) => void;
 }
 
 export function UserPresetSection({
   docStyle,
   locked,
   onApply,
-  onNotice,
 }: UserPresetSectionProps) {
+  const { pushNotice } = useNotice();
   const { data: presets, isPending, isError, refetch } = useUserStylePresets();
   const createMutation = useCreateUserPreset();
   const updateMutation = useUpdateUserPreset();
@@ -81,12 +80,11 @@ export function UserPresetSection({
   };
 
   const handleSave = async (name: string) => {
-    onNotice(null);
     setSaveError(null);
     try {
       const created = await createMutation.mutateAsync({ name, style: docStyleRef.current });
       closeSaveForm();
-      onNotice(`Preset "${created.name}" disimpan.`);
+      pushNotice({ message: `Preset "${created.name}" disimpan.` });
     } catch (err) {
       setSaveError(err instanceof ApiError ? err.message : "Gagal menyimpan preset.");
     }
@@ -94,11 +92,10 @@ export function UserPresetSection({
 
   const handleRename = useCallback(
     async (id: string, name: string) => {
-      onNotice(null);
       setGoneRename(null);
       try {
         const updated = await updatePreset({ id, name });
-        onNotice(`Nama preset diganti menjadi "${updated.name}".`);
+        pushNotice({ message: `Nama preset diganti menjadi "${updated.name}".` });
         return updated;
       } catch (err) {
         if (isPresetGone(err)) {
@@ -109,7 +106,7 @@ export function UserPresetSection({
         throw err;
       }
     },
-    [onNotice, updatePreset],
+    [pushNotice, updatePreset],
   );
 
   const handleApply = useCallback(
@@ -136,7 +133,6 @@ export function UserPresetSection({
 
   const handleDialogConfirm = async () => {
     if (!dialog || dialogPending) return;
-    onNotice(null);
     setDialogError(null);
     try {
       if (dialog.kind === "overwrite") {
@@ -145,12 +141,12 @@ export function UserPresetSection({
           style: docStyleRef.current,
         });
         setDialog(null);
-        onNotice(`Preset "${updated.name}" diperbarui.`);
+        pushNotice({ message: `Preset "${updated.name}" diperbarui.` });
       } else {
         await deleteMutation.mutateAsync(dialog.preset.id);
         removedIdRef.current = dialog.preset.id;
         setDialog(null);
-        onNotice(`Preset "${dialog.preset.name}" dihapus.`);
+        pushNotice({ message: `Preset "${dialog.preset.name}" dihapus.` });
       }
     } catch (err) {
       if (isPresetGone(err)) removedIdRef.current = dialog.preset.id;

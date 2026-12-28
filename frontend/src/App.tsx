@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppShellLayout } from "./components/AppShell";
-import { ToastProvider } from "./components/Toast";
+import { NoticeProvider } from "./components/notice/NoticeProvider";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { ClipEditPage } from "./pages/ClipEditPage";
 import { ReadyRenderPage } from "./pages/ReadyRenderPage";
@@ -45,11 +45,11 @@ export function AppRoutes() {
 export function App() {
   return (
     <QueryClientProvider client={defaultQueryClient}>
-      <ToastProvider>
+      <NoticeProvider>
         <BrowserRouter>
           <AppRoutes />
         </BrowserRouter>
-      </ToastProvider>
+      </NoticeProvider>
     </QueryClientProvider>
   );
 }

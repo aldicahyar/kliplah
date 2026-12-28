@@ -1,4 +1,5 @@
-import { memo, useCallback, useMemo, useState } from "react";
+import { memo, useCallback, useMemo } from "react";
+import { useNotice } from "../../components/notice/NoticeProvider";
 import { useUserStylePresets } from "../../api/stylePresets";
 import { useStylePresets, type StylePreset } from "../../api/system";
 import { isRecord } from "../../lib/overlayEdit";
@@ -36,8 +37,7 @@ export const StylePresetGallery = memo(function StylePresetGallery({
     isPending: userPending,
     isError: userError,
   } = useUserStylePresets();
-  const [appliedId, setAppliedId] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const { pushNotice } = useNotice();
 
   const presetFamilies = useMemo(() => {
     const styles: Array<Record<string, unknown>> = [];
@@ -56,25 +56,11 @@ export const StylePresetGallery = memo(function StylePresetGallery({
   const handleApply = useCallback(
     (preset: StylePreset) => {
       dispatch({ type: "applyStylePreset", presetStyle: preset.style });
-      setNotice(null);
-      setAppliedId(preset.id);
+      pushNotice({ message: `Preset "${preset.name}" diterapkan.` });
     },
-    [dispatch],
+    [dispatch, pushNotice],
   );
 
-  const handleNotice = useCallback((text: string | null) => {
-    setAppliedId(null);
-    setNotice(text);
-  }, []);
-
-  // Undo or a manual change takes the preset out of use, and the message with it.
-  const applied =
-    presets?.find((preset) => preset.id === appliedId && isPresetActive(docStyle, preset.style)) ??
-    userPresets?.find(
-      (preset) =>
-        preset.id === appliedId && preset.style !== null && isPresetActive(docStyle, preset.style),
-    );
-  const statusMessage = notice ?? (applied ? `Preset "${applied.name}" diterapkan.` : null);
   const showGroupHeadings =
     userPending || userError || Boolean(userPresets && userPresets.length > 0);
 
@@ -85,7 +71,6 @@ export const StylePresetGallery = memo(function StylePresetGallery({
         docStyle={docStyle}
         locked={locked}
         onApply={handleApply}
-        onNotice={handleNotice}
       />
       {showGroupHeadings ? <h3 className="style-preset-subheading caps">Bawaan</h3> : null}
       {isPending ? <p className="key-footnote">Memuat preset...</p> : null}
@@ -106,11 +91,6 @@ export const StylePresetGallery = memo(function StylePresetGallery({
             />
           ))}
         </div>
-      ) : null}
-      {statusMessage ? (
-        <p className="key-footnote style-preset-status" role="status">
-          {statusMessage}
-        </p>
       ) : null}
     </>
   );

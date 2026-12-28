@@ -1,0 +1,79 @@
+/* Capsule notice at the top center. Rounded on purpose: the one exception to the square editorial style. */
+
+/* Undoes the browser's popover box; also places the layer where popover is not supported. */
+.notice-layer {
+  position: fixed;
+  inset: 12px 0 auto;
+  z-index: 10000;
+  width: fit-content;
+  height: fit-content;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: transparent;
+  color: var(--notice-ink);
+  pointer-events: none;
+}
+
+/* The editor's top bar holds Urungkan and Render; keep the capsule below it. */
+html:has(.editor-root) .notice-layer {
+  top: 64px;
+}
+
+.notice-capsule {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(560px, calc(100vw - 24px));
+  min-height: 40px;
+  padding: 7px 8px 7px 16px;
+  overflow: hidden;
+  border: 1px solid var(--notice-bg);
+  border-radius: 999px;
+  background: var(--notice-bg);
+  color: var(--notice-ink);
+  pointer-events: auto;
+}
+
+html.theme-dark .notice-capsule {
+  border-color: var(--side-rule);
+}
+
+.notice-icon {
+  color: var(--notice-accent);
+}
+
+.notice-message {
+  display: -webkit-box;
+  min-width: 0;
+  padding-right: 8px;
+  overflow: hidden;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.notice-action {
+  flex-shrink: 0;
+  padding: 4px 12px;
+  border: 1px solid var(--notice-accent);
+  border-radius: 999px;
+  color: var(--notice-accent);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.notice-action:hover {
+  background: var(--notice-accent);
+  color: var(--notice-bg);
+}
+
+.notice-action:focus-visible {
+  outline: 2px solid var(--notice-ink);
+  outline-offset: 2px;
+}

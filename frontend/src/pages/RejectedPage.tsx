@@ -7,6 +7,8 @@ import { AppShell } from "../components/AppShell";
 import { ClipEntry } from "../components/ClipEntry";
 import { EditorialDropdown } from "../components/EditorialDropdown";
 import { LoadingRule } from "../components/LoadingRule";
+import { useNotice } from "../components/notice/NoticeProvider";
+import { latestFailure } from "../lib/latestFailure";
 import { StatusNotice } from "../components/StatusNotice";
 import { resolveProjectSearchTitle } from "../lib/search";
 import { useHighlightScroll, useLocateHighlightPage } from "../lib/useHighlightScroll";
@@ -20,7 +22,8 @@ export function RejectedPage() {
   const [projectId, setProjectId] = useState<string>("");
   const [page, setPage] = useState<number>(1);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
+  const [bulkFailure, setBulkFailure] = useState<string | null>(null);
+  const { pushNotice } = useNotice();
 
   const projectsQuery = useProjects({ refetchInterval: false });
   const platformLimitsQuery = usePlatformLimits();
@@ -63,9 +66,10 @@ export function RejectedPage() {
 
   const activeError =
     clipsQuery.error?.message ||
-    restoreMutation.error?.message ||
-    bulkMutation.error?.message ||
-    null;
+    latestFailure([
+      { message: restoreMutation.error?.message, at: restoreMutation.submittedAt },
+      { message: bulkMutation.error?.message ?? bulkFailure, at: bulkMutation.submittedAt },
+    ]);
 
   const handleToggleSelect = (clipId: string) => {
     setSelectedIds((prev) =>
@@ -74,24 +78,28 @@ export function RejectedPage() {
   };
 
   const handleRestoreSingle = (clipId: string) => {
-    setFeedbackNotice(null);
+    setBulkFailure(null);
     restoreMutation.mutate(clipId, {
       onSuccess: () => {
         setSelectedIds((prev) => prev.filter((id) => id !== clipId));
-        setFeedbackNotice("Klip dipulihkan ke antrean tinjau.");
+        pushNotice({ message: "Klip dipulihkan ke antrean tinjau." });
       },
     });
   };
 
   const handleBulkRestore = () => {
     if (selectedIds.length === 0) return;
-    setFeedbackNotice(null);
+    setBulkFailure(null);
     bulkMutation.mutate(
       { ids: selectedIds, action: "restore" },
       {
         onSuccess: (res) => {
           setSelectedIds([]);
-          setFeedbackNotice(`${res.ok.length} klip dipulihkan ke antrean tinjau.`);
+          if (res.ok.length > 0) {
+            pushNotice({ message: `${res.ok.length} klip dipulihkan ke antrean tinjau.` });
+          }
+          const failed = Object.keys(res.errors ?? {}).length;
+          if (failed > 0) setBulkFailure(`${failed} klip gagal dipulihkan.`);
         },
       },
     );
@@ -154,10 +162,6 @@ export function RejectedPage() {
 
       {activeError ? (
         <StatusNotice role="alert" title="GAGAL MEMUAT ARSIP DITOLAK" message={activeError} />
-      ) : null}
-
-      {feedbackNotice ? (
-        <StatusNotice role="status" title="PEMBARUAN ARSIP" message={feedbackNotice} />
       ) : null}
 
       {clipsQuery.isLoading ? (

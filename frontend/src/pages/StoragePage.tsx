@@ -36,7 +36,7 @@ export function StoragePage() {
   const [filter, setFilter] = useState<FilterKey>("all");
   const [sort, setSort] = useState<SortKey>("size");
   const [page, setPage] = useState(1);
-  const [message, setMessage] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
   const data = report.data;
 
   const rows = useMemo(() => {
@@ -68,7 +68,7 @@ export function StoragePage() {
 
       {data ? (
         <section className="settings-section storage-section" aria-label="Pemakaian penyimpanan">
-          <StorageOverview data={data} message={message} />
+          <StorageOverview data={data} failure={failure} />
           <div className="storage-controls">
             <div className="storage-filter" role="group" aria-label="Saring project">
               {FILTERS.map((f) => (
@@ -107,7 +107,7 @@ export function StoragePage() {
               projects={pageRows}
               archiveAfterDays={data.limits.archive_after_days}
               suggestions={new Set(data.archive_suggestions)}
-              onMessage={setMessage}
+              onFailure={setFailure}
             />
           )}
           {rows.length > PAGE_SIZE ? (
@@ -131,7 +131,7 @@ export function StoragePage() {
               </button>
             </div>
           ) : null}
-          <StorageOrphans data={data} onMessage={setMessage} />
+          <StorageOrphans data={data} onFailure={setFailure} />
         </section>
       ) : null}
     </AppShell>

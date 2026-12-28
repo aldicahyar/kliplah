@@ -6,6 +6,8 @@ import type { EditAction } from "../editor/doc";
 import { StylePresetGallery } from "../editor/library/StylePresetGallery";
 import { isTypingTarget } from "../editor/shortcuts";
 import { applyPresetToStyle } from "../editor/stylePresets";
+import { NoticeProvider } from "../components/notice/NoticeProvider";
+import { capsule } from "./noticeHarness";
 
 interface MockUserPreset {
   id: string;
@@ -132,7 +134,7 @@ function renderGallery(options?: { locked?: boolean; initialStyle?: Record<strin
     );
   }
 
-  render(<Editor />);
+  render(<Editor />, { wrapper: NoticeProvider });
   return {
     dispatch,
     setDocStyle: (next: Record<string, unknown>) => {
@@ -176,7 +178,7 @@ describe("UserStylePresets (Task 4)", () => {
     expect(tile).toHaveAttribute("aria-pressed", "true");
     const post = server.calls.find((c) => c.method === "POST");
     expect(post?.body).toEqual({ name: "Gaya Kanal", style: latestStyle });
-    expect(screen.getByRole("status")).toHaveTextContent('Preset "Gaya Kanal" disimpan.');
+    expect(capsule()).toHaveTextContent('Preset "Gaya Kanal" disimpan.');
     expect(screen.getByRole("button", { name: "+ Simpan gaya klip ini" })).toHaveFocus();
     expect(dispatch).not.toHaveBeenCalled();
   });
@@ -264,7 +266,7 @@ describe("UserStylePresets (Task 4)", () => {
     fireEvent.click(tile);
     expect(dispatch).toHaveBeenCalledTimes(1);
     expect(dispatch).toHaveBeenCalledWith({ type: "applyStylePreset", presetStyle });
-    expect(screen.getByRole("status")).toHaveTextContent('Preset "Gaya Kanal" diterapkan.');
+    expect(capsule()).toHaveTextContent('Preset "Gaya Kanal" diterapkan.');
   });
 
   it("groups are titled only when there are own presets", async () => {
@@ -320,7 +322,7 @@ describe("UserStylePresets (Task 4)", () => {
     const input = screen.getByLabelText("Nama preset");
     fireEvent.change(input, { target: { value: "Baru" } });
     fireEvent.submit(input.closest("form") as HTMLFormElement);
-    expect(await screen.findByRole("status")).toHaveTextContent('Preset "Baru" disimpan.');
+    await waitFor(() => expect(capsule()).toHaveTextContent('Preset "Baru" disimpan.'));
   });
 });
 
@@ -389,9 +391,7 @@ describe("UserStylePresets (Task 5)", () => {
     // Success sends PATCH { name } only and returns focus to menu button.
     server.setOverride(null);
     fireEvent.submit(retryInput.closest("form") as HTMLFormElement);
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      'Nama preset diganti menjadi "Kanal Baru".',
-    );
+    await waitFor(() => expect(capsule()).toHaveTextContent('Nama preset diganti menjadi "Kanal Baru".'));
     const patchCalls = server.calls.filter((c) => c.method === "PATCH");
     expect(patchCalls[patchCalls.length - 1]?.body).toEqual({ name: "Kanal Baru" });
     await waitFor(() => {
@@ -418,7 +418,7 @@ describe("UserStylePresets (Task 5)", () => {
     setDocStyle(updatedStyle);
     fireEvent.click(screen.getByRole("button", { name: "Perbarui" }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent('Preset "Gaya Kanal" diperbarui.');
+    await waitFor(() => expect(capsule()).toHaveTextContent('Preset "Gaya Kanal" diperbarui.'));
     const patch = server.calls.find((c) => c.method === "PATCH");
     expect(patch?.body).toEqual({ style: updatedStyle });
     const group = screen.getByRole("group", { name: "Preset saya" });
@@ -442,7 +442,7 @@ describe("UserStylePresets (Task 5)", () => {
     await openMenu();
     fireEvent.click(screen.getByRole("menuitem", { name: "Hapus" }));
     fireEvent.click(screen.getByRole("button", { name: "Hapus" }));
-    expect(await screen.findByRole("status")).toHaveTextContent('Preset "Gaya Kanal" dihapus.');
+    await waitFor(() => expect(capsule()).toHaveTextContent('Preset "Gaya Kanal" dihapus.'));
     expect(screen.queryByRole("button", { name: "Menu preset Gaya Kanal" })).not.toBeInTheDocument();
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "+ Simpan gaya klip ini" })).toHaveFocus();
@@ -514,7 +514,7 @@ describe("UserStylePresets (Task 5)", () => {
     await openMenu();
     fireEvent.click(screen.getByRole("menuitem", { name: "Perbarui dengan gaya klip ini" }));
     fireEvent.click(screen.getByRole("button", { name: "Perbarui" }));
-    expect(await screen.findByRole("status")).toHaveTextContent('Preset "Gaya Kanal" diperbarui.');
+    await waitFor(() => expect(capsule()).toHaveTextContent('Preset "Gaya Kanal" diperbarui.'));
     expect(menuButton()).toHaveFocus();
   });
 
@@ -601,7 +601,7 @@ describe("UserStylePresets (Task 5)", () => {
     fireEvent.submit(input.closest("form") as HTMLFormElement);
     const other = screen.getByLabelText("Lain");
     other.focus();
-    expect(await screen.findByRole("status")).toHaveTextContent("Kanal Baru");
+    await waitFor(() => expect(capsule()).toHaveTextContent("Kanal Baru"));
     await waitFor(() => expect(screen.queryByLabelText("Nama preset")).not.toBeInTheDocument());
     expect(other).toHaveFocus();
   });
@@ -612,7 +612,7 @@ describe("UserStylePresets (Task 5)", () => {
     await openMenu();
     fireEvent.click(screen.getByRole("menuitem", { name: "Hapus" }));
     fireEvent.click(screen.getByRole("button", { name: "Hapus" }));
-    expect(await screen.findByRole("status")).toHaveTextContent('Preset "Gaya Kanal" dihapus.');
+    await waitFor(() => expect(capsule()).toHaveTextContent('Preset "Gaya Kanal" dihapus.'));
     await waitFor(() => expect(screen.getByLabelText("Nama preset")).toHaveFocus());
   });
 
@@ -627,7 +627,7 @@ describe("UserStylePresets (Task 5)", () => {
       fireEvent.submit(input.closest("form") as HTMLFormElement);
     };
     await rename("Gaya Kanal", "Pertama");
-    expect(await screen.findByRole("status")).toHaveTextContent("Pertama");
+    await waitFor(() => expect(capsule()).toHaveTextContent("Pertama"));
     await screen.findByRole("button", { name: "Menu preset Pertama" });
 
     server.setList([makePreset("u-2", "Kedua", BUILTIN_STYLE)]);
@@ -636,10 +636,11 @@ describe("UserStylePresets (Task 5)", () => {
       expect(screen.queryByRole("button", { name: "Menu preset Pertama" })).not.toBeInTheDocument();
     });
     expect(await screen.findByRole("alert")).toHaveTextContent("Preset tidak ditemukan.");
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    // The failed rename reports nothing new; the earlier notice simply runs out.
+    expect(capsule()).not.toHaveTextContent("Baru");
 
     fireEvent.click(screen.getByRole("button", { name: "Terapkan preset Kedua: Preset buatan sendiri." }));
-    expect(screen.getByRole("status")).toHaveTextContent('Preset "Kedua" diterapkan.');
+    expect(capsule()).toHaveTextContent('Preset "Kedua" diterapkan.');
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -684,7 +685,7 @@ describe("UserStylePresets (Task 5)", () => {
     await openMenu("Rusak Lama");
     fireEvent.click(screen.getByRole("menuitem", { name: "Hapus" }));
     fireEvent.click(screen.getByRole("button", { name: "Hapus" }));
-    expect(await screen.findByRole("status")).toHaveTextContent('Preset "Rusak Lama" dihapus.');
+    await waitFor(() => expect(capsule()).toHaveTextContent('Preset "Rusak Lama" dihapus.'));
     expect(screen.queryByRole("button", { name: "Menu preset Rusak Lama" })).not.toBeInTheDocument();
   });
 

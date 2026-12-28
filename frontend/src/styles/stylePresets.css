@@ -182,14 +182,3 @@ button.style-preset-menu-btn:focus-visible {
   background-color: var(--surface-main);
   color: var(--ink);
 }
-
-/* The gallery is far taller than the panel: keep the message in view, without moving the tiles under the pointer. */
-.style-preset-status {
-  position: sticky;
-  bottom: 0;
-  z-index: 6;
-  padding: 6px 8px;
-  border: 1px solid var(--rule);
-  background: var(--surface-main);
-  pointer-events: none;
-}

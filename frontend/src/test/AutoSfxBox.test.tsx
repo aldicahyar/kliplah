@@ -4,6 +4,8 @@ import { DEFAULT_AUDIO, type ClipAudio } from "../editor/audio/clipAudio";
 import type { SoundCatalog } from "../editor/audio/soundCatalog";
 import type { DocContext, EditDoc } from "../editor/doc";
 import { AutoSfxBox } from "../editor/library/AutoSfxBox";
+import { NoticeProvider } from "../components/notice/NoticeProvider";
+import { capsule } from "./noticeHarness";
 
 const CTX: DocContext = { duration: 20, language: "id", boundaries: [], hasFacecam: false, autoLayout: null };
 
@@ -43,6 +45,7 @@ describe("AutoSfxBox", () => {
         sounds={CATALOG}
         dispatch={dispatch}
       />,
+      { wrapper: NoticeProvider },
     );
     expect(screen.getByRole("button", { name: "Sedang" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Hapus otomatis" })).toBeDisabled();
@@ -50,7 +53,7 @@ describe("AutoSfxBox", () => {
     fireEvent.click(screen.getByRole("button", { name: "Pasang" }));
     expect(dispatch).toHaveBeenCalledTimes(1);
     expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: "replaceAutoSfx" }));
-    expect(screen.getByText("2 efek dipasang. Efek yang Anda pasang atau ubah sendiri tidak disentuh.")).toBeInTheDocument();
+    expect(capsule()).toHaveTextContent("2 efek dipasang. Efek yang Anda pasang atau ubah sendiri tidak disentuh.");
 
     // No free room
     rerender(

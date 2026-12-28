@@ -2171,84 +2171,6 @@ input[type="range"]::-moz-range-thumb {
   cursor: pointer;
 }
 
-/* Toast Notification kanan atas (shugar/toast style adapted to Editorial Newsroom) */
-.toast-viewport {
-  position: fixed;
-  top: 20px;
-  right: 20px;
-  z-index: 9999;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: min(360px, calc(100vw - 32px));
-  pointer-events: none;
-}
-
-.toast-card {
-  pointer-events: auto;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px;
-  background: var(--surface-sub);
-  color: var(--ink);
-  border: 1px solid var(--rule-strong);
-  border-left: 4px solid var(--accent);
-  animation: toastSlideIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.toast-card--error {
-  border-left-color: var(--ink);
-  background: var(--side-bg);
-  color: var(--side-ink);
-}
-
-.toast-body {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.toast-title {
-  color: inherit;
-  font-weight: 700;
-}
-
-.toast-message {
-  font-family: var(--font-body);
-  font-size: 13px;
-  line-height: 1.45;
-  color: inherit;
-}
-
-.toast-close {
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font-size: 18px;
-  line-height: 1;
-  padding: 2px 4px;
-  cursor: pointer;
-  opacity: 0.75;
-}
-
-.toast-close:hover {
-  opacity: 1;
-}
-
-@keyframes toastSlideIn {
-  from {
-    opacity: 0;
-    transform: translateX(18px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
 /* Liquid Button (Vengeance UI style adapted to Editorial Newsroom 0px) */
 .liquid-btn {
   position: relative;
@@ -3072,12 +2994,6 @@ textarea:focus-visible {
   font-weight: 700;
 }
 
-.storage-message {
-  margin: 0;
-  font-size: 14px;
-  color: var(--ink-soft);
-}
-
 .storage-table-wrap {
   overflow-x: auto;
 }
@@ -3580,7 +3496,7 @@ textarea:focus-visible {
   background: transparent;
 }
 
-/* --- V6: Sticky review dock (UndoBar + BulkActionBar) --- */
+/* --- V6: Sticky review dock (BulkActionBar) --- */
 :root {
   --review-dock-h: 96px;
 }
@@ -3592,45 +3508,6 @@ textarea:focus-visible {
   background: var(--surface-main);
   border-top: 1px solid var(--rule-strong);
   padding: 0 14px;
-}
-
-.undo-bar {
-  border-bottom: 1px solid var(--rule);
-  padding: 10px 0 0;
-}
-
-.undo-bar-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-bottom: 8px;
-}
-
-.undo-bar-msg {
-  font-family: var(--font-ui);
-  font-size: 13px;
-  color: var(--ink);
-  min-width: 0;
-}
-
-.undo-countdown {
-  height: 2px;
-  width: 100%;
-  background: var(--ink);
-  transform-origin: left;
-  animation-name: undo-shrink;
-  animation-timing-function: linear;
-  animation-fill-mode: forwards;
-}
-
-@keyframes undo-shrink {
-  from {
-    transform: scaleX(1);
-  }
-  to {
-    transform: scaleX(0);
-  }
 }
 
 .bulk-action-bar {
@@ -3656,10 +3533,6 @@ textarea:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .undo-countdown {
-    animation: none;
-  }
-
   .clip-entry,
   .clip-entry--leaving {
     transition: none;
@@ -4763,13 +4636,6 @@ textarea:focus-visible {
 .editor-banner.is-error {
   border-left: 3px solid var(--rule-strong);
   color: var(--ink);
-}
-
-.editor-banner.is-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
 }
 
 .editor-workspace {

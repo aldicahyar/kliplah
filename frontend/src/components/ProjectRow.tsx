@@ -38,6 +38,7 @@ import { useCancelRestore } from "../api/storage";
 import { EditorialProgressBar } from "./EditorialProgressBar";
 import { StageStepsPanel } from "./StageStepsPanel";
 import { StatusNotice } from "./StatusNotice";
+import { useNotice } from "./notice/NoticeProvider";
 import { describeAiReport, momentsProgressText } from "../lib/aiReport";
 import { formatEta, formatStepDuration, stallThresholdSec } from "../lib/steps";
 import { useTweenedNumber } from "../lib/useTweenedNumber";
@@ -181,7 +182,7 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
   const [minClipInput, setMinClipInput] = useState(() => String(project.min_clip_sec));
   const [maxClipInput, setMaxClipInput] = useState(() => String(project.max_clip_sec));
   const [boundsError, setBoundsError] = useState<string | null>(null);
-  const [boundsNotice, setBoundsNotice] = useState<string | null>(null);
+  const { pushNotice } = useNotice();
   const [confirmingReanalyze, setConfirmingReanalyze] = useState(false);
   const [reanalyzeFrameMode, setReanalyzeFrameMode] = useState(project.frame_mode ?? "auto");
   const [retryFailedOnly, setRetryFailedOnly] = useState(false);
@@ -199,7 +200,6 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
   const frameMutation = useApplyFrameMode();
   const [editingFrame, setEditingFrame] = useState(false);
   const [frameChoice, setFrameChoice] = useState(project.frame_mode ?? "auto");
-  const [frameNotice, setFrameNotice] = useState<string | null>(null);
   const [frameError, setFrameError] = useState<string | null>(null);
 
   const title = resolveProjectTitle(project);
@@ -433,14 +433,12 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
     setMinClipInput(String(project.min_clip_sec));
     setMaxClipInput(String(project.max_clip_sec));
     setBoundsError(null);
-    setBoundsNotice(null);
     setConfirmingReanalyze(false);
     setEditingBounds(true);
   };
 
   const handleSaveBounds = async () => {
     setBoundsError(null);
-    setBoundsNotice(null);
     const parsedMin = Number(minClipInput.trim());
     const parsedMax = Number(maxClipInput.trim());
     if (!Number.isInteger(parsedMin) || parsedMin < 1) {
@@ -462,11 +460,11 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
         max_clip_sec: parsedMax,
       });
       setEditingBounds(false);
-      setBoundsNotice(
-        momentsCompleted
+      pushNotice({
+        message: momentsCompleted
           ? "Batas durasi klip tersimpan."
           : "Batas durasi klip diperbarui untuk tahap Momen.",
-      );
+      });
     } catch (err) {
       setBoundsError(
         err instanceof ApiError
@@ -483,7 +481,7 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
       setEditingFrame(false);
       const skipped =
         result.skipped > 0 ? ` ${result.skipped} klip tanpa wajah terdeteksi tidak diubah.` : "";
-      setFrameNotice(`Tata letak ${result.updated} klip diganti.${skipped}`);
+      pushNotice({ message: `Tata letak ${result.updated} klip diganti.${skipped}` });
     } catch (err) {
       setFrameError(err instanceof ApiError ? err.message : "Gagal mengganti bingkai klip.");
     }
@@ -494,7 +492,6 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
     try {
       await reanalyzeMutation.mutateAsync({ projectId: project.id, frameMode: reanalyzeFrameMode });
       setConfirmingReanalyze(false);
-      setBoundsNotice(null);
     } catch (err) {
       setReanalyzeError(
         err instanceof ApiError
@@ -577,7 +574,6 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
               onClick={() => {
                 setFrameChoice(project.frame_mode ?? "auto");
                 setFrameError(null);
-                setFrameNotice(null);
                 setEditingFrame(true);
               }}
             >
@@ -629,12 +625,6 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
               </p>
             ) : null}
           </div>
-        ) : null}
-
-        {frameNotice ? (
-          <p className="key-footnote" role="status">
-            {frameNotice}
-          </p>
         ) : null}
 
         <div className="proj-bounds-row">
@@ -715,10 +705,6 @@ export function ProjectRow({ project, highlighted = false }: ProjectRowProps) {
               </button>
             </div>
           </div>
-        ) : boundsNotice ? (
-          <p className="key-footnote" role="status">
-            {boundsNotice}
-          </p>
         ) : null}
 
         <p className="section-deck">

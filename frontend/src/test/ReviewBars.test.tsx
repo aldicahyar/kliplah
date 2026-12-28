@@ -3,46 +3,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { BulkActionBar } from "../components/BulkActionBar";
-import { UndoBar } from "../components/UndoBar";
 
-describe("UndoBar and BulkActionBar", () => {
-  it("renders UndoBar with status role, countdown duration, and calls onUndo", () => {
-    const onUndo = vi.fn();
-    const { container, rerender } = render(
-      <UndoBar
-        message="Disetujui ke siap render: Hook uji"
-        startedAt={1000}
-        durationMs={6000}
-        pending={false}
-        onUndo={onUndo}
-      />,
-    );
-
-    const status = screen.getByRole("status");
-    expect(status).toHaveAttribute("aria-live", "polite");
-    expect(status).toHaveTextContent("Disetujui ke siap render: Hook uji");
-
-    const countdown = container.querySelector(".undo-countdown") as HTMLElement;
-    expect(countdown).toBeInTheDocument();
-    expect(countdown.style.animationDuration).toBe("6000ms");
-
-    const btn = screen.getByRole("button", { name: "Batalkan (Z)" });
-    expect(btn).not.toBeDisabled();
-    fireEvent.click(btn);
-    expect(onUndo).toHaveBeenCalledTimes(1);
-
-    rerender(
-      <UndoBar
-        message="Disetujui ke siap render: Hook uji"
-        startedAt={1000}
-        durationMs={6000}
-        pending
-        onUndo={onUndo}
-      />,
-    );
-    expect(screen.getByRole("button", { name: "Batalkan (Z)" })).toBeDisabled();
-  });
-
+describe("BulkActionBar", () => {
   it("renders BulkActionBar with region role, count, and action callbacks", () => {
     const onReady = vi.fn();
     const onReject = vi.fn();
@@ -90,8 +52,6 @@ describe("V6 CSS uses only defined theme tokens", () => {
     const defined = new Set([...tokens.matchAll(/(--[\w-]+)\s*:/g), ...css.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
     const selectors = [
       ".review-dock",
-      ".undo-bar",
-      ".undo-countdown",
       ".bulk-action-bar",
       ".shortcut-help",
       ".ed-kbd",

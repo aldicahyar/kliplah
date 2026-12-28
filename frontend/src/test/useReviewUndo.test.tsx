@@ -194,7 +194,7 @@ describe("useReviewUndo", () => {
     expect(restore).toHaveBeenCalledWith(["b"]);
     expect(first.result.current.last).toBeNull();
 
-    // Second render: expire UNDO_MS
+    // Second render: the capsule reports that the chance is over
     const restore2 = vi.fn().mockResolvedValue(undefined);
     const second = renderHook(() =>
       useReviewUndo({ items: [a, b], send, restore: restore2, reducedMotion: true }),
@@ -202,8 +202,9 @@ describe("useReviewUndo", () => {
     await act(async () => {
       await second.result.current.decide("reject", [b]);
     });
+    const decision = second.result.current.last;
     act(() => {
-      vi.advanceTimersByTime(UNDO_MS);
+      if (decision) second.result.current.expireLast(decision);
     });
     expect(second.result.current.last).toBeNull();
     let expired: string[] | null = null;
@@ -212,6 +213,88 @@ describe("useReviewUndo", () => {
     });
     expect(expired).toBeNull();
     expect(restore2).not.toHaveBeenCalled();
+  });
+
+  it("expireLast clears only the current decision", async () => {
+    const a = makeClip("a");
+    const b = makeClip("b");
+    const send = vi.fn(async (_kind: string, ids: string[]) => ids);
+    const { result } = renderHook(() =>
+      useReviewUndo({ items: [a, b], send, restore: vi.fn(), reducedMotion: true }),
+    );
+    await act(async () => {
+      await result.current.decide("reject", [a]);
+    });
+    const older = result.current.last;
+    await act(async () => {
+      await result.current.decide("reject", [b]);
+    });
+    act(() => {
+      if (older) result.current.expireLast(older);
+    });
+    expect(result.current.last?.ids).toEqual(["b"]);
+  });
+
+  it("keeps no timer of its own", async () => {
+    const b = makeClip("b");
+    const send = vi.fn().mockResolvedValue(["b"]);
+    const { result } = renderHook(() =>
+      useReviewUndo({ items: [b], send, restore: vi.fn(), reducedMotion: true }),
+    );
+    await act(async () => {
+      await result.current.decide("reject", [b]);
+    });
+    act(() => {
+      vi.advanceTimersByTime(UNDO_MS * 10);
+    });
+    expect(result.current.last).not.toBeNull();
+  });
+
+  it("undoes a newer decision while an earlier undo is still running", async () => {
+    const a = makeClip("a");
+    const b = makeClip("b");
+    const send = vi.fn(async (_kind: string, ids: string[]) => ids);
+    let release: () => void = () => undefined;
+    const restore = vi.fn((ids: string[]) =>
+      ids[0] === "a" ? new Promise<void>((done) => (release = done)) : Promise.resolve(),
+    );
+    const { result } = renderHook(() => useReviewUndo({ items: [a, b], send, restore, reducedMotion: true }));
+    await act(async () => {
+      await result.current.decide("reject", [a]);
+    });
+    let first: Promise<string[] | null> = Promise.resolve(null);
+    act(() => {
+      first = result.current.undo();
+    });
+    await act(async () => {
+      await result.current.decide("reject", [b]);
+    });
+    let second: string[] | null = null;
+    await act(async () => {
+      second = await result.current.undo();
+    });
+    expect(second).toEqual(["b"]);
+    await act(async () => {
+      release();
+      await first;
+    });
+    expect(result.current.last).toBeNull();
+  });
+
+  it("a failed undo ends the chance", async () => {
+    const b = makeClip("b");
+    const send = vi.fn().mockResolvedValue(["b"]);
+    const restore = vi.fn().mockRejectedValue(new Error("gagal pulih"));
+    const { result } = renderHook(() =>
+      useReviewUndo({ items: [b], send, restore, reducedMotion: true }),
+    );
+    await act(async () => {
+      await result.current.decide("reject", [b]);
+    });
+    await act(async () => {
+      await expect(result.current.undo()).rejects.toThrow("gagal pulih");
+    });
+    expect(result.current.last).toBeNull();
   });
 
   it("undo clears hidden ids so the clip shows again after refetch", async () => {

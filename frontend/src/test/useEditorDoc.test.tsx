@@ -6,6 +6,8 @@ import type { ClipWithStyleOut } from "../api/clips";
 import { docFromClip } from "../editor/doc";
 import { ClipProps } from "../editor/properties/ClipProps";
 import { useEditorDoc } from "../editor/useEditorDoc";
+import { NoticeProvider } from "../components/notice/NoticeProvider";
+import { capsule } from "./noticeHarness";
 
 function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
   return {
@@ -65,7 +67,9 @@ function createWrapper() {
   return {
     queryClient,
     wrapper: ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      <NoticeProvider>
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      </NoticeProvider>
     ),
   };
 }
@@ -280,9 +284,7 @@ describe("editor/useEditorDoc", () => {
       await vi.advanceTimersByTimeAsync(10);
     });
 
-    expect(result.current.notice).toBe(
-      "Pangkas diurungkan. Beberapa baris subtitel kini bertanda disunting.",
-    );
+    expect(capsule()).toHaveTextContent("Pangkas diurungkan. Beberapa baris subtitel kini bertanda disunting.");
     const patches = fetchMock.mock.calls.filter((c) => c[1]?.method === "PATCH");
     expect(patches).toHaveLength(2);
     const undoPayload = JSON.parse(String(patches[1][1]?.body));

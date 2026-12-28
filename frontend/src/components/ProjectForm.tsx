@@ -21,6 +21,7 @@ import {
   type HeatmapSuggestion,
 } from "./RangeSuggestions";
 import { StatusNotice } from "./StatusNotice";
+import { useNotice } from "./notice/NoticeProvider";
 
 type SourceType = "youtube" | "upload";
 type MomentSource = "ollama" | "claude_manual" | "api";
@@ -104,7 +105,7 @@ export function ProjectForm() {
   const [momentSource, setMomentSource] = useState<MomentSource>("ollama");
 
   const [formError, setFormError] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const { pushNotice } = useNotice();
 
   const defaultTemplateId = useMemo(
     () => styleTemplates?.find((tpl) => tpl.is_default)?.id ?? styleTemplates?.[0]?.id ?? "",
@@ -237,7 +238,6 @@ export function ProjectForm() {
 
   function handleProbe() {
     setFormError(null);
-    setSuccessMessage(null);
 
     const trimmedUrl = youtubeUrl.trim();
     if (!trimmedUrl) {
@@ -307,7 +307,6 @@ export function ProjectForm() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError(null);
-    setSuccessMessage(null);
 
     try {
       const maxClips = parseOptionalPositiveInt(maxClipsRaw, "Maksimal klip");
@@ -417,7 +416,7 @@ export function ProjectForm() {
       }
 
       resetFormAfterSuccess();
-      setSuccessMessage("Project ditambahkan ke antrean.");
+      pushNotice({ message: "Project ditambahkan ke antrean." });
     } catch (err) {
       if (err instanceof ApiError) {
         setFormError(err.message);
@@ -918,10 +917,6 @@ export function ProjectForm() {
 
       {formError ? (
         <StatusNotice role="alert" title="GAGAL MEMBUAT PROJECT" message={formError} />
-      ) : null}
-
-      {successMessage ? (
-        <StatusNotice role="status" title="PROJECT DITAMBAHKAN" message={successMessage} />
       ) : null}
 
       {showFfmpegWarning ? (

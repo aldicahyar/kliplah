@@ -4,8 +4,10 @@ import {
   materialsPollInterval,
   useBulkClips,
   useClips,
+  useReadyClip,
   useRejectClip,
   useRenderClip,
+  useRestoreClip,
   type ClipCrossItem,
 } from "../api/clips";
 import {
@@ -19,8 +21,11 @@ import { AppShell } from "../components/AppShell";
 import { ClipEntry } from "../components/ClipEntry";
 import { ConfirmBar } from "../components/ConfirmBar";
 import { MaterialsStatusRow } from "../components/MaterialsStatusRow";
+import { useNotice } from "../components/notice/NoticeProvider";
 import { StatusNotice } from "../components/StatusNotice";
 import { useHighlightScroll, useLocateHighlightPage } from "../lib/useHighlightScroll";
+import { latestFailure } from "../lib/latestFailure";
+import { useOwnedNotice } from "../lib/useOwnedNotice";
 
 const PAGE_SIZE = 20;
 const HEAVY_BATCH_THRESHOLD = 10;
@@ -91,7 +96,9 @@ export function ReadyRenderPage() {
   const [page, setPage] = useState<number>(1);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [confirmHeavyBatch, setConfirmHeavyBatch] = useState<boolean>(false);
-  const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
+  const [bulkFailure, setBulkFailure] = useState<string | null>(null);
+  const { pushNotice } = useNotice();
+  const { pushNotice: pushUndoNotice } = useOwnedNotice();
 
   const initialQueueQuery = useRenderQueue({ refetchInterval: false });
   const platformLimitsQuery = usePlatformLimits();
@@ -143,6 +150,8 @@ export function ReadyRenderPage() {
   const bulkMutation = useBulkClips();
   const renderClipMutation = useRenderClip();
   const rejectClipMutation = useRejectClip();
+  const restoreClipMutation = useRestoreClip();
+  const readyClipMutation = useReadyClip();
   const pauseQueueMutation = usePauseRenderQueue();
   const resumeQueueMutation = useResumeRenderQueue();
 
@@ -157,7 +166,9 @@ export function ReadyRenderPage() {
   const anyMutationPending =
     bulkMutation.isPending ||
     renderClipMutation.isPending ||
-    rejectClipMutation.isPending;
+    rejectClipMutation.isPending ||
+    restoreClipMutation.isPending ||
+    readyClipMutation.isPending;
 
   const queueTogglePending =
     pauseQueueMutation.isPending || resumeQueueMutation.isPending;
@@ -165,12 +176,15 @@ export function ReadyRenderPage() {
   const activeError =
     clipsQuery.error?.message ||
     renderQueueQuery.error?.message ||
-    bulkMutation.error?.message ||
-    renderClipMutation.error?.message ||
-    rejectClipMutation.error?.message ||
-    pauseQueueMutation.error?.message ||
-    resumeQueueMutation.error?.message ||
-    null;
+    latestFailure([
+      { message: pauseQueueMutation.error?.message, at: pauseQueueMutation.submittedAt },
+      { message: resumeQueueMutation.error?.message, at: resumeQueueMutation.submittedAt },
+      { message: renderClipMutation.error?.message, at: renderClipMutation.submittedAt },
+      { message: rejectClipMutation.error?.message, at: rejectClipMutation.submittedAt },
+      { message: bulkMutation.error?.message ?? bulkFailure, at: bulkMutation.submittedAt },
+      { message: restoreClipMutation.error?.message, at: restoreClipMutation.submittedAt },
+      { message: readyClipMutation.error?.message, at: readyClipMutation.submittedAt },
+    ]);
 
   const handleToggleSelect = (clipId: string) => {
     setSelectedIds((prev) =>
@@ -180,14 +194,18 @@ export function ReadyRenderPage() {
 
   const executeRenderAll = () => {
     if (renderableCount === 0) return;
-    setFeedbackNotice(null);
+    setBulkFailure(null);
     bulkMutation.mutate(
       { ids: renderableIds, action: "render" },
       {
         onSuccess: (res) => {
           setConfirmHeavyBatch(false);
           setSelectedIds([]);
-          setFeedbackNotice(`${res.ok.length} klip dimasukkan ke antrean render.`);
+          if (res.ok.length > 0) {
+            pushNotice({ message: `${res.ok.length} klip dimasukkan ke antrean render.` });
+          }
+          const failed = Object.keys(res.errors ?? {}).length;
+          if (failed > 0) setBulkFailure(`${failed} klip gagal dimasukkan ke antrean render.`);
         },
       },
     );
@@ -203,37 +221,55 @@ export function ReadyRenderPage() {
   };
 
   const handleToggleQueuePause = () => {
-    setFeedbackNotice(null);
     if (isPaused) {
       resumeQueueMutation.mutate(undefined, {
         onSuccess: () => {
-          setFeedbackNotice("Antrean render dilanjutkan.");
+          pushNotice({ message: "Antrean render dilanjutkan." });
         },
       });
     } else {
       pauseQueueMutation.mutate(undefined, {
         onSuccess: () => {
-          setFeedbackNotice("Antrean render dijeda sementara.");
+          pushNotice({ message: "Antrean render dijeda sementara." });
         },
       });
     }
   };
 
   const handleRenderSingle = (clipId: string) => {
-    setFeedbackNotice(null);
+    setBulkFailure(null);
     renderClipMutation.mutate(clipId, {
       onSuccess: () => {
-        setFeedbackNotice("Klip dimasukkan ke antrean render.");
+        pushNotice({ message: "Klip dimasukkan ke antrean render." });
       },
     });
   };
 
-  const handleRejectSingle = (clipId: string) => {
-    setFeedbackNotice(null);
-    rejectClipMutation.mutate(clipId, {
+  /** Back to Siap render: restore, then mark ready. A cancelled render is not queued again. */
+  const undoReject = async (clipId: string) => {
+    try {
+      await restoreClipMutation.mutateAsync(clipId);
+      await readyClipMutation.mutateAsync(clipId);
+    } catch {
+      // The message shows through the mutation's error; show what the server has.
+      await clipsQuery.refetch();
+    }
+  };
+
+  const handleRejectSingle = (clip: ClipCrossItem) => {
+    const wasQueued = Boolean(clip.active_render_job);
+    setBulkFailure(null);
+    restoreClipMutation.reset();
+    readyClipMutation.reset();
+    rejectClipMutation.mutate(clip.id, {
       onSuccess: () => {
-        setSelectedIds((prev) => prev.filter((id) => id !== clipId));
-        setFeedbackNotice("Klip dipindahkan ke arsip ditolak.");
+        setSelectedIds((prev) => prev.filter((id) => id !== clip.id));
+        pushUndoNotice({
+          message: wasQueued
+            ? "Klip ditolak. Antrean rendernya dibatalkan."
+            : "Klip dipindahkan ke arsip ditolak.",
+          action: { label: "Urungkan", onClick: () => void undoReject(clip.id) },
+        });
       },
     });
   };
@@ -296,10 +332,6 @@ export function ReadyRenderPage() {
         <StatusNotice role="alert" title="GAGAL MEMPROSES ANTREAN RENDER" message={activeError} />
       ) : null}
 
-      {feedbackNotice ? (
-        <StatusNotice role="status" title="PEMBARUAN ANTREAN RENDER" message={feedbackNotice} />
-      ) : null}
-
       {clipsQuery.isLoading ? (
         <p className="standfirst">Memuat daftar siap render...</p>
       ) : items.length === 0 ? (
@@ -352,7 +384,7 @@ export function ReadyRenderPage() {
                       disabled={anyMutationPending}
                       onClick={(e) => {
                         e.stopPropagation();
-                        handleRejectSingle(clip.id);
+                        handleRejectSingle(clip);
                       }}
                     >
                       Tolak

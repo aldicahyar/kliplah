@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "../App";
 import type { ClipCrossItem, ClipCrossListResponse } from "../api/clips";
 import type { ProjectSummary } from "../api/projects";
+import { NoticeProvider } from "../components/notice/NoticeProvider";
+import { capsule, queryCapsule } from "./noticeHarness";
 
 const HEALTHY_SYSTEM = {
   ffmpeg: true,
@@ -157,9 +159,11 @@ function renderReviewQueue() {
   });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={["/tinjau"]}>
-        <AppRoutes />
-      </MemoryRouter>
+      <NoticeProvider>
+        <MemoryRouter initialEntries={["/tinjau"]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </NoticeProvider>
     </QueryClientProvider>,
   );
 }
@@ -338,6 +342,8 @@ describe("ReviewQueuePage (/tinjau)", () => {
         min_score: 65,
       });
     });
+    await waitFor(() => expect(capsule()).toHaveTextContent(/3 klip di bawah skor \d+ ditolak\./));
+    expect(screen.queryByText("PEMBARUAN ANTREAN")).not.toBeInTheDocument();
   });
 
   it("handles keyboard shortcuts J, K, A, X, Z and ignores them inside inputs", async () => {
@@ -1176,9 +1182,8 @@ describe("ReviewQueuePage V6 fast review queue", () => {
     });
 
     expect(container.querySelector("#clip-clip-1")).not.toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Disetujui ke siap render: Klip Fokus 1",
-    );
+    expect(capsule()).toHaveTextContent("Disetujui ke siap render: Klip Fokus 1");
+    expect(within(capsule()).getByRole("button", { name: "Urungkan (Z)" })).toBeInTheDocument();
   });
 
   it("Z within 6 s restores; after 6 s it does nothing", async () => {
@@ -1231,7 +1236,7 @@ describe("ReviewQueuePage V6 fast review queue", () => {
     await act(async () => {
       vi.advanceTimersByTime(6000);
     });
-    expect(screen.queryByRole("button", { name: "Batalkan (Z)" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Urungkan (Z)" })).not.toBeInTheDocument();
     await user.keyboard("z");
     expect(
       fetchMock.mock.calls.some(([u]) => String(u).includes("/restore")),
@@ -1285,12 +1290,114 @@ describe("ReviewQueuePage V6 fast review queue", () => {
       vi.advanceTimersByTime(180);
     });
     expect(await screen.findByText("ANTREAN KOSONG")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Batalkan (Z)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Urungkan (Z)" })).toBeInTheDocument();
 
     await user.keyboard("z");
     expect(
       await screen.findByRole("heading", { level: 3, name: "Klip Satu" }),
     ).toBeInTheDocument();
+  });
+
+  function stubQueue(restoreStatus = 200) {
+    const clip1 = makeClip({ id: "clip-1", hook_text: "Klip Fokus 1" });
+    const clip2 = makeClip({ id: "clip-2", hook_text: "Klip Fokus 2" });
+    let serverItems = [clip1, clip2];
+    return vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      if (url === "/api/system/health") return jsonResponse(HEALTHY_SYSTEM);
+      if (url === "/api/projects") return jsonResponse([makeProject()]);
+      if (url.startsWith("/api/clips?") && method === "GET") return jsonResponse(makeClipList(serverItems));
+      if (url === "/api/clips/clip-1/ready" && method === "POST") {
+        serverItems = [clip2];
+        return jsonResponse({ ...clip1, status: "ready" });
+      }
+      if (url === "/api/clips/clip-1/restore" && method === "POST") {
+        if (restoreStatus !== 200) {
+          return jsonResponse({ error: { code: "INVALID_STATE", message: "Klip tidak bisa dipulihkan." } }, restoreStatus);
+        }
+        serverItems = [clip1, clip2];
+        return jsonResponse({ ...clip1, status: "proposed" });
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`);
+    });
+  }
+
+  const restoreCalls = (fetchMock: ReturnType<typeof stubQueue>) =>
+    fetchMock.mock.calls.filter(([u]) => String(u).endsWith("/restore")).length;
+
+  async function approveFirst() {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderReviewQueue();
+    await screen.findByRole("heading", { level: 3, name: "Klip Fokus 1" });
+    await user.keyboard("a");
+    await act(async () => {
+      vi.advanceTimersByTime(180);
+    });
+    await waitFor(() => expect(queryCapsule()).not.toBeNull());
+    return user;
+  }
+
+  it("hovering the capsule keeps the undo chance past 6 s", async () => {
+    const fetchMock = stubQueue();
+    const user = await approveFirst();
+    fireEvent.mouseEnter(capsule());
+    await act(async () => {
+      vi.advanceTimersByTime(10000);
+    });
+    await user.keyboard("z");
+    await waitFor(() => expect(restoreCalls(fetchMock)).toBe(1));
+    await waitFor(() => expect(queryCapsule()).toBeNull());
+  });
+
+  it("the capsule button undoes the decision", async () => {
+    const fetchMock = stubQueue();
+    await approveFirst();
+    fireEvent.click(within(capsule()).getByRole("button", { name: "Urungkan (Z)" }));
+    await waitFor(() => expect(restoreCalls(fetchMock)).toBe(1));
+    expect(await screen.findByRole("heading", { level: 3, name: "Klip Fokus 1" })).toBeInTheDocument();
+  });
+
+  it("a failed undo shows the error on the page, reloads the list and ends the chance", async () => {
+    const fetchMock = stubQueue(409);
+    const user = await approveFirst();
+    const listCalls = () => fetchMock.mock.calls.filter(([u]) => String(u).startsWith("/api/clips?")).length;
+    const before = listCalls();
+    await user.keyboard("z");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Klip tidak bisa dipulihkan.");
+    await waitFor(() => expect(listCalls()).toBeGreaterThan(before));
+    expect(queryCapsule()).toBeNull();
+    await user.keyboard("z");
+    expect(restoreCalls(fetchMock)).toBe(1);
+  });
+
+  it("says how many clips a partly failed bulk undo left behind", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const clip1 = makeClip({ id: "clip-1", hook_text: "Klip Fokus 1" });
+    const clip2 = makeClip({ id: "clip-2", hook_text: "Klip Fokus 2" });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/system/health") return jsonResponse(HEALTHY_SYSTEM);
+      if (url === "/api/projects") return jsonResponse([makeProject()]);
+      if (url === "/api/clips/bulk") {
+        const { action } = JSON.parse(String(init?.body));
+        return action === "restore"
+          ? jsonResponse({ ok: ["clip-1"], errors: { "clip-2": "INVALID_STATE" } })
+          : jsonResponse({ ok: ["clip-1", "clip-2"], errors: {} });
+      }
+      if (url.startsWith("/api/clips?")) return jsonResponse(makeClipList([clip1, clip2]));
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    renderReviewQueue();
+    await screen.findByRole("heading", { level: 3, name: "Klip Fokus 1" });
+    for (const box of screen.getAllByRole("checkbox", { name: /pilih/i })) await user.click(box);
+    await user.click(screen.getByRole("button", { name: /^Setuju$/ }));
+    await act(async () => {
+      vi.advanceTimersByTime(180);
+    });
+    await waitFor(() => expect(queryCapsule()).not.toBeNull());
+    await user.keyboard("z");
+    expect(await screen.findByRole("alert")).toHaveTextContent("1 klip gagal dipulihkan.");
   });
 
   it("failed decision brings the entry back with an error", async () => {

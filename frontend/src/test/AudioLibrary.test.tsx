@@ -9,6 +9,8 @@ import { formatSeconds, encodeSfxDrag, parseSfxDrag } from "../editor/audio/audi
 import { AudioLibrary } from "../editor/library/AudioLibrary";
 import { parseEditorCategory } from "../editor/library/EditorLibrary";
 import type { DocContext, EditDoc } from "../editor/doc";
+import { NoticeProvider } from "../components/notice/NoticeProvider";
+import { capsule } from "./noticeHarness";
 
 function makeSound(overrides: Partial<SoundInfo> = {}): SoundInfo {
   return {
@@ -71,7 +73,9 @@ function renderAudioLib(opts: {
   const onSelect = opts.onSelect ?? vi.fn();
   const audition = opts.audition ?? { playingKey: null, toggle: vi.fn() };
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    <NoticeProvider>
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    </NoticeProvider>
   );
   const res = render(
     <AudioLibrary
@@ -221,7 +225,7 @@ describe("AudioLibrary", () => {
       );
     });
 
-    await waitFor(() => expect(screen.getByText("2 berkas ditambahkan.")).toBeInTheDocument());
+    await waitFor(() => expect(capsule()).toHaveTextContent("2 berkas ditambahkan."));
     expect(screen.getByText(/rusak\.mp3.*Berkas ini tidak berisi suara\./)).toBeInTheDocument();
   });
 

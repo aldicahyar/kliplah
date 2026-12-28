@@ -6,7 +6,7 @@ import { REVIEW_SHORTCUT_GROUPS, reviewFootnote } from "../lib/reviewShortcuts";
 describe("ShortcutHelp", () => {
   it("formats reviewFootnote identically to the spec", () => {
     expect(reviewFootnote()).toBe(
-      "J/K pindah · Spasi putar/jeda · A setuju · X tolak · Z batalkan · ? semua pintasan",
+      "J/K pindah · Spasi putar/jeda · A setuju · X tolak · Z urungkan · ? semua pintasan",
     );
   });
 

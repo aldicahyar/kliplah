@@ -6,6 +6,10 @@
   --font-ui: 'General Sans', system-ui, sans-serif;
   --font-tabular: 'Recia', Georgia, serif;
   --layout-max-w: 1380px;
+  /* Capsule notice: dark in both themes. */
+  --notice-bg: #111209;
+  --notice-ink: #F3EAD5;
+  --notice-accent: #FFD21F;
 }
 
 /* Mode Gelap (DEFAULT): Olive Sangat Gelap 60% + Olive Gelap 30% + Pasir & Kuning Sinyal 10% */

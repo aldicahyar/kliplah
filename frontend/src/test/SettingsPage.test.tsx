@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "../App";
-import { ToastProvider } from "../components/Toast";
+import { NoticeProvider } from "../components/notice/NoticeProvider";
+import { capsule, queryCapsule } from "./noticeHarness";
 
 const HEALTHY_SYSTEM = {
   ffmpeg: true,
@@ -130,11 +131,11 @@ function renderSettingsPage() {
   const queryClient = createTestQueryClient();
   return render(
     <QueryClientProvider client={queryClient}>
-      <ToastProvider>
+      <NoticeProvider>
         <MemoryRouter initialEntries={["/pengaturan"]}>
           <AppRoutes />
         </MemoryRouter>
-      </ToastProvider>
+      </NoticeProvider>
     </QueryClientProvider>,
   );
 }
@@ -300,7 +301,7 @@ describe("SettingsPage (/pengaturan)", () => {
       }),
     );
 
-    expect(await screen.findByText("Pengaturan tersimpan.")).toBeInTheDocument();
+    await waitFor(() => expect(capsule()).toHaveTextContent("Pengaturan tersimpan."));
   });
 
   it("toggles paid_provider_enabled and reorders routing, then calls PUT /api/system/ai-providers", async () => {
@@ -356,7 +357,7 @@ describe("SettingsPage (/pengaturan)", () => {
       }),
     );
 
-    expect(await screen.findByText("Pengaturan tersimpan.")).toBeInTheDocument();
+    await waitFor(() => expect(capsule()).toHaveTextContent("Pengaturan tersimpan."));
   });
 
   it("displays Indonesian error message in StatusNotice when backend returns 422", async () => {
@@ -387,7 +388,31 @@ describe("SettingsPage (/pengaturan)", () => {
     expect(alert).toHaveTextContent("Groq tidak diperbolehkan pada rantai tugas moments.");
   });
 
-  it("updates YouTube Shorts limit from 60 to 75 via Simpan batas durasi and shows top-right toast", async () => {
+  it("a failed save shows a page alert that stays", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      setupDefaultFetchMock({
+        onPutPlatformLimits: () => jsonResponse({ error: { code: "DB_ERR", message: "Basis data sibuk." } }, 500),
+      });
+      renderSettingsPage();
+      await screen.findByRole("heading", { name: "Batas Durasi per Platform" });
+      const input = screen.getByLabelText("Batas detik YouTube Shorts");
+      await user.clear(input);
+      await user.type(input, "75");
+      await user.click(screen.getByRole("button", { name: "Simpan batas durasi" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Basis data sibuk.");
+      expect(queryCapsule()).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(10000);
+      });
+      expect(screen.getByRole("alert")).toHaveTextContent("Basis data sibuk.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("updates YouTube Shorts limit from 60 to 75 via Simpan batas durasi and reports in the capsule", async () => {
     const user = userEvent.setup();
     let capturedBody: Record<string, unknown> | null = null;
     let currentLimits = { ...DEFAULT_PLATFORM_LIMITS };
@@ -431,7 +456,7 @@ describe("SettingsPage (/pengaturan)", () => {
       );
     });
 
-    expect(await screen.findByText("Batas durasi platform tersimpan.")).toBeInTheDocument();
+    await waitFor(() => expect(capsule()).toHaveTextContent("Batas durasi platform tersimpan."));
     expect(await screen.findByText("75 detik")).toBeInTheDocument();
   });
 

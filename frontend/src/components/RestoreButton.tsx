@@ -2,11 +2,13 @@ import { useState } from "react";
 import { ApiError } from "../api/client";
 import { formatSize, useRestoreEstimate, useRestoreProject } from "../api/storage";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { useNotice } from "./notice/NoticeProvider";
 
 /** "Pulihkan video": re-download an archived YouTube project's source (download, audio, proxy only). */
 export function RestoreButton({ projectId, className = "link-act" }: { projectId: string; className?: string }) {
   const [open, setOpen] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const { pushNotice } = useNotice();
   const estimate = useRestoreEstimate(projectId, open);
   const restore = useRestoreProject();
 
@@ -24,15 +26,15 @@ export function RestoreButton({ projectId, className = "link-act" }: { projectId
         className={className}
         disabled={restore.isPending}
         onClick={() => {
-          setMessage(null);
+          setFailure(null);
           setOpen(true);
         }}
       >
         Pulihkan video
       </button>
-      {message ? (
-        <span className="key-footnote" role="status">
-          {message}
+      {failure ? (
+        <span className="key-footnote" role="alert">
+          {failure}
         </span>
       ) : null}
       <ConfirmDialog
@@ -49,11 +51,11 @@ export function RestoreButton({ projectId, className = "link-act" }: { projectId
         onConfirm={() =>
           restore.mutate(projectId, {
             onSuccess: () => {
-              setMessage("Pemulihan video masuk antrean.");
+              pushNotice({ message: "Pemulihan video masuk antrean." });
               setOpen(false);
             },
             onError: (err) => {
-              setMessage(err instanceof ApiError || err instanceof Error ? err.message : "Gagal memulihkan video.");
+              setFailure(err instanceof ApiError || err instanceof Error ? err.message : "Gagal memulihkan video.");
               setOpen(false);
             },
           })

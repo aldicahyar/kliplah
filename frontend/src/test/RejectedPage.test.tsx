@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "../App";
+import { NoticeProvider } from "../components/notice/NoticeProvider";
+import { capsule, queryCapsule } from "./noticeHarness";
 import type { ClipCrossItem, ClipCrossListResponse } from "../api/clips";
 import type { ProjectSummary } from "../api/projects";
 
@@ -165,9 +167,11 @@ function renderRejectedPage() {
   });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={["/ditolak"]}>
-        <AppRoutes />
-      </MemoryRouter>
+      <NoticeProvider>
+        <MemoryRouter initialEntries={["/ditolak"]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </NoticeProvider>
     </QueryClientProvider>,
   );
 }
@@ -256,6 +260,8 @@ describe("RejectedPage (/ditolak)", () => {
     await waitFor(() => {
       expect(restoreCalls).toEqual(["clip-rej-1"]);
     });
+    await waitFor(() => expect(capsule()).toHaveTextContent("Klip dipulihkan ke antrean tinjau."));
+    expect(screen.queryByText("PEMBARUAN ARSIP")).not.toBeInTheDocument();
 
     const bulkRestoreBtn = screen.getByRole("button", {
       name: "Pulihkan terpilih ke antrean tinjau",
@@ -275,6 +281,54 @@ describe("RejectedPage (/ditolak)", () => {
       ids: ["clip-rej-1", "clip-rej-2"],
       action: "restore",
     });
+    await waitFor(() => expect(capsule()).toHaveTextContent("2 klip dipulihkan ke antrean tinjau."));
+  });
+
+  it("a partly failed bulk restore reports both, and a later success clears the alert", async () => {
+    const user = userEvent.setup();
+    const clips = [
+      makeRejectedClip({ id: "clip-rej-1", hook_text: "Klip ditolak satu" }),
+      makeRejectedClip({ id: "clip-rej-2", hook_text: "Klip ditolak dua" }),
+    ];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.includes("/api/system/render-queue")) return jsonResponse(RENDER_QUEUE);
+      if (url.includes("/api/projects")) return jsonResponse([makeProject()]);
+      if (url === "/api/clips/bulk") {
+        return jsonResponse({ ok: ["clip-rej-2"], errors: { "clip-rej-1": "INVALID_STATE" } });
+      }
+      if (url.endsWith("/restore")) return jsonResponse({ ...clips[0], status: "proposed" });
+      if (url.includes("/api/clips")) return jsonResponse(makeClipList(clips));
+      return jsonResponse({}, 404);
+    });
+    renderRejectedPage();
+    await user.click(await screen.findByRole("checkbox", { name: "Pilih klip Klip ditolak satu" }));
+    await user.click(screen.getByRole("checkbox", { name: "Pilih klip Klip ditolak dua" }));
+    await user.click(screen.getByRole("button", { name: "Pulihkan terpilih ke antrean tinjau" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("1 klip gagal dipulihkan.");
+    expect(capsule()).toHaveTextContent("1 klip dipulihkan ke antrean tinjau.");
+    await user.click(screen.getAllByRole("button", { name: "Pulihkan ke antrean tinjau" })[0]);
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  });
+
+  it("keeps a failed bulk restore on the page, not in the capsule", async () => {
+    const user = userEvent.setup();
+    const clips = [makeRejectedClip({ id: "clip-rej-1", hook_text: "Klip ditolak satu" })];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.includes("/api/system/render-queue")) return jsonResponse(RENDER_QUEUE);
+      if (url.includes("/api/projects")) return jsonResponse([makeProject()]);
+      if (url === "/api/clips/bulk") return jsonResponse({ ok: [], errors: { "clip-rej-1": "INVALID_STATE" } });
+      if (url.includes("/api/clips")) return jsonResponse(makeClipList(clips));
+      return jsonResponse({}, 404);
+    });
+    renderRejectedPage();
+    await user.click(await screen.findByRole("checkbox", { name: "Pilih klip Klip ditolak satu" }));
+    await user.click(screen.getByRole("button", { name: "Pulihkan terpilih ke antrean tinjau" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("1 klip gagal dipulihkan.");
+    expect(queryCapsule()).toBeNull();
   });
 
   it("renders editorial empty state, error state, and pagination", async () => {

@@ -7,6 +7,8 @@ import { EditorLibrary, type EditorCategory } from "../editor/library/EditorLibr
 import { LOGO_ANCHOR_OPTIONS } from "../editor/logoAnchors";
 import type { Selection } from "../editor/selection";
 import { TEXT_PRESETS } from "../editor/textPresets";
+import { NoticeProvider } from "../components/notice/NoticeProvider";
+import { capsule } from "./noticeHarness";
 
 function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
   return {
@@ -168,6 +170,7 @@ function renderLibrary(
           }
         />
       </QueryClientProvider>,
+      { wrapper: NoticeProvider },
     ),
   };
 }
@@ -352,6 +355,7 @@ describe("editor/EditorLibrary", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Kembalikan ke gaya project/i }));
     expect(dispatch).toHaveBeenCalledWith({ type: "replaceStyle", style: {} });
+    expect(capsule()).toHaveTextContent("Dikembalikan ke gaya project.");
   });
 
   it("Subtitel: displays script with timestamps, seeks on click, commits on Enter/blur, rejects empty text, and supports split/merge/remove/replace", () => {

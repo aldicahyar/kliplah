@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type DragEvent, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError } from "../api/client";
 import {
@@ -26,7 +26,7 @@ import { LiquidButton } from "../components/LiquidButton";
 import { StatusNotice } from "../components/StatusNotice";
 import { StorageSection } from "../components/StorageSection";
 import { StageRatesSection } from "../components/StageRatesSection";
-import { useToast } from "../components/Toast";
+import { useNotice } from "../components/notice/NoticeProvider";
 
 type TaskKey = "moments" | "materials" | "translate";
 type PlatformKey = "tiktok" | "reels" | "shorts";
@@ -201,7 +201,9 @@ function extractErrorMessage(err: unknown): string {
 /** Editorial Settings page (`/pengaturan`) for pipeline, AI provider routing, and platform duration limits. */
 export function SettingsPage() {
   const formId = useId();
-  const { pushToast } = useToast();
+  const { pushNotice } = useNotice();
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const saveErrorRef = useRef<HTMLDivElement | null>(null);
   const settingsQuery = useSystemSettings();
   const healthQuery = useQuery({
     queryKey: SYSTEM_KEYS.health,
@@ -231,13 +233,10 @@ export function SettingsPage() {
   const [dragState, setDragState] = useState<{ task: TaskKey; index: number } | null>(null);
   const [dropTarget, setDropTarget] = useState<{ task: TaskKey; index: number } | null>(null);
 
-  const notifySuccess = (message: string, title = "Pembaruan pengaturan") => {
-    pushToast({ title, message, tone: "success" });
-  };
-
-  const notifyError = (message: string, title = "Gagal menyimpan pengaturan") => {
-    pushToast({ title, message, tone: "error" });
-  };
+  // The pause button sits far above the save row, so bring the failure to the user.
+  useEffect(() => {
+    if (saveError) saveErrorRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [saveError]);
 
   useEffect(() => {
     if (settingsQuery.data && !settingsDirty) {
@@ -302,15 +301,16 @@ export function SettingsPage() {
   const isQueueMutating = pauseQueueMutation.isPending || resumeQueueMutation.isPending;
 
   const handleToggleQueue = () => {
+    setSaveError(null);
     if (isQueuePaused) {
       resumeQueueMutation.mutate(undefined, {
-        onSuccess: () => notifySuccess("Antrean render dilanjutkan."),
-        onError: (err) => notifyError(extractErrorMessage(err)),
+        onSuccess: () => void pushNotice({ message: "Antrean render dilanjutkan." }),
+        onError: (err) => setSaveError(extractErrorMessage(err)),
       });
     } else {
       pauseQueueMutation.mutate(undefined, {
-        onSuccess: () => notifySuccess("Antrean render dijeda sementara."),
-        onError: (err) => notifyError(extractErrorMessage(err)),
+        onSuccess: () => void pushNotice({ message: "Antrean render dijeda sementara." }),
+        onError: (err) => setSaveError(extractErrorMessage(err)),
       });
     }
   };
@@ -347,6 +347,7 @@ export function SettingsPage() {
 
   const handleSaveLimitsOnly = async () => {
     if (!limitsDraft) return;
+    setSaveError(null);
     const parsedLimits = {} as Record<
       PlatformKey,
       { max_sec: number; estimated: boolean; note: string }
@@ -354,7 +355,7 @@ export function SettingsPage() {
     for (const key of PLATFORM_KEYS) {
       const parsedSec = parsePositiveInt(limitsDraft[key].max_sec);
       if (parsedSec === null) {
-        notifyError(`Batas detik ${PLATFORM_LABELS[key]} harus minimal 1 detik.`);
+        setSaveError(`Batas detik ${PLATFORM_LABELS[key]} harus minimal 1 detik.`);
         return;
       }
       parsedLimits[key] = {
@@ -373,9 +374,9 @@ export function SettingsPage() {
       });
       setLimitsDraft(toPlatformLimitsDraft(savedLimits));
       setLimitsDirty(false);
-      notifySuccess("Batas durasi platform tersimpan.");
+      pushNotice({ message: "Batas durasi platform tersimpan." });
     } catch (err) {
-      notifyError(extractErrorMessage(err));
+      setSaveError(extractErrorMessage(err));
     } finally {
       setIsSaving(false);
     }
@@ -383,6 +384,7 @@ export function SettingsPage() {
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    setSaveError(null);
     if (!settingsDraft || !routingDraft || !limitsDraft) {
       return;
     }
@@ -398,7 +400,7 @@ export function SettingsPage() {
       parsedDefaultDownloadHeight === null ||
       parsedMaxUploadGb === null
     ) {
-      notifyError("Nilai numerik pengaturan pipeline harus minimal 1.");
+      setSaveError("Nilai numerik pengaturan pipeline harus minimal 1.");
       return;
     }
 
@@ -409,7 +411,7 @@ export function SettingsPage() {
     for (const key of PLATFORM_KEYS) {
       const parsedSec = parsePositiveInt(limitsDraft[key].max_sec);
       if (parsedSec === null) {
-        notifyError(`Batas detik ${PLATFORM_LABELS[key]} harus minimal 1 detik.`);
+        setSaveError(`Batas detik ${PLATFORM_LABELS[key]} harus minimal 1 detik.`);
         return;
       }
       parsedLimits[key] = {
@@ -458,9 +460,9 @@ export function SettingsPage() {
         setLimitsDirty(false);
       }
 
-      notifySuccess("Pengaturan tersimpan.");
+      pushNotice({ message: "Pengaturan tersimpan." });
     } catch (err) {
-      notifyError(extractErrorMessage(err));
+      setSaveError(extractErrorMessage(err));
     } finally {
       setIsSaving(false);
     }
@@ -950,6 +952,12 @@ export function SettingsPage() {
               </tbody>
             </table>
           </section>
+
+          {saveError ? (
+            <div ref={saveErrorRef}>
+              <StatusNotice role="alert" title="GAGAL MENYIMPAN PENGATURAN" message={saveError} />
+            </div>
+          ) : null}
 
           <div className="settings-actions">
             <LiquidButton

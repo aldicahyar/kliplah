@@ -22,7 +22,6 @@ export interface UseAspectActionsResult {
   error: string | null;
   clearError: () => void;
   created: CreatedAspectClip | null;
-  dismiss: () => void;
 }
 
 const UNSAVED_MSG = "Perubahan belum tersimpan. Simpan dulu sebelum menggandakan.";
@@ -99,7 +98,6 @@ export function useAspectActions({
     errorGenRef.current += 1;
     setError(null);
   }, []);
-  const dismiss = useCallback(() => setCreated(null), []);
 
-  return { change, duplicate, duplicating, error, clearError, created, dismiss };
+  return { change, duplicate, duplicating, error, clearError, created };
 }

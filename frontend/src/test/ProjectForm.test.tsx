@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProjectForm } from "../components/ProjectForm";
+import { NoticeProvider } from "../components/notice/NoticeProvider";
+import { capsule } from "./noticeHarness";
 
 const HEALTHY_SYSTEM = {
   ffmpeg: true,
@@ -108,9 +110,11 @@ function renderProjectForm() {
   });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <ProjectForm />
-      </MemoryRouter>
+      <NoticeProvider>
+        <MemoryRouter>
+          <ProjectForm />
+        </MemoryRouter>
+      </NoticeProvider>
     </QueryClientProvider>,
   );
 }
@@ -365,7 +369,7 @@ describe("ProjectForm", () => {
       ranges: [[300, 900]],
     });
 
-    expect(await screen.findByText(/project ditambahkan ke antrean\./i)).toBeInTheDocument();
+    await waitFor(() => expect(capsule()).toHaveTextContent(/project ditambahkan ke antrean\./i));
     expect(screen.getByLabelText(/url youtube/i)).toHaveValue("");
 
     // Beralih ke Unggah file lokal dan kirim FormData
@@ -523,7 +527,7 @@ describe("ProjectForm", () => {
     expect(sent[0]).toEqual({ token: "c".repeat(32), file: null });
     expect(sent[1].token).toBeNull();
     expect(sent[1].file).toBeInstanceOf(File);
-    expect(await screen.findByText("Project ditambahkan ke antrean.")).toBeInTheDocument();
+    await waitFor(() => expect(capsule()).toHaveTextContent("Project ditambahkan ke antrean."));
   });
 
   it("defaults Bingkai from /api/system/settings and sends selected frame_mode on submit (R-16)", async () => {
