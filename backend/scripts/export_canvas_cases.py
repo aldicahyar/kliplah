@@ -37,6 +37,12 @@ STICKERS = (
 )
 STICKER_TIMES = (1.1, 2.5, 4.9)
 FIT_PARAMS = ({}, {"y": 0.5}, {"y": 0.5, "scale": 0.5}, {"y": 0.5, "scale": 1.5})
+# Float error leaves these sizes a hair off a rounding tie, so any tie tolerance on the editor side picks another size.
+NEAR_TIE_FRAMING = (
+    ("4:3", "fit_blur", {"y": 0.0, "scale": 0.7}, 1920, 1080),
+    ("3:4", "fit_blur", {"y": 0.1, "scale": 1.14}, 1080, 1350),
+    ("21:9", "face_crop", {"x": 0.4, "zoom": 2.0}, 1078, 1920),
+)
 
 _CROP_RE = re.compile(r"crop=(\d+):(\d+):(\d+):(\d+),scale=\d+:\d+")
 _FIT_RE = re.compile(r"scale=(\d+):(-?\d+)(?:,setsar=1)?\[fgs0\]")
@@ -103,13 +109,16 @@ def _framing_inputs() -> Iterator[tuple[str, dict]]:
 
 
 def _framing_cases() -> list[dict]:
-    out = []
+    inputs = []
     for canvas in CANVASES.values():
         sources = (*SOURCES, LEGACY_FALLBACK_SOURCE) if canvas.legacy_framing else SOURCES
         for (src_w, src_h), (layout, params) in product(sources, _framing_inputs()):
-            out.append({"aspect": canvas.id, "layout": layout, "params": params, "src_w": src_w, "src_h": src_h,
-                        "expected": picture_placement(canvas, layout, params, src_w, src_h)})
-    return out
+            inputs.append((canvas.id, layout, params, src_w, src_h))
+    return [
+        {"aspect": aspect, "layout": layout, "params": params, "src_w": src_w, "src_h": src_h,
+         "expected": picture_placement(CANVASES[aspect], layout, params, src_w, src_h)}
+        for aspect, layout, params, src_w, src_h in (*inputs, *NEAR_TIE_FRAMING)
+    ]
 
 
 def _zoom_cases() -> list[dict]:
