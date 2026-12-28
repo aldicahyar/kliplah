@@ -6,8 +6,9 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from app.core.config import REPO_DIR
+from app.domain.canvas import DEFAULT_CANVAS, Canvas
 from app.domain.text_animation import duration, fit_in_out, state_at
-from app.domain.video_effects import CANVAS, ease
+from app.domain.video_effects import ease
 
 STICKER_KEYFRAMES_PATH = REPO_DIR / "shared" / "sticker_keyframes.json"
 ANIM_EPS_S = 1e-4
@@ -113,7 +114,7 @@ def _anim_deltas(start: float, end: float, anim: dict | None, t: float) -> tuple
     return (0.0, 0.0, 1.0, 1.0)
 
 
-def sticker_state(overlay: dict, t: float) -> StickerState:
+def sticker_state(overlay: dict, t: float, canvas: Canvas = DEFAULT_CANVAS) -> StickerState:
     """Evaluate stacked sticker state (keyframes + V15c in/out animation) at clip time ``t``."""
     start = float(overlay["start"])
     end = float(overlay["end"])
@@ -131,10 +132,9 @@ def sticker_state(overlay: dict, t: float) -> StickerState:
         kf_op = 1.0
 
     dx, dy, anim_scale, anim_op = _anim_deltas(start, end, style.get("animation"), float(t))
-    w, h = CANVAS
     return StickerState(
-        cx_px=x * w + dx,
-        cy_px=y * h + dy,
+        cx_px=x * canvas.width + dx,
+        cy_px=y * canvas.height + dy,
         size_px=base_size * kf_scale * anim_scale,
         opacity=base_opacity * kf_op * anim_op,
     )

@@ -10,6 +10,7 @@ from app.core.config import Settings
 from app.core.errors import AppError
 from app.db.engine import get_engine, init_db
 from app.db.tables import Asset, Clip, Job, Project
+from app.domain.canvas import CANVASES
 from app.domain.render_spec import clip_output_dir
 from app.domain.style import default_style
 from app.pipeline.render import RenderError
@@ -922,3 +923,18 @@ def test_long_command_goes_through_a_file(engine, settings, monkeypatch, fails):
         assert active.done_event.wait(timeout=3.0)
     assert seen == [("-/filter_complex", "x" * 31_000)]
     assert not list(settings.data_dir.rglob("*.graph.txt"))
+
+
+def _portable_clip(aspect: str) -> Clip:
+    """A clip whose key depends on no path, so it can be compared with a literal."""
+    return Clip(id="c1", project_id=None, kind="compilation", origin="manual", rank=1, score=80, hook_text="Hook uji",
+                pieces=[{"project_id": "p1", "start": 0.0, "end": 25.0}],
+                layout_segments=[{"start": 0.0, "end": 25.0, "layout": "fit_blur", "piece_index": 0}],
+                subtitles=[{"id": 0, "start": 0.5, "end": 2.0, "text": "halo semua"}], overlays=[], aspect=aspect)
+
+
+def test_preview_key_depends_on_aspect_but_old_portrait_previews_stay_valid(engine, settings):
+    with Session(engine) as s:
+        keys = {a: preview_key(_portable_clip(a), s, settings, preview_window(0.0, 25.0)) for a in CANVASES}
+    assert keys["9:16"] == "6c3ac2f6e6bf7c58"  # recorded at fd7cd16
+    assert len(set(keys.values())) == len(CANVASES)

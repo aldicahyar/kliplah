@@ -308,3 +308,46 @@ def test_segment_color_validation():
     ):
         with pytest.raises(ValidationError):
             LayoutSegment(start=0.0, end=5.0, layout="fit_blur", color=bad_color)
+
+
+def test_focus_y_is_absent_until_set():
+    from app.domain.layouts import validate_layout_params
+
+    assert validate_layout_params("face_crop", {}) == {"x": 0.5, "zoom": 1.0}
+    assert validate_layout_params("face_crop", {"focus_y": None}) == {"x": 0.5, "zoom": 1.0}
+    assert validate_layout_params("gameplay_full", {"focus_y": 0.2})["focus_y"] == 0.2
+    assert validate_layout_params("face_crop", {"focus_y": 0})["focus_y"] == 0.0
+
+
+@pytest.mark.parametrize("value", [-0.01, 1.01, True, "0.5"])
+def test_focus_y_range(value):
+    from app.domain.layouts import validate_layout_params
+
+    with pytest.raises(AppError) as exc:
+        validate_layout_params("face_crop", {"focus_y": value})
+    assert exc.value.code == "VALIDATION" and "focus_y" in exc.value.message
+    assert "Extra inputs" not in exc.value.message  # rejected for its value, not as an unknown field
+
+
+@pytest.mark.parametrize("part", ["top", "bottom"])
+def test_stack_rejects_focus_y(part):
+    from app.domain.layouts import validate_layout_params
+
+    with pytest.raises(AppError):
+        validate_layout_params("stack", {"secondary": {"project_id": "p", "start": 0}, part: {"focus_y": 0.2}})
+
+
+@pytest.mark.parametrize("layout, params", [
+    ("face_crop", {"x": 0.31, "zoom": 1.25}),
+    ("gameplay_full", {"x": 0.7, "zoom": 1.0}),
+    ("stack", {"top": {"x": 0.2, "zoom": 1.5}, "bottom": {"x": 0.8, "zoom": 1.0}, "split": 0.45,
+               "secondary": {"project_id": "p2", "start": 3.25}}),
+])
+def test_params_saved_before_focus_y_survive_a_resave_unchanged(layout, params):
+    from app.domain.layouts import validate_layout_params
+
+    saved = {"start": 0.0, "end": 5.0, "layout": layout, "params": params, "piece_index": 0, "user_override": True}
+    resaved = LayoutSegment(**{**saved, "params": validate_layout_params(layout, params)}).model_dump()
+    assert resaved == saved
+    assert list(resaved["params"]) == list(params)
+    assert LayoutSegment.model_validate_json(LayoutSegment(**saved).model_dump_json()).model_dump() == saved

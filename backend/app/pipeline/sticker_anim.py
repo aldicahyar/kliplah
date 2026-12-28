@@ -3,8 +3,8 @@
 import math
 from typing import TYPE_CHECKING
 
+from app.domain.canvas import DEFAULT_CANVAS, Canvas
 from app.domain.text_animation import _TABLE, fit_in_out
-from app.pipeline.render import OUT_H, OUT_W
 
 if TYPE_CHECKING:
     from app.pipeline.render_v2 import PngOverlay
@@ -167,6 +167,7 @@ def sticker_filter_chain(
     frame_offset: int | None = None,
     grid_origin: float = 0.0,
     grid_ticks: int | None = None,
+    canvas: Canvas = DEFAULT_CANVAS,
 ) -> tuple[list[str], str, str, str]:
     """Build filter chain and overlay ``(x_expr, y_expr)`` for one non-legacy V15c sticker."""
     if ov.keyframes:
@@ -174,6 +175,7 @@ def sticker_filter_chain(
             in_idx,
             ov_i,
             ov,
+            canvas,
             eff_start=eff_start,
             eff_dur=eff_dur,
             fps=fps,
@@ -209,7 +211,7 @@ def sticker_filter_chain(
         chain += f",scale=w='max(2,round(iw*({scale_expr})))':h='max(2,round(ih*({scale_expr})))':eval=frame"
 
     out_label = f"ov{ov_i}"
-    cx, cy = round(ov.x * OUT_W), round(ov.y * OUT_H)
+    cx, cy = round(ov.x * canvas.width), round(ov.y * canvas.height)
     dx_expr = sticker_prop_expr("dx", ov.start, ov.end, ov.in_type, ov.out_type, time_var="t")
     dy_expr = sticker_prop_expr("dy", ov.start, ov.end, ov.in_type, ov.out_type, time_var="t")
     x_expr = f"{cx}-w/2+({dx_expr})" if dx_expr is not None else f"{cx}-w/2"
@@ -221,6 +223,7 @@ def _keyframed_sticker_filter_chain(
     in_idx: int,
     ov_i: int,
     ov: "PngOverlay",
+    canvas: Canvas,
     *,
     eff_start: float | None = None,
     eff_dur: float | None = None,
@@ -297,8 +300,9 @@ def _keyframed_sticker_filter_chain(
         chain += f",scale=w='max(2,round(iw*({combined_s})))':h='max(2,round(ih*({combined_s})))':eval=frame"
 
     out_label = f"ov{ov_i}"
-    x_base = f"({kf_x_expr})*{OUT_W}" if kf_x_expr is not None else fmt_ff_num(float(ordered[0]["x"]) * OUT_W)
-    y_base = f"({kf_y_expr})*{OUT_H}" if kf_y_expr is not None else fmt_ff_num(float(ordered[0]["y"]) * OUT_H)
+    canvas_w, canvas_h = canvas.width, canvas.height
+    x_base = f"({kf_x_expr})*{canvas_w}" if kf_x_expr is not None else fmt_ff_num(float(ordered[0]["x"]) * canvas_w)
+    y_base = f"({kf_y_expr})*{canvas_h}" if kf_y_expr is not None else fmt_ff_num(float(ordered[0]["y"]) * canvas_h)
     dx_expr = sticker_prop_expr("dx", ov.start, ov.end, ov.in_type, ov.out_type, time_var="t")
     dy_expr = sticker_prop_expr("dy", ov.start, ov.end, ov.in_type, ov.out_type, time_var="t")
     x_expr = f"round({x_base}+({dx_expr})-w/2)" if dx_expr is not None else f"round({x_base}-w/2)"

@@ -68,6 +68,7 @@ class ProjectOptions(BaseModel):
     max_clip_sec: int | None = None
     style_template_id: str | None = None
     frame_mode: str | None = None
+    clip_aspect: str | None = None
     download_max_height: int | None = None
 
 
@@ -288,6 +289,7 @@ class UploadProjectForm(BaseModel):
     max_clip_sec: int | None = None
     style_template_id: str | None = None
     frame_mode: str | None = None
+    clip_aspect: str | None = None
     title: str | None = None
     duration_sec: float | None = None
 
@@ -313,6 +315,7 @@ def upload_project(
         max_clip_sec=form.max_clip_sec,
         style_template_id=form.style_template_id,
         frame_mode=form.frame_mode,
+        clip_aspect=form.clip_aspect,
     )
     upload_token = form.upload_token
     title = form.title

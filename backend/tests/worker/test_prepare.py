@@ -135,6 +135,22 @@ def test_prepare_keeps_approved_clips_on_rerun(engine, settings, project_id):
     assert (pdir / "clips" / first[0] / "thumb.jpg").exists()
 
 
+def test_clips_take_project_aspect(engine, settings, project_id):
+    media = FakeMedia()
+    deps = PrepareDeps(settings=settings, reframe=media.reframe, thumbnail=media.thumbnail)
+    made = {}
+    for aspect in ("9:16", "16:9"):
+        with Session(engine) as s:
+            project = s.get(Project, project_id)
+            project.clip_aspect = aspect
+            s.add(project)
+            s.commit()
+        build_clips_from_picks(engine, project_id, [_pick(0.0, 40.0, 70)], deps)
+        (made[aspect],) = _clips(engine, project_id)  # the earlier proposed clip is replaced
+    assert {aspect: clip.aspect for aspect, clip in made.items()} == {"9:16": "9:16", "16:9": "16:9"}
+    assert made["16:9"].layout_segments == made["9:16"].layout_segments
+
+
 @pytest.mark.slow
 def test_make_proxy_and_thumbnail_real_ffmpeg(synthetic_video, tmp_path):
     proxy = tmp_path / "proxy.mp4"

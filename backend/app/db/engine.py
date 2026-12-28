@@ -13,7 +13,7 @@ from app.core.config import Settings
 from app.core.errors import AppError
 
 DB_FILENAME = "kliplah.db"
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 
 # Statements that bring a database from version ``v - 1`` to ``v``. Fresh databases are created
 # directly at SCHEMA_VERSION by ``create_all`` and never run these.
@@ -85,6 +85,10 @@ MIGRATIONS: dict[int, list[str]] = {
     16: [
         "ALTER TABLE clip ADD COLUMN audio TEXT NOT NULL DEFAULT '{}'",
         "ALTER TABLE asset ADD COLUMN duration_sec FLOAT",
+    ],
+    17: [
+        "ALTER TABLE clip ADD COLUMN aspect TEXT NOT NULL DEFAULT '9:16'",
+        "ALTER TABLE project ADD COLUMN clip_aspect TEXT NOT NULL DEFAULT '9:16'",
     ],
 }
 

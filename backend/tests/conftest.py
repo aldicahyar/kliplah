@@ -29,3 +29,19 @@ def _ollama_ps_unreachable(monkeypatch):
         raise httpx.ConnectError("ollama not reachable in tests")
 
     monkeypatch.setattr(memory, "_PS_TRANSPORT", httpx.MockTransport(down))
+
+
+@pytest.fixture(autouse=True)
+def _real_database_is_off_limits(monkeypatch):
+    """``create_app()`` without settings migrates the developer's own database; make that a failure instead."""
+    from app.core.config import get_settings
+    from app.db import engine as engine_module
+
+    real_db = (Path(get_settings().data_dir).resolve() / engine_module.DB_FILENAME).as_posix()
+    create_engine = engine_module.create_engine
+
+    def guarded(url, **kwargs):
+        assert real_db not in str(url), "Tes membuka basis data asli; beri Settings(data_dir=tmp_path)."
+        return create_engine(url, **kwargs)
+
+    monkeypatch.setattr(engine_module, "create_engine", guarded)

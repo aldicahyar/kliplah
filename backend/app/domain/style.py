@@ -88,7 +88,7 @@ class GlowStyle(_StyleModel):
 
 class Position(_StyleModel):
     anchor: Literal["top", "middle", "bottom"]
-    # Pixels on the 1080x1920 canvas, measured from the anchor edge.
+    # Pixels on a 1920 px high canvas, from the anchor edge; ``style_for_canvas`` converts them once per render.
     offset_y: int
 
 

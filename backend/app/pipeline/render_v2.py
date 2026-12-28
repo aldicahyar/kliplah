@@ -6,14 +6,14 @@ from pathlib import Path
 
 from app.core.config import BACKEND_DIR
 from app.core.errors import AppError
+from app.domain.canvas import DEFAULT_CANVAS, Canvas
 from app.domain.color_filter import is_neutral, lutyuv_filter
+from app.domain.framing import preview_size
 from app.domain.video_effects import JoinTransition, frame_index
 from app.pipeline.audio_mix import AUDIO_RATE, AudioMix, audio_mix_filters
 from app.pipeline.command_file import runnable_command
 from app.pipeline.layout_filters import SegmentGeometry, layout_filter
 from app.pipeline.render import (
-    OUT_H,
-    OUT_W,
     RenderError,
     escape_filter_path,
     finalize_output,
@@ -24,13 +24,15 @@ from app.pipeline.video_effects import video_fx_filters
 
 TARGET_FPS = 30
 JOIN_FADE_SEC = 0.03
-PREVIEW_W, PREVIEW_H = 540, 960
 LOGO_MARGIN_PX = 48
 EXACT_FRAME_PAD_STOP_S = 0.2
 PREVIEW_ZERO_LOCAL_FALLBACK_S = 0.05
 PREVIEW_LOOP_PAD_S = 0.5
 PREVIEW_GRID_EPS_S = 1e-6
 PREVIEW_END_TOL_S = 0.002
+
+
+PREVIEW_W, PREVIEW_H = preview_size(DEFAULT_CANVAS)
 
 
 @dataclass(frozen=True)
@@ -89,7 +91,7 @@ class SegmentSpec:
 
 @dataclass(frozen=True)
 class PngOverlay:
-    """Timed PNG sticker/emoji overlay positioned on the 1080x1920 canvas."""
+    """Timed PNG sticker/emoji overlay; ``x``/``y`` are fractions of the canvas, sizes are px."""
 
     path: Path
     x: float
@@ -137,6 +139,7 @@ class RenderSpec:
     logo: LogoInput | None = None
     video_fx: VideoFx | None = None
     audio_mix: AudioMix | None = None
+    canvas: Canvas = DEFAULT_CANVAS
 
     @property
     def duration(self) -> float:
@@ -299,6 +302,7 @@ def _segment_video_filters(
     local_end: float,
     sec: SecondaryInput | None,
     sec_input_idx: int | None,
+    canvas: Canvas,
     *,
     piece_input_idx: int | None = None,
     fast_blur: bool = False,
@@ -349,6 +353,7 @@ def _segment_video_filters(
             secondary_size=sec_size,
             uid=str(seg_idx),
             fast_blur=fast_blur,
+            canvas=canvas,
         )
     )
     if exact_frames is not None:
@@ -426,7 +431,7 @@ def _overlay_filters(
                 f",{bounded_image_loop_filters(eff_start, eff_dur, fps=TARGET_FPS, frame_offset=frame_offset, grid_origin=grid_origin, grid_ticks=grid_ticks)}"
             )
             parts.append(f"{ov_chain}[ov{ov_i}]")
-            cx, cy = round(ov.x * OUT_W), round(ov.y * OUT_H)
+            cx, cy = round(ov.x * spec.canvas.width), round(ov.y * spec.canvas.height)
             parts.append(
                 f"[{cur_v}][ov{ov_i}]overlay=x={cx}-w/2:y={cy}-h/2:"
                 f"enable='between(t,{_fmt(ov.start)},{_fmt(ov.end)})':eof_action=pass[{next_v}]"
@@ -442,6 +447,7 @@ def _overlay_filters(
                 frame_offset=frame_offset,
                 grid_origin=grid_origin,
                 grid_ticks=grid_ticks,
+                canvas=spec.canvas,
             )
             parts.extend(stk_parts)
             parts.append(
@@ -564,6 +570,7 @@ def _build_preview_command_v2(
                 local_end,
                 sec,
                 sec_input_by_seg.get(w_idx),
+                spec.canvas,
                 piece_input_idx=in_idx,
                 fast_blur=True,
                 exact_frames=seg_exact_frames,
@@ -584,6 +591,7 @@ def _build_preview_command_v2(
                 spec.video_fx,
                 win=(w_start_grid, w_end_grid),
                 total_frames=m_frames,
+                canvas=spec.canvas,
             )
         )
         cur_base = "vfx"
@@ -628,7 +636,8 @@ def _build_preview_command_v2(
     else:
         v_out = cur_v
 
-    parts.append(f"[{v_out}]setpts=PTS-STARTPTS,scale={PREVIEW_W}:{PREVIEW_H}[vp]")
+    preview_w, preview_h = preview_size(spec.canvas)
+    parts.append(f"[{v_out}]setpts=PTS-STARTPTS,scale={preview_w}:{preview_h}[vp]")
 
     cmd.extend([
         "-filter_complex", ";".join(parts),
@@ -709,6 +718,7 @@ def build_render_command_v2(
                 local_end,
                 sec,
                 sec_input_by_seg.get(seg_idx),
+                spec.canvas,
                 exact_frames=seg_exact_frames,
                 pad_stop_s=EXACT_FRAME_PAD_STOP_S if mix is None else _r(local_end - local_start),
             )
@@ -736,7 +746,7 @@ def build_render_command_v2(
             labels = "".join(f"[{kind}{i}]" for i in range(len(segments)))
             parts.append(f"{labels}concat=n={len(segments)}:{spec_args}")
     if has_fx and spec.video_fx is not None:
-        parts.extend(video_fx_filters("vc", "vfx", spec.video_fx, total_frames=total_frames))
+        parts.extend(video_fx_filters("vc", "vfx", spec.video_fx, total_frames=total_frames, canvas=spec.canvas))
         cur_base = "vfx"
     else:
         cur_base = "vc"

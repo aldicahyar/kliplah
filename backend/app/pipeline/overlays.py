@@ -11,17 +11,14 @@ from app.core.config import Settings
 from app.core.errors import AppError
 from app.db.engine import get_engine, session_scope
 from app.db.tables import Asset
+from app.domain.canvas import DEFAULT_CANVAS, Canvas
 from app.domain.clip_doc import Overlay, StickerSource, StickerStyle, SubtitleLineV2
 from app.domain.emoji_set import EMOJI_DIR, EMOJI_SET_PATH, emoji_file
-from app.pipeline.render import OUT_H
 from app.pipeline.render_v2 import LOGO_ANCHORS, LogoInput, PngOverlay
 
 SPEAKER_EMOJI_SIZE = 96
 DEFAULT_EMOJI_SIZE = 160
 SPEAKER_EMOJI_DISTANCE_FACTOR = 1.2
-
-_SPEAKER_CENTER_MIN_Y = SPEAKER_EMOJI_SIZE / 2
-_SPEAKER_CENTER_MAX_Y = OUT_H - SPEAKER_EMOJI_SIZE / 2
 
 
 def _finite_float(value: object, name: str) -> float:
@@ -47,22 +44,23 @@ def emoji_png(emoji: str) -> Path:
     return path
 
 
-def _speaker_emoji_y(sub_cfg: dict) -> float:
+def _speaker_emoji_y(sub_cfg: dict, canvas: Canvas) -> float:
+    """Centre of the emoji above the subtitle, as a fraction of the canvas; offsets are already canvas px."""
     pos = sub_cfg.get("position") or {}
     anchor = pos.get("anchor", "bottom")
     offset_y = _finite_float(pos.get("offset_y", 420), "subtitle.position.offset_y")
     sub_size = _positive_int(sub_cfg.get("size", 104), "subtitle.size")
     if anchor == "bottom":
-        sub_top = OUT_H - offset_y - sub_size
+        sub_top = canvas.height - offset_y - sub_size
     elif anchor == "middle":
-        sub_top = (OUT_H / 2) + offset_y - (sub_size / 2)
+        sub_top = (canvas.height / 2) + offset_y - (sub_size / 2)
     elif anchor == "top":
         sub_top = offset_y
     else:
         raise AppError("VALIDATION", f"Anchor posisi '{anchor}' tidak dikenal.", status=422)
     center_y = sub_top - SPEAKER_EMOJI_DISTANCE_FACTOR * SPEAKER_EMOJI_SIZE
-    clamped = max(_SPEAKER_CENTER_MIN_Y, min(_SPEAKER_CENTER_MAX_Y, center_y))
-    return clamped / OUT_H
+    half = SPEAKER_EMOJI_SIZE / 2
+    return max(half, min(canvas.height - half, center_y)) / canvas.height
 
 
 def _resolve_sticker_asset(
@@ -116,6 +114,7 @@ def overlay_pngs(
     session_or_engine: Engine | Session | SASession | None = None,
     settings: Settings | None = None,
     resolver: object | None = None,
+    canvas: Canvas = DEFAULT_CANVAS,
 ) -> list[PngOverlay]:
     """Build ``PngOverlay`` inputs from legacy emoji overlays, speaker emojis, and V15c stickers."""
     out: list[PngOverlay] = []
@@ -210,7 +209,7 @@ def overlay_pngs(
             if end <= start:
                 continue
             if speaker_y is None:
-                speaker_y = _speaker_emoji_y(sub_cfg)
+                speaker_y = _speaker_emoji_y(sub_cfg, canvas)
             out.append(
                 PngOverlay(
                     path=emoji_png(emoji),

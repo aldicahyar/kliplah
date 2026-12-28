@@ -249,7 +249,7 @@ def serialize_steps(rows: list[JobStep]) -> list[dict[str, Any]]:
 
 def _eligible_clip_spans(clips: list[Clip]) -> list[tuple[str, list[tuple[float, float]]]]:
     eligible: list[tuple[str, list[tuple[float, float]]]] = []
-    for clip in clips:
+    for clip in sorted(clips, key=lambda c: (c.rank, c.id)):  # a copy ranks last, so a tie goes to its original
         if clip.origin != "ai" or clip.status == "rejected":
             continue
         spans: list[tuple[float, float]] = []
@@ -286,7 +286,7 @@ def _match_candidate(
         return None
 
     best_clip_id: str | None = None
-    best_rank: tuple[float, float, str] | None = None
+    best_rank: tuple[float, float] | None = None
     for clip_id, spans in eligible:
         for p_start, p_end in spans:
             inter = max(0.0, min(cand_end, p_end) - max(cand_start, p_start))
@@ -294,7 +294,7 @@ def _match_candidate(
             if shorter > 0.0:
                 ratio = inter / shorter
                 if ratio >= 0.5:
-                    rank = (-inter, -ratio, clip_id)
+                    rank = (-inter, -ratio)
                     if best_rank is None or rank < best_rank:
                         best_rank = rank
                         best_clip_id = clip_id

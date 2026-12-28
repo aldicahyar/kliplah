@@ -1,7 +1,7 @@
 """Compilation domain: validation constants and ``validate_pieces``.
 
 A compilation is a Clip with ``kind="compilation"`` and ``project_id=None`` that
-stitches pieces from one or more ready projects into a single 9:16 output.
+stitches pieces from one or more ready projects into a single output.
 """
 from app.core.errors import AppError
 from app.domain.timeline import Piece

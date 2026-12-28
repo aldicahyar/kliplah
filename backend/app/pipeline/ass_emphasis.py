@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from app.core.models import SubtitleLine
+from app.domain.canvas import Canvas
 from app.domain.emphasis import highlight_family
 from app.domain.fonts import ass_font_spec
 from app.domain.shapes import _round_half_up
@@ -13,8 +14,6 @@ from app.pipeline.ass_original import original_text_rows
 from app.pipeline.ass_shadow import shadow_opacity
 from app.pipeline.ass_text_box import box_events
 from app.pipeline.caption_layout import (
-    CANVAS_WIDTH,
-    CAPTION_MAX_WIDTH,
     PlacedWord,
     TimedWord,
     WordFont,
@@ -28,8 +27,6 @@ from app.pipeline.caption_layout import (
 )
 from app.pipeline.subtitles import ass_color, ass_timestamp, sanitize_ass_text
 from app.pipeline.text_box import BoxRect, TextRow, pad_v_ratio, text_box_rects
-
-CENTER_X = CANVAS_WIDTH // 2
 
 
 def word_font_tags(font: WordFont | None) -> str:
@@ -58,6 +55,7 @@ class _Caption:
     glue: str
     rows: list[list[str]]
     words: list[TimedWord]
+    canvas: Canvas
 
     @property
     def size(self) -> int:
@@ -74,13 +72,15 @@ class _Caption:
     @property
     def row_ys(self) -> list[float]:
         position = self.cfg["position"]
-        return row_center_ys(len(self.rows), self.family, self.size, position["anchor"], int(position["offset_y"]))
+        return row_center_ys(
+            len(self.rows), self.family, self.size, position["anchor"], int(position["offset_y"]), self.canvas
+        )
 
     @property
     def originals(self) -> list[TextRow]:
         position = self.cfg["position"]
         return original_text_rows(
-            self.line, self.row_ys, self.family, self.size, position["anchor"], int(position["offset_y"])
+            self.line, self.row_ys, self.family, self.size, position["anchor"], int(position["offset_y"]), self.canvas
         )
 
     def placed(self, word_index: int) -> tuple[list[PlacedWord], float]:
@@ -92,7 +92,7 @@ class _Caption:
         position = self.cfg["position"]
         layout = active_word_layout(
             self.rows, self.family, self.size, position["anchor"], int(position["offset_y"]), self.glue,
-            (row_index, index), self.scale, self.highlight_font,
+            (row_index, index), self.scale, self.highlight_font, self.canvas,
         )
         return [word for row in layout for word in row], self.row_ys[row_index]
 
@@ -121,21 +121,27 @@ def _line_box_events(caption: _Caption, layer: int) -> list[str]:
     ]
     width_mode = box.get("width", "text")
     padding = int(box["padding"])
-    rects = text_box_rects(text_rows, caption.family, padding, width_mode)
+    rects = text_box_rects(text_rows, caption.family, padding, width_mode, canvas=caption.canvas)
     if width_mode == "text":
         widths = [
-            widest_active_row(row, caption.family, caption.size, caption.glue, caption.scale, caption.highlight_font)
+            widest_active_row(
+                row, caption.family, caption.size, caption.glue, caption.scale, caption.highlight_font, caption.canvas
+            )
             + 2 * padding
             for row in caption.rows
         ]
         rects = [
-            BoxRect(x=CENTER_X - w / 2.0, y=rect.y, w=w, h=rect.h) for rect, w in zip(rects, widths, strict=True)
+            BoxRect(x=caption.canvas.center_x - w / 2.0, y=rect.y, w=w, h=rect.h)
+            for rect, w in zip(rects, widths, strict=True)
         ]
     originals = caption.originals
     if originals and width_mode == "full":
-        rects = text_box_rects([*originals, *text_rows], caption.family, padding, width_mode)
+        rects = text_box_rects(
+            [*originals, *text_rows], caption.family, padding, width_mode, canvas=caption.canvas
+        )
     elif originals:
-        rects = [*text_box_rects(originals, caption.family, padding, width_mode), *rects]
+        original_rects = text_box_rects(originals, caption.family, padding, width_mode, canvas=caption.canvas)
+        rects = [*original_rects, *rects]
     return box_events(layer, "SubBox", float(caption.line.start), float(caption.line.end), rects, box)
 
 
@@ -146,7 +152,7 @@ def _word_box_events(
     padding = int(box["padding"])
     if word.font is None:
         row = TextRow(word.text, caption.size * word.scale, row_y)
-        rects = text_box_rects([row], caption.family, padding, "text", center_x=word.cx)
+        rects = text_box_rects([row], caption.family, padding, "text", center_x=word.cx, canvas=caption.canvas)
     else:
         # Keep box height and vertical center tied to the main font so the box does not jump between words.
         pad_v = _round_half_up(padding * pad_v_ratio())
@@ -188,25 +194,26 @@ def emphasis_caption_events(
     family: str,
     language: str | None,
     layers: EmphasisLayers,
+    canvas: Canvas,
 ) -> list[str]:
     """Emit boxes and explicitly placed words for ``line``; ``sub_cfg`` carries the animation of the line."""
     words = effective_words(line, language)
     glue = glue_for_language(language)
     tokens = [sanitize_ass_text(word.text) for word in words]
-    rows = balance_break_lines(tokens, family, int(sub_cfg["size"]), CAPTION_MAX_WIDTH, glue)
-    caption = _Caption(line, sub_cfg, family, glue, rows, words)
+    rows = balance_break_lines(tokens, family, int(sub_cfg["size"]), canvas.caption_max_width, glue)
+    caption = _Caption(line, sub_cfg, family, glue, rows, words, canvas)
 
     events: list[str] = []
     if sub_cfg["box"]["enabled"]:
         events.extend(_line_box_events(caption, layers.line_box))
     for original in caption.originals:
-        tags = f"\\an5\\pos({CENTER_X},{round(original.center_y)})\\fs{original.size}"
+        tags = f"\\an5\\pos({canvas.center_x},{round(original.center_y)})\\fs{original.size}"
         events.extend(_sub_event(layers.text, float(line.start), float(line.end), tags, original.text))
     if not rows:
         return events
 
     row_ys = caption.row_ys
-    plain_tags = f"\\q2\\an5\\pos({CENTER_X},{round((row_ys[0] + row_ys[-1]) / 2.0)})"
+    plain_tags = f"\\q2\\an5\\pos({canvas.center_x},{round((row_ys[0] + row_ys[-1]) / 2.0)})"
     plain_text = "\\N".join(glue.join(row) for row in rows)
     cursor = float(line.start)
     for i, (word_start, end) in enumerate(_active_intervals(words, line)):

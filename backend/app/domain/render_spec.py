@@ -16,6 +16,7 @@ from app.core.fs import atomic_write_text, read_json
 from app.core.models import VideoMeta
 from app.db.engine import get_engine, session_scope
 from app.db.tables import Clip, Project
+from app.domain.canvas import canvas_for, style_for_canvas
 from app.domain.caption_language import CaptionLanguages
 from app.domain.clip_doc import Overlay, _m1_lines, validate_effects
 from app.domain.fonts import FONTS_DIR
@@ -74,6 +75,10 @@ def clip_output_dir(clip: Clip, settings: Settings) -> Path:
     if clip.project_id is None:
         return Path(settings.data_dir) / "compilations" / clip.id
     return Path(settings.data_dir) / "projects" / clip.project_id / "clips" / clip.id
+
+
+def clip_thumbnail_path(clip: Clip, settings: Settings) -> Path:
+    return clip_output_dir(clip, settings) / "thumb.jpg"
 
 
 class DiskSourceResolver:
@@ -343,7 +348,8 @@ def compose_render_spec(
     ass_path: Path | None = None,
 ) -> RenderSpec:
     """Validate and compose a complete v2 ``RenderSpec`` (writing ``subs.ass`` atomically last)."""
-    style = effective_style(style_base or {}, clip.style_override)
+    canvas = canvas_for(clip.aspect)
+    style = style_for_canvas(effective_style(style_base or {}, clip.style_override), canvas)
     pieces = _validated_pieces(clip.pieces)
     clip_dur = output_duration(pieces)
 
@@ -385,6 +391,7 @@ def compose_render_spec(
         style,
         overlays,
         clip_dur,
+        canvas=canvas,
     )
     png_overlays = overlay_pngs(
         overlays,
@@ -393,6 +400,7 @@ def compose_render_spec(
         session_or_engine=db,
         settings=settings,
         resolver=resolver,
+        canvas=canvas,
     )
     logo = _resolve_logo_input(style, resolver, settings, db)
     video_fx = _build_video_fx(clip.effects, split_segs, clip_dur)
@@ -409,4 +417,5 @@ def compose_render_spec(
         png_overlays=png_overlays,
         logo=logo,
         video_fx=video_fx,
+        canvas=canvas,
     )

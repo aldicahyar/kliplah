@@ -28,11 +28,12 @@ def test_fonts_json_ass_em_scale_matches_ttf_metrics():
         assert abs(float(font["ass_em_scale"]) - expected) <= 0.002
 
 
-def test_api_system_fonts_includes_ass_em_scale():
+def test_api_system_fonts_includes_ass_em_scale(tmp_path):
     from fastapi.testclient import TestClient
     from app.api.main import create_app
+    from app.core.config import Settings
 
-    with TestClient(create_app()) as client:
+    with TestClient(create_app(Settings(_env_file=None, data_dir=tmp_path))) as client:
         res = client.get("/api/system/fonts")
     assert res.status_code == 200
     fonts = res.json()["fonts"]

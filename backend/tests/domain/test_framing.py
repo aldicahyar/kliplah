@@ -1,0 +1,77 @@
+"""V20: crop window and fitted box in canvas pixels."""
+from dataclasses import astuple
+
+import pytest
+
+from app.domain.canvas import CANVASES
+from app.domain.framing import crop_window, fit_box, split_first_size
+
+SOURCES = [(1920, 1080), (1280, 719), (1283, 719), (1080, 1920), (607, 1081), (1440, 1080)]
+
+
+@pytest.mark.parametrize("src, out, x, zoom, focus, expected", [
+    ((1920, 1080), (1080, 1350), 0.5, 1.0, None, (864, 1080, 528, 0)),
+    ((1920, 1080), (1920, 1080), 0.2, 1.0, None, (1920, 1080, 0, 0)),
+    ((1920, 1080), (1920, 1080), 0.5, 2.0, None, (960, 540, 480, 270)),
+    ((1920, 1080), (1920, 1080), 0.5, 2.0, 0.0, (960, 540, 480, 0)),
+    ((1920, 1080), (2520, 1080), 0.5, 1.0, None, (1920, 822, 0, 86)),
+    ((1920, 1080), (2520, 1080), 0.5, 1.0, 1.0, (1920, 822, 0, 258)),
+    ((1920, 1080), (2580, 1080), 0.5, 1.0, None, (1920, 804, 0, 92)),
+    ((1080, 1920), (1920, 1080), 0.5, 1.0, None, (1080, 608, 0, 437)),
+    ((1080, 1920), (1080, 1080), 0.5, 1.0, None, (1080, 1080, 0, 280)),
+])
+def test_crop_window(src, out, x, zoom, focus, expected):
+    assert astuple(crop_window(*src, *out, x, zoom, focus)) == expected
+
+
+def test_source_barely_narrower_than_canvas_stays_centred():
+    # 1912x1080 is 0.4% narrower than 16:9: rounding noise, not a portrait source that needs headroom.
+    barely = crop_window(1912, 1080, 1920, 1080, 0.5, 2.0)
+    clearly = crop_window(1440, 1080, 1920, 1080, 0.5, 2.0)
+    assert barely.y == round((1080 - barely.h) / 2)
+    assert clearly.y == round((1080 - clearly.h) * 0.3333)
+
+
+@pytest.mark.parametrize("canvas", CANVASES.values(), ids=CANVASES)
+@pytest.mark.parametrize("src", SOURCES)
+def test_crop_window_stays_inside_source_and_keeps_shape(canvas, src):
+    for x in (0.0, 0.37, 1.0):
+        for zoom in (1.0, 1.7, 3.0):
+            for focus in (None, 0.0, 1.0):
+                rect = crop_window(*src, canvas.width, canvas.height, x, zoom, focus)
+                assert rect.w % 2 == rect.h % 2 == 0
+                assert 0 <= rect.x <= src[0] - rect.w and 0 <= rect.y <= src[1] - rect.h
+                # Even rounding moves each side by at most 2 px.
+                assert abs(rect.w - rect.h * canvas.width / canvas.height) <= 2 + 2 * canvas.width / canvas.height
+
+
+@pytest.mark.parametrize("src, aspect, y, scale, expected", [
+    ((1920, 1080), "4:5", -0.15, 1.0, (1080, 608, 0, 169)),
+    ((1920, 1080), "16:9", -0.15, 1.0, (1920, 1080, 0, 0)),
+    ((1920, 1080), "4:3", -0.15, 1.0, (1440, 810, 0, 0)),
+    ((1920, 1080), "21:9", 0.5, 1.0, (1920, 1080, 300, 0)),
+    ((1920, 1080), "16:9", -0.15, 1.5, (2880, 1620, -480, -432)),
+    ((1080, 1920), "16:9", 0.0, 1.0, (608, 1080, 656, 0)),
+])
+def test_fit_box(src, aspect, y, scale, expected):
+    assert astuple(fit_box(*src, CANVASES[aspect], y, scale)) == expected
+
+
+@pytest.mark.parametrize("canvas", CANVASES.values(), ids=CANVASES)
+@pytest.mark.parametrize("src", SOURCES)
+def test_fit_box_never_cuts_a_picture_that_fits_nor_leaves_a_gap_beside_one_that_does_not(canvas, src):
+    for y in (-0.5, -0.15, 0.0, 0.5):
+        for scale in (0.5, 1.0, 1.5):
+            box = fit_box(*src, canvas, y, scale)
+            if box.h <= canvas.height:
+                assert 0 <= box.y and box.y + box.h <= canvas.height
+            else:
+                assert box.y <= 0 and box.y + box.h >= canvas.height
+            if scale <= 1.0:
+                assert 0 <= box.x and box.x + box.w <= canvas.width
+
+
+@pytest.mark.parametrize("split, total, expected", [
+    (0.34, 1920, 652), (0.34, 1080, 368), (0.45, 1920, 864), (0.5, 2580, 1290), (1.0, 1080, 1078)])
+def test_split_first_size(split, total, expected):
+    assert split_first_size(split, total) == expected

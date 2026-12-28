@@ -18,6 +18,7 @@ from app.core.fs import project_dir, read_json
 from app.core.models import PlatformCaption, Transcript, VideoMeta
 from app.db.engine import session_scope
 from app.db.tables import Asset, Clip, Job, Project, utcnow
+from app.domain.canvas import canvas_for
 from app.domain.caption_language import CaptionLanguages, text_language
 from app.domain.clip_audio import next_clip_audio, normalize_audio
 from app.domain.clip_doc import (
@@ -53,9 +54,9 @@ from app.worker import queue
 from app.worker.process import transcript_dir
 
 PATCHABLE = ("pieces", "layout_segments", "style_override", "overlays", "subtitles", "hook_text", "captions", "effects",
-             "audio")
+             "audio", "aspect")
 RERENDER_FIELDS = ("pieces", "layout_segments", "style_override", "overlays", "subtitles", "hook_text", "effects",
-                   "audio")
+                   "audio", "aspect")
 PLATFORMS = ("tiktok", "reels", "shorts")
 CAPTION_FIELDS = ("title", "caption", "hashtags")
 VALID_CLIP_STATUSES = ("proposed", "ready", "approved", "rejected", "rendering", "rendered", "render_failed")
@@ -515,6 +516,8 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
             if not isinstance(patch["hook_text"], str):
                 raise err("VALIDATION", "Data 'hook_text' harus berupa teks.")
             new["hook_text"] = patch["hook_text"]
+        if "aspect" in patch:
+            new["aspect"] = canvas_for(patch["aspect"]).id
         if "captions" in patch:
             new["captions"] = _validated_captions(patch["captions"], before["captions"])
         if "style_override" in patch:
@@ -813,8 +816,9 @@ def create_manual(engine: Engine, project_id: str, start: float, end: float, *,
         with domain_errors("style"):
             max_words = effective_style(project.style, {})["subtitle"]["words_per_line"]
         ranks = s.exec(select(Clip.rank).where(Clip.project_id == project_id)).all()
-        clip = Clip(project_id=project_id, kind="single", origin="manual", rank=max(ranks, default=0) + 1,
-                    score=0, llm_score=None, pieces=[piece.model_dump()], layout_segments=_layout_for([], [piece]),
+        clip = Clip(project_id=project_id, kind="single", aspect=project.clip_aspect, origin="manual",
+                    rank=max(ranks, default=0) + 1, score=0, llm_score=None, pieces=[piece.model_dump()],
+                    layout_segments=_layout_for([], [piece]),
                     hook_text="", hook_options=[],
                     subtitles=_renumber(_piece_lines(t, piece, 0.0, max_words, tr=tr, source=source)),
                     captions={k: {"title": "", "caption": "", "hashtags": []} for k in PLATFORMS},

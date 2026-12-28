@@ -58,9 +58,21 @@ class _ParamModel(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
-class CropParams(_ParamModel):
+class StackCropParams(_ParamModel):
     x: Annotated[Num, Field(ge=0.0, le=1.0)] = 0.5
     zoom: Annotated[Num, Field(ge=1.0)] = 1.0
+
+
+class CropParams(StackCropParams):
+    focus_y: Annotated[Num, Field(ge=0.0, le=1.0)] | None = None
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: Any) -> dict[str, Any]:
+        # Left out while unset, so re-saving a clip from before focus_y existed changes nothing.
+        data = handler(self)
+        if data.get("focus_y") is None:
+            data.pop("focus_y", None)
+        return data
 
 
 class FitParams(_ParamModel):
@@ -91,8 +103,8 @@ class SecondarySource(_ParamModel):
 
 
 class StackParams(_ParamModel):
-    top: CropParams = Field(default_factory=CropParams)
-    bottom: CropParams = Field(default_factory=CropParams)
+    top: StackCropParams = Field(default_factory=StackCropParams)
+    bottom: StackCropParams = Field(default_factory=StackCropParams)
     split: Annotated[Num, Field(ge=0.2, le=0.8)] = 0.5
     secondary: SecondarySource
 

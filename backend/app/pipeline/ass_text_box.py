@@ -3,13 +3,13 @@ from __future__ import annotations
 
 from app.core.errors import AppError
 from app.core.models import SubtitleLine
+from app.domain.canvas import Canvas
 from app.domain.clip_doc import Overlay
 from app.domain.shapes import ass_drawing
 from app.domain.subtitle_words import tokenize_text
 from app.pipeline.ass_original import original_text_events, original_text_rows
 from app.pipeline.ass_shadow import ass_alpha, shadow_opacity
 from app.pipeline.caption_layout import (
-    CAPTION_MAX_WIDTH,
     balance_break_lines,
     line_height,
     row_center_ys,
@@ -25,8 +25,6 @@ from app.pipeline.subtitles import (
 )
 from app.pipeline.text_box import BoxRect, TextRow, box_contours, text_box_rects, union_bounds
 
-PLAY_RES_X = 1080
-PLAY_RES_Y = 1920
 LABEL_DEFAULT_SIZE = 56
 LABEL_DEFAULT_COLOR = "#FFFFFF"
 LABEL_DEFAULT_BOX_COLOR = "#000000"
@@ -108,13 +106,19 @@ def box_events(
 
 
 def _static_token_rows(
-    line: SubtitleLine, family: str, size: int, language: str | None, word_glue: str, by_words: bool
+    line: SubtitleLine,
+    family: str,
+    size: int,
+    language: str | None,
+    word_glue: str,
+    by_words: bool,
+    canvas: Canvas,
 ) -> list[list[str]]:
     if by_words and not line.edited and line.words:
         toks = [sanitize_ass_text(w.w) for w in line.words]
     else:
         toks = tokenize_text(sanitize_ass_text(line.text), language)
-    return balance_break_lines(toks, family, size, CAPTION_MAX_WIDTH, word_glue)
+    return balance_break_lines(toks, family, size, canvas.caption_max_width, word_glue)
 
 
 def boxed_subtitle_static_events(
@@ -126,6 +130,7 @@ def boxed_subtitle_static_events(
     language: str | None,
     box_layer: int,
     text_layer: int,
+    canvas: Canvas,
 ) -> list[str]:
     """Emit one vector ``SubBox`` event plus explicitly wrapped ``Sub`` event(s) for a static line."""
     size = int(sub_cfg["size"])
@@ -134,21 +139,24 @@ def boxed_subtitle_static_events(
     offset_y = int(sub_cfg["position"]["offset_y"])
 
     has_original = bool(line.original and sanitize_ass_text(line.original).strip())
-    rows = _static_token_rows(line, family, size, language, word_glue, bool(highlight_color) and not has_original)
+    by_words = bool(highlight_color) and not has_original
+    rows = _static_token_rows(line, family, size, language, word_glue, by_words, canvas)
     if not rows and not has_original:
         return []
 
-    row_ys = row_center_ys(len(rows), family, size, anchor, offset_y)
-    originals = original_text_rows(line, row_ys, family, size, anchor, offset_y)
+    row_ys = row_center_ys(len(rows), family, size, anchor, offset_y, canvas)
+    originals = original_text_rows(line, row_ys, family, size, anchor, offset_y, canvas)
     main_rows = [TextRow(text=word_glue.join(row), size=size, center_y=y) for row, y in zip(rows, row_ys)]
-    rects = text_box_rects([*originals, *main_rows], family, int(box["padding"]), box.get("width", "text"))
+    rects = text_box_rects(
+        [*originals, *main_rows], family, int(box["padding"]), box.get("width", "text"), canvas=canvas
+    )
     events = box_events(box_layer, "SubBox", float(line.start), float(line.end), rects, box)
-    events.extend(original_text_events(line, originals, text_layer))
+    events.extend(original_text_events(line, originals, text_layer, canvas))
 
     text_prefix = ""
     if rows:
         mid_cy = (row_ys[0] + row_ys[-1]) / 2.0
-        text_prefix = f"{{\\q2\\an5\\pos({PLAY_RES_X // 2},{round(mid_cy)})}}"
+        text_prefix = f"{{\\q2\\an5\\pos({canvas.center_x},{round(mid_cy)})}}"
     events.extend(
         subtitle_dialogue_lines(
             [line.model_copy(update={"original": None})],
@@ -205,14 +213,14 @@ def label_box_style(ov_style: dict) -> dict | None:
     }
 
 
-def hook_center_y(n_lines: int, family: str, size: int, anchor: str, offset_y: int) -> float:
-    """Return vertical center of a hook text block on the 1080x1920 canvas."""
+def hook_center_y(n_lines: int, family: str, size: int, anchor: str, offset_y: int, canvas: Canvas) -> float:
+    """Return vertical center of a hook text block on ``canvas``."""
     lh = line_height(family, size)
     if anchor == "top":
         return float(offset_y) + (n_lines * lh) / 2.0
     if anchor == "bottom":
-        return float(PLAY_RES_Y - offset_y) - (n_lines * lh) / 2.0
-    return float(PLAY_RES_Y // 2 + offset_y)
+        return float(canvas.height - offset_y) - (n_lines * lh) / 2.0
+    return float(canvas.center_y + offset_y)
 
 
 def boxed_hook_events(
@@ -222,6 +230,7 @@ def boxed_hook_events(
     family: str,
     box_layer: int,
     text_layer: int,
+    canvas: Canvas,
 ) -> list[str]:
     """Emit vector ``HookBox`` drawing event(s) and matching ``Hook`` text event(s)."""
     hook_size = int(hook_cfg["size"])
@@ -231,20 +240,22 @@ def boxed_hook_events(
     h_out = h_anim.get("out", "none")
     rows_text = wrapped_hook.split("\\N")
     n_lines = len(rows_text)
-    h_cy = hook_center_y(n_lines, family, hook_size, h_pos["anchor"], int(h_pos["offset_y"]))
+    h_cy = hook_center_y(n_lines, family, hook_size, h_pos["anchor"], int(h_pos["offset_y"]), canvas)
     lh = line_height(family, hook_size)
     box_rows = [
         TextRow(text=row_t, size=hook_size, center_y=h_cy + (r - (n_lines - 1) / 2.0) * lh)
         for r, row_t in enumerate(rows_text)
     ]
     hook_box = hook_cfg["box"]
-    rects = text_box_rects(box_rows, family, int(hook_box["padding"]), hook_box.get("width", "text"))
+    rects = text_box_rects(
+        box_rows, family, int(hook_box["padding"]), hook_box.get("width", "text"), canvas=canvas
+    )
     events = box_events(box_layer, "HookBox", 0.0, hook_end, rects, hook_box, in_type=h_in, out_type=h_out)
 
     if h_in == "none" and h_out == "none":
         events.append(
             f"Dialogue: {text_layer},{ass_timestamp(0)},{ass_timestamp(hook_end)},Hook,,0,0,0,,"
-            f"{{\\an5\\pos({PLAY_RES_X // 2},{round(h_cy)})\\q2}}{wrapped_hook}"
+            f"{{\\an5\\pos({canvas.center_x},{round(h_cy)})\\q2}}{wrapped_hook}"
         )
         return events
 
@@ -256,7 +267,7 @@ def boxed_hook_events(
             "Hook",
             0.0,
             hook_end,
-            PLAY_RES_X / 2.0,
+            canvas.width / 2.0,
             h_cy,
             wrapped_hook,
             "",
@@ -288,9 +299,9 @@ def _label_text_tags(ov_style: dict, rotation: float) -> tuple[int, str]:
 
 
 def _label_text_events(
-    ov: Overlay, layer: int, text: str, tags: str, no_wrap_tag: str, in_type: str, out_type: str
+    ov: Overlay, layer: int, text: str, tags: str, no_wrap_tag: str, in_type: str, out_type: str, canvas: Canvas
 ) -> list[str]:
-    px, py = round(ov.x * PLAY_RES_X), round(ov.y * PLAY_RES_Y)
+    px, py = round(ov.x * canvas.width), round(ov.y * canvas.height)
     if in_type == "none" and out_type == "none":
         return [
             f"Dialogue: {layer},{ass_timestamp(ov.start)},{ass_timestamp(ov.end)},Label,,0,0,0,,"
@@ -312,6 +323,7 @@ def boxed_label_events(
     word_glue: str,
     box_layer: int,
     text_layer: int,
+    canvas: Canvas,
 ) -> tuple[list[str], bool]:
     """Emit label drawing (when boxed) and text events; returns ``(events, has_label_box)``."""
     text = sanitize_ass_text(ov.text or "").strip()
@@ -323,21 +335,21 @@ def boxed_label_events(
     anim = ov_style.get("animation") or {}
     in_type, out_type = anim.get("in", "none"), anim.get("out", "none")
     if box is None:
-        return _label_text_events(ov, text_layer, text, tags, "", in_type, out_type), False
+        return _label_text_events(ov, text_layer, text, tags, "", in_type, out_type, canvas), False
 
-    rows = balance_break_lines(tokenize_text(text, language), family, size, CAPTION_MAX_WIDTH, word_glue)
+    rows = balance_break_lines(tokenize_text(text, language), family, size, canvas.caption_max_width, word_glue)
     row_texts = [word_glue.join(row) for row in rows] or [text]
-    center_x, center_y = float(round(ov.x * PLAY_RES_X)), float(round(ov.y * PLAY_RES_Y))
+    center_x, center_y = float(round(ov.x * canvas.width)), float(round(ov.y * canvas.height))
     lh = line_height(family, size)
     box_rows = [
         TextRow(text=row_text, size=size, center_y=center_y + (r - (len(row_texts) - 1) / 2.0) * lh)
         for r, row_text in enumerate(row_texts)
     ]
-    rects = text_box_rects(box_rows, family, int(box["padding"]), "text", center_x=center_x)
+    rects = text_box_rects(box_rows, family, int(box["padding"]), "text", center_x=center_x, canvas=canvas)
     events = box_events(
         box_layer, "LabelBox", ov.start, ov.end, rects, box,
         rotation=ov.rotation, in_type=in_type, out_type=out_type,
     )
     wrapped = "\\N".join(row_texts)
-    events.extend(_label_text_events(ov, text_layer, wrapped, tags, "\\q2", in_type, out_type))
+    events.extend(_label_text_events(ov, text_layer, wrapped, tags, "\\q2", in_type, out_type, canvas))
     return events, True

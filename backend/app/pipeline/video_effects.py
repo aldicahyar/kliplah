@@ -7,8 +7,8 @@ import operator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from app.domain.canvas import DEFAULT_CANVAS, Canvas
 from app.domain.video_effects import (
-    CANVAS,
     FPS,
     PAN_CURVE,
     TABLE,
@@ -22,7 +22,6 @@ from app.pipeline.sticker_anim import fmt_ff_num as _fmt
 if TYPE_CHECKING:
     from app.pipeline.render_v2 import VideoFx
 
-OUT_W, OUT_H = CANVAS
 SLICE_FRAME_EPS_S = 1e-6
 COLOR_SLICE_TAIL_PAD_S = 0.1
 UNBOUNDED_COLOR_DUR_S = 60
@@ -136,6 +135,7 @@ def _block_center_expr(eff: dict, axis: str, time_var: str = "t") -> str:
 def _zoom_exprs_subset(
     effects: tuple[dict, ...],
     zts: tuple[JoinTransition, ...],
+    canvas: Canvas,
     time_var: str = "t",
     *,
     use_frame_gate: bool = True,
@@ -179,15 +179,16 @@ def _zoom_exprs_subset(
         cx_expr = f"if({cond},{_fmt(tr.center[0])},{cx_expr})"
         cy_expr = f"if({cond},{_fmt(tr.center[1])},{cy_expr})"
 
-    x_expr = f"clip(({cx_expr})*{OUT_W}-{OUT_W // 2}/({s_expr}),0,{OUT_W}-{OUT_W}/({s_expr}))"
-    y_expr = f"clip(({cy_expr})*{OUT_H}-{OUT_H // 2}/({s_expr}),0,{OUT_H}-{OUT_H}/({s_expr}))"
+    w, h = canvas.width, canvas.height
+    x_expr = f"clip(({cx_expr})*{w}-{canvas.center_x}/({s_expr}),0,{w}-{w}/({s_expr}))"
+    y_expr = f"clip(({cy_expr})*{h}-{canvas.center_y}/({s_expr}),0,{h}-{h}/({s_expr}))"
     return s_expr, x_expr, y_expr
 
 
-def zoom_exprs(fx: "VideoFx") -> tuple[str, str, str] | None:
+def zoom_exprs(fx: "VideoFx", canvas: Canvas = DEFAULT_CANVAS) -> tuple[str, str, str] | None:
     """Build clip-time ffmpeg expressions ``(S(t), X(t), Y(t))`` matching ``video_effect_state``."""
     zts = tuple(tr for tr in fx.transitions if tr.type == "zoom_through")
-    return _zoom_exprs_subset(fx.effects, zts, time_var="t", use_frame_gate=False)
+    return _zoom_exprs_subset(fx.effects, zts, canvas, time_var="t", use_frame_gate=False)
 
 
 @dataclass(frozen=True)
@@ -272,6 +273,7 @@ def _color_overlay_chain(
     f0: int,
     f1: int | None,
     color_trs: tuple[JoinTransition, ...],
+    canvas: Canvas,
 ) -> str:
     colors = TABLE["transition"]["colors"]
     dur_s = _fmt(((f1 - f0) / FPS) + COLOR_SLICE_TAIL_PAD_S) if f1 is not None else str(UNBOUNDED_COLOR_DUR_S)
@@ -314,7 +316,7 @@ def _color_overlay_chain(
         f"color=c={base_hex}:s=2x2:r={FPS}:d={dur_s},format=rgba,"
         f"settb=1/{FPS},setpts=N+{f0},"
         f"geq=r='{r_e}':g='{g_e}':b='{b_e}':a='255*clip({alpha_expr},0,1)',"
-        f"scale={OUT_W}:{OUT_H}:flags=neighbor[{ov_label}]"
+        f"scale={canvas.width}:{canvas.height}:flags=neighbor[{ov_label}]"
     )
 
 
@@ -325,6 +327,7 @@ def _apply_slice_effects(
     sl: _Slice,
     idx: int,
     fx: "VideoFx",
+    canvas: Canvas,
     *,
     prefix_filter: str = "",
 ) -> None:
@@ -344,16 +347,17 @@ def _apply_slice_effects(
             for tr in fx.transitions
             if tr.type == "zoom_through" and tr.j + tr.h > t_lo - SLICE_FRAME_EPS_S and tr.j - tr.h < t_hi + SLICE_FRAME_EPS_S
         )
-        exprs = _zoom_exprs_subset(sub_eff, sub_zt, time_var="t")
+        exprs = _zoom_exprs_subset(sub_eff, sub_zt, canvas, time_var="t")
         if exprs is None:
             raise ValueError("Ekspresi zoom tidak ditemukan untuk irisan aktif.")
         s_e, x_e, y_e = exprs
+        w, h = canvas.width, canvas.height
         z_out = out_tag if not sl.color_trs else f"fxz{idx}"
         parts.append(
             f"[{cur}]{chain_prefix}"
-            f"scale=w='round({OUT_W}*({s_e})/2)*2':h='round({OUT_H}*({s_e})/2)*2':eval=frame:flags=bilinear,"
-            f"crop={OUT_W}:{OUT_H}:x='clip(round(({x_e})*(iw/{OUT_W})),0,iw-{OUT_W})':"
-            f"y='clip(round(({y_e})*(ih/{OUT_H})),0,ih-{OUT_H})':exact=1,setsar=1[{z_out}]"
+            f"scale=w='round({w}*({s_e})/2)*2':h='round({h}*({s_e})/2)*2':eval=frame:flags=bilinear,"
+            f"crop={w}:{h}:x='clip(round(({x_e})*(iw/{w})),0,iw-{w})':"
+            f"y='clip(round(({y_e})*(ih/{h})),0,ih-{h})':exact=1,setsar=1[{z_out}]"
         )
         cur = z_out
         chain_prefix = ""
@@ -364,7 +368,7 @@ def _apply_slice_effects(
             parts.append(f"[{cur}]{prefix_filter}[{b_tag}]")
             cur = b_tag
         ov_tag = f"fxov{idx}"
-        parts.append(_color_overlay_chain(ov_tag, sl.f0, sl.f1, sl.color_trs))
+        parts.append(_color_overlay_chain(ov_tag, sl.f0, sl.f1, sl.color_trs, canvas))
         parts.append(f"[{cur}][{ov_tag}]overlay=0:0:shortest=1[{out_tag}]")
     elif chain_prefix:
         parts.append(f"[{cur}]{prefix_filter}[{out_tag}]")
@@ -377,6 +381,7 @@ def video_fx_filters(
     *,
     win: tuple[float, float] | None = None,
     total_frames: int | None = None,
+    canvas: Canvas = DEFAULT_CANVAS,
 ) -> list[str]:
     """Build ffmpeg filtergraph steps applying ``fx`` after ``concat`` while skipping untouched spans."""
     if win is not None:
@@ -395,7 +400,7 @@ def video_fx_filters(
     if len(slices) == 1:
         sl = slices[0]
         parts.append(f"[{in_label}]settb=1/{FPS},setpts=N+{n_base}[fxg]")
-        _apply_slice_effects(parts, "fxg", out_label, sl, 0, fx)
+        _apply_slice_effects(parts, "fxg", out_label, sl, 0, fx, canvas)
         return parts
 
     parts.append(f"[{in_label}]settb=1/{FPS},setpts=N+{n_base}[fxg]")
@@ -408,7 +413,7 @@ def video_fx_filters(
         lf1 = (sl.f1 - n_base) if sl.f1 is not None else None
         trim_f = f"trim=start_frame={lf0}:end_frame={lf1}" if lf1 is not None else f"trim=start_frame={lf0}"
         sl_tag = f"fxsl{i}"
-        _apply_slice_effects(parts, f"fxsp{i}", sl_tag, sl, i, fx, prefix_filter=trim_f)
+        _apply_slice_effects(parts, f"fxsp{i}", sl_tag, sl, i, fx, canvas, prefix_filter=trim_f)
         sl_labels.append(f"[{sl_tag}]")
 
     parts.append(

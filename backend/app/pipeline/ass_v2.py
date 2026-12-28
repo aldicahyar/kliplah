@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 from app.core.errors import AppError
 from app.core.models import SubtitleLine
+from app.domain.canvas import DEFAULT_CANVAS, Canvas, hook_max_chars
 from app.domain.clip_doc import Overlay, ShapeStyle
 from app.domain.emphasis import emphasis_active
 from app.domain.fonts import ass_font_spec
@@ -52,8 +53,6 @@ from app.pipeline.subtitles import (
 )
 from app.pipeline.words import NO_SPACE_LANGUAGES, wrap_text
 
-PLAY_RES_X = 1080
-PLAY_RES_Y = 1920
 HOOK_BASE_SIZE = 96
 HOOK_MAX_CHARS_PER_LINE = 18
 
@@ -63,6 +62,7 @@ ARROW_DEFAULT_OUTLINE_COLOR = "#FFFFFF"
 ARROW_DEFAULT_OUTLINE_WIDTH = 6
 
 def _hook_max_width(hook_size: int) -> int:
+    """Return the characters per hook row at 9:16; ``hook_max_chars`` widens it for other canvases."""
     if hook_size <= HOOK_BASE_SIZE:
         return HOOK_MAX_CHARS_PER_LINE
     return max(1, round(HOOK_MAX_CHARS_PER_LINE * HOOK_BASE_SIZE / hook_size))
@@ -73,7 +73,9 @@ def _word_glue(language: str | None) -> str:
     return "" if base in NO_SPACE_LANGUAGES else " "
 
 
-def _region_style_and_prefix(name: str, cfg: dict, ass_family: str, ass_bold: int) -> tuple[str, str]:
+def _region_style_and_prefix(
+    name: str, cfg: dict, ass_family: str, ass_bold: int, canvas: Canvas
+) -> tuple[str, str]:
     pos = cfg["position"]
     anchor = pos["anchor"]
     offset_y = int(pos["offset_y"])
@@ -82,7 +84,7 @@ def _region_style_and_prefix(name: str, cfg: dict, ass_family: str, ass_bold: in
     elif anchor == "bottom":
         align, margin_v, prefix = 2, offset_y, ""
     elif anchor == "middle":
-        align, margin_v, prefix = 5, 0, f"{{\\pos({PLAY_RES_X // 2},{PLAY_RES_Y // 2 + offset_y})}}"
+        align, margin_v, prefix = 5, 0, f"{{\\pos({canvas.center_x},{canvas.center_y + offset_y})}}"
     else:
         raise AppError("VALIDATION", f"Anchor posisi '{anchor}' tidak dikenal.")
 
@@ -345,8 +347,8 @@ def _in_out_events(
     return events
 
 
-def _arrow_event(ov: Overlay, layer: int = 2) -> str:
-    px, py = round(ov.x * PLAY_RES_X), round(ov.y * PLAY_RES_Y)
+def _arrow_event(ov: Overlay, canvas: Canvas, layer: int) -> str:
+    px, py = round(ov.x * canvas.width), round(ov.y * canvas.height)
     tags = [f"\\an5\\pos({px},{py})\\frz{fmt_num(ov.rotation)}"]
     ov_style = ov.style or {}
 
@@ -375,14 +377,14 @@ def _arrow_event(ov: Overlay, layer: int = 2) -> str:
     )
 
 
-def _shape_events(ov: Overlay) -> list[str]:
+def _shape_events(ov: Overlay, canvas: Canvas) -> list[str]:
     sh = ShapeStyle.model_validate(ov.style or {})
     hollow = sh.fill is None
     if hollow and sh.outline_width <= 0:
         return []
     contours = shape_contours(sh.shape, sh.w, sh.h, hollow=hollow, outline_width=sh.outline_width)
     drawing = ass_drawing(contours)
-    px, py = round(ov.x * PLAY_RES_X), round(ov.y * PLAY_RES_Y)
+    px, py = round(ov.x * canvas.width), round(ov.y * canvas.height)
 
     tags: list[str] = [f"\\frz{fmt_num(ov.rotation)}"]
     fill_color = sh.outline_color if hollow else sh.fill
@@ -510,16 +512,18 @@ def build_ass_v2(
     clip_duration: float,
     *,
     language: str | None = None,
+    canvas: Canvas = DEFAULT_CANVAS,
 ) -> str:
     """Build complete v2 ASS script from effective style, subtitle lines, hook, and label/arrow/shape overlays.
 
     ``language`` only applies to subtitle lines that carry no ``language`` of their own.
+    Offsets in ``style`` must already be in ``canvas`` px (``style_for_canvas``); nothing is converted here.
     """
     ass_family, ass_bold = ass_font_spec(style["font_family"])
     hook_cfg, sub_cfg = style["hook"], style["subtitle"]
 
-    hook_style_line, hook_prefix = _region_style_and_prefix("Hook", hook_cfg, ass_family, ass_bold)
-    sub_style_line, sub_prefix = _region_style_and_prefix("Sub", sub_cfg, ass_family, ass_bold)
+    hook_style_line, hook_prefix = _region_style_and_prefix("Hook", hook_cfg, ass_family, ass_bold, canvas)
+    sub_style_line, sub_prefix = _region_style_and_prefix("Sub", sub_cfg, ass_family, ass_bold, canvas)
 
     hook_looks = copy_looks("Hook", hook_cfg) if hook_cfg.get("enabled", True) else []
     sub_looks = copy_looks("Sub", sub_cfg) if sub_cfg.get("enabled", True) else []
@@ -536,7 +540,7 @@ def build_ass_v2(
     shape_ovs.sort(key=lambda pair: (pair[1].start, pair[0]))
     has_shape = False
     for _, ov in shape_ovs:
-        s_evs = _shape_events(ov)
+        s_evs = _shape_events(ov, canvas)
         if s_evs:
             has_shape = True
             events.extend(s_evs)
@@ -571,7 +575,8 @@ def build_ass_v2(
     hook_text = sanitize_ass_text(hook).strip()
     if hook_cfg.get("enabled", True) and hook_text:
         hook_end = clip_duration if hook_cfg.get("duration") == "full" else hook_duration
-        wrapped_hook = wrap_text(hook_text, _hook_max_width(int(hook_cfg["size"])), sep="\\N")
+        max_chars = hook_max_chars(_hook_max_width(int(hook_cfg["size"])), canvas)
+        wrapped_hook = wrap_text(hook_text, max_chars, sep="\\N")
         if hook_box_enabled:
             h_evs = boxed_hook_events(
                 wrapped_hook,
@@ -580,6 +585,7 @@ def build_ass_v2(
                 style["font_family"],
                 layers.hook_box,
                 hook_layer,
+                canvas,
             )
             has_hook_box_event = any(",HookBox," in ev for ev in h_evs)
             events.extend(_expand_copy_events(h_evs, "Hook", hook_looks, layers.hook_copies))
@@ -595,15 +601,14 @@ def build_ass_v2(
             else:
                 n_lines = wrapped_hook.count("\\N") + 1
                 h_pos = hook_cfg["position"]
-                h_cy = hook_center_y(
-                    n_lines, style["font_family"], int(hook_cfg["size"]), h_pos["anchor"], int(h_pos["offset_y"])
-                )
+                h_size, h_offset = int(hook_cfg["size"]), int(h_pos["offset_y"])
+                h_cy = hook_center_y(n_lines, style["font_family"], h_size, h_pos["anchor"], h_offset, canvas)
                 h_evs = _in_out_events(
                     hook_layer,
                     "Hook",
                     0.0,
                     hook_end,
-                    PLAY_RES_X / 2.0,
+                    canvas.width / 2.0,
                     h_cy,
                     wrapped_hook,
                     "",
@@ -623,7 +628,7 @@ def build_ass_v2(
             eff_anim = line_cfg["animation"]
             if emphasis_active(line_cfg, style["font_family"]):
                 evs = emphasis_caption_events(
-                    line, line_cfg, style["font_family"], line_language, emphasis_layers
+                    line, line_cfg, style["font_family"], line_language, emphasis_layers, canvas
                 )
                 has_sub_box_event = has_sub_box_event or any(",SubBox," in ev for ev in evs)
                 sub_events.extend(evs)
@@ -638,6 +643,7 @@ def build_ass_v2(
                         line_language,
                         layers.sub_box,
                         sub_layer,
+                        canvas,
                     )
                     if evs:
                         has_sub_box_event = True
@@ -665,6 +671,7 @@ def build_ass_v2(
                     box_layer=layers.sub_box if sub_box_enabled else None,
                     text_layer=sub_layer,
                     word_layer=sub_word_layer,
+                    canvas=canvas,
                 )
                 if sub_box_enabled and any(",SubBox," in ev for ev in evs):
                     has_sub_box_event = True
@@ -688,6 +695,7 @@ def build_ass_v2(
                 _word_glue(language),
                 layers.label_box,
                 label_layer,
+                canvas,
             )
             if evs:
                 has_label = True
@@ -696,7 +704,7 @@ def build_ass_v2(
                 events.extend(evs)
         elif ov.type == "arrow":
             has_arrow = True
-            events.append(_arrow_event(ov, layer=label_layer))
+            events.append(_arrow_event(ov, canvas, label_layer))
 
     if has_label_box_event:
         styles.append(box_style_line("LabelBox", ass_family))
@@ -747,7 +755,7 @@ def build_ass_v2(
         )
 
     out = [
-        *ass_header(PLAY_RES_X, PLAY_RES_Y),
+        *ass_header(canvas.width, canvas.height),
         *styles,
         *ass_events_header(),
         *events,

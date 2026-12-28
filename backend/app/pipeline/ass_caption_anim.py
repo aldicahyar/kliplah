@@ -8,6 +8,7 @@ from functools import lru_cache
 
 from app.core.config import REPO_DIR
 from app.core.models import SubtitleLine
+from app.domain.canvas import DEFAULT_CANVAS, Canvas
 from app.domain.text_animation import duration, state_at
 from app.pipeline.ass_original import original_text_events, original_text_rows
 from app.pipeline.ass_shadow import (
@@ -18,7 +19,6 @@ from app.pipeline.ass_shadow import (
     typewriter_body,
 )
 from app.pipeline.caption_layout import (
-    CAPTION_MAX_WIDTH,
     balance_break_lines,
     break_lines,
     effective_words,
@@ -30,8 +30,6 @@ from app.pipeline.caption_layout import (
 from app.pipeline.subtitles import ORIGINAL_FONT_SCALE, ass_color, ass_timestamp, sanitize_ass_text
 from app.pipeline.text_box import animated_original_offset_rows
 
-PLAY_RES_X = 1080
-PLAY_RES_Y = 1920
 # Words that are not being spoken, in the "dim" animation.
 DIM_OPACITY = 0.45
 ANIMATIONS_PATH = REPO_DIR / "shared" / "text_animations.json"
@@ -59,18 +57,19 @@ def word_boxes(
     anchor: str,
     offset_y: int,
     glue: str,
+    canvas: Canvas = DEFAULT_CANVAS,
 ) -> list[list[tuple[float, float]]]:
     """Return ``(cx, cy)`` canvas center coordinates for every word in ``lines_of_words``."""
     n_lines = len(lines_of_words)
     if n_lines == 0:
         return []
-    cys = row_center_ys(n_lines, family, size, anchor, offset_y)
+    cys = row_center_ys(n_lines, family, size, anchor, offset_y, canvas)
     out: list[list[tuple[float, float]]] = []
     for r, row in enumerate(lines_of_words):
         cy = cys[r]
         row_text = glue.join(row)
         row_w = text_width(row_text, family, size)
-        left_x = (PLAY_RES_X / 2.0) - (row_w / 2.0)
+        left_x = (canvas.width / 2.0) - (row_w / 2.0)
         row_boxes: list[tuple[float, float]] = []
         for j, word in enumerate(row):
             prefix = glue.join(row[:j]) + (glue if j > 0 else "")
@@ -284,11 +283,12 @@ def _break_caption_words(
     size: int,
     box_enabled: bool,
     glue: str,
+    canvas: Canvas,
 ) -> tuple[list[list[int]], list[list[str]]]:
     if not box_enabled:
-        breaks = break_lines(toks, family, size, CAPTION_MAX_WIDTH, glue)
+        breaks = break_lines(toks, family, size, canvas.caption_max_width, glue)
         return breaks, [[toks[i] for i in row] for row in breaks]
-    line_words = balance_break_lines(toks, family, size, CAPTION_MAX_WIDTH, glue)
+    line_words = balance_break_lines(toks, family, size, canvas.caption_max_width, glue)
     breaks: list[list[int]] = []
     cursor = 0
     for row in line_words:
@@ -307,6 +307,7 @@ def _emit_original_and_box(
     glue: str,
     box_layer: int | None,
     text_layer: int,
+    canvas: Canvas,
 ) -> tuple[list[str], list[str]]:
     events: list[str] = []
     base_events: list[str] = []
@@ -322,12 +323,12 @@ def _emit_original_and_box(
             top_y = boxes[0][0][1] - _line_height(family, size) * animated_original_offset_rows()
             events.append(
                 f"Dialogue: {text_layer},{ass_timestamp(line.start)},{ass_timestamp(line.end)},Sub,,0,0,0,,"
-                f"{{\\an2\\pos({PLAY_RES_X // 2},{round(top_y)})\\fs{orig_size}}}{orig_text}"
+                f"{{\\an2\\pos({canvas.center_x},{round(top_y)})\\fs{orig_size}}}{orig_text}"
             )
         return events, base_events
 
-    originals = original_text_rows(line, row_ys, family, size, anchor, offset_y)
-    base_events.extend(original_text_events(line, originals, text_layer))
+    originals = original_text_rows(line, row_ys, family, size, anchor, offset_y, canvas)
+    base_events.extend(original_text_events(line, originals, text_layer, canvas))
     if box_layer is not None:
         from app.pipeline.ass_text_box import box_events
         from app.pipeline.text_box import TextRow, text_box_rects
@@ -336,7 +337,9 @@ def _emit_original_and_box(
         for r_idx, row in enumerate(line_words):
             box_rows.append(TextRow(text=glue.join(row), size=size, center_y=row_ys[r_idx]))
         box_cfg = sub_cfg["box"]
-        rects = text_box_rects(box_rows, family, int(box_cfg["padding"]), box_cfg.get("width", "text"))
+        rects = text_box_rects(
+            box_rows, family, int(box_cfg["padding"]), box_cfg.get("width", "text"), canvas=canvas
+        )
         events.extend(box_events(box_layer, "SubBox", float(line.start), float(line.end), rects, box_cfg))
     return events, base_events
 
@@ -450,10 +453,10 @@ def _build_base_caption_events(
     return out
 
 
-def _base_caption_prefix(box_enabled: bool, row_ys: list[float], prefix: str) -> str:
+def _base_caption_prefix(box_enabled: bool, row_ys: list[float], prefix: str, canvas: Canvas) -> str:
     if box_enabled and row_ys:
         mid_cy = (row_ys[0] + row_ys[-1]) / 2.0
-        return f"{{\\q2\\an5\\pos({PLAY_RES_X // 2},{round(mid_cy)})}}"
+        return f"{{\\q2\\an5\\pos({canvas.center_x},{round(mid_cy)})}}"
     return f"{{\\q2}}{prefix}" if prefix else "{\\q2}"
 
 
@@ -504,6 +507,7 @@ def animated_caption_events(
     box_layer: int | None = None,
     text_layer: int = 0,
     word_layer: int = 1,
+    canvas: Canvas = DEFAULT_CANVAS,
 ) -> list[str]:
     """Generate box (when enabled), base line, and per-word animated events for ``line``."""
     mode = anim.get("mode", "none")
@@ -523,16 +527,16 @@ def animated_caption_events(
     has_outline = not (box_enabled and sub_cfg["box"].get("filled", True))
     glue = glue_for_language(language)
 
-    breaks, line_words = _break_caption_words(toks, family, size, box_enabled, glue)
-    boxes = word_boxes(line_words, family, size, anchor, offset_y, glue)
+    breaks, line_words = _break_caption_words(toks, family, size, box_enabled, glue, canvas)
+    boxes = word_boxes(line_words, family, size, anchor, offset_y, glue, canvas)
     centers: list[tuple[float, float]] = [pt for row in boxes for pt in row]
-    row_ys = row_center_ys(len(line_words), family, size, anchor, offset_y)
+    row_ys = row_center_ys(len(line_words), family, size, anchor, offset_y, canvas)
 
     events, base_events = _emit_original_and_box(
-        line, line_words, row_ys, boxes, sub_cfg, family, glue, box_layer, text_layer
+        line, line_words, row_ys, boxes, sub_cfg, family, glue, box_layer, text_layer, canvas
     )
     base_shadow_opacity = shadow_opacity(sub_cfg)
-    base_prefix = _base_caption_prefix(box_enabled, row_ys, prefix)
+    base_prefix = _base_caption_prefix(box_enabled, row_ys, prefix, canvas)
     timings = _word_timing_windows(line, words, toks, mode, anim_type)
     word_events = _emit_animated_word_events(
         mode, anim_type, toks, timings, centers, has_outline, highlight_ass, word_layer, base_shadow_opacity

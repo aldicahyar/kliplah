@@ -17,6 +17,7 @@ from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.db.engine import session_scope
 from app.db.tables import Clip, Job, JobStep, Project, StyleTemplate, utcnow
+from app.domain.canvas import DEFAULT_ASPECT, canvas_for
 from app.domain.languages import (
     is_weak_local_translation,
     language_name,
@@ -527,7 +528,7 @@ def create_project(engine: Engine, *, url: str | None = None, upload_path: Path 
                    target_language: str = "id", transcript_source: str = "auto",
                    moment_source: str | None = None, max_clips: int | None = None, min_clip_sec: int | None = None,
                    max_clip_sec: int | None = None, style_template_id: str | None = None,
-                   frame_mode: str | None = None,
+                   frame_mode: str | None = None, clip_aspect: str | None = None,
                    download_max_height: int | None = None,
                    title: str | None = None, channel: str | None = None, duration_sec: float | None = None,
                    whisper_model: str | None = None, settings: Settings | None = None) -> Project:
@@ -567,6 +568,7 @@ def create_project(engine: Engine, *, url: str | None = None, upload_path: Path 
         raise err("VALIDATION", f"Sumber transkrip harus salah satu dari: {', '.join(TRANSCRIPT_SOURCES)}.")
     if frame_mode is not None and frame_mode not in FRAME_MODES:
         raise err("VALIDATION", f"Bingkai harus salah satu dari: {', '.join(FRAME_MODES)}.")
+    norm_aspect = DEFAULT_ASPECT if clip_aspect is None else canvas_for(clip_aspect).id
     if download_max_height is not None and download_max_height not in (720, 1080, 1440, 2160):
         raise err("VALIDATION", "Resolusi unduhan harus salah satu dari: 720p, 1080p, 1440p, atau 2160p.")
     upload_duration: float | None = None
@@ -609,6 +611,7 @@ def create_project(engine: Engine, *, url: str | None = None, upload_path: Path 
             source_language=norm_source, target_language=norm_target, transcript_source=transcript_source,
             moment_source=moment_source or app["moment_source"],
             frame_mode=frame_mode or app.get("frame_mode", "auto"),
+            clip_aspect=norm_aspect,
             download_max_height=(
                 download_max_height
                 if download_max_height is not None

@@ -136,6 +136,7 @@ class ProjectOut(BaseModel):
     stage_timings: dict[str, float] | None
     whisper_model: str
     frame_mode: str = "auto"
+    clip_aspect: str
     download_max_height: int | None = None
     source_width: int | None = None
     source_height: int | None = None
@@ -334,6 +335,7 @@ class ClipOut(BaseModel):
     id: str
     project_id: str | None
     kind: str
+    aspect: str
     origin: str
     rank: int
     score: int
@@ -604,6 +606,10 @@ class ClipCrossListOut(BaseModel):
 class BulkClipsIn(BaseModel):
     ids: list[str]
     action: Literal["ready", "approve", "reject", "restore", "render"]
+
+
+class DuplicateClipIn(BaseModel):
+    aspect: str
 
 
 class PlatformUploadPatchIn(BaseModel):

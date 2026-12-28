@@ -731,3 +731,37 @@ def test_first_segment_transition_ignored_in_compose(tmp_path):
     spec = compose_render_spec(clip, default_style(), FakeResolver(), settings, ass_path=tmp_path / "subs.ass")
     assert spec.video_fx is None
 
+
+
+def test_compose_uses_the_clip_canvas(tmp_path, settings):
+    override = {"subtitle": {"position": {"anchor": "bottom", "offset_y": 420}}}
+    clip = _make_clip(aspect="16:9", style_override=override)
+    spec = compose_render_spec(clip, default_style(), FakeResolver(), settings, ass_path=tmp_path / "subs.ass")
+    ass = (tmp_path / "subs.ass").read_text(encoding="utf-8")
+    margin_v = next(ln for ln in ass.splitlines() if ln.startswith("Style: Sub,")).split(",")[21]
+    assert spec.canvas.id == "16:9"
+    assert "PlayResX: 1920\nPlayResY: 1080" in ass
+    assert margin_v == "236"  # 420 scaled once; twice would be 133
+    assert clip.style_override == override
+
+
+@pytest.mark.parametrize("aspect", ["3:4", "1:1", "16:9", "2.39:1"])
+@pytest.mark.parametrize("anchor", ["top", "middle", "bottom"])
+def test_speaker_emoji_sits_above_the_subtitle_on_every_canvas(tmp_path, settings, aspect, anchor):
+    style = deep_merge(default_style(), {"subtitle": {"speaker_emoji": True, "size": 100,
+                                                     "position": {"anchor": anchor, "offset_y": 384}}})
+    clip = _make_clip(aspect=aspect, subtitles=[
+        {"id": 0, "start": 0.5, "end": 2.0, "text": "lucu", "speaker_emoji": "\U0001f602", "words": []}])
+    spec = compose_render_spec(clip, style, FakeResolver(), settings, ass_path=tmp_path / "subs.ass")
+    height = spec.canvas.height
+    offset = height / 5  # 384 of 1920
+    text_top = {"top": offset, "middle": height / 2 + offset - 50, "bottom": height - offset - 100}[anchor]
+    assert spec.png_overlays[0].y * height == pytest.approx(max(48, text_top - 1.2 * 96), abs=1)
+
+
+def test_compose_rejects_an_unknown_stored_aspect(tmp_path, settings):
+    with pytest.raises(AppError) as exc:
+        compose_render_spec(_make_clip(aspect="2:1"), default_style(), FakeResolver(), settings,
+                            ass_path=tmp_path / "subs.ass")
+    assert exc.value.code == "VALIDATION"
+    assert not (tmp_path / "subs.ass").exists()

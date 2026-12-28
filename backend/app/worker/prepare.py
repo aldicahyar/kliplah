@@ -196,6 +196,7 @@ def build_clips_from_picks(
         moment_source = project.moment_source
         content_type = project.content_type
         frame_mode = getattr(project, "frame_mode", "auto") or "auto"
+        clip_aspect = project.clip_aspect
         project_style = dict(project.style or {})
         facecam_box = dict(project.facecam_box) if isinstance(project.facecam_box, dict) else project.facecam_box
         profile = profile_for(content_type)
@@ -301,7 +302,8 @@ def build_clips_from_picks(
             hook_options = mats.hook_options or ([mats.hook] if mats.hook else [])
             hook_text = hook_options[0] if hook_options else mats.hook
             clips.append(Clip(
-                id=cid, project_id=project_id, kind="single", origin="fallback" if cand.no_ai else "ai",
+                id=cid, project_id=project_id, kind="single", aspect=clip_aspect,
+                origin="fallback" if cand.no_ai else "ai",
                 rank=0, score=cand.score, llm_score=cand.llm_score, heatmap_bonus=cand.heatmap_bonus,
                 signal_bonus=cand.signal_bonus,
                 category=cand.category or "", reason=cand.reason, pieces=[piece.model_dump()],

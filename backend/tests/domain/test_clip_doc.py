@@ -425,7 +425,7 @@ def test_shape_overlay_valid_and_ranges():
 
     bad_styles = [
         _valid_shape_style(w=7),
-        _valid_shape_style(w=1921),
+        _valid_shape_style(w=2581),
         _valid_shape_style(h=7),
         _valid_shape_style(h=1921),
         _valid_shape_style(shape="line", h=81, fill="#FF3B3B", outline_width=0),
@@ -443,6 +443,16 @@ def test_shape_overlay_valid_and_ranges():
     for bad_style in bad_styles:
         with pytest.raises(ValueError):
             Overlay(id="sh_bad", type="shape", start=0.0, end=1.0, x=0.5, y=0.5, style=bad_style)
+
+
+def test_shape_width_reaches_the_widest_canvas():
+    def shape(**size):
+        return Overlay(id="sh_wide", type="shape", start=0.0, end=1.0, x=0.5, y=0.5, style=_valid_shape_style(**size))
+
+    assert shape(w=2580).style["w"] == 2580
+    for size in ({"w": 2581}, {"h": 1921}):
+        with pytest.raises(ValueError):
+            shape(**size)
 
 
 def test_sticker_source_rules():

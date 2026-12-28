@@ -74,6 +74,7 @@ class Project(SQLModel, table=True):
     stage_timings: dict | None = Field(default=None, sa_column=_json())
     whisper_model: str = "small"
     frame_mode: str = "auto"  # V3 R-16: auto|full|face
+    clip_aspect: str = "9:16"  # V20: aspect new clips start with, id from shared/canvas_aspects.json
     download_max_height: int | None = None  # V3 R-15: 720|1080|1440|2160
     source_width: int | None = None  # V10 R-15: actual probed width of first source video
     source_height: int | None = None  # V10 R-15: actual probed height of first source video
@@ -92,6 +93,7 @@ class Clip(SQLModel, table=True):
     # Nullable for compilation clips not tied to a single project.
     project_id: str | None = Field(default=None, foreign_key=_PROJECT_ID_FK, index=True)
     kind: str = "single"
+    aspect: str = "9:16"  # V20: output aspect, id from shared/canvas_aspects.json
     origin: str  # ai|manual|fallback|m1
     rank: int
     score: int

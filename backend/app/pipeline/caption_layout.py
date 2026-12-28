@@ -8,13 +8,13 @@ from functools import lru_cache
 
 from app.core.config import REPO_DIR
 from app.core.models import SubtitleLine
+from app.domain.canvas import DEFAULT_CANVAS, Canvas
 from app.domain.subtitle_words import tokenize_text
 from app.pipeline.words import NO_SPACE_LANGUAGES, _base_language, _is_wide_codepoint
 
 METRICS_PATH = REPO_DIR / "shared" / "font_metrics.json"
-CANVAS_WIDTH = 1080
-CANVAS_HEIGHT = 1920
-CAPTION_MAX_WIDTH = CANVAS_WIDTH - 2 * 60.0
+# Only for the 9:16 tests; app code takes the width of its own canvas from ``Canvas.caption_max_width``.
+CAPTION_MAX_WIDTH = DEFAULT_CANVAS.caption_max_width
 
 
 @lru_cache
@@ -72,7 +72,7 @@ def _char_advance(ch: str, advances: dict[str, int], units_per_em: int) -> int:
 
 
 def text_width(text: str, family: str, size: int | float) -> float:
-    """Return measured pixel width on the 1080x1920 canvas for ``text`` at ASS ``size``.
+    """Return measured width in canvas pixels for ``text`` at ASS ``size``.
 
     Scale is ``(size / units_per_em) * ass_em_scale``, matching libass's ``Fontsize``
     scaling where ``ass_em_scale = units_per_em / (ascender - descender)``.
@@ -86,7 +86,7 @@ def text_width(text: str, family: str, size: int | float) -> float:
 
 
 def line_height(family: str, size: int | float) -> float:
-    """Return single-row line height on the 1080x1920 canvas for ``family`` at ASS ``size``."""
+    """Return single-row line height in canvas pixels for ``family`` at ASS ``size``."""
     m = font_metrics(family)
     asc = float(m["ascender"])
     desc = float(m["descender"])
@@ -101,7 +101,7 @@ def break_lines(
     words: list[str],
     family: str,
     size: int | float,
-    max_width: float = CAPTION_MAX_WIDTH,
+    max_width: float,
     glue: str = " ",
 ) -> list[list[int]]:
     """Greedily pack word indices into lines whose measured width <= ``max_width``."""
@@ -128,7 +128,7 @@ def balance_break_lines(
     tokens: list[str],
     family: str,
     size: int | float,
-    max_width: float = CAPTION_MAX_WIDTH,
+    max_width: float,
     glue: str = " ",
 ) -> list[list[str]]:
     """Wrap ``tokens`` greedily, then shift trailing tokens down to balance lines like libass ``WrapStyle: 0``."""
@@ -159,6 +159,7 @@ def row_center_ys(
     size: int | float,
     anchor: str,
     offset_y: int,
+    canvas: Canvas = DEFAULT_CANVAS,
 ) -> list[float]:
     """Return canvas center Y coordinates for ``n_rows`` stacked rows at ``anchor``/``offset_y``."""
     if n_rows <= 0:
@@ -167,11 +168,11 @@ def row_center_ys(
     out: list[float] = []
     for r in range(n_rows):
         if anchor == "bottom":
-            cy = float(CANVAS_HEIGHT - offset_y) - (n_rows - 1 - r + 0.5) * lh
+            cy = float(canvas.height - offset_y) - (n_rows - 1 - r + 0.5) * lh
         elif anchor == "top":
             cy = float(offset_y) + (r + 0.5) * lh
         else:
-            cy = float(CANVAS_HEIGHT // 2 + offset_y) + (r - (n_rows - 1) / 2.0) * lh
+            cy = float(canvas.center_y + offset_y) + (r - (n_rows - 1) / 2.0) * lh
         out.append(cy)
     return out
 
@@ -223,27 +224,29 @@ def second_font(word: str, family: str, size: int, highlight_family: str | None)
     return WordFont(family=highlight_family, size=max(1, matched_size))
 
 
-def _fitting_scale(row_width: float, word_width: float, scale: float, min_scale: float = 1.0) -> float:
+def _fitting_scale(
+    row_width: float, word_width: float, scale: float, canvas: Canvas, min_scale: float = 1.0
+) -> float:
     """Return ``scale``, lowered to the largest whole percent that keeps the row inside the caption width."""
-    if word_width <= 0 or row_width + word_width * (scale - 1.0) <= CAPTION_MAX_WIDTH:
+    if word_width <= 0 or row_width + word_width * (scale - 1.0) <= canvas.caption_max_width:
         return scale
     # Whole percents, because the renderer writes the scale as an integer percentage.
-    fitting = math.floor((1.0 + (CAPTION_MAX_WIDTH - row_width) / word_width) * 100) / 100
+    fitting = math.floor((1.0 + (canvas.caption_max_width - row_width) / word_width) * 100) / 100
     return max(min_scale, fitting)
 
 
 def _active_word_metrics(
-    row_width: float, word: str, family: str, size: int, scale: float, highlight_family: str | None
+    row_width: float, word: str, family: str, size: int, scale: float, highlight_family: str | None, canvas: Canvas
 ) -> tuple[float, float, WordFont | None]:
     """Return ``(placed_width, final_scale, word_font)`` for one active word."""
     main_width = text_width(word, family, size)
     word_font = second_font(word, family, size, highlight_family)
     if word_font is None:
-        final_scale = _fitting_scale(row_width, main_width, scale)
+        final_scale = _fitting_scale(row_width, main_width, scale, canvas)
         return main_width * final_scale, final_scale, None
     second_width = text_width(word, word_font.family, word_font.size)
     base_row_width = row_width - main_width + second_width
-    final_scale = _fitting_scale(base_row_width, second_width, scale, min_scale=0.5)
+    final_scale = _fitting_scale(base_row_width, second_width, scale, canvas, min_scale=0.5)
     return second_width * final_scale, final_scale, word_font
 
 
@@ -257,9 +260,10 @@ def active_word_layout(
     active: tuple[int, int] | None,
     scale: float,
     highlight_family: str | None = None,
+    canvas: Canvas = DEFAULT_CANVAS,
 ) -> list[list[PlacedWord]]:
     """Place every word of ``rows``; the ``active`` (row, index) word grows and its row is centered again."""
-    row_ys = row_center_ys(len(rows), family, size, anchor, offset_y)
+    row_ys = row_center_ys(len(rows), family, size, anchor, offset_y, canvas)
     glue_width = text_width(glue, family, size)
     main_base = _baseline_offset(font_metrics(family))
     out: list[list[PlacedWord]] = []
@@ -272,13 +276,13 @@ def active_word_layout(
             idx = active[1]
             row_width = text_width(glue.join(row), family, size)
             widths[idx], scales[idx], fonts[idx] = _active_word_metrics(
-                row_width, row[idx], family, size, scale, highlight_family
+                row_width, row[idx], family, size, scale, highlight_family, canvas
             )
             word_font = fonts[idx]
             if word_font is not None:
                 second_base = _baseline_offset(font_metrics(word_font.family))
                 cys[idx] = row_ys[r] + (main_base * size - second_base * word_font.size) * scales[idx]
-        left = CANVAS_WIDTH / 2.0 - (sum(widths) + glue_width * (len(row) - 1)) / 2.0
+        left = canvas.width / 2.0 - (sum(widths) + glue_width * (len(row) - 1)) / 2.0
         placed: list[PlacedWord] = []
         for word, width, word_scale, cy, word_font in zip(row, widths, scales, cys, fonts, strict=True):
             placed.append(PlacedWord(word, left + width / 2.0, cy, width, word_scale, word_font))
@@ -294,13 +298,14 @@ def widest_active_row(
     glue: str,
     scale: float,
     highlight_family: str | None = None,
+    canvas: Canvas = DEFAULT_CANVAS,
 ) -> float:
     """Return the width of ``row`` at its widest, over every choice of active word."""
     row_width = text_width(glue.join(row), family, size)
     widest = row_width
     for word in row:
         main_width = text_width(word, family, size)
-        active_width, _, _ = _active_word_metrics(row_width, word, family, size, scale, highlight_family)
+        active_width, _, _ = _active_word_metrics(row_width, word, family, size, scale, highlight_family, canvas)
         widest = max(widest, row_width - main_width + active_width)
     return widest
 

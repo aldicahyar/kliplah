@@ -6,11 +6,10 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from app.core.config import REPO_DIR
+from app.domain.canvas import DEFAULT_CANVAS, Canvas
 from app.domain.shapes import SHAPES_PATH, _round_half_up
 from app.pipeline.caption_layout import line_height, text_width
 
-CANVAS_WIDTH_PX = 1080.0
-DEFAULT_CENTER_X_PX = CANVAS_WIDTH_PX / 2.0
 # Drawing command ("m" | "l" | "b") followed by its integer coordinates.
 PathCommand = tuple[str | int, ...]
 TEXT_BOX_CONFIG_PATH = REPO_DIR / "shared" / "text_box.json"
@@ -78,21 +77,23 @@ def text_box_rects(
     family: str,
     padding: int,
     width_mode: str,
-    center_x: float = DEFAULT_CENTER_X_PX,
+    center_x: float | None = None,
+    canvas: Canvas = DEFAULT_CANVAS,
 ) -> list[BoxRect]:
-    """Compute canvas-space background box rectangles for explicit ``rows``."""
+    """Compute canvas-space background box rectangles for explicit ``rows``, centered on ``canvas`` by default."""
     if not rows:
         return []
     pad_v = _round_half_up(padding * pad_v_ratio())
     if width_mode == "full":
         top = min(row.center_y - (line_height(family, row.size) + 2 * pad_v) / 2.0 for row in rows)
         bottom = max(row.center_y + (line_height(family, row.size) + 2 * pad_v) / 2.0 for row in rows)
-        return [BoxRect(x=0.0, y=top, w=CANVAS_WIDTH_PX, h=bottom - top)]
+        return [BoxRect(x=0.0, y=top, w=float(canvas.width), h=bottom - top)]
+    middle_x = canvas.width / 2.0 if center_x is None else center_x
     rects: list[BoxRect] = []
     for row in rows:
         w = text_width(row.text, family, row.size) + 2 * padding
         h = line_height(family, row.size) + 2 * pad_v
-        rects.append(BoxRect(x=center_x - w / 2.0, y=row.center_y - h / 2.0, w=w, h=h))
+        rects.append(BoxRect(x=middle_x - w / 2.0, y=row.center_y - h / 2.0, w=w, h=h))
     return rects
 
 

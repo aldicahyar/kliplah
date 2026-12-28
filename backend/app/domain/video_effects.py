@@ -7,10 +7,12 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from app.core.config import REPO_DIR
+from app.domain.canvas import DEFAULT_CANVAS, Canvas
 from app.domain.text_animation import ease_curve
 
 VIDEO_EFFECTS_PATH = REPO_DIR / "shared" / "video_effects.json"
-CANVAS: tuple[int, int] = (1080, 1920)
+# Only for the M1 preset block in ``clip_doc``; effects take the clip's ``Canvas``.
+CANVAS: tuple[int, int] = (DEFAULT_CANVAS.width, DEFAULT_CANVAS.height)
 _OVERLAP_EPS_S = 1e-6
 _ALPHA_EPS = 1e-9
 
@@ -145,11 +147,11 @@ def effective_transitions(segments: list[dict], effects: list[dict]) -> list[Joi
     return out
 
 
-def zoom_window(scale: float, cx: float, cy: float) -> tuple[float, float]:
-    """Compute clamped top-left corner ``(x0, y0)`` in 1080x1920 canvas px for zoom ``scale`` at ``(cx, cy)``."""
+def zoom_window(scale: float, cx: float, cy: float, canvas: Canvas = DEFAULT_CANVAS) -> tuple[float, float]:
+    """Compute clamped top-left corner ``(x0, y0)`` in ``canvas`` px for zoom ``scale`` at ``(cx, cy)``."""
     if scale <= 1.0:
         return (0.0, 0.0)
-    w, h = CANVAS
+    w, h = canvas.width, canvas.height
     win_w = w / scale
     win_h = h / scale
     x0 = max(0.0, min(float(cx) * w - win_w / 2.0, w - win_w))
@@ -227,12 +229,14 @@ def _eval_transition_state(
     return zt_scale, center, color, alpha
 
 
-def video_effect_state(t: float, effects: list[dict], segments: list[dict]) -> VideoEffectState:
+def video_effect_state(
+    t: float, effects: list[dict], segments: list[dict], canvas: Canvas = DEFAULT_CANVAS
+) -> VideoEffectState:
     """Evaluate combined zoom + transition state at clip time ``t``."""
     active_block = _find_active_zoom_block(effects, t)
     block_scale = zoom_block_scale(active_block, t) if active_block is not None else 1.0
     base_center = zoom_center(active_block, t) if active_block is not None else (0.5, 0.5)
     zt_scale, (cx, cy), color, alpha = _eval_transition_state(t, effects, segments, base_center)
     total_scale = block_scale * zt_scale
-    x0, y0 = zoom_window(total_scale, cx, cy)
+    x0, y0 = zoom_window(total_scale, cx, cy, canvas)
     return VideoEffectState(scale=total_scale, x0=x0, y0=y0, color=color, alpha=alpha)

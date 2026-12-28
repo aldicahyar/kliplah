@@ -904,3 +904,16 @@ def test_update_throttled_label_is_not_committed_early_by_set_progress(engine, s
     assert row.detail == {"progress": 1.0}
 
 
+
+
+@pytest.mark.parametrize("copy_id", ["a-copy", "z-copy"])
+def test_mark_chosen_prefers_the_original_over_its_copy(copy_id):
+    """A copy in another aspect has the same time span; the link must not depend on the random clip id."""
+    step = JobStep(id="s", job_id="j", project_id="p", stage="moments", seq=1, key="moments.window", label="Bagian",
+                   status="done", started_at=datetime(2026, 12, 6, tzinfo=timezone.utc),
+                   detail={"candidates": [{"start": 10.0, "end": 40.0}]})
+    pieces = [{"project_id": "p", "start": 10.0, "end": 40.0}]
+    original, copy_ = (Clip(id=clip_id, project_id="p", origin="ai", rank=rank, score=70, status="ready", pieces=pieces)
+                       for clip_id, rank in (("m-original", 1), (copy_id, 5)))
+    for clips in ([original, copy_], [copy_, original]):
+        assert mark_chosen([step], clips)[0]["detail"]["candidates"][0]["clip_id"] == "m-original"

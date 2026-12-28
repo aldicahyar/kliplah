@@ -25,6 +25,7 @@ from pydantic import (
 from app.core.errors import AppError
 from app.core.models import Candidate, ClipPlan, Materials, PlatformCaption, SubtitleLine, Word
 from app.db.tables import Clip
+from app.domain.canvas import MAX_CANVAS_WIDTH
 from app.domain.caption_language import CaptionLanguages, shown_language, text_language
 from app.domain.emoji_set import emoji_file
 from app.domain.fonts import load_fonts
@@ -184,7 +185,7 @@ class ShapeStyle(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     shape: Literal[SHAPE_KINDS]
-    w: StrictInt = Field(ge=8, le=1920)
+    w: StrictInt = Field(ge=8, le=MAX_CANVAS_WIDTH)
     h: StrictInt = Field(ge=2, le=1920)
     fill: _ColorHex | None = None
     outline_color: _ColorHex
@@ -315,7 +316,7 @@ class Overlay(BaseModel):
     type: Literal["label", "arrow", "emoji", "shape", "sticker"]
     start: float
     end: float
-    x: float  # normalised to the 1080x1920 canvas
+    x: float  # normalised to the output canvas
     y: float
     rotation: float = 0.0
     text: str | None = None

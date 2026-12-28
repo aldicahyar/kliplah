@@ -18,6 +18,7 @@ from app.api.schemas import (
     ClipPreviewOut,
     ClipPreviewStatusOut,
     ClipWithStyleOut,
+    DuplicateClipIn,
     PlatformUploadPatchIn,
     RejectBelowIn,
     RejectBelowOut,
@@ -28,8 +29,9 @@ from app.core.config import Settings
 from app.core.errors import AppError
 from app.db.engine import session_scope
 from app.db.tables import Clip
+from app.domain.render_spec import clip_thumbnail_path
 from app.domain.style import effective_style
-from app.services import clip_sound, clips, preview, styles
+from app.services import clip_duplicate, clip_sound, clips, preview, styles
 from app.services._common import domain_errors
 
 router = APIRouter(prefix="/clips", tags=["clips"], responses=ERROR_RESPONSES)
@@ -155,6 +157,13 @@ def restore(clip_id: str, engine: Engine = Depends(get_engine_dep)) -> dict:
     return _dump_clip(clips.restore(engine, clip_id))
 
 
+@router.post("/{clip_id}/duplicate", status_code=201, response_model=ClipWithStyleOut,
+             summary="Gandakan klip ke rasio lain")
+def duplicate(clip_id: str, body: DuplicateClipIn, engine: Engine = Depends(get_engine_dep),
+              settings: Settings = Depends(get_settings_dep)) -> dict:
+    return _with_style(engine, clip_duplicate.duplicate_clip(engine, clip_id, body.aspect, settings=settings))
+
+
 @router.patch("/{clip_id}/uploads", response_model=ClipOut)
 def update_uploads(
     clip_id: str, body: PlatformUploadPatchIn, engine: Engine = Depends(get_engine_dep)
@@ -185,12 +194,7 @@ def regenerate_materials_route(
 @router.get("/{clip_id}/thumbnail")
 def thumbnail(clip_id: str, engine: Engine = Depends(get_engine_dep), settings: Settings = Depends(get_settings_dep)):
     clip = clips.get_clip(engine, clip_id)
-    if clip.project_id is not None:
-        path = Path(settings.data_dir) / "projects" / clip.project_id / "clips" / clip.id / "thumb.jpg"
-    else:
-        # compilation
-        path = Path(settings.data_dir) / "compilations" / clip.id / "thumb.jpg"
-    return file_or_404(path, "thumbnail", media_type="image/jpeg")
+    return file_or_404(clip_thumbnail_path(clip, settings), "thumbnail", media_type="image/jpeg")
 
 
 @router.get("/{clip_id}/download")

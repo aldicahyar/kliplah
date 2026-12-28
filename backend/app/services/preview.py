@@ -22,6 +22,7 @@ from app.core.fs import read_json
 from app.core.models import VideoMeta
 from app.db.engine import session_scope
 from app.db.tables import Asset, Clip, Project
+from app.domain.canvas import DEFAULT_ASPECT
 from app.domain.ranges import RangeFile, SourceMap
 from app.domain.render_spec import (
     DiskSourceResolver,
@@ -220,6 +221,8 @@ def preview_key(clip: Clip, session: Session, settings: Settings, window: Previe
     }
     if clip.effects:
         payload["effects"] = clip.effects
+    if clip.aspect != DEFAULT_ASPECT:  # left out for 9:16, so previews cached before V20 stay valid
+        payload["aspect"] = clip.aspect
     raw = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     return hashlib.sha1(raw).hexdigest()[:16]
 
