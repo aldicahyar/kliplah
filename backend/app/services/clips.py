@@ -39,7 +39,7 @@ from app.domain.layouts import (
     validate_layout_params,
 )
 from app.domain.ranges import RangeFile, SourceMap
-from app.domain.source_label import clip_label_text, source_info, without_source_label
+from app.domain.source_label import clip_label_text, remap_label_window, source_info, without_source_label
 from app.domain.sticker_keyframe_remap import adjust_after_remap, shift_keyframes
 from app.domain.style import effective_style, style_diff
 from app.domain.subtitle_groups import keep_edited_flags, same_joined_lines
@@ -583,6 +583,9 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
                 new["overlays"] = adjust_after_remap(before["overlays"], new["overlays"], old_p, new_p)
             if "effects" not in patch:
                 new["effects"] = remap_effects(before["effects"], old_p, new_p, duration)
+            if "style_override" not in patch:
+                with domain_errors("style_override"):
+                    new["style_override"] = remap_label_window(base_style, before["style_override"], old_p, new_p)
         if "effects" in patch:
             with domain_errors("effects"):
                 new["effects"] = validate_effects(patch["effects"], duration)

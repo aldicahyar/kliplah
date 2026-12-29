@@ -185,8 +185,9 @@ class SourceLabelStyle(_StyleModel):
     x: Annotated[float, Field(ge=0, le=1)] | None = None
     y: Annotated[float, Field(ge=0, le=1)] | None = None
     timing: Literal["full", "start", "end", "custom"] = "full"
-    start: Annotated[float, Field(ge=0)] | None = None
-    end: Annotated[float, Field(ge=0)] | None = None
+    # Only for "custom"; a built-in window follows from the clip's length.
+    start: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None
+    end: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None
     animation: InOutAnimation = Field(default_factory=InOutAnimation)
 
     @model_validator(mode="after")
@@ -201,6 +202,8 @@ class SourceLabelStyle(_StyleModel):
                 "source_label_window_order",
                 "Waktu selesai harus lebih besar dari waktu mulai.",
             )
+        if self.timing != "custom":
+            self.start = self.end = None
         return self
 
 

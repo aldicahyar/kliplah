@@ -13,6 +13,8 @@ from urllib.parse import urlparse
 
 from app.core.config import REPO_DIR
 from app.core.errors import AppError
+from app.domain.style import deep_merge, effective_style, style_diff
+from app.domain.timeline import Piece, remap_output_items
 
 SourcePlatform = Literal["youtube", "tiktok", "instagram", "lainnya"]
 SourceOrigin = Literal["manual", "youtube", "file", "none"]
@@ -143,6 +145,20 @@ def source_from_tags(tags: Mapping[str, object]) -> tuple[SourcePlatform | None,
 def without_source_label(style: dict | None) -> dict | None:
     """``style`` as far as it shows in a video whose label is not drawn."""
     return {key: value for key, value in style.items() if key != "source_label"} if style else style
+
+
+def remap_label_window(base_style: dict, override: dict, old: list[Piece], new: list[Piece]) -> dict:
+    """``override`` with a custom label window moved along with its footage after a trim.
+
+    When that footage is gone the label shows all along, so a credit never disappears unnoticed.
+    """
+    if (override.get("source_label") or {}).get("timing") != "custom":
+        return override
+    label = effective_style(base_style, override)["source_label"]
+    moved = remap_output_items([{"start": label["start"], "end": label["end"]}], old, new)
+    window = {"timing": "custom", **moved[0]} if moved else {"timing": "full", "start": None, "end": None}
+    base = effective_style(base_style, {})
+    return style_diff(base, effective_style(base, deep_merge(override, {"source_label": window})))
 
 
 def clip_label_text(clip: ClipSourceFlags, project: SourceFields | None) -> str:

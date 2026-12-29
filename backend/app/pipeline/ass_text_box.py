@@ -255,7 +255,10 @@ def boxed_hook_events(
     rects = text_box_rects(
         box_rows, family, int(hook_box["padding"]), hook_box.get("width", "text"), canvas=canvas
     )
-    events = box_events(box_layer, "HookBox", 0.0, hook_end, rects, hook_box, in_type=h_in, out_type=h_out)
+    events = box_events(
+        box_layer, "HookBox", 0.0, hook_end, rects, hook_box,
+        in_type=h_in, out_type=h_out, in_chars=len("".join(rows_text)),
+    )
 
     if h_in == "none" and h_out == "none":
         events.append(
@@ -353,7 +356,7 @@ def boxed_label_events(
     rects = text_box_rects(box_rows, family, int(box["padding"]), "text", center_x=center_x, canvas=canvas)
     events = box_events(
         box_layer, "LabelBox", ov.start, ov.end, rects, box,
-        rotation=ov.rotation, in_type=in_type, out_type=out_type,
+        rotation=ov.rotation, in_type=in_type, out_type=out_type, in_chars=len("".join(row_texts)),
     )
     wrapped = "\\N".join(row_texts)
     events.extend(_label_text_events(ov, text_layer, wrapped, tags, "\\q2", in_type, out_type, canvas))

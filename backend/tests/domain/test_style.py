@@ -339,3 +339,19 @@ def test_source_label_shared_constants():
     assert table["start_window_s"] == 3
     assert table["end_window_s"] == 3
     assert table["min_duration_s"] == 0.2
+
+
+@pytest.mark.parametrize("bound", ["start", "end"])
+@pytest.mark.parametrize("value", [float("inf"), float("nan")])
+def test_source_label_window_must_be_a_real_time(bound, value):
+    window = {"start": 1.0, "end": 2.0, bound: value}
+    with pytest.raises(AppError) as exc:
+        effective_style(default_style(), {"source_label": {"timing": "custom", **window}})
+    assert exc.value.code == "VALIDATION"
+    assert f"source_label.{bound}" in exc.value.message
+
+
+@pytest.mark.parametrize("timing", ["full", "start", "end"])
+def test_source_label_keeps_a_window_only_for_custom_timing(timing):
+    label = effective_style(default_style(), {"source_label": {"timing": timing, "start": 2.0, "end": 5.0}})["source_label"]
+    assert (label["timing"], label["start"], label["end"]) == (timing, None, None)

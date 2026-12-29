@@ -214,3 +214,12 @@ def test_apply_project_style_source_label_change_flags_only_clips_with_label_on(
     with Session(engine) as s:
         assert s.get(Clip, with_label.id).needs_rerender is True
         assert s.get(Clip, without_label.id).needs_rerender is False
+
+
+def test_templates_and_project_style_store_no_window_of_a_clip(engine, ready_project):
+    project, _ = ready_project
+    stray = {"source_label": {"timing": "full", "start": 2.0, "end": 5.0}}
+    template = styles.create_template(engine, "Tanpa jendela", deep_merge(default_style(), stray))
+    saved = styles.set_project_style(engine, project.id, stray)
+    for label in (template.style["source_label"], saved.style["source_label"]):
+        assert (label["timing"], label["start"], label["end"]) == ("full", None, None)

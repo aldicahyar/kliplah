@@ -544,3 +544,28 @@ def test_long_bilingual_original_wraps_inside_canvas(mode, width):
     drawing = re.search(r"\\p1\}(.+)\{\\p0\}$", _payload(_dialogues(ass, "SubBox")[0])).group(1)
     xs = [int(v) for v in re.findall(r"-?\d+", drawing)[0::2]]
     assert max(xs) - min(xs) <= 1080
+
+
+TYPE_THEN_FADE = {"in": "typewriter", "out": "fade"}
+TYPED_TEXT = "Tulisan yang cukup panjang untuk diketik"
+
+
+def _assert_box_fades_with_its_text(ass: str, box_style: str, text_style: str) -> None:
+    box_out, text_out = _dialogues(ass, box_style)[-1], _dialogues(ass, text_style)[-1]
+    assert r"\t(" in _payload(box_out)
+    assert _times(box_out) == _times(text_out)
+
+
+def test_short_typed_hook_fades_together_with_its_box():
+    box = {"enabled": True, "color": "#000000", "opacity": 0.7, "radius": 12}
+    style = deep_merge(default_style(), {"hook": {"box": box, "animation": TYPE_THEN_FADE}})
+    ass = build_ass_v2([], TYPED_TEXT, 1.0, style, [], 6.0, language="id")
+    _assert_box_fades_with_its_text(ass, "HookBox", "Hook")
+
+
+def test_short_typed_label_fades_together_with_its_box():
+    box = {"enabled": True, "color": "#000000", "opacity": 0.6, "padding": 16, "radius": 12}
+    label = Overlay(id="lbl_short", type="label", start=1.0, end=2.0, x=0.5, y=0.5, text=TYPED_TEXT,
+                    style={"box": box, "animation": TYPE_THEN_FADE})
+    ass = build_ass_v2([], "", 0.0, default_style(), [label], 6.0, language="id")
+    _assert_box_fades_with_its_text(ass, "LabelBox", "Label")
