@@ -13,7 +13,7 @@ from app.core.config import Settings
 from app.core.errors import AppError
 
 DB_FILENAME = "kliplah.db"
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 
 # Statements that bring a database from version ``v - 1`` to ``v``. Fresh databases are created
 # directly at SCHEMA_VERSION by ``create_all`` and never run these.
@@ -89,6 +89,25 @@ MIGRATIONS: dict[int, list[str]] = {
     17: [
         "ALTER TABLE clip ADD COLUMN aspect TEXT NOT NULL DEFAULT '9:16'",
         "ALTER TABLE project ADD COLUMN clip_aspect TEXT NOT NULL DEFAULT '9:16'",
+    ],
+    18: [
+        "ALTER TABLE clip ADD COLUMN version_of TEXT",
+        "CREATE INDEX IF NOT EXISTS ix_clip_version_of ON clip (version_of)",
+        # Every clip first points at the oldest one of its moment, then those with its aspect are released (itself too).
+        """
+        UPDATE clip SET version_of = (
+            SELECT root.id FROM clip AS root
+            WHERE root.project_id IS clip.project_id AND root.kind = clip.kind AND root.pieces = clip.pieces
+              AND root.status != 'rejected'
+            ORDER BY root.created_at, root.rank, root.id LIMIT 1
+        )
+        WHERE status != 'rejected' AND pieces NOT IN ('[]', 'null')
+        """.strip(),
+        """
+        UPDATE clip SET version_of = NULL
+        WHERE version_of IS NOT NULL
+          AND aspect = (SELECT root.aspect FROM clip AS root WHERE root.id = clip.version_of)
+        """.strip(),
     ],
 }
 
@@ -198,6 +217,14 @@ def init_db(engine: Engine) -> None:
                 if stored < SCHEMA_VERSION:
                     _migrate(dbapi, stored)
                     stored += 1
+
+
+def begin_immediate(session: Session) -> None:
+    """Acquire SQLite's write lock before the first SELECT in a check-then-write transaction.
+
+    Without this, SELECTs run outside a write lock and two concurrent requests can both pass the check.
+    """
+    session.connection().exec_driver_sql("BEGIN IMMEDIATE")
 
 
 @contextmanager

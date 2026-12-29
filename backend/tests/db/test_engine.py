@@ -19,7 +19,7 @@ def test_init_db_creates_tables_and_schema_version(tmp_path):
     with engine.connect() as conn:
         names = {r[0] for r in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
         assert EXPECTED_TABLES <= names
-        assert conn.execute(text("SELECT version FROM schema_version")).scalar_one() == 17
+        assert conn.execute(text("SELECT version FROM schema_version")).scalar_one() == 18
     assert (tmp_path / "kliplah.db").exists()
 
 
@@ -37,7 +37,7 @@ def test_init_db_is_idempotent(tmp_path):
     init_db(engine)
     with engine.connect() as conn:
         rows = conn.execute(text("SELECT version FROM schema_version")).all()
-    assert [r[0] for r in rows] == [17]
+    assert [r[0] for r in rows] == [18]
 
 
 def test_json_columns_roundtrip(tmp_path):
@@ -120,3 +120,25 @@ def test_app_error_fields():
     assert (e.code, e.message, e.status, e.retryable) == ("NOT_FOUND", "Proyek tidak ditemukan", 404, False)
     assert str(e) == "Proyek tidak ditemukan"
     assert AppError("X", "m").status == 400
+
+
+def test_begin_immediate_blocks_a_second_writer(tmp_path):
+    import sqlite3
+
+    import pytest
+
+    from app.db.engine import DB_FILENAME, begin_immediate
+
+    engine = _engine(tmp_path)
+    init_db(engine)
+    db_path = tmp_path / DB_FILENAME
+    other = sqlite3.connect(db_path, timeout=0, isolation_level=None)
+    try:
+        with session_scope(engine) as s:
+            begin_immediate(s)
+            with pytest.raises(sqlite3.OperationalError):
+                other.execute("BEGIN IMMEDIATE")
+        other.execute("BEGIN IMMEDIATE")
+        other.execute("ROLLBACK")
+    finally:
+        other.close()

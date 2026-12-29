@@ -329,6 +329,17 @@ class TranslationImportOut(BaseModel):
     skipped: list[str]
 
 
+class ClipGroupMemberOut(BaseModel):
+    id: str
+    aspect: str
+    status: str
+
+
+class ClipGroupOut(BaseModel):
+    primary_id: str
+    members: list[ClipGroupMemberOut]
+
+
 class ClipOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -365,6 +376,7 @@ class ClipOut(BaseModel):
     materials_error: str | None = None
     materials_pieces: list[dict[str, Any]] | None = None
     edited_fields: list[str] = Field(default_factory=list)
+    group: ClipGroupOut
     created_at: datetime
     updated_at: datetime
 
@@ -598,6 +610,7 @@ class ClipCrossItemOut(ClipOut):
 class ClipCrossListOut(BaseModel):
     items: list[ClipCrossItemOut]
     total: int
+    total_pages: int
     page: int
     page_size: int
     status_counts: ClipCountsOut
@@ -625,6 +638,11 @@ class RejectBelowIn(BaseModel):
 
 class RejectBelowOut(BaseModel):
     rejected_count: int
+    skipped_count: int
+
+
+class CancelRenderOut(BaseModel):
+    cancelled: bool
 
 
 class RenderQueueStatusOut(BaseModel):

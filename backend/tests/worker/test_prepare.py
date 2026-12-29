@@ -1277,3 +1277,121 @@ def test_prepare_records_proxy_step(engine, settings, project_id, monkeypatch):
 
 
 
+
+
+def _assert_groups_valid(engine) -> None:
+    with Session(engine) as s:
+        by_id = {c.id: c for c in s.exec(select(Clip)).all()}
+    for clip in by_id.values():
+        if clip.version_of is not None:
+            parent = by_id.get(clip.version_of)
+            assert parent is not None, f"{clip.id} points at missing {clip.version_of}"
+            assert parent.status != "rejected", f"{clip.id} points at rejected {parent.id}"
+            assert parent.version_of is None, f"{clip.id} points at version {parent.id}"
+
+
+def _v20_seed_clip(engine, pid: str, cid: str, minute: int, *, aspect: str = "9:16",
+                   status: str = "ready", version_of: str | None = None, rank: int = 1) -> Clip:
+    from datetime import datetime, timezone
+
+    ts = datetime(2026, 12, 28, 10, minute, 0, tzinfo=timezone.utc)
+    clip = Clip(
+        id=cid, project_id=pid, origin="ai", rank=rank, score=80, aspect=aspect,
+        status=status, version_of=version_of, created_at=ts, updated_at=ts,
+        pieces=[{"project_id": pid, "start": 0.0, "end": 10.0}],
+    )
+    with Session(engine, expire_on_commit=False) as s:
+        s.add(clip)
+        s.commit()
+    return clip
+
+
+def test_reanalysis_promotes_the_oldest_surviving_version(engine, settings, project_id):
+    from app.db.tables import Job
+
+    media = FakeMedia()
+    deps = PrepareDeps(settings=settings, reframe=media.reframe, thumbnail=media.thumbnail)
+
+    # Case 1: primary ready + 4:5 ready (oldest) removed; 16:9 rendered (2nd oldest) promoted; 1:1 follows 16:9.
+    _v20_seed_clip(engine, project_id, "g1_p", 1, aspect="9:16", status="ready")
+    # Insert out of chronological order so promotion must sort by created_at, not insertion order.
+    _v20_seed_clip(engine, project_id, "g1_11", 5, aspect="1:1", status="render_failed", version_of="g1_p")
+    _v20_seed_clip(engine, project_id, "g1_169", 3, aspect="16:9", status="rendered", version_of="g1_p")
+    _v20_seed_clip(engine, project_id, "g1_45", 2, aspect="4:5", status="ready", version_of="g1_p")
+
+    with Session(engine) as s:
+        before_169 = s.get(Clip, "g1_169").model_dump()
+        before_11 = s.get(Clip, "g1_11").model_dump()
+
+    # Case 2: primary rendered, version proposed -> version removed, primary stays.
+    _v20_seed_clip(engine, project_id, "g2_p", 6, aspect="9:16", status="rendered")
+    _v20_seed_clip(engine, project_id, "g2_v", 7, aspect="16:9", status="proposed", version_of="g2_p")
+
+    # Case 3: primary ready with queued job (survives), version ready without job (removed).
+    _v20_seed_clip(engine, project_id, "g3_p", 8, aspect="9:16", status="ready")
+    _v20_seed_clip(engine, project_id, "g3_v", 9, aspect="16:9", status="ready", version_of="g3_p")
+    with Session(engine) as s:
+        s.add(Job(id="j_g3p", type="render", project_id=project_id, clip_id="g3_p", status="queued"))
+        s.commit()
+
+    # Case 4: primary ready without job (removed), version ready with queued job (survives & promoted).
+    _v20_seed_clip(engine, project_id, "g4_p", 10, aspect="9:16", status="ready")
+    _v20_seed_clip(engine, project_id, "g4_v", 11, aspect="16:9", status="ready", version_of="g4_p")
+    with Session(engine) as s:
+        s.add(Job(id="j_g4v", type="render", project_id=project_id, clip_id="g4_v", status="queued"))
+        s.commit()
+
+    # Case 5: two groups both losing primary get their own surviving primary.
+    _v20_seed_clip(engine, project_id, "g5_p", 12, aspect="9:16", status="ready")
+    _v20_seed_clip(engine, project_id, "g5_v", 13, aspect="16:9", status="rendered", version_of="g5_p")
+
+    build_clips_from_picks(engine, project_id, [_pick(0.0, 20.0, 75)], deps)
+
+    with Session(engine) as s:
+        rows = {c.id: c for c in s.exec(select(Clip).where(Clip.project_id == project_id)).all()}
+
+    for gone in ("g1_p", "g1_45", "g2_v", "g3_v", "g4_p", "g5_p"):
+        assert gone not in rows
+    assert rows["g1_169"].version_of is None
+    assert rows["g1_11"].version_of == "g1_169"
+    assert {k: v for k, v in rows["g1_169"].model_dump().items() if k != "version_of"} == {
+        k: v for k, v in before_169.items() if k != "version_of"
+    }
+    assert {k: v for k, v in rows["g1_11"].model_dump().items() if k != "version_of"} == {
+        k: v for k, v in before_11.items() if k != "version_of"
+    }
+    assert rows["g2_p"].version_of is None
+    assert rows["g3_p"].version_of is None
+    assert rows["g4_v"].version_of is None
+    assert rows["g5_v"].version_of is None
+    _assert_groups_valid(engine)
+
+
+def test_reanalysis_holds_the_write_lock_while_picking_a_new_primary(engine, settings, project_id, monkeypatch):
+    """A duplicate made between the read and the delete would point to a deleted primary."""
+    import sqlite3
+
+    from app.worker import prepare
+
+    media = FakeMedia()
+    deps = PrepareDeps(settings=settings, reframe=media.reframe, thumbnail=media.thumbnail)
+    _v20_seed_clip(engine, project_id, "p", 1, aspect="9:16", status="ready")
+    promote = prepare.promote_survivors
+    outcomes = []
+
+    def promote_while_another_writer_tries(session, deleted_ids):
+        other = sqlite3.connect(engine.url.database, timeout=0)
+        try:
+            other.execute("BEGIN IMMEDIATE")
+            outcomes.append("written")
+            other.rollback()
+        except sqlite3.OperationalError as exc:
+            outcomes.append(str(exc))
+        finally:
+            other.close()
+        promote(session, deleted_ids)
+
+    monkeypatch.setattr(prepare, "promote_survivors", promote_while_another_writer_tries)
+    build_clips_from_picks(engine, project_id, [_pick(0.0, 20.0, 75)], deps)
+
+    assert outcomes == ["database is locked"]

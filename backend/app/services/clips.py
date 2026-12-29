@@ -6,7 +6,7 @@ covered output ranges with subtitle lines grouped from the transcript.
 """
 import copy
 from collections.abc import Callable
-from typing import Any
+from typing import Any, NamedTuple
 
 from pydantic import BaseModel
 from sqlalchemy import Engine, update
@@ -16,7 +16,7 @@ from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.core.fs import project_dir, read_json
 from app.core.models import PlatformCaption, Transcript, VideoMeta
-from app.db.engine import session_scope
+from app.db.engine import begin_immediate, session_scope
 from app.db.tables import Asset, Clip, Job, Project, utcnow
 from app.domain.canvas import canvas_for
 from app.domain.caption_language import CaptionLanguages, text_language
@@ -47,7 +47,9 @@ from app.domain.timeline import Piece, newly_covered_output_spans, output_durati
 from app.domain.translation import Translation, load_translation
 from app.pipeline.subtitle_lines import clip_subtitle_lines, resolve_subtitle_source
 from app.services._common import domain_errors, err, fetch
+from app.services.clip_delete import cancel_queued_renders
 from app.services.clip_sound import check_audio_refs
+from app.services.clip_versions import check_aspect_free, check_rejectable, groups_for, in_version_group, paginate_clip_rows
 from app.services.styles import clip_base_style
 from app.services.translation import needs_translation
 from app.worker import queue
@@ -152,6 +154,7 @@ def list_clips_cross(
     sort: str = "score_desc",
     page: int = 1,
     page_size: int = 25,
+    grouped: bool = False,
 ) -> dict[str, Any]:
     """List clips across projects with filtering, sorting, pagination, status counts, and metadata enrichment."""
     statuses: list[str] = []
@@ -208,8 +211,10 @@ def list_clips_cross(
                 filtered.append((clip, uploads))
 
         total = len(filtered)
-        start_idx = (page - 1) * page_size
-        page_rows = filtered[start_idx:start_idx + page_size]
+        page_rows, total_pages = paginate_clip_rows(
+            filtered, sort=sort, page=page, page_size=page_size, grouped=grouped,
+        )
+        page_groups = groups_for(s, [c for c, _ in page_rows])
 
         project_ids = {c.project_id for c, _ in page_rows if c.project_id}
         projects_by_id: dict[str, Project] = {}
@@ -242,11 +247,13 @@ def list_clips_cross(
             data["project_content_type"] = proj.content_type if proj else None
             data["platform_uploads"] = uploads
             data["active_render_job"] = active_jobs_by_clip.get(clip.id)
+            data["group"] = page_groups[clip.id]
             items.append(data)
 
         return {
             "items": items,
             "total": total,
+            "total_pages": total_pages,
             "page": page,
             "page_size": page_size,
             "status_counts": status_counts,
@@ -505,6 +512,8 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
         raise err("VALIDATION", f"Field klip tidak bisa diubah: {', '.join(unknown)}.")
 
     with session_scope(engine) as s:
+        if "aspect" in patch:
+            begin_immediate(s)
         clip = fetch(s, Clip, clip_id, "Klip")
         if clip.status == "rendering":
             raise err("INVALID_STATE", "Klip sedang dirender; tunggu sampai selesai sebelum mengubahnya.")
@@ -518,6 +527,8 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
             new["hook_text"] = patch["hook_text"]
         if "aspect" in patch:
             new["aspect"] = canvas_for(patch["aspect"]).id
+            if new["aspect"] != before["aspect"]:
+                check_aspect_free(s, clip, new["aspect"], include_self=False)
         if "captions" in patch:
             new["captions"] = _validated_captions(patch["captions"], before["captions"])
         if "style_override" in patch:
@@ -688,12 +699,9 @@ def _reject(session: Session, clip: Clip) -> None:
     """Reject the clip and cancel its queued render job, if any."""
     if clip.status == "rendering":
         raise err("INVALID_STATE", "Klip sedang dirender dan tidak bisa ditolak.")
+    check_rejectable(session, clip)
     _set_status(session, clip, "rejected")
-    for job in session.exec(select(Job).where(Job.clip_id == clip.id, Job.type == "render",
-                                              Job.status == "queued")).all():
-        job.status = "cancelled"
-        job.finished_at = queue.now()
-        session.add(job)
+    cancel_queued_renders(session, clip.id)
 
 
 def _restore(session: Session, clip: Clip) -> None:
@@ -718,6 +726,7 @@ ACTIONS: dict[str, Callable[[Session, Clip], None]] = {
 
 def _act(engine: Engine, clip_id: str, action: Callable[[Session, Clip], None]) -> Clip:
     with session_scope(engine) as s:
+        begin_immediate(s)
         clip = fetch(s, Clip, clip_id, "Klip")
         action(s, clip)
         return clip
@@ -743,18 +752,27 @@ def restore(engine: Engine, clip_id: str) -> Clip:
     return _act(engine, clip_id, _restore)
 
 
-def reject_below(engine: Engine, min_score: int, project_id: str | None = None) -> int:
-    """Reject all `proposed` clips with `score < min_score` (optionally scoped to `project_id`) in one transaction."""
+class RejectBelowResult(NamedTuple):
+    rejected: int
+    skipped: int
+
+
+def reject_below(engine: Engine, min_score: int, project_id: str | None = None) -> RejectBelowResult:
+    """Reject `proposed` solo clips with `score < min_score`, skipping clips in any version group."""
     with session_scope(engine) as s:
+        begin_immediate(s)
+        filters = [Clip.status == "proposed", Clip.score < min_score]
+        if project_id is not None:
+            filters.append(Clip.project_id == project_id)
+        grouped = in_version_group()
+        skipped = len(s.exec(select(Clip.id).where(*filters, grouped)).all())
         stmt = (
             update(Clip)
-            .where(Clip.status == "proposed", Clip.score < min_score)
+            .where(*filters, ~grouped)
             .values(status="rejected", updated_at=utcnow())
             .execution_options(synchronize_session=False)
         )
-        if project_id is not None:
-            stmt = stmt.where(Clip.project_id == project_id)
-        return s.exec(stmt).rowcount
+        return RejectBelowResult(rejected=s.exec(stmt).rowcount, skipped=skipped)
 
 
 def update_platform_uploads(

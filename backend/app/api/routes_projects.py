@@ -47,7 +47,7 @@ from app.core.errors import AppError
 from app.core.fs import read_json
 from app.db.engine import session_scope
 from app.db.tables import Clip, Job, Project, utcnow
-from app.services import clips, memory, moments, projects, steps, storage, translation
+from app.services import clip_versions, clips, memory, moments, projects, steps, storage, translation
 from app.services._common import fetch
 from app.services.settings_store import get_app_settings
 from app.worker.process import transcript_dir
@@ -617,13 +617,16 @@ def transcript(project_id: str, engine: Engine = Depends(get_engine_dep),
 @router.get("/{project_id}/clips", response_model=list[ClipOut])
 def list_clips(project_id: str, include_rejected: bool = Query(False),
                engine: Engine = Depends(get_engine_dep)) -> list[dict]:
-    return [dump(c) for c in clips.list_clips(engine, project_id, include_rejected=include_rejected)]
+    rows = clips.list_clips(engine, project_id, include_rejected=include_rejected)
+    groups = clip_versions.read_groups(engine, rows)
+    return [{**dump(c), "group": groups[c.id]} for c in rows]
 
 
 @router.post("/{project_id}/clips", status_code=201, response_model=ClipOut)
 def create_manual_clip(project_id: str, body: ManualClip, engine: Engine = Depends(get_engine_dep),
                        settings: Settings = Depends(get_settings_dep)) -> dict:
-    return dump(clips.create_manual(engine, project_id, body.start, body.end, settings=settings))
+    clip = clips.create_manual(engine, project_id, body.start, body.end, settings=settings)
+    return {**dump(clip), "group": clip_versions.read_groups(engine, [clip])[clip.id]}
 
 
 @router.post("/{project_id}/facecam/detect", response_model=FacecamDetectOut)

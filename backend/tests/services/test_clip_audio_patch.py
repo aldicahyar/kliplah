@@ -5,7 +5,7 @@ from sqlmodel import Session
 from app.api.schemas import ClipOut
 from app.core.errors import AppError
 from app.db.tables import Asset, utcnow
-from app.services import clips
+from app.services import clip_versions, clips
 
 DEFAULTS = {"voice_volume": 100, "music_volume": 20, "sfx_volume": 80, "music": None, "sfx": []}
 
@@ -31,10 +31,11 @@ def patch(engine, settings):
     return lambda clip, **fields: clips.patch_clip(engine, clip.id, fields, settings=settings)
 
 
-def test_patch_hook_leaves_audio_empty(make_clip, patch):
+def test_patch_hook_leaves_audio_empty(engine, make_clip, patch):
     out = patch(make_clip(), hook_text="Hook baru")
     assert out.audio == {}
-    assert ClipOut.model_validate(out).audio.model_dump() == DEFAULTS
+    payload = {**out.model_dump(), "group": clip_versions.read_groups(engine, [out])[out.id]}
+    assert ClipOut.model_validate(payload).audio.model_dump() == DEFAULTS
 
 
 def test_patch_audio_round_trip_and_needs_rerender(engine, make_clip, patch, add_asset):

@@ -7,11 +7,13 @@ from sqlalchemy import Engine
 from sqlmodel import Session, select
 
 from app.core.config import Settings
-from app.db.engine import session_scope
+from app.db.engine import begin_immediate, session_scope
 from app.db.tables import Clip, Project
 from app.domain.canvas import canvas_for
+from app.domain.clip_groups import primary_id
 from app.domain.render_spec import clip_thumbnail_path
 from app.services._common import err, fetch
+from app.services.clip_versions import check_aspect_free
 
 log = logging.getLogger(__name__)
 
@@ -45,6 +47,7 @@ def duplicate_clip(engine: Engine, clip_id: str, aspect: str, *, settings: Setti
     """Create a new, unrendered clip with the content of ``clip_id`` on another canvas."""
     canvas = canvas_for(aspect)
     with session_scope(engine) as s:
+        begin_immediate(s)
         source = fetch(s, Clip, clip_id, "Klip")
         if source.status == "rejected":
             raise err("INVALID_STATE", "Klip yang ditolak tidak bisa digandakan. Kembalikan dulu klipnya.")
@@ -52,9 +55,11 @@ def duplicate_clip(engine: Engine, clip_id: str, aspect: str, *, settings: Setti
         if project is not None and project.status in ANALYSING_STATUSES:
             raise err("INVALID_STATE", "Klip belum bisa digandakan karena project ini sedang dianalisis. "
                                        "Tunggu sampai analisisnya selesai.")
+        check_aspect_free(s, source, canvas.id, include_self=True)
         duplicate = Clip(
             **{name: copy.deepcopy(getattr(source, name)) for name in COPIED_FIELDS},
             aspect=canvas.id,
+            version_of=primary_id(source),
             rank=_next_rank(s, source),
             status="proposed" if source.status == "proposed" else "ready",
         )

@@ -52,8 +52,8 @@ def _clip_count(engine) -> int:
 
 def test_every_clip_column_is_decided():
     """A new Clip column fails here until someone decides whether a copy takes it over."""
-    decided = {*COPIED, "id", "aspect", "rank", "platform_uploads", "status", "needs_rerender", "output_path",
-               "materials_status", "materials_error", "created_at", "updated_at"}
+    decided = {*COPIED, "id", "aspect", "version_of", "rank", "platform_uploads", "status", "needs_rerender",
+               "output_path", "materials_status", "materials_error", "created_at", "updated_at"}
     assert decided == set(Clip.model_fields)
 
 

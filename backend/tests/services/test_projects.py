@@ -1063,3 +1063,13 @@ def test_probe_default_height_from_setting(engine, settings, monkeypatch):
 
 
 
+
+
+def test_delete_project_with_version_group_leaves_no_clips(engine, settings, ready_project, make_clip):
+    project, _ = ready_project
+    primary = make_clip(status="ready", aspect="9:16")
+    make_clip(status="rendered", aspect="16:9", version_of=primary.id)
+    projects.delete_project(engine, project.id, settings=settings)
+    with Session(engine) as s:
+        assert s.get(Project, project.id) is None
+        assert s.exec(select(Clip)).all() == []

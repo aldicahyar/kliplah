@@ -263,7 +263,7 @@ def test_ready_render_reject_below_and_uploads_routes(client, engine):
     # POST /reject-below (registered before /{clip_id})
     r = client.post("/api/clips/reject-below", json={"min_score": 60, "project_id": "p1"})
     assert r.status_code == 200, r.text
-    assert r.json() == {"rejected_count": 2}
+    assert r.json() == {"rejected_count": 2, "skipped_count": 0}
 
     # PATCH /uploads (does not set needs_rerender)
     _make_clip(engine, "c_done", "p1", status="rendered")

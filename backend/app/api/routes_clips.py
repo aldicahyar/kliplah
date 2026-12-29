@@ -13,6 +13,7 @@ from app.api.schemas import (
     ERROR_RESPONSES,
     BulkActionOut,
     BulkClipsIn,
+    CancelRenderOut,
     ClipCrossListOut,
     ClipOut,
     ClipPreviewOut,
@@ -31,7 +32,7 @@ from app.db.engine import session_scope
 from app.db.tables import Clip
 from app.domain.render_spec import clip_thumbnail_path
 from app.domain.style import effective_style
-from app.services import clip_duplicate, clip_sound, clips, preview, styles
+from app.services import clip_delete, clip_duplicate, clip_sound, clip_versions, clips, preview, styles
 from app.services._common import domain_errors
 
 router = APIRouter(prefix="/clips", tags=["clips"], responses=ERROR_RESPONSES)
@@ -65,16 +66,18 @@ def _with_style(engine: Engine, clip: Clip) -> dict:
     with session_scope(engine) as s:
         base = styles.clip_base_style(s, clip)
         active_job = clips.active_render_job_for(s, clip.id)
+        group = clip_versions.groups_for(s, [clip])[clip.id]
     with domain_errors("style"):
         eff = effective_style(base, clip.style_override)
     dumped = dump(clip)
     dumped["platform_uploads"] = clips.normalize_platform_uploads(dumped.get("platform_uploads"))
-    return {**dumped, "effective_style": eff, "active_render_job": active_job}
+    return {**dumped, "effective_style": eff, "active_render_job": active_job, "group": group}
 
 
-def _dump_clip(clip: Clip) -> dict:
+def _dump_clip(engine: Engine, clip: Clip) -> dict:
     dumped = dump(clip)
     dumped["platform_uploads"] = clips.normalize_platform_uploads(dumped.get("platform_uploads"))
+    dumped["group"] = clip_versions.read_groups(engine, [clip])[clip.id]
     return dumped
 
 
@@ -88,6 +91,7 @@ def list_clips(
     sort: str = "score_desc",
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, ge=1, le=100),
+    grouped: bool = False,
     engine: Engine = Depends(get_engine_dep),
 ) -> dict:
     return clips.list_clips_cross(
@@ -100,6 +104,7 @@ def list_clips(
         sort=sort,
         page=page,
         page_size=page_size,
+        grouped=grouped,
     )
 
 
@@ -110,8 +115,8 @@ def bulk(body: BulkClipsIn, engine: Engine = Depends(get_engine_dep)) -> dict:
 
 @router.post("/reject-below", response_model=RejectBelowOut)
 def reject_below(body: RejectBelowIn, engine: Engine = Depends(get_engine_dep)) -> dict:
-    count = clips.reject_below(engine, body.min_score, project_id=body.project_id)
-    return {"rejected_count": count}
+    result = clips.reject_below(engine, body.min_score, project_id=body.project_id)
+    return {"rejected_count": result.rejected, "skipped_count": result.skipped}
 
 
 @router.get("/{clip_id}", response_model=ClipWithStyleOut)
@@ -134,27 +139,42 @@ def voice_loudness(clip_id: str, engine: Engine = Depends(get_engine_dep),
 
 @router.post("/{clip_id}/ready", response_model=ClipOut)
 def ready(clip_id: str, engine: Engine = Depends(get_engine_dep)) -> dict:
-    return _dump_clip(clips.ready(engine, clip_id))
+    return _dump_clip(engine, clips.ready(engine, clip_id))
 
 
 @router.post("/{clip_id}/render", response_model=ClipOut)
 def render(clip_id: str, engine: Engine = Depends(get_engine_dep)) -> dict:
-    return _dump_clip(clips.render(engine, clip_id))
+    return _dump_clip(engine, clips.render(engine, clip_id))
 
 
 @router.post("/{clip_id}/approve", response_model=ClipOut)
 def approve(clip_id: str, engine: Engine = Depends(get_engine_dep)) -> dict:
-    return _dump_clip(clips.approve(engine, clip_id))
+    return _dump_clip(engine, clips.approve(engine, clip_id))
 
 
 @router.post("/{clip_id}/reject", response_model=ClipOut)
 def reject(clip_id: str, engine: Engine = Depends(get_engine_dep)) -> dict:
-    return _dump_clip(clips.reject(engine, clip_id))
+    return _dump_clip(engine, clips.reject(engine, clip_id))
+
+
+@router.delete("/{clip_id}", status_code=204, summary="Hapus versi klip")
+def delete_version(
+    clip_id: str,
+    engine: Engine = Depends(get_engine_dep),
+    settings: Settings = Depends(get_settings_dep),
+) -> Response:
+    clip_delete.delete_version(engine, clip_id, settings=settings)
+    return Response(status_code=204)
+
+
+@router.post("/{clip_id}/cancel-render", response_model=CancelRenderOut, summary="Batalkan antrean render klip")
+def cancel_render(clip_id: str, engine: Engine = Depends(get_engine_dep)) -> dict:
+    return {"cancelled": clip_delete.cancel_render(engine, clip_id)}
 
 
 @router.post("/{clip_id}/restore", response_model=ClipOut)
 def restore(clip_id: str, engine: Engine = Depends(get_engine_dep)) -> dict:
-    return _dump_clip(clips.restore(engine, clip_id))
+    return _dump_clip(engine, clips.restore(engine, clip_id))
 
 
 @router.post("/{clip_id}/duplicate", status_code=201, response_model=ClipWithStyleOut,
@@ -169,6 +189,7 @@ def update_uploads(
     clip_id: str, body: PlatformUploadPatchIn, engine: Engine = Depends(get_engine_dep)
 ) -> dict:
     return _dump_clip(
+        engine,
         clips.update_platform_uploads(engine, clip_id, body.platform, body.uploaded, uploaded_at=body.uploaded_at)
     )
 

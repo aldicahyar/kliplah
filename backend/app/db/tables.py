@@ -94,6 +94,8 @@ class Clip(SQLModel, table=True):
     project_id: str | None = Field(default=None, foreign_key=_PROJECT_ID_FK, index=True)
     kind: str = "single"
     aspect: str = "9:16"  # V20: output aspect, id from shared/canvas_aspects.json
+    # No FK so deleting a project keeps its existing clip deletion order.
+    version_of: str | None = Field(default=None, index=True)
     origin: str  # ai|manual|fallback|m1
     rank: int
     score: int

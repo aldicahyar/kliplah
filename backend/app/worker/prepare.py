@@ -20,6 +20,7 @@ from app.core.errors import AppError
 from app.core.fs import project_dir, read_json
 from app.core.models import ReframeSegment, Sentence, Transcript, VideoMeta
 from app.core.steps import NULL_STEPS, StepRecorder
+from app.db.engine import begin_immediate
 from app.db.tables import Clip, Job, Project, utcnow
 from app.domain.layouts import FACECAM_LAYOUTS, split_segments_at_pieces
 from app.domain.profiles import profile_for
@@ -36,6 +37,7 @@ from app.pipeline.subtitle_lines import clip_subtitle_lines, resolve_subtitle_so
 from app.pipeline.subtitles import EPS
 from app.pipeline.translate import translate_sentences
 from app.providers.llm import LLMClient, LLMUnavailable
+from app.services.clip_versions import promote_survivors
 from app.services.translation import needs_translation
 from app.worker import queue
 from app.worker.process import Pick, _build_task_llm, _effective_model, default_translate, transcript_dir
@@ -329,6 +331,8 @@ def build_clips_from_picks(
 
         deletable_ids: list[str] = []
         with Session(engine) as session:
+            # A version duplicated between this read and the delete would point to a deleted primary.
+            begin_immediate(session)
             stale = session.exec(
                 select(Clip).where(
                     Clip.project_id == project_id,
@@ -349,6 +353,7 @@ def build_clips_from_picks(
                 deletable_id_set = {c.id for c in deletable}
                 deletable_ids = [c.id for c in deletable]
                 if deletable_id_set:
+                    promote_survivors(session, deletable_id_set)
                     for job in clip_jobs:
                         if job.clip_id in deletable_id_set:
                             job.clip_id = None

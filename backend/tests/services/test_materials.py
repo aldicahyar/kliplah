@@ -401,7 +401,10 @@ def test_pieces_changed_during_run_stays_stale(engine, settings, ready_project, 
         saved = s.get(Clip, clip.id)
         assert saved is not None
         assert saved.materials_pieces == started_pieces
-        assert ClipOut.model_validate(saved).materials_stale is True
+        from app.services import clip_versions
+
+        payload = {**saved.model_dump(), "group": clip_versions.groups_for(s, [saved])[saved.id]}
+        assert ClipOut.model_validate(payload).materials_stale is True
 
 
 def test_rendering_at_finish_keeps_hook_text(engine, settings, make_clip):

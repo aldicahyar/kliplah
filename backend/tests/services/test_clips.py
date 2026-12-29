@@ -686,7 +686,7 @@ def test_reject_below_all_and_scoped(engine, ready_project, make_clip):
 
     # Scoped to p1
     count1 = clips.reject_below(engine, 60, project_id=p1.id)
-    assert count1 == 1
+    assert count1 == clips.RejectBelowResult(rejected=1, skipped=0)
     assert clips.get_clip(engine, c1_low.id).status == "rejected"
     assert clips.get_clip(engine, c1_high.id).status == "proposed"
     assert clips.get_clip(engine, c1_ready_low.id).status == "ready"
@@ -694,7 +694,7 @@ def test_reject_below_all_and_scoped(engine, ready_project, make_clip):
 
     # Global (all projects)
     count2 = clips.reject_below(engine, 60)
-    assert count2 == 1
+    assert count2 == clips.RejectBelowResult(rejected=1, skipped=0)
     assert clips.get_clip(engine, c2_low_id).status == "rejected"
     assert clips.get_clip(engine, c1_high.id).status == "proposed"
 
@@ -834,6 +834,7 @@ def test_patch_caption_empty_releases_field(engine, settings, make_clip):
 
 def test_patch_pieces_sets_materials_pieces_when_null(engine, settings, ready_project, make_clip):
     from app.api.schemas import ClipOut
+    from app.services import clip_versions
 
     project, _ = ready_project
     c = make_clip(0.0, 10.0)
@@ -845,11 +846,12 @@ def test_patch_pieces_sets_materials_pieces_when_null(engine, settings, ready_pr
         settings=settings,
     )
     assert updated.materials_pieces == old_pieces
-    assert ClipOut.model_validate(updated).materials_stale is True
+    assert ClipOut.model_validate({**updated.model_dump(), "group": clip_versions.read_groups(engine, [updated])[updated.id]}).materials_stale is True
 
 
 def test_patch_pieces_back_to_original_clears_stale(engine, settings, ready_project, make_clip):
     from app.api.schemas import ClipOut
+    from app.services import clip_versions
 
     project, _ = ready_project
     c = make_clip(0.0, 10.0)
@@ -861,7 +863,7 @@ def test_patch_pieces_back_to_original_clears_stale(engine, settings, ready_proj
         settings=settings,
     )
     reverted = clips.patch_clip(engine, c.id, {"pieces": old_pieces}, settings=settings)
-    assert ClipOut.model_validate(reverted).materials_stale is False
+    assert ClipOut.model_validate({**reverted.model_dump(), "group": clip_versions.read_groups(engine, [reverted])[reverted.id]}).materials_stale is False
 
 
 def test_patch_does_not_accept_materials_fields(engine, settings, make_clip):
