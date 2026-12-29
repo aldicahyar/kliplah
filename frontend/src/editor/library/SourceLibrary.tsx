@@ -1,14 +1,10 @@
 import { useMemo } from "react";
 import type { SourceInfo } from "../../api/projectSource";
 import type { EditAction, EditDoc } from "../doc";
-import { readSourceLabel, type SourceLabelTiming } from "../sourceLabel";
+import { readSourceLabel } from "../sourceLabel";
 import { SourceLabelPresets } from "./SourceLabelPresets";
 import { SourceNameField } from "./SourceNameField";
-
-const TIMINGS: ReadonlyArray<{ id: SourceLabelTiming; label: string }> = [
-  { id: "full", label: "Sepanjang klip" },
-  { id: "end", label: "Di akhir klip" },
-];
+import { SourceTimingPicker } from "./SourceTimingPicker";
 
 export interface SourceLibraryProps {
   /** Null for a compilation, whose parts come from several videos. */
@@ -16,11 +12,20 @@ export interface SourceLibraryProps {
   source: SourceInfo | null;
   doc: EditDoc;
   projectStyle: Record<string, unknown>;
+  durationS: number;
   locked: boolean;
   dispatch: (action: EditAction) => void;
 }
 
-export function SourceLibrary({ projectId, source, doc, projectStyle, locked, dispatch }: SourceLibraryProps) {
+export function SourceLibrary({
+  projectId,
+  source,
+  doc,
+  projectStyle,
+  durationS,
+  locked,
+  dispatch,
+}: SourceLibraryProps) {
   const style = useMemo(() => readSourceLabel(doc.style, projectStyle), [doc.style, projectStyle]);
   if (projectId === null) {
     return (
@@ -61,20 +66,15 @@ export function SourceLibrary({ projectId, source, doc, projectStyle, locked, di
 
       {doc.source_label_on ? (
         <>
-          <fieldset className="source-timing" disabled={locked}>
-            <legend>Kapan tampil</legend>
-            {TIMINGS.map(({ id, label }) => (
-              <label key={id} className="editor-check-row">
-                <input
-                  type="radio"
-                  name="source-label-timing"
-                  checked={style.timing === id}
-                  onChange={() => dispatch({ type: "setSourceLabel", patch: { timing: id } })}
-                />
-                <span>{label}</span>
-              </label>
-            ))}
-          </fieldset>
+          <SourceTimingPicker
+            style={style}
+            labelText={source.label_text}
+            durationS={durationS}
+            locked={locked}
+            onPick={(timing) =>
+              dispatch({ type: "setSourceLabel", patch: { timing, start: null, end: null } })
+            }
+          />
           <SourceLabelPresets
             labelText={source.label_text}
             style={style}

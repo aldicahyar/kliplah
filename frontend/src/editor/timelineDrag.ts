@@ -6,6 +6,12 @@ import { MIN_OVERLAY_SEC } from "../lib/overlayEdit";
 import { MIN_LINE_SEC } from "../lib/subtitleEdit";
 import { dragAudio } from "./audio/audioDrag";
 import { reduceDoc, type DocContext, type EditAction, type EditDoc } from "./doc";
+import {
+  isSourceLabelWindowHidden,
+  readSourceLabel,
+  SOURCE_LABEL_MIN_DURATION_S,
+  sourceLabelWindow,
+} from "./sourceLabel";
 import type { LaneId } from "./timeline/EditorTimeline";
 import { TABLE as VIDEO_FX_TABLE } from "./videoEffects";
 
@@ -17,7 +23,16 @@ const EPS = 1e-6;
 
 export type DragKind = "move" | "start" | "end" | "clipStart" | "clipEnd";
 
-export type DragBlockKind = "hook" | "overlay" | "line" | "part" | "piece" | "effect" | "sfx" | "music";
+export type DragBlockKind =
+  | "hook"
+  | "overlay"
+  | "line"
+  | "part"
+  | "piece"
+  | "effect"
+  | "sfx"
+  | "music"
+  | "source";
 
 export interface DragTarget {
   lane: LaneId;
@@ -69,10 +84,10 @@ function dedupeSorted(values: number[]): number[] {
 }
 
 /** Blocks that follow the clip and can only be selected. */
-export type FixedBlockKind = "logo" | "source";
+export type FixedBlockKind = "logo";
 
 export function isFixedBlock(kind: DragBlockKind | FixedBlockKind): kind is FixedBlockKind {
-  return kind === "logo" || kind === "source";
+  return kind === "logo";
 }
 
 export function dragKindsFor(
@@ -86,6 +101,7 @@ export function dragKindsFor(
     case "line":
     case "effect":
     case "music":
+    case "source":
       return { move: true, start: true, end: true };
     case "sfx":
       return { move: true, start: false, end: false };
@@ -179,6 +195,14 @@ export function snapPoints(
 
   if (doc.audio.music && target.blockKind !== "music") {
     pts.push(doc.audio.music.start, doc.audio.music.end ?? ctx.duration);
+  }
+
+  if (doc.source_label_on && target.blockKind !== "source") {
+    const sourceStyle = readSourceLabel(doc.style, ctx.projectStyle);
+    if (!isSourceLabelWindowHidden(sourceStyle, ctx.duration)) {
+      const sourceWin = sourceLabelWindow(sourceStyle, ctx.duration);
+      pts.push(sourceWin.start, sourceWin.end);
+    }
   }
 
   for (const l of doc.subtitles) {
@@ -293,6 +317,55 @@ function snapMoveRange(
     };
   }
   return { start: r3(clampedStart), snappedTo: null };
+}
+
+function dragSource(
+  target: DragTarget,
+  deltaSec: number,
+  startDoc: EditDoc,
+  ctx: DocContext,
+  snap: SnapConfig,
+  wrap: (action: EditAction, snappedTo: number | null) => DragActionResult,
+): DragActionResult | null {
+  const sourceStyle = readSourceLabel(startDoc.style, ctx.projectStyle);
+  if (isSourceLabelWindowHidden(sourceStyle, ctx.duration)) return null;
+  const orig = sourceLabelWindow(sourceStyle, ctx.duration);
+  const origStart = r3(orig.start);
+  const origEnd = r3(orig.end);
+
+  let start = origStart;
+  let end = origEnd;
+  let snappedTo: number | null = null;
+
+  if (target.kind === "move") {
+    const len = r3(origEnd - origStart);
+    const maxStart = Math.max(0, r3(ctx.duration - len));
+    const moved = snapMoveRange(origStart + deltaSec, len, 0, maxStart, snap);
+    start = moved.start;
+    end = r3(Math.min(ctx.duration, start + len));
+    snappedTo = moved.snappedTo;
+  } else if (target.kind === "start") {
+    const maxStart = Math.max(0, r3(origEnd - SOURCE_LABEL_MIN_DURATION_S));
+    const raw = clamp(origStart + deltaSec, 0, maxStart);
+    const s = snapTime(raw, snap.points, snap.pxPerSec, snap.enabled);
+    start = r3(clamp(s.t, 0, maxStart));
+    snappedTo = s.snappedTo;
+  } else if (target.kind === "end") {
+    const minEnd = Math.min(ctx.duration, r3(origStart + SOURCE_LABEL_MIN_DURATION_S));
+    const raw = clamp(origEnd + deltaSec, minEnd, ctx.duration);
+    const s = snapTime(raw, snap.points, snap.pxPerSec, snap.enabled);
+    end = r3(clamp(s.t, minEnd, ctx.duration));
+    snappedTo = s.snappedTo;
+  } else {
+    return null;
+  }
+
+  const action: EditAction = { type: "setSourceLabel", patch: { timing: "custom", start, end } };
+  // Keep relative modes (full/start/end) untouched when a clamped edge produces no window change.
+  if (Math.abs(start - origStart) < EPS && Math.abs(end - origEnd) < EPS) {
+    return { action, snappedTo, noop: true };
+  }
+  return wrap(action, snappedTo);
 }
 
 export function dragToAction(
@@ -445,6 +518,10 @@ export function dragToAction(
 
   if (target.blockKind === "sfx" || target.blockKind === "music") {
     return dragAudio(target, deltaSec, startDoc, ctx, snap);
+  }
+
+  if (target.blockKind === "source") {
+    return dragSource(target, deltaSec, startDoc, ctx, snap, wrap);
   }
 
   return null;

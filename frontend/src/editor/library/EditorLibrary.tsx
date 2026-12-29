@@ -244,6 +244,7 @@ export const EditorLibrary = memo(function EditorLibrary({
             source={source}
             doc={doc}
             projectStyle={projectStyle}
+            durationS={ctx.duration}
             locked={locked}
             dispatch={dispatch}
           />

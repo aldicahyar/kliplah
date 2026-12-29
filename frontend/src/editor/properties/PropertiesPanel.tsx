@@ -47,6 +47,7 @@ export interface PropertiesPanelProps {
   projectMinSec?: number | null;
   projectMaxSec?: number | null;
   projectStyle?: Record<string, unknown>;
+  sourceLabelText?: string;
   onOpenStyle: () => void;
   playheadStore?: PlayheadStore;
   onSeek?: (t: number) => void;
@@ -107,6 +108,7 @@ export const PropertiesPanel = memo(function PropertiesPanel({
   projectMinSec = null,
   projectMaxSec = null,
   projectStyle,
+  sourceLabelText = "",
   onOpenStyle,
   playheadStore,
   onSeek,
@@ -317,6 +319,7 @@ export const PropertiesPanel = memo(function PropertiesPanel({
       <SourceLabelProps
         doc={doc}
         projectStyle={projectStyle}
+        labelText={sourceLabelText}
         locked={locked}
         dispatch={dispatch}
         preview={preview}

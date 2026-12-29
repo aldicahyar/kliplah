@@ -1,6 +1,6 @@
 import { formatClock } from "../../lib/subtitleEdit";
 import type { EditDoc } from "../doc";
-import { readSourceLabel, sourceLabelWindow } from "../sourceLabel";
+import { isSourceLabelWindowHidden, readSourceLabel, sourceLabelWindow } from "../sourceLabel";
 
 /** The one block of the "Sumber" lane, or none while the label does not show. */
 export function buildSourceBlocks(
@@ -10,7 +10,9 @@ export function buildSourceBlocks(
   durationS: number,
 ) {
   if (!doc.source_label_on || !text) return [];
-  const { start, end } = sourceLabelWindow(readSourceLabel(doc.style, projectStyle).timing, durationS);
+  const style = readSourceLabel(doc.style, projectStyle);
+  if (isSourceLabelWindowHidden(style, durationS)) return [];
+  const { start, end } = sourceLabelWindow(style, durationS);
   return [
     {
       lane: "sumber" as const,

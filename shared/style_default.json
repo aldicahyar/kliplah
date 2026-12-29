@@ -117,7 +117,13 @@
     },
     "x": null,
     "y": null,
-    "timing": "full"
+    "timing": "full",
+    "start": null,
+    "end": null,
+    "animation": {
+      "in": "none",
+      "out": "none"
+    }
   },
   "background": {
     "type": "blur",

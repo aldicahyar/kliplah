@@ -37,13 +37,29 @@ interface PanelOptions {
   source?: SourceInfo | null;
   doc?: EditDoc;
   projectId?: string | null;
+  durationS?: number;
   locked?: boolean;
   dispatch?: (a: EditAction) => void;
 }
 
-function panel({ source = YOUTUBE_SOURCE, doc = makeSourceDoc(), projectId = "proj-1", locked = false, dispatch = vi.fn() }: PanelOptions = {}) {
+function panel({
+  source = YOUTUBE_SOURCE,
+  doc = makeSourceDoc(),
+  projectId = "proj-1",
+  durationS = 40,
+  locked = false,
+  dispatch = vi.fn(),
+}: PanelOptions = {}) {
   return (
-    <SourceLibrary projectId={projectId} source={source} doc={doc} projectStyle={{}} locked={locked} dispatch={dispatch} />
+    <SourceLibrary
+      projectId={projectId}
+      source={source}
+      doc={doc}
+      projectStyle={{}}
+      durationS={durationS}
+      locked={locked}
+      dispatch={dispatch}
+    />
   );
 }
 
@@ -245,25 +261,158 @@ describe("SourceLibrary", () => {
     expect(within(used).getAllByRole("option").map((o) => o.textContent)).toEqual(["Pilih nama", "TikTok: Sari"]);
   });
 
-  it("switches label, credit and timing, and hides what only the label uses", () => {
+  it("switches label, credit and timing via preview modal, and hides what only the label uses", () => {
     const dispatch = vi.fn();
     const { rerender } = renderWithApp(panel({ dispatch }));
     expect(screen.getByText("Sumber: YouTube - Budi")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: "Tampilkan di video" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Tulis di caption" }));
-    const timing = screen.getByRole("group", { name: "Kapan tampil" });
-    expect(within(timing).getByRole("radio", { name: "Sepanjang klip" })).toBeChecked();
-    fireEvent.click(within(timing).getByRole("radio", { name: "Di akhir klip" }));
+
+    const trigger = screen.getByRole("button", { name: "Kapan tampil: Sepanjang klip" });
+    expect(trigger).toHaveAttribute("aria-haspopup", "dialog");
+    expect(trigger).toHaveTextContent("Ganti");
+    fireEvent.click(trigger);
+
+    const dialog = screen.getByRole("dialog", { name: "Kapan label sumber tampil" });
+    expect(
+      within(dialog).getByText(
+        "Pilih jendela tampil bawaan. Geser blok di lajur waktu untuk mengatur rentang sendiri.",
+      ),
+    ).toBeInTheDocument();
+    const group = within(dialog).getByRole("radiogroup", { name: "Kapan label sumber tampil" });
+    const tiles = within(group).getAllByRole("radio");
+    expect(tiles).toHaveLength(3);
+    expect(tiles[0]).toHaveTextContent("Di awal klip");
+    expect(tiles[0]).toHaveTextContent("3 detik pertama");
+    expect(tiles[1]).toHaveTextContent("Sepanjang klip");
+    expect(tiles[1]).toHaveTextContent("Dari awal sampai akhir");
+    expect(tiles[2]).toHaveTextContent("Di akhir klip");
+    expect(tiles[2]).toHaveTextContent("3 detik terakhir");
+    expect(tiles[0]).toHaveAttribute("aria-checked", "false");
+    expect(tiles[1]).toHaveAttribute("aria-checked", "true");
+    expect(tiles[2]).toHaveAttribute("aria-checked", "false");
+    expect(tiles[0].querySelector(".source-timing-pill")).toHaveTextContent("YT: Budi");
+
+    fireEvent.click(tiles[0]);
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(dispatch.mock.calls.map(([a]) => a)).toEqual([
       { type: "setSourceOption", key: "source_label_on", on: false },
       { type: "setSourceOption", key: "source_credit_on", on: false },
-      { type: "setSourceLabel", patch: { timing: "end" } },
+      { type: "setSourceLabel", patch: { timing: "start", start: null, end: null } },
     ]);
 
     rerender(panel({ source: NO_SOURCE, doc: makeSourceDoc({}, { source_label_on: false }) }));
-    expect(screen.queryByRole("group", { name: "Kapan tampil" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Kapan tampil:/ })).toBeNull();
     expect(screen.queryByText("Preset label")).toBeNull();
     expect(screen.queryByText(/^Sumber: /)).toBeNull();
+  });
+
+  it("shows custom range and banner, keeps all tiles unchecked, and resets to built-in window", () => {
+    const dispatch = vi.fn();
+    renderWithApp(
+      panel({
+        source: NO_SOURCE,
+        doc: makeSourceDoc({ timing: "custom", start: 12, end: 25 }),
+        durationS: 40,
+        dispatch,
+      }),
+    );
+
+    const trigger = screen.getByRole("button", { name: "Kapan tampil: Kustom (00:12 – 00:25)" });
+    expect(screen.queryByText("Di luar durasi klip — label disembunyikan.")).toBeNull();
+    fireEvent.click(trigger);
+
+    const dialog = screen.getByRole("dialog", { name: "Kapan label sumber tampil" });
+    expect(
+      within(dialog).getByText(
+        "Saat ini memakai rentang Kustom (00:12 – 00:25). Klik salah satu pilihan di bawah untuk mengembalikan ke jendela bawaan.",
+      ),
+    ).toBeInTheDocument();
+    const tiles = within(dialog).getAllByRole("radio");
+    for (const tile of tiles) expect(tile).toHaveAttribute("aria-checked", "false");
+    expect(tiles[0].querySelector(".source-timing-pill")).toHaveTextContent("Nama sumber");
+
+    fireEvent.click(tiles[2]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "setSourceLabel",
+      patch: { timing: "end", start: null, end: null },
+    });
+  });
+
+  it("shows raw saved custom range and hidden note when clip is shorter than saved start", () => {
+    renderWithApp(
+      panel({
+        doc: makeSourceDoc({ timing: "custom", start: 10, end: 14 }),
+        durationS: 8,
+      }),
+    );
+
+    const trigger = screen.getByRole("button", { name: "Kapan tampil: Kustom (00:10 – 00:14)" });
+    expect(trigger).toHaveAccessibleDescription("Di luar durasi klip — label disembunyikan.");
+    expect(screen.getByText("Di luar durasi klip — label disembunyikan.")).toBeInTheDocument();
+
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole("dialog", { name: "Kapan label sumber tampil" });
+    expect(
+      within(dialog).getByText(
+        "Saat ini memakai rentang Kustom (00:10 – 00:14). Klik salah satu pilihan di bawah untuk mengembalikan ke jendela bawaan. Di luar durasi klip — label disembunyikan.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("supports arrow keys, Escape focus restoration, and reduced-motion mode in timing modal", () => {
+    const origMatchMedia = window.matchMedia;
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: query === "(prefers-reduced-motion: reduce)",
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    });
+
+    try {
+      const dispatch = vi.fn();
+      renderWithApp(panel({ dispatch }));
+      const trigger = screen.getByRole("button", { name: "Kapan tampil: Sepanjang klip" });
+      trigger.focus();
+      fireEvent.click(trigger);
+
+      const group = screen.getByRole("radiogroup", { name: "Kapan label sumber tampil" });
+      expect(group).toHaveClass("is-reduced-motion");
+      const tiles = within(group).getAllByRole("radio");
+      expect(tiles[1]).toHaveFocus();
+
+      fireEvent.keyDown(group, { key: "ArrowRight" });
+      expect(tiles[2]).toHaveFocus();
+      fireEvent.keyDown(group, { key: "ArrowLeft" });
+      expect(tiles[1]).toHaveFocus();
+      fireEvent.keyDown(group, { key: "ArrowLeft" });
+      expect(tiles[0]).toHaveFocus();
+      fireEvent.keyDown(group, { key: "End" });
+      expect(tiles[2]).toHaveFocus();
+      fireEvent.keyDown(group, { key: "Home" });
+      expect(tiles[0]).toHaveFocus();
+
+      const dialog = screen.getByRole("dialog");
+      fireEvent(dialog, new Event("cancel", { cancelable: true }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(trigger).toHaveFocus();
+
+      fireEvent.click(trigger);
+      fireEvent.click(screen.getByRole("radio", { name: /Sepanjang klip/ }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(dispatch).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        writable: true,
+        value: origMatchMedia,
+      });
+    }
   });
 
   it("shows eight presets in their own look and marks the one in use", async () => {
@@ -290,16 +439,24 @@ describe("SourceLibrary", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Preset label gagal dimuat.");
   });
 
-  it("explains a compilation and disables everything while locked", async () => {
+  it("explains a compilation and disables everything while locked, closing an open timing modal", async () => {
     const { rerender } = renderWithApp(panel({ projectId: null }));
     expect(screen.getByText("Klip gabungan berisi beberapa video, jadi label sumber belum tersedia.")).toBeInTheDocument();
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
 
+    rerender(panel({ source: { ...MANUAL, suggestion: "Rina" }, locked: false }));
+    fireEvent.click(screen.getByRole("button", { name: "Kapan tampil: Sepanjang klip" }));
+    expect(screen.getByRole("dialog", { name: "Kapan label sumber tampil" })).toBeInTheDocument();
+
     rerender(panel({ source: { ...MANUAL, suggestion: "Rina" }, locked: true }));
+    expect(screen.queryByRole("dialog")).toBeNull();
     await screen.findByRole("group", { name: "Preset label" });
-    for (const role of ["textbox", "combobox", "checkbox", "radio", "button"]) {
+    for (const role of ["textbox", "combobox", "checkbox", "button"]) {
       for (const el of screen.getAllByRole(role)) expect(el).toBeDisabled();
     }
+
+    rerender(panel({ source: { ...MANUAL, suggestion: "Rina" }, locked: false }));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

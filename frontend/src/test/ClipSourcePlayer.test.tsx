@@ -512,6 +512,33 @@ describe("ClipSourcePlayer", () => {
     expect(container.querySelector(".clip-logo-overlay")).not.toBeInTheDocument();
   });
 
+  it("renders source label statically inside its timing window and hides it outside", () => {
+    const { container } = renderPlayer({
+      sourceLabelText: "YT: Budi",
+      effectiveStyle: {
+        source_label: {
+          timing: "start",
+          animation: { in: "pop", out: "fade" },
+        },
+      },
+    });
+    const video = container.querySelector("video");
+    expect(video).toBeInstanceOf(HTMLVideoElement);
+    if (!(video instanceof HTMLVideoElement)) return;
+    fireEvent.loadedMetadata(video);
+
+    const shown = container.querySelector(".stage-source-label");
+    expect(shown).toHaveTextContent("YT: Budi");
+    const animInner = shown?.querySelector<HTMLElement>(".editor-anim-inner");
+    expect(animInner).not.toBeNull();
+    expect(animInner?.style.opacity).toBe("");
+    expect(animInner?.style.transform).toBe("");
+
+    video.currentTime = 13.5;
+    fireEvent.timeUpdate(video);
+    expect(container.querySelector(".stage-source-label")).toBeNull();
+  });
+
   it("sets line-height to ASS size / 1920 * 100 cqh on hook, subtitle, and label for Montserrat and Anton", () => {
     for (const family of ["Montserrat ExtraBold", "Anton"]) {
       const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });

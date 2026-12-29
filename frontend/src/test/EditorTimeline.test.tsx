@@ -197,11 +197,12 @@ describe("editor/EditorTimeline", () => {
     expect(screen.getByRole("button", { name: "Label sumber, 00:17,00 sampai 00:20,00" })).toBeInTheDocument();
   });
 
-  it("Sumber lane follows the label's time, can only be selected, and is empty without a label", () => {
+  it("Sumber lane follows the label's time, supports drag/Alt+Arrow, omits Potong/Duplikat/Hapus, and is empty without a label", () => {
     const base = makeDoc();
     const onSelect = vi.fn();
     const dispatch = vi.fn();
     const preview = vi.fn();
+    const commit = vi.fn();
     const ui = (timing: string, on: boolean, text: string, mode: "lengkap" | "sederhana" = "lengkap") => (
       <EditorTimeline
         doc={{ ...base, source_label_on: on, style: { ...base.style, source_label: { timing } } }}
@@ -217,6 +218,7 @@ describe("editor/EditorTimeline", () => {
         onMode={vi.fn()}
         dispatch={dispatch}
         preview={preview}
+        commit={commit}
         sourceLabelText={text}
       />
     );
@@ -225,29 +227,92 @@ describe("editor/EditorTimeline", () => {
     expect(lanes.slice(-2).map((el) => el.getAttribute("data-lane"))).toEqual(["logo", "sumber"]);
     const full = screen.getByRole("button", { name: "Label sumber, 00:00,00 sampai 00:20,00" });
     expect(full).toHaveTextContent("YT: Budi");
-    expect(full).not.toHaveAttribute("data-draggable");
+    expect(full).toHaveAttribute("data-draggable", "move");
+    expect(full.querySelector('[data-zone="start"]')).not.toBeNull();
+    expect(full.querySelector('[data-zone="end"]')).not.toBeNull();
 
     fireEvent.click(full);
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "source" });
-    fireEvent(full, new MouseEvent("pointerdown", { bubbles: true, clientX: 100, clientY: 5, button: 0 }));
-    fireEvent(window, new MouseEvent("pointermove", { bubbles: true, clientX: 300, clientY: 5 }));
-    fireEvent(window, new MouseEvent("pointerup", { bubbles: true, clientX: 300, clientY: 5 }));
-    fireEvent.keyDown(full, { key: "ArrowRight", altKey: true });
-    expect(preview).not.toHaveBeenCalled();
-    expect(dispatch).not.toHaveBeenCalled();
     fireEvent.contextMenu(full, { clientX: 10, clientY: 10 });
+    expect(screen.queryByRole("menuitem", { name: /Potong/i })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: "Hapus" })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: "Duplikat" })).toBeNull();
-    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
 
-    rerender(ui("end", true, "YT: Budi"));
-    expect(screen.getByRole("button", { name: "Label sumber, 00:17,00 sampai 00:20,00" })).toBeInTheDocument();
+    vi.useFakeTimers();
+    try {
+      rerender(ui("end", true, "YT: Budi"));
+      const endBlk = screen.getByRole("button", { name: "Label sumber, 00:17,00 sampai 00:20,00" });
+      expect(endBlk).toHaveAttribute("data-draggable", "move");
+      endBlk.focus();
+      fireEvent.keyDown(endBlk, { key: "ArrowRight", altKey: true });
+      expect(preview).not.toHaveBeenCalled();
+      fireEvent.keyDown(endBlk, { key: "ArrowLeft", altKey: true });
+      expect(preview).toHaveBeenLastCalledWith({
+        type: "setSourceLabel",
+        patch: { timing: "custom", start: 16.9, end: 19.9 },
+      });
+      fireEvent.keyDown(endBlk, { key: "ArrowLeft", altKey: true, shiftKey: true });
+      expect(preview).toHaveBeenLastCalledWith({
+        type: "setSourceLabel",
+        patch: { timing: "custom", start: 16.9, end: 19.8 },
+      });
+      fireEvent.keyDown(endBlk, { key: "ArrowRight", altKey: true });
+      expect(preview).toHaveBeenLastCalledWith({
+        type: "setSourceLabel",
+        patch: { timing: "custom", start: 17, end: 19.9 },
+      });
+      act(() => {
+        vi.advanceTimersByTime(400);
+      });
+      expect(commit).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+
     rerender(ui("full", false, "YT: Budi"));
     expect(screen.queryByRole("button", { name: /^Label sumber/ })).toBeNull();
     rerender(ui("full", true, ""));
     expect(screen.queryByRole("button", { name: /^Label sumber/ })).toBeNull();
     rerender(ui("full", true, "YT: Budi", "sederhana"));
     expect(container.querySelector('.editor-timeline-track[data-lane="sumber"]')).toBeNull();
+  });
+
+  it("closes an open context menu when invoking context menu or Shift+F10 on Sumber", () => {
+    const onSelect = vi.fn();
+    render(
+      <EditorTimeline
+        doc={{ ...makeDoc(), source_label_on: true }}
+        ctx={defaultCtx}
+        view={defaultView}
+        onView={vi.fn()}
+        playerTime={8.5}
+        playing={false}
+        seek={vi.fn()}
+        selection={null}
+        onSelect={onSelect}
+        mode="lengkap"
+        onMode={vi.fn()}
+        dispatch={vi.fn()}
+        sourceLabelText="YT: Budi"
+      />,
+    );
+
+    const labelBlock = screen.getByRole("button", { name: /Teks baru/i });
+    const sourceBlock = screen.getByRole("button", { name: /^Label sumber/ });
+
+    fireEvent.contextMenu(labelBlock, { clientX: 120, clientY: 80 });
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    fireEvent.contextMenu(sourceBlock, { clientX: 20, clientY: 20 });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(onSelect).toHaveBeenLastCalledWith({ kind: "source" });
+
+    onSelect.mockClear();
+    fireEvent.contextMenu(labelBlock, { clientX: 120, clientY: 80 });
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    sourceBlock.focus();
+    fireEvent.keyDown(sourceBlock, { key: "F10", shiftKey: true });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(onSelect).toHaveBeenLastCalledWith({ kind: "source" });
   });
 
   it("seeks when clicking ruler and supports zoom +/- and Ctrl+wheel", () => {

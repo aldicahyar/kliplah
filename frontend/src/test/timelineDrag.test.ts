@@ -6,6 +6,7 @@ import {
   dragToAction,
   dragToPieces,
   hitZone,
+  isFixedBlock,
   packRows,
   sentenceOutputTimes,
   snapPoints,
@@ -264,5 +265,145 @@ describe("editor/timelineDrag", () => {
         { start: 3, end: 5 },
       ]),
     ).toEqual([0, 0]);
+  });
+
+  it("source block is draggable (not fixed) and supports move, start, and end handles", () => {
+    const doc = makeDoc();
+    expect(isFixedBlock("source")).toBe(false);
+    expect(isFixedBlock("logo")).toBe(true);
+    expect(dragKindsFor("source", 0, doc, defaultCtx)).toEqual({
+      move: true,
+      start: true,
+      end: true,
+    });
+  });
+
+  it("snapPoints includes source label window for other blocks, omits it for source and when hidden", () => {
+    const doc: EditDoc = {
+      ...makeDoc(),
+      source_label_on: true,
+      style: { ...makeDoc().style, source_label: { timing: "custom", start: 6.2, end: 9.4 } },
+    };
+    const overlayTarget: DragTarget = {
+      lane: "teks",
+      kind: "move",
+      blockKind: "overlay",
+      id: "lbl-1",
+    };
+    const sourceTarget: DragTarget = {
+      lane: "sumber",
+      kind: "move",
+      blockKind: "source",
+      id: "source",
+    };
+
+    const ptsForOverlay = snapPoints(doc, defaultCtx, 2, overlayTarget, []);
+    expect(ptsForOverlay).toContain(6.2);
+    expect(ptsForOverlay).toContain(9.4);
+
+    const ptsForSource = snapPoints(doc, defaultCtx, 2, sourceTarget, []);
+    expect(ptsForSource).not.toContain(6.2);
+    expect(ptsForSource).not.toContain(9.4);
+
+    const hiddenDoc: EditDoc = {
+      ...doc,
+      style: { ...doc.style, source_label: { timing: "custom", start: 25, end: 28 } },
+    };
+    const ptsWhenHidden = snapPoints(hiddenDoc, defaultCtx, 2, overlayTarget, []);
+    expect(ptsWhenHidden).not.toContain(25);
+    expect(ptsWhenHidden).not.toContain(28);
+  });
+
+  it("dragToAction handles source block start, end, and move on end/full modes and clamps bounds", () => {
+    const ctx30: DocContext = { ...defaultCtx, duration: 30 };
+    const endDoc: EditDoc = {
+      ...makeDoc(),
+      source_label_on: true,
+      style: { ...makeDoc().style, source_label: { timing: "end" } },
+    };
+    const noSnap = { points: [], pxPerSec: 40, enabled: false };
+
+    const dragStart = dragToAction(
+      { lane: "sumber", kind: "start", blockKind: "source", id: "source" },
+      -2,
+      endDoc,
+      ctx30,
+      noSnap,
+    );
+    expect(dragStart?.action).toEqual({
+      type: "setSourceLabel",
+      patch: { timing: "custom", start: 25, end: 30 },
+    });
+
+    const dragEndMin = dragToAction(
+      { lane: "sumber", kind: "end", blockKind: "source", id: "source" },
+      -5,
+      endDoc,
+      ctx30,
+      noSnap,
+    );
+    expect(dragEndMin?.action).toEqual({
+      type: "setSourceLabel",
+      patch: { timing: "custom", start: 27, end: 27.2 },
+    });
+
+    const moveLeft = dragToAction(
+      { lane: "sumber", kind: "move", blockKind: "source", id: "source" },
+      -10,
+      endDoc,
+      ctx30,
+      noSnap,
+    );
+    expect(moveLeft?.action).toEqual({
+      type: "setSourceLabel",
+      patch: { timing: "custom", start: 17, end: 20 },
+    });
+    expect(moveLeft?.noop).toBe(false);
+
+    const moveRightClamped = dragToAction(
+      { lane: "sumber", kind: "move", blockKind: "source", id: "source" },
+      10,
+      endDoc,
+      ctx30,
+      noSnap,
+    );
+    expect(moveRightClamped?.action).toEqual({
+      type: "setSourceLabel",
+      patch: { timing: "custom", start: 27, end: 30 },
+    });
+    expect(moveRightClamped?.noop).toBe(true);
+
+    const ctx15: DocContext = { ...defaultCtx, duration: 15 };
+    const fullDoc: EditDoc = {
+      ...makeDoc(),
+      source_label_on: true,
+      style: { ...makeDoc().style, source_label: { timing: "full" } },
+    };
+    const fullEnd = dragToAction(
+      { lane: "sumber", kind: "end", blockKind: "source", id: "source" },
+      -5,
+      fullDoc,
+      ctx15,
+      noSnap,
+    );
+    expect(fullEnd?.action).toEqual({
+      type: "setSourceLabel",
+      patch: { timing: "custom", start: 0, end: 10 },
+    });
+
+    const hiddenDoc: EditDoc = {
+      ...makeDoc(),
+      source_label_on: true,
+      style: { ...makeDoc().style, source_label: { timing: "custom", start: 25, end: 28 } },
+    };
+    expect(
+      dragToAction(
+        { lane: "sumber", kind: "move", blockKind: "source", id: "source" },
+        -1,
+        hiddenDoc,
+        defaultCtx,
+        noSnap,
+      ),
+    ).toBeNull();
   });
 });

@@ -13,6 +13,7 @@ import {
 import { StageSourceLabel } from "../stage/StageSourceLabel";
 
 const SAMPLE_TEXT = "Nama sumber";
+const SAMPLE_DURATION_S = 1;
 /** Same proportions as `.source-preset-sample`. */
 const SAMPLE_CANVAS: OutputCanvas = {
   ...DEFAULT_CANVAS,
@@ -53,7 +54,7 @@ const PresetTile = memo(function PresetTile({ preset, text, active, locked, disp
       onClick={() => dispatch({ type: "setSourceLabel", patch: preset.look })}
     >
       <span className="source-preset-sample" aria-hidden="true">
-        <StageSourceLabel text={text} style={style} outTime={0} durationS={0} />
+        <StageSourceLabel text={text} style={style} outTime={0} durationS={SAMPLE_DURATION_S} />
       </span>
       <span className="style-preset-name">{preset.name}</span>
     </button>

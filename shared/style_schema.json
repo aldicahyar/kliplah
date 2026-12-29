@@ -522,7 +522,7 @@
     },
     "SourceLabelStyle": {
       "additionalProperties": false,
-      "description": "Look and place of the source label (V21). Whether it shows is a clip column, so no template can turn it on.",
+      "description": "Look, place, timing, and animation of the source label (V21/V21b). Whether it shows is a clip column, so no template can turn it on.",
       "properties": {
         "font_family": {
           "default": "Montserrat ExtraBold",
@@ -599,10 +599,41 @@
           "default": "full",
           "enum": [
             "full",
-            "end"
+            "start",
+            "end",
+            "custom"
           ],
           "title": "Timing",
           "type": "string"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start"
+        },
+        "end": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End"
+        },
+        "animation": {
+          "$ref": "#/$defs/InOutAnimation"
         }
       },
       "title": "SourceLabelStyle",

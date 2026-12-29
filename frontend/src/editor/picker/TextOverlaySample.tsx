@@ -2,7 +2,14 @@ import type { CSSProperties } from "react";
 import { assSizeToCqh, type PreviewBoxStyle, type TextEffectStyle } from "../../lib/clipPreview";
 import type { Overlay } from "../../lib/overlayEdit";
 import { hookMaxWidth, wrapText } from "../../lib/wrapText";
-import { textWidth } from "../captionLayout";
+import { CanvasProvider } from "../CanvasContext";
+import { DEFAULT_CANVAS } from "../canvas";
+import { fontMetrics, textWidth } from "../captionLayout";
+import {
+  sourceLabelDisplayText,
+  sourceLabelLayout,
+  type SourceLabelStyle,
+} from "../sourceLabel";
 import { AnimatedTextOverlay } from "../stage/AnimatedTextOverlay";
 import { TextBoxLayer } from "../stage/TextBoxLayer";
 import { toTextEffectStyle } from "../stage/TextEffects";
@@ -114,5 +121,53 @@ export function LabelSample({
       size={size}
       box={labelBox(overlay)}
     />
+  );
+}
+
+export function SourceLabelSample({
+  style,
+  text,
+  direction,
+  type,
+  timeS,
+}: SampleMotion & { style: SourceLabelStyle }) {
+  const shown = sourceLabelDisplayText(text) || "Nama sumber";
+  const layout = sourceLabelLayout(shown, style, DEFAULT_CANVAS);
+  const cqh = (px: number) => `${(px / DEFAULT_CANVAS.height) * 100}cqh`;
+  const fontPct = assSizeToCqh(layout.size, fontMetrics(style.fontFamily).ass_em_scale, DEFAULT_CANVAS);
+  const paddingPx = style.box.enabled ? Math.max(4, Math.round(style.box.padding * 0.6)) : 0;
+  const widest = textWidth(shown, style.fontFamily, layout.size);
+  const boxLayer = style.box.enabled ? (
+    <TextBoxLayer rects={[{ ...layout.rect, x: 0, y: 0 }]} box={style.box} local />
+  ) : undefined;
+  const textStyle: CSSProperties = {
+    fontFamily: style.fontFamily,
+    fontSize: `${fontPct}cqh`,
+    color: style.color,
+  };
+  return (
+    <CanvasProvider value={DEFAULT_CANVAS}>
+      <SampleStage heightPx={sampleStageHeightPx(fontPct, widest, paddingPx)}>
+        <div className="anim-sample-text" style={textStyle}>
+          <AnimatedTextOverlay
+            text={shown}
+            charCount={shown.length}
+            inType={direction === "in" ? type : "none"}
+            outType={direction === "out" ? type : "none"}
+            elapsed={timeS ?? stillInOutElapsed(direction, type, shown.length)}
+            total={SAMPLE_LINE_END_S}
+            reducedMotion={false}
+            innerBoxStyle={{
+              paddingInline: cqh(layout.padH),
+              lineHeight: cqh(layout.rect.h),
+              whiteSpace: "pre",
+            }}
+            boxLayer={boxLayer}
+            textOpacity={style.opacity}
+            effects={style.shadow ? { glow: null, shadow: style.shadow, assOutlinePx: 0 } : null}
+          />
+        </div>
+      </SampleStage>
+    </CanvasProvider>
   );
 }

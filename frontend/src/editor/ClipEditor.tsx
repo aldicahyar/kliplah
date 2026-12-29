@@ -759,6 +759,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             projectMinSec={projectQuery.data?.project?.min_clip_sec ?? null}
             projectMaxSec={projectQuery.data?.project?.max_clip_sec ?? null}
             projectStyle={projectStyle}
+            sourceLabelText={sourceLabelText}
             onOpenStyle={handleOpenStyle}
             sounds={soundCatalog}
             editorAudio={editorAudio}

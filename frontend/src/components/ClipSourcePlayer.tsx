@@ -666,7 +666,13 @@ export function ClipSourcePlayer({
             />
           ) : null}
           {sourceStyle ? (
-            <StageSourceLabel text={sourceLabelText} style={sourceStyle} outTime={outTime} durationS={totalDuration} />
+            <StageSourceLabel
+              text={sourceLabelText}
+              style={sourceStyle}
+              outTime={outTime}
+              durationS={totalDuration}
+              reducedMotion={true}
+            />
           ) : null}
         </div>
 

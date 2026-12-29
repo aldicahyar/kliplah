@@ -27,6 +27,19 @@
   font-synthesis: none;
 }
 
+.stage-source-label-anim {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  font-synthesis: none;
+}
+
+.stage-source-label-anim > * {
+  flex-shrink: 0;
+}
+
 .source-origin,
 .source-credit,
 .source-suggestion {
@@ -50,18 +63,228 @@
   white-space: nowrap;
 }
 
-.source-timing {
-  min-width: 0;
-  margin: 8px 0 0;
-  padding: 0;
-  border: 0;
+.source-timing-field {
+  margin-top: 8px;
 }
 
-.source-timing legend {
-  padding: 0 0 4px;
+.source-timing-trigger-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.source-timing-note {
+  margin: 4px 0 0;
   color: var(--ink-soft);
   font-family: var(--font-ui);
   font-size: 12px;
+  line-height: 1.4;
+}
+
+.source-timing-banner {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--rule);
+  background: var(--surface-sub);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.source-timing-sample {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 10px 8px;
+  background: #0f100a;
+}
+
+.source-timing-frame {
+  position: relative;
+  height: 76px;
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+  border: 1px solid #353827;
+  background: #1d1f16;
+}
+
+.source-timing-silhouette-head {
+  position: absolute;
+  top: 34%;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #363928;
+  transform: translateX(-50%);
+}
+
+.source-timing-silhouette-body {
+  position: absolute;
+  bottom: -2px;
+  left: 50%;
+  width: 28px;
+  height: 26px;
+  border-radius: 14px 14px 0 0;
+  background: #2f3223;
+  transform: translateX(-50%);
+}
+
+.source-timing-pill {
+  position: absolute;
+  top: 6px;
+  left: 3px;
+  max-width: calc(100% - 6px);
+  padding: 1px 3px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 210, 31, 0.5);
+  border-radius: 2px;
+  background: rgba(17, 18, 9, 0.9);
+  color: #f3ead5;
+  font-size: 6px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.source-timing-sample.is-start .source-timing-pill {
+  animation: source-timing-pill-start 3s linear infinite;
+}
+
+.source-timing-sample.is-end .source-timing-pill {
+  animation: source-timing-pill-end 3s linear infinite;
+}
+
+.source-timing-track {
+  position: relative;
+  width: 100%;
+  height: 6px;
+  background: #2a2c20;
+}
+
+.source-timing-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border: 1px solid var(--accent);
+  background: rgba(255, 210, 31, 0.3);
+}
+
+.source-timing-sample.is-start .source-timing-bar {
+  left: 0;
+  width: 28%;
+}
+
+.source-timing-sample.is-full .source-timing-bar {
+  left: 0;
+  width: 100%;
+}
+
+.source-timing-sample.is-end .source-timing-bar {
+  right: 0;
+  width: 28%;
+}
+
+.source-timing-playhead {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  left: 0%;
+  width: 2px;
+  background: var(--accent);
+  transform: translateX(-50%);
+  animation: source-timing-playhead 3s linear infinite;
+}
+
+.source-timing-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.source-timing-sub {
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+@keyframes source-timing-playhead {
+  from {
+    left: 0%;
+  }
+  to {
+    left: 100%;
+  }
+}
+
+@keyframes source-timing-pill-start {
+  0%,
+  27.9% {
+    opacity: 1;
+  }
+  28%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes source-timing-pill-end {
+  0%,
+  71.9% {
+    opacity: 0;
+  }
+  72%,
+  100% {
+    opacity: 1;
+  }
+}
+
+.source-timing-grid.is-reduced-motion .source-timing-pill,
+.source-timing-grid.is-reduced-motion .source-timing-playhead {
+  animation: none;
+}
+
+.source-timing-grid.is-reduced-motion .source-timing-pill {
+  opacity: 1;
+}
+
+.source-timing-grid.is-reduced-motion .source-timing-sample.is-start .source-timing-playhead {
+  left: 14%;
+}
+
+.source-timing-grid.is-reduced-motion .source-timing-sample.is-full .source-timing-playhead {
+  left: 50%;
+}
+
+.source-timing-grid.is-reduced-motion .source-timing-sample.is-end .source-timing-playhead {
+  left: 86%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .source-timing-sample .source-timing-pill,
+  .source-timing-sample .source-timing-playhead {
+    animation: none;
+  }
+
+  .source-timing-sample .source-timing-pill {
+    opacity: 1;
+  }
+
+  .source-timing-sample.is-start .source-timing-playhead {
+    left: 14%;
+  }
+
+  .source-timing-sample.is-full .source-timing-playhead {
+    left: 50%;
+  }
+
+  .source-timing-sample.is-end .source-timing-playhead {
+    left: 86%;
+  }
 }
 
 /* Same proportions as SAMPLE_CANVAS in SourceLabelPresets.tsx. */

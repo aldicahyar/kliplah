@@ -6,6 +6,8 @@ import {
   selectableFontFamilies,
   type FontPickerOption,
 } from "../picker/FontPicker";
+import { InOutAnimationPickers } from "../picker/InOutAnimationPickers";
+import { SourceLabelSample } from "../picker/TextOverlaySample";
 import { SOURCE_LABEL_SIZE_LIMITS, readSourceLabel } from "../sourceLabel";
 import { BoxControls } from "./BoxControls";
 import { ShadowControls, readShadowValues } from "./ShadowControls";
@@ -14,6 +16,7 @@ import { GestureSliderInput } from "./SliderField";
 export interface SourceLabelPropsView {
   doc: EditDoc;
   projectStyle?: Record<string, unknown>;
+  labelText?: string;
   locked: boolean;
   dispatch: (a: EditAction) => void;
   preview: (a: EditAction) => void;
@@ -24,7 +27,15 @@ const [MIN_SIZE, MAX_SIZE] = SOURCE_LABEL_SIZE_LIMITS;
 /** Controls that change in one click; the others preview while they move and are saved at the end. */
 const INSTANT_KEYS = new Set(["enabled", "width", "filled"]);
 
-export function SourceLabelProps({ doc, projectStyle, locked, dispatch, preview, commit }: SourceLabelPropsView) {
+export function SourceLabelProps({
+  doc,
+  projectStyle,
+  labelText = "",
+  locked,
+  dispatch,
+  preview,
+  commit,
+}: SourceLabelPropsView) {
   const { data: fonts, isPending: fontsPending, isError: fontsError } = useFonts();
   const style = useMemo(() => readSourceLabel(doc.style, projectStyle), [doc.style, projectStyle]);
   const { outlineWidth, ...box } = style.box;
@@ -112,6 +123,22 @@ export function SourceLabelProps({ doc, projectStyle, locked, dispatch, preview,
         locked={locked}
         onPreview={(key, value) => previewLabel({ shadow: { [key]: value } })}
         onCommit={(key, value) => commitPart("shadow", key, value)}
+      />
+      <InOutAnimationPickers
+        subject="source"
+        inValue={style.animation.in}
+        outValue={style.animation.out}
+        locked={locked}
+        renderSample={(direction, type, timeS) => (
+          <SourceLabelSample
+            style={style}
+            text={labelText}
+            direction={direction}
+            type={type}
+            timeS={timeS}
+          />
+        )}
+        onChange={(animation) => dispatch({ type: "setSourceLabel", patch: { animation } })}
       />
       {style.x !== null || style.y !== null ? (
         <button

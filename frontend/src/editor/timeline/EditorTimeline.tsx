@@ -736,6 +736,10 @@ export const EditorTimeline = memo(function EditorTimeline({
       e.preventDefault();
       e.stopPropagation();
       onSelect(blk.selection);
+      if (blk.kind === "source") {
+        setMenuState(null);
+        return;
+      }
       setMenuState({
         anchor: { x: e.clientX, y: e.clientY },
         blk,
@@ -971,6 +975,10 @@ export const EditorTimeline = memo(function EditorTimeline({
         e.stopPropagation();
         const rect = e.currentTarget.getBoundingClientRect();
         onSelect(blk.selection);
+        if (blk.kind === "source") {
+          setMenuState(null);
+          return;
+        }
         setMenuState({
           anchor: { x: Math.round(rect.left), y: Math.round(rect.bottom) },
           blk,

@@ -2,14 +2,14 @@ import table from "../../../shared/source_label.json";
 import defaultStyle from "../../../shared/style_default.json";
 import type { components } from "../api/schema";
 import { readBox, readShadow, type PreviewBoxStyle, type PreviewShadowStyle } from "../lib/clipPreview";
-import { isRecord } from "../lib/overlayEdit";
+import { isRecord, readInOutAnimation, type NewInOutAnimation } from "../lib/overlayEdit";
 import { roundHalfUp, type OutputCanvas } from "./canvas";
 import { lineHeight, textWidth } from "./captionLayout";
 import { applyPresetToStyle } from "./stylePresets";
 import type { BoxRect } from "./textBox";
 
 export type SourcePlatform = NonNullable<components["schemas"]["SourceInfoOut"]["platform"]>;
-export type SourceLabelTiming = "full" | "end";
+export type SourceLabelTiming = "full" | "start" | "end" | "custom";
 
 export interface SourceLabelStyle {
   fontFamily: string;
@@ -22,6 +22,9 @@ export interface SourceLabelStyle {
   x: number | null;
   y: number | null;
   timing: SourceLabelTiming;
+  start: number | null;
+  end: number | null;
+  animation: NewInOutAnimation;
 }
 
 export interface SourceLabelLayout {
@@ -33,6 +36,9 @@ export interface SourceLabelLayout {
 
 export const MAX_SOURCE_NAME_CHARS = table.max_name_chars;
 export const SOURCE_LABEL_SIZE_LIMITS = [16, 200] as const;
+export const SOURCE_LABEL_MIN_DURATION_S = table.min_duration_s;
+
+const MIN_WINDOW_S = 1e-4; // Matches _MIN_WINDOW_S in backend/app/pipeline/ass_source_label.py.
 
 const PLATFORM_IDS: readonly SourcePlatform[] = ["youtube", "tiktok", "instagram", "lainnya"];
 
@@ -47,6 +53,14 @@ function labelRecord(style: Record<string, unknown>): Record<string, unknown> {
 
 function numberOr(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function nullableNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function readTiming(value: unknown): SourceLabelTiming {
+  return value === "start" || value === "end" || value === "custom" ? value : "full";
 }
 
 function textOr(value: unknown, fallback: string): string {
@@ -69,9 +83,12 @@ export function readSourceLabel(
     box: readBox(raw.box),
     // The renderer draws this label without the layer that blurs a shadow.
     shadow: shadow && { ...shadow, softness: 0 },
-    x: typeof raw.x === "number" ? raw.x : null,
-    y: typeof raw.y === "number" ? raw.y : null,
-    timing: raw.timing === "end" ? "end" : "full",
+    x: nullableNumber(raw.x),
+    y: nullableNumber(raw.y),
+    timing: readTiming(raw.timing),
+    start: nullableNumber(raw.start),
+    end: nullableNumber(raw.end),
+    animation: readInOutAnimation(raw.animation),
   };
 }
 
@@ -111,11 +128,36 @@ export function sourceLabelLayout(text: string, style: SourceLabelStyle, canvas:
   };
 }
 
-export function sourceLabelWindow(timing: SourceLabelTiming, durationS: number): { start: number; end: number } {
-  return { start: timing === "end" ? Math.max(0, durationS - table.end_window_s) : 0, end: durationS };
+/** Mirrors `source_label_window` in backend/app/pipeline/ass_source_label.py; shared cases keep both equal. */
+export function sourceLabelWindow(
+  style: Pick<SourceLabelStyle, "timing" | "start" | "end">,
+  durationS: number,
+): { start: number; end: number } {
+  const duration = Math.max(0, durationS);
+  if (style.timing === "start") {
+    return { start: 0, end: Math.min(duration, table.start_window_s) };
+  }
+  if (style.timing === "end") {
+    return { start: Math.max(0, duration - table.end_window_s), end: duration };
+  }
+  if (style.timing === "custom") {
+    const winStart = Math.min(Math.max(0, style.start ?? 0), duration);
+    const winEnd = Math.min(Math.max(winStart, style.end ?? duration), duration);
+    return { start: winStart, end: winEnd };
+  }
+  return { start: 0, end: duration };
 }
 
-/** True while the label looks like the preset; size, place and time are not part of a look. */
+/** True when the clamped window is too short to draw (for example after trimming past a custom start). */
+export function isSourceLabelWindowHidden(
+  style: Pick<SourceLabelStyle, "timing" | "start" | "end">,
+  durationS: number,
+): boolean {
+  const { start, end } = sourceLabelWindow(style, durationS);
+  return end - start <= MIN_WINDOW_S;
+}
+
+/** True while the label looks like the preset; size, place, time and animation are not part of a look. */
 export function isLookActive(style: SourceLabelStyle, look: Record<string, unknown>): boolean {
   const preset = readSourceLabel({ source_label: look });
   const lookOf = ({ fontFamily, color, opacity, box, shadow }: SourceLabelStyle) =>
@@ -123,11 +165,23 @@ export function isLookActive(style: SourceLabelStyle, look: Record<string, unkno
   return lookOf(style) === lookOf(preset);
 }
 
-/** Templates saved before V21 say nothing about the label, so the clip keeps the look it has. */
+/** Preserves the whole label for pre-V21 templates, and keeps clip-specific custom timing for V21b templates. */
 export function keepSourceLabel(
   templateStyle: Record<string, unknown>,
   currentStyle: Record<string, unknown>,
 ): Record<string, unknown> {
-  if (isRecord(templateStyle.source_label) || !isRecord(currentStyle.source_label)) return templateStyle;
-  return { ...templateStyle, source_label: currentStyle.source_label };
+  if (!isRecord(currentStyle.source_label)) return templateStyle;
+  if (!isRecord(templateStyle.source_label)) {
+    return { ...templateStyle, source_label: currentStyle.source_label };
+  }
+  if (currentStyle.source_label.timing !== "custom") return templateStyle;
+  return {
+    ...templateStyle,
+    source_label: {
+      ...templateStyle.source_label,
+      timing: "custom",
+      start: currentStyle.source_label.start ?? null,
+      end: currentStyle.source_label.end ?? null,
+    },
+  };
 }

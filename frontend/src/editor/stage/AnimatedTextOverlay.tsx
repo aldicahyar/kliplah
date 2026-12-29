@@ -17,6 +17,8 @@ export interface AnimatedTextOverlayProps {
   innerBoxStyle: Record<string, string> | null;
   /** Vector box layer rendered inside the moving span so it shares transform and opacity. */
   boxLayer?: ReactNode;
+  /** Static text opacity applied inside the moving span so it never multiplies `boxLayer`. */
+  textOpacity?: number;
   effects?: TextEffectStyle | null;
 }
 
@@ -31,6 +33,7 @@ export function AnimatedTextOverlay({
   reducedMotion,
   innerBoxStyle,
   boxLayer,
+  textOpacity = 1,
   effects = null,
 }: AnimatedTextOverlayProps) {
   const outputCanvas = useOutputCanvas();
@@ -44,6 +47,8 @@ export function AnimatedTextOverlay({
     ) : (
       text
     );
+  const hasTextOpacity = textOpacity < 1;
+  const textContent = hasTextOpacity ? <span style={{ opacity: textOpacity }}>{letters}</span> : letters;
   const { opacity, ...motion } = animStyle(state, 100 / outputCanvas.height);
 
   if (!hasAnyTextEffect(effects, outputCanvas)) {
@@ -60,8 +65,16 @@ export function AnimatedTextOverlay({
         }}
       >
         {boxLayer}
-        {boxLayer ? (
-          <span style={{ position: "relative", zIndex: 1 }}>{letters}</span>
+        {boxLayer || hasTextOpacity ? (
+          <span
+            style={{
+              position: boxLayer ? "relative" : undefined,
+              zIndex: boxLayer ? 1 : undefined,
+              opacity: hasTextOpacity ? textOpacity : undefined,
+            }}
+          >
+            {letters}
+          </span>
         ) : (
           letters
         )}
@@ -114,7 +127,7 @@ export function AnimatedTextOverlay({
             className="editor-anim-inner editor-text-copy"
             style={{ ...motionStyle, ...copy.vars }}
           >
-            {letters}
+            {textContent}
           </span>
         </span>
       ))}
@@ -128,7 +141,7 @@ export function AnimatedTextOverlay({
         }}
       >
         <span className="editor-anim-inner" style={motionStyle}>
-          {letters}
+          {textContent}
         </span>
       </span>
     </span>

@@ -39,6 +39,16 @@ describe("source label in the edit document", () => {
     expect(diffDocToPatch(DOC, next)).toEqual({ style_override: next.style });
   });
 
+  it("overwrites custom start and end with null when switching back to a preset timing", () => {
+    const customDoc: EditDoc = {
+      ...DOC,
+      style: { ...DOC.style, source_label: { color: "#FFFFFF", timing: "custom", start: 2.5, end: 7.5 } },
+    };
+    const next = reduce({ type: "setSourceLabel", patch: { timing: "start", start: null, end: null } }, customDoc);
+    expect(next.style.source_label).toEqual({ color: "#FFFFFF", timing: "start", start: null, end: null });
+    expect(diffDocToPatch(customDoc, next)).toEqual({ style_override: next.style });
+  });
+
   it("returns the same document when nothing changes", () => {
     expect(reduce({ type: "setSourceOption", key: "source_label_on", on: false })).toBe(DOC);
     expect(reduce({ type: "setSourceLabel", patch: { x: 0.2, box: { radius: 12 } } })).toBe(DOC);

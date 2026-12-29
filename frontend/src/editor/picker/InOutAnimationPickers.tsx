@@ -10,7 +10,7 @@ import { AnimationPickerButton } from "./AnimationPickerButton";
 import type { PickerOption } from "./AnimationPickerModal";
 import type { SampleDirection } from "./animationSample";
 
-export type InOutSubject = "hook" | "label" | "sticker" | "shape";
+export type InOutSubject = "hook" | "label" | "source" | "sticker" | "shape";
 
 interface InOutPickerCopy {
   inLabel: string;
@@ -39,6 +39,15 @@ const IN_OUT_PICKER_COPY: Record<InOutSubject, InOutPickerCopy> = {
     outTitle: "Animasi keluar label",
     inDescription: "Gerak saat label mulai tampil.",
     outDescription: "Gerak saat label selesai tampil.",
+    inOptions: IN_TYPE_OPTIONS,
+  },
+  source: {
+    inLabel: "Animasi masuk label sumber",
+    outLabel: "Animasi keluar label sumber",
+    inTitle: "Animasi masuk label sumber",
+    outTitle: "Animasi keluar label sumber",
+    inDescription: "Gerak saat label sumber mulai tampil.",
+    outDescription: "Gerak saat label sumber selesai tampil.",
     inOptions: IN_TYPE_OPTIONS,
   },
   sticker: {

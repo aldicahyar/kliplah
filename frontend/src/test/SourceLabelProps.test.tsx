@@ -80,6 +80,39 @@ describe("SourceLabelProps", () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
+  it("picks in and out animations while preserving the other side", () => {
+    const { dispatch } = setup();
+    const inTrigger = screen.getByRole("button", { name: "Animasi masuk label sumber: Tanpa" });
+    const outTrigger = screen.getByRole("button", { name: "Animasi keluar label sumber: Tanpa" });
+    expect(inTrigger).toHaveAttribute("aria-haspopup", "dialog");
+    expect(outTrigger).toHaveAttribute("aria-haspopup", "dialog");
+
+    fireEvent.click(inTrigger);
+    const inDialog = screen.getByRole("dialog", { name: "Animasi masuk label sumber" });
+    const inRadios = within(inDialog).getAllByRole("radio");
+    expect(inRadios).toHaveLength(10);
+    expect(within(inDialog).getByRole("radio", { name: "Ngetik" })).toBeInTheDocument();
+    fireEvent.click(within(inDialog).getByRole("radio", { name: "Pop" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(dispatch).toHaveBeenLastCalledWith({
+      type: "setSourceLabel",
+      patch: { animation: { in: "pop", out: "none" } },
+    });
+
+    const outView = setup({ animation: { in: "pop", out: "none" } });
+    const activeOutButtons = screen.getAllByRole("button", {
+      name: "Animasi keluar label sumber: Tanpa",
+    });
+    fireEvent.click(activeOutButtons[activeOutButtons.length - 1]);
+    const outDialog = screen.getByRole("dialog", { name: "Animasi keluar label sumber" });
+    expect(within(outDialog).getAllByRole("radio")).toHaveLength(6);
+    fireEvent.click(within(outDialog).getByRole("radio", { name: "Pudar" }));
+    expect(outView.dispatch).toHaveBeenLastCalledWith({
+      type: "setSourceLabel",
+      patch: { animation: { in: "pop", out: "fade" } },
+    });
+  });
+
   it("is disabled while locked", () => {
     setup({ x: 0.2 }, true);
     for (const role of ["combobox", "slider", "checkbox", "button"]) {

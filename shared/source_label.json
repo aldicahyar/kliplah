@@ -2,7 +2,9 @@
   "max_name_chars": 60,
   "min_margin_pct": 5,
   "pad_v_ratio": 0.55,
+  "start_window_s": 3,
   "end_window_s": 3,
+  "min_duration_s": 0.2,
   "platforms": [
     { "id": "youtube", "name": "YouTube", "label_prefix": "YT: ", "credit_prefix": "Sumber: YouTube - ", "hosts": ["youtube.com", "youtu.be"] },
     { "id": "tiktok", "name": "TikTok", "label_prefix": "TikTok: ", "credit_prefix": "Sumber: TikTok - ", "hosts": ["tiktok.com"] },

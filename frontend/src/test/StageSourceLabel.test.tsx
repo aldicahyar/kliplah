@@ -119,6 +119,99 @@ describe("StageSourceLabel", () => {
     expect(label()).toHaveTextContent(TEXT);
   });
 
+  it("shows only in the first three seconds when set to the start", () => {
+    const style = readSourceLabel({ source_label: { timing: "start" } });
+    const renderAt = (outTime: number) => (
+      <StageSourceLabel text={TEXT} style={style} outTime={outTime} durationS={10} />
+    );
+    const { rerender, container } = renderWithApp(renderAt(0));
+    expect(container.querySelector(".stage-source-label")).toHaveTextContent(TEXT);
+    rerender(renderAt(2.5));
+    expect(container.querySelector(".stage-source-label")).toHaveTextContent(TEXT);
+    rerender(renderAt(3.5));
+    expect(container.querySelector(".stage-source-label")).toBeNull();
+  });
+
+  it("respects custom window bounds and hides when trimmed past saved start", () => {
+    const style = readSourceLabel({ source_label: { timing: "custom", start: 2, end: 5 } });
+    const renderAt = (outTime: number, durationS = 10) => (
+      <StageSourceLabel text={TEXT} style={style} outTime={outTime} durationS={durationS} />
+    );
+    const { rerender, container } = renderWithApp(renderAt(1.9));
+    expect(container.querySelector(".stage-source-label")).toBeNull();
+    rerender(renderAt(2.0));
+    expect(container.querySelector(".stage-source-label")).toHaveTextContent(TEXT);
+    rerender(renderAt(5.0));
+    expect(container.querySelector(".stage-source-label")).toHaveTextContent(TEXT);
+    rerender(renderAt(5.1));
+    expect(container.querySelector(".stage-source-label")).toBeNull();
+    rerender(renderAt(1.0, 1.5));
+    expect(container.querySelector(".stage-source-label")).toBeNull();
+  });
+
+  it("animates fade inside the window and stays still with reducedMotion", () => {
+    const style = readSourceLabel({
+      source_label: { timing: "custom", start: 2, end: 5, animation: { in: "fade", out: "fade" } },
+    });
+    const { container, rerender } = renderWithApp(
+      <StageSourceLabel text={TEXT} style={style} outTime={2.0} durationS={10} />,
+    );
+    const inner = container.querySelector<HTMLElement>(".editor-anim-inner");
+    expect(inner).not.toBeNull();
+    expect(Number(inner?.style.opacity)).toBeLessThan(0.5);
+
+    rerender(
+      <StageSourceLabel text={TEXT} style={style} outTime={2.0} durationS={10} reducedMotion={true} />,
+    );
+    const stillInner = container.querySelector<HTMLElement>(".editor-anim-inner");
+    expect(stillInner).not.toBeNull();
+    expect(stillInner?.style.opacity).toBe("");
+    expect(stillInner?.style.transform).toBe("");
+  });
+
+  it("keeps text opacity off the box layer and keeps hard shadow outside motion transform", () => {
+    const style = readSourceLabel({
+      source_label: {
+        timing: "custom",
+        start: 0,
+        end: 4,
+        opacity: 0.85,
+        box: { enabled: true, color: "#000000", opacity: 0.6, padding: 14, radius: 8 },
+        shadow: { enabled: true, color: "#000000", distance: 4, opacity: 0.8, softness: 0 },
+        animation: { in: "pop", out: "none" },
+      },
+    });
+    const { container } = renderWithApp(
+      <StageSourceLabel text={TEXT} style={style} outTime={0.05} durationS={10} />,
+    );
+    const textEl = screen.getByText(TEXT);
+    expect(textEl.style.opacity).toBe("0.85");
+
+    const path = container.querySelector("svg.editor-text-box-layer path");
+    expect(path).toHaveAttribute("fill-opacity", "0.6");
+    let ancestor = path?.parentElement ?? null;
+    while (ancestor) {
+      expect(ancestor.style.opacity).not.toBe("0.85");
+      ancestor = ancestor.parentElement;
+    }
+
+    const shadowWrap = container.querySelector<HTMLElement>("[data-text-shadow]");
+    expect(shadowWrap).not.toBeNull();
+    expect(shadowWrap?.style.filter).toContain("drop-shadow");
+    expect(shadowWrap?.style.transform).toBe("");
+    const motionInner = shadowWrap?.querySelector<HTMLElement>(".editor-anim-inner");
+    expect(motionInner?.style.transform).toContain("scale(");
+  });
+
+  it("keeps static markup without .editor-anim-inner when animation is none/none", () => {
+    const style = readSourceLabel({ source_label: { animation: { in: "none", out: "none" } } });
+    const { container } = renderWithApp(
+      <StageSourceLabel text={TEXT} style={style} outTime={0} durationS={10} />,
+    );
+    expect(container.querySelector(".stage-source-label-text")).toHaveTextContent(TEXT);
+    expect(container.querySelector(".editor-anim-inner")).toBeNull();
+  });
+
   it("draws nothing while the label is off or has no name", () => {
     const { container, update } = setup({ doc: makeSourceDoc({}, { source_label_on: false }) });
     expect(container.querySelector('[data-stage-key="source"]')).toBeNull();
