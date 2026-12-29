@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { animStyle, inOutAnimState } from "../editor/stage/AnimatedCaption";
 import { AnimatedTextOverlay } from "../editor/stage/AnimatedTextOverlay";
-import { duration } from "../editor/textAnimation";
+import { duration, typedCharCount } from "../editor/textAnimation";
 
 it("applies the in state and inner box", () => {
   render(
@@ -40,4 +40,29 @@ it("typewriter hides the rest of the letters", () => {
   );
   expect(screen.getByText("lo")).toHaveStyle({ opacity: "0" });
   expect(screen.getByText("Ha")).toBeInTheDocument();
+});
+
+it("typewriter shows an emoji whole or not at all", () => {
+  const text = "A\u{1F3AE}B";
+  const chars = typedCharCount(text);
+  expect(chars).toBe(3);
+  const perChar = duration("in", "typewriter", { chars }) / chars;
+  const hiddenAfter = (letters: number) => {
+    const { container, unmount } = render(
+      <AnimatedTextOverlay
+        text={text}
+        charCount={chars}
+        inType="typewriter"
+        outType="none"
+        elapsed={(letters + 0.5) * perChar}
+        total={3}
+        reducedMotion={false}
+        innerBoxStyle={null}
+      />,
+    );
+    const hidden = container.querySelector(".editor-anim-inner span")?.textContent;
+    unmount();
+    return hidden;
+  };
+  expect([0, 1, 2].map(hiddenAfter)).toEqual(["A\u{1F3AE}B", "\u{1F3AE}B", "B"]);
 });

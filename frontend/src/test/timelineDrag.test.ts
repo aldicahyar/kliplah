@@ -107,7 +107,7 @@ describe("editor/timelineDrag", () => {
       ...doc,
       overlays: [{ ...doc.overlays[0], start: 8.5, end: 9.5 }],
     };
-    const pts2 = snapPoints(doc2, defaultCtx, 12.5, target, [14.2]);
+    const pts2 = snapPoints(doc2, defaultCtx, 12.5, target, [14.2], "");
     expect(pts2).not.toContain(8.5);
     expect(pts2).not.toContain(9.5);
     expect(pts2).toContain(12.5);
@@ -278,7 +278,7 @@ describe("editor/timelineDrag", () => {
     });
   });
 
-  it("snapPoints includes source label window for other blocks, omits it for source and when hidden", () => {
+  it("snapPoints includes source label window for other blocks, omits it for source, without a name and when hidden", () => {
     const doc: EditDoc = {
       ...makeDoc(),
       source_label_on: true,
@@ -297,19 +297,23 @@ describe("editor/timelineDrag", () => {
       id: "source",
     };
 
-    const ptsForOverlay = snapPoints(doc, defaultCtx, 2, overlayTarget, []);
+    const ptsForOverlay = snapPoints(doc, defaultCtx, 2, overlayTarget, [], "YT: Budi");
     expect(ptsForOverlay).toContain(6.2);
     expect(ptsForOverlay).toContain(9.4);
 
-    const ptsForSource = snapPoints(doc, defaultCtx, 2, sourceTarget, []);
+    const ptsForSource = snapPoints(doc, defaultCtx, 2, sourceTarget, [], "YT: Budi");
     expect(ptsForSource).not.toContain(6.2);
     expect(ptsForSource).not.toContain(9.4);
+
+    const ptsWithoutName = snapPoints(doc, defaultCtx, 2, overlayTarget, [], "");
+    expect(ptsWithoutName).not.toContain(6.2);
+    expect(ptsWithoutName).not.toContain(9.4);
 
     const hiddenDoc: EditDoc = {
       ...doc,
       style: { ...doc.style, source_label: { timing: "custom", start: 25, end: 28 } },
     };
-    const ptsWhenHidden = snapPoints(hiddenDoc, defaultCtx, 2, overlayTarget, []);
+    const ptsWhenHidden = snapPoints(hiddenDoc, defaultCtx, 2, overlayTarget, [], "YT: Budi");
     expect(ptsWhenHidden).not.toContain(25);
     expect(ptsWhenHidden).not.toContain(28);
   });

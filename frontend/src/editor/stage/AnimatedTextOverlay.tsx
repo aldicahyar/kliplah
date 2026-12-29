@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import type { TextEffectStyle } from "../../lib/clipPreview";
 import { useOutputCanvas } from "../CanvasContext";
+import { splitTyped } from "../textAnimation";
 import { animStyle, inOutAnimState } from "./AnimatedCaption";
 import { hasAnyTextEffect, textCopySpecs } from "./TextEffects";
 import { shadowFilter } from "./textOverlayStyle";
@@ -38,15 +39,15 @@ export function AnimatedTextOverlay({
 }: AnimatedTextOverlayProps) {
   const outputCanvas = useOutputCanvas();
   const state = inOutAnimState(inType, outType, elapsed, total, charCount, reducedMotion);
-  const letters =
-    state.chars !== null ? (
-      <>
-        {text.slice(0, state.chars)}
-        <span style={{ opacity: 0 }}>{text.slice(state.chars)}</span>
-      </>
-    ) : (
-      text
-    );
+  const typed = state.chars !== null ? splitTyped(text, state.chars) : null;
+  const letters = typed ? (
+    <>
+      {typed[0]}
+      <span style={{ opacity: 0 }}>{typed[1]}</span>
+    </>
+  ) : (
+    text
+  );
   const hasTextOpacity = textOpacity < 1;
   const textContent = hasTextOpacity ? <span style={{ opacity: textOpacity }}>{letters}</span> : letters;
   const { opacity, ...motion } = animStyle(state, 100 / outputCanvas.height);

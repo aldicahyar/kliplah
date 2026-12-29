@@ -85,6 +85,27 @@ describe("AnimatedCaption", () => {
     expect(w1.style.opacity).toBe("0");
   });
 
+  it("types a word with an emoji without cutting the emoji in half", () => {
+    const line = { ...SAMPLE_LINE, text: "A\u{1F3AE}B", words: [{ w: "A\u{1F3AE}B", start: 0.5, end: 2.0 }] };
+    const frames = Array.from({ length: 12 }, (_, frame) => {
+      const { container, unmount } = render(
+        <AnimatedCaption
+          line={line}
+          clipAnimation={{ mode: "word", type: "typewriter" }}
+          outTime={0.5 + frame / 100}
+          style={BASE_STYLE}
+          language="id"
+          reducedMotion={false}
+        />,
+      );
+      const shown = container.querySelector('[data-word-index="0"]')?.firstChild?.textContent ?? "";
+      unmount();
+      return shown;
+    });
+    expect(frames).toContain("A\u{1F3AE}");
+    expect(frames.filter((text) => /[\uD800-\uDFFF]/u.test(text))).toEqual([]);
+  });
+
   it("paused mid pop shows mid state matching textAnimation fixture", () => {
     const { container } = render(
       <AnimatedCaption

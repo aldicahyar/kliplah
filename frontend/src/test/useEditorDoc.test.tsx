@@ -183,6 +183,27 @@ describe("editor/useEditorDoc", () => {
     expect(result.current.doc?.style.source_label).toEqual({ color: "#111111" });
   });
 
+  it("undo during a not yet committed nudge takes back only the nudge, and redo brings it back", async () => {
+    globalThis.fetch = vi.fn(async () => jsonResponse(makeClip())) as unknown as typeof fetch;
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useEditorDoc("clip-1", { language: "id", hasFacecam: false }), { wrapper });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    const label = () => result.current.doc?.style.source_label;
+    act(() => result.current.dispatch({ type: "setSourceLabel", patch: { timing: "start" } }));
+    act(() => result.current.preview({ type: "setSourceLabel", patch: { timing: "custom", start: 0.1, end: 3.1 } }));
+    act(() => result.current.undo());
+    expect(label()).toEqual({ timing: "start" });
+    act(() => result.current.commit()); // the timer of the nudge fires after the undo
+    expect(label()).toEqual({ timing: "start" });
+    act(() => result.current.redo());
+    expect(label()).toEqual({ timing: "custom", start: 0.1, end: 3.1 });
+    act(() => result.current.undo());
+    act(() => result.current.undo());
+    expect(label()).toBeUndefined();
+  });
+
   it("two commits within 800ms send one PATCH", async () => {
     const initial = makeClip();
     const updated = makeClip({ hook_text: "Kedua" });

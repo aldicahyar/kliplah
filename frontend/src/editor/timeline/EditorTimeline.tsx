@@ -795,7 +795,9 @@ export const EditorTimeline = memo(function EditorTimeline({
       ...(songDuration !== undefined ? { songDuration } : {}),
     };
     const sentTimes = isTrim ? [] : sentenceOutputTimes(curSentences, normalizedPiecesRef.current);
-    const points = isTrim ? [] : snapPoints(curDoc, curCtx, playerTimeRef.current, target, sentTimes);
+    const points = isTrim
+      ? []
+      : snapPoints(curDoc, curCtx, playerTimeRef.current, target, sentTimes, sourceLabelText);
 
     if (dragRef.current) {
       dragRef.current.cleanup();
@@ -965,7 +967,7 @@ export const EditorTimeline = memo(function EditorTimeline({
     window.addEventListener("keydown", onWinKeyDown, true);
     window.addEventListener("keyup", onWinKeyUp, true);
     },
-    [locked, trimPending, mode, onSelect, preview, commit, cancel, trim],
+    [locked, trimPending, mode, onSelect, preview, commit, cancel, trim, sourceLabelText],
   );
 
   const handleBlockKeyDown = useCallback(

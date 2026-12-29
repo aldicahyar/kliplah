@@ -10,10 +10,14 @@ import {
   sourceLabelWindow,
   type SourceLabelStyle,
 } from "../sourceLabel";
+import { typedCharCount } from "../textAnimation";
 import { useReducedMotion } from "../useReducedMotion";
 import { AnimatedTextOverlay } from "./AnimatedTextOverlay";
 import { TextBoxLayer } from "./TextBoxLayer";
 import { shadowFilter } from "./textOverlayStyle";
+
+/** Summed part lengths can land a hair past the clip's end, where the last frame still shows the label. */
+const END_TOLERANCE_S = 1e-4;
 
 export interface StageSourceLabelProps {
   text: string;
@@ -46,7 +50,7 @@ export function StageSourceLabel({
   const layout = useMemo(() => sourceLabelLayout(shown, style, canvas), [shown, style, canvas]);
   const boxRects = useMemo(() => [{ ...layout.rect, x: 0, y: 0 }], [layout]);
   const { start, end } = sourceLabelWindow(style, durationS);
-  if (!shown || isSourceLabelWindowHidden(style, durationS) || outTime < start || outTime > end) {
+  if (!shown || isSourceLabelWindowHidden(style, durationS) || outTime < start || outTime > end + END_TOLERANCE_S) {
     return null;
   }
 
@@ -83,7 +87,7 @@ export function StageSourceLabel({
         >
           <AnimatedTextOverlay
             text={shown}
-            charCount={shown.length}
+            charCount={typedCharCount(shown)}
             inType={style.animation.in}
             outType={style.animation.out}
             elapsed={outTime - start}

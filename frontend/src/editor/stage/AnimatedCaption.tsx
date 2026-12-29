@@ -10,7 +10,7 @@ import {
   lineHeight,
   normalizeLine,
 } from "../captionLayout";
-import { type AnimState, fitInOut, stateAt } from "../textAnimation";
+import { type AnimState, fitInOut, splitTyped, stateAt, typedCharCount } from "../textAnimation";
 import { OriginalCaption } from "./OriginalCaption";
 
 const DEFAULT_CQH_PER_PX = 100 / DEFAULT_CANVAS.height;
@@ -289,13 +289,12 @@ export function AnimatedCaption({
           wordStyle.opacity = 0;
         } else {
           const st = stateAt("word", effAnim.type, outTime - w.start, {
-            chars: w.text.length,
+            chars: typedCharCount(w.text),
             gap: effAnim.type === "typewriter" ? gap : undefined,
           });
           wordStyle = { ...wordStyle, ...animStyle(st, cqhPerPx) };
           if (st.chars !== null) {
-            const shown = w.text.slice(0, st.chars);
-            const hidden = w.text.slice(st.chars);
+            const [shown, hidden] = splitTyped(w.text, st.chars);
             content = (
               <>
                 {shown}

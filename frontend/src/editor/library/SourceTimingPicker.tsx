@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import table from "../../../../shared/source_label.json";
+import { formatClock } from "../../lib/subtitleEdit";
 import { PickerDialog } from "../picker/AnimationPickerModal";
 import { nextGridIndex } from "../picker/gridNavigation";
 import {
@@ -43,6 +44,12 @@ function formatClockShort(sec: number): string {
   const minutes = Math.floor(total / 60);
   const seconds = total % 60;
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
+/** Whole seconds, unless both ends would then read the same. */
+function formatRange(start: number, end: number): string {
+  const [from, to] = [formatClockShort(start), formatClockShort(end)];
+  return from === to ? `${formatClock(start)} – ${formatClock(end)}` : `${from} – ${to}`;
 }
 
 interface TimingGridProps {
@@ -142,7 +149,7 @@ export function SourceTimingPicker({
   // Keep raw saved bounds visible after trimming shorter than custom start instead of showing 00:08 – 00:08.
   const shownStart = isHiddenCustom ? (style.start ?? 0) : win.start;
   const shownEnd = isHiddenCustom ? (style.end ?? 0) : win.end;
-  const customRange = `${formatClockShort(shownStart)} – ${formatClockShort(shownEnd)}`;
+  const customRange = formatRange(shownStart, shownEnd);
   const activeLabel =
     style.timing === "custom" ? `Kustom (${customRange})` : TIMING_LABELS[style.timing];
   const previewText = labelText.trim() || DEFAULT_PREVIEW_LABEL;

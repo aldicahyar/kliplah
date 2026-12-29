@@ -149,6 +149,26 @@ describe("StageSourceLabel", () => {
     expect(container.querySelector(".stage-source-label")).toBeNull();
   });
 
+  it("stays on the last frame when rounding puts the playhead a hair past the end", () => {
+    setup({ outTime: 12 + 1e-13 });
+    expect(label()).toBeInTheDocument();
+  });
+
+  it("never shows half an emoji while the name is typed", () => {
+    const style = readSourceLabel({ source_label: { animation: { in: "typewriter", out: "none" } } });
+    const frames: string[] = [];
+    for (let frame = 0; frame < 12; frame += 1) {
+      const { container, unmount } = renderWithApp(
+        <StageSourceLabel text={"A\u{1F3AE}B"} style={style} outTime={frame / 100} durationS={10} />,
+      );
+      const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) frames.push(walker.currentNode.textContent ?? "");
+      unmount();
+    }
+    expect(frames).toContain("A\u{1F3AE}");
+    expect(frames.filter((text) => /[\uD800-\uDFFF]/u.test(text))).toEqual([]);
+  });
+
   it("animates fade inside the window and stays still with reducedMotion", () => {
     const style = readSourceLabel({
       source_label: { timing: "custom", start: 2, end: 5, animation: { in: "fade", out: "fade" } },

@@ -30,6 +30,7 @@ import { lineCaptionLanguage } from "../captionLanguage";
 import { colorMatrix, readClipFilter, resolveFilter } from "../colorFilter";
 import { nextOverlayId } from "../ids";
 import type { Selection } from "../selection";
+import { typedCharCount } from "../textAnimation";
 import { TEXT_PRESETS } from "../textPresets";
 import { useReducedMotion } from "../useReducedMotion";
 import { computeStageVideoFx, ZoomCenterOverlay } from "./ZoomCenterOverlay";
@@ -1424,7 +1425,7 @@ export function EditorStage({
                 ) : (
                   <AnimatedTextOverlay
                     text={wrappedHook}
-                    charCount={wrappedHook.replace(/\n/g, "").length}
+                    charCount={typedCharCount(wrappedHook)}
                     inType={hIn}
                     outType={hOut}
                     elapsed={outTime}
@@ -1609,7 +1610,7 @@ export function EditorStage({
                   ) : (
                     <AnimatedTextOverlay
                       text={lblText}
-                      charCount={lblText.replace(/\n/g, "").length}
+                      charCount={typedCharCount(lblText)}
                       inType={lIn}
                       outType={lOut}
                       elapsed={outTime - o.start}

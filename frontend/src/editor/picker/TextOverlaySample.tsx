@@ -19,6 +19,7 @@ import {
   labelSize,
   labelTextStyle,
 } from "../stage/textOverlayStyle";
+import { typedCharCount } from "../textAnimation";
 import { CANVAS_HEIGHT_PX, CANVAS_WIDTH_PX, centeredBoxRects } from "../textBox";
 import { SampleStage, useSamplePreview } from "./SampleStage";
 import {
@@ -56,7 +57,7 @@ function TextOverlaySample({
   box,
   effects = null,
 }: TextOverlaySampleProps) {
-  const charCount = text.replace(/\n/g, "").length;
+  const charCount = typedCharCount(text);
   const paddingPx = box ? Math.max(4, Math.round(box.padding * 0.6)) : 0;
   const rows = text.split("\n");
   const widest = Math.max(...rows.map((row) => textWidth(row, fontFamily, size)));
@@ -137,6 +138,7 @@ export function SourceLabelSample({
   const fontPct = assSizeToCqh(layout.size, fontMetrics(style.fontFamily).ass_em_scale, DEFAULT_CANVAS);
   const paddingPx = style.box.enabled ? Math.max(4, Math.round(style.box.padding * 0.6)) : 0;
   const widest = textWidth(shown, style.fontFamily, layout.size);
+  const charCount = typedCharCount(shown);
   const boxLayer = style.box.enabled ? (
     <TextBoxLayer rects={[{ ...layout.rect, x: 0, y: 0 }]} box={style.box} local />
   ) : undefined;
@@ -151,10 +153,10 @@ export function SourceLabelSample({
         <div className="anim-sample-text" style={textStyle}>
           <AnimatedTextOverlay
             text={shown}
-            charCount={shown.length}
+            charCount={charCount}
             inType={direction === "in" ? type : "none"}
             outType={direction === "out" ? type : "none"}
-            elapsed={timeS ?? stillInOutElapsed(direction, type, shown.length)}
+            elapsed={timeS ?? stillInOutElapsed(direction, type, charCount)}
             total={SAMPLE_LINE_END_S}
             reducedMotion={false}
             innerBoxStyle={{

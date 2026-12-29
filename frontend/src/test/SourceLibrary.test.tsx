@@ -340,6 +340,15 @@ describe("SourceLibrary", () => {
     });
   });
 
+  it.each([
+    [2.6, 3.4, "00:02,60 – 00:03,40"],
+    [59.6, 60.4, "00:59,60 – 01:00,40"],
+    [0.1, 3.1, "00:00 – 00:03"],
+  ])("tells the two ends of a custom range apart (%s to %s)", (start, end, range) => {
+    renderWithApp(panel({ doc: makeSourceDoc({ timing: "custom", start, end }), durationS: 90 }));
+    expect(screen.getByRole("button", { name: `Kapan tampil: Kustom (${range})` })).toBeInTheDocument();
+  });
+
   it("shows raw saved custom range and hidden note when clip is shorter than saved start", () => {
     renderWithApp(
       panel({

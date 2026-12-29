@@ -77,6 +77,17 @@ function getSpec(kind: AnimKind, type: string): AnimSpec | undefined {
   return group[type];
 }
 
+/** Characters the typewriter counts, as Python's `len` does in the render: an emoji is one. Line breaks are not typed. */
+export function typedCharCount(text: string): number {
+  return Array.from(text.replace(/\n/g, "")).length;
+}
+
+/** `text` cut after its first `count` characters, never through the middle of one. */
+export function splitTyped(text: string, count: number): [shown: string, hidden: string] {
+  const chars = Array.from(text);
+  return [chars.slice(0, count).join(""), chars.slice(count).join("")];
+}
+
 export function duration(
   kind: AnimKind,
   type: string,

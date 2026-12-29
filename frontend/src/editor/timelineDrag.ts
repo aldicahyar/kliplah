@@ -170,6 +170,7 @@ export function snapPoints(
   playerTime: number,
   target: DragTarget,
   sentenceTimes: number[],
+  sourceLabelText: string,
 ): number[] {
   const pts: number[] = [0, ctx.duration, playerTime, ...ctx.boundaries, ...sentenceTimes];
 
@@ -197,7 +198,7 @@ export function snapPoints(
     pts.push(doc.audio.music.start, doc.audio.music.end ?? ctx.duration);
   }
 
-  if (doc.source_label_on && target.blockKind !== "source") {
+  if (doc.source_label_on && sourceLabelText && target.blockKind !== "source") {
     const sourceStyle = readSourceLabel(doc.style, ctx.projectStyle);
     if (!isSourceLabelWindowHidden(sourceStyle, ctx.duration)) {
       const sourceWin = sourceLabelWindow(sourceStyle, ctx.duration);

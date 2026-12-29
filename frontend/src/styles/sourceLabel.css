@@ -67,11 +67,9 @@
   margin-top: 8px;
 }
 
+/* A custom range must stay readable to its end, so it wraps in the narrow panel instead of being cut. */
 .source-timing-trigger-value {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .source-timing-note {

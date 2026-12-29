@@ -359,14 +359,16 @@ export function useEditorDoc(
   );
 
   const undo = useCallback(() => {
+    commit(); // a change still being previewed is a step of its own, not part of the one before it
     if (lockedRef.current || trimPendingRef.current || !docRef.current) return;
     applyHistoryStep(undoHistory(historyRef.current, docRef.current), true);
-  }, [applyHistoryStep]);
+  }, [applyHistoryStep, commit]);
 
   const redo = useCallback(() => {
+    commit();
     if (lockedRef.current || trimPendingRef.current || !docRef.current) return;
     applyHistoryStep(redoHistory(historyRef.current, docRef.current), false);
-  }, [applyHistoryStep]);
+  }, [applyHistoryStep, commit]);
 
   const trim = useCallback(
     async (pieces: ClipPiece[]): Promise<TrimResult> => {
