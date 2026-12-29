@@ -13,6 +13,7 @@ import {
 import { createPortal } from "react-dom";
 import type { ClipCrossItem } from "../api/clips";
 import { LoadingRule } from "./LoadingRule";
+import { useVersionDelete } from "./clipGroup/VersionDeleteProvider";
 import { apiFetch } from "../api/client";
 import type { ProjectSummary } from "../api/projects";
 import {
@@ -146,6 +147,7 @@ export function SearchMorph({
   variant = "rail",
 }: SearchMorphProps) {
   const queryClient = useContext(QueryClientContext);
+  const { hiddenIds } = useVersionDelete();
   const listboxId = `${useId()}-search-listbox`;
   const [isOpen, setIsOpen] = useState(false);
   const [hasOpened, setHasOpened] = useState(false);
@@ -277,14 +279,19 @@ export function SearchMorph({
     };
   }, [queryText]);
 
+  const visibleClips = useMemo(() => {
+    const raw = corpusState.data?.clips ?? [];
+    return hiddenIds.size === 0 ? raw : raw.filter((clip) => !hiddenIds.has(clip.id));
+  }, [corpusState.data?.clips, hiddenIds]);
+
   const index = useMemo(
     () =>
       buildSearchIndex({
         routes,
         projects: corpusState.data?.projects ?? [],
-        clips: corpusState.data?.clips ?? [],
+        clips: visibleClips,
       }),
-    [corpusState.data?.clips, corpusState.data?.projects, routes],
+    [corpusState.data?.projects, routes, visibleClips],
   );
 
   const groups = useMemo(

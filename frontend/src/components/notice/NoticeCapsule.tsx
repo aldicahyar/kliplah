@@ -18,6 +18,7 @@ const ICON_PATHS: Record<NoticeIcon, string> = {
 export function NoticeCapsule({ notice, onAction, onHoverChange, onFocusChange }: NoticeCapsuleProps) {
   const layerRef = useRef<HTMLDivElement | null>(null);
   const capsuleRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
   // The last notice stays rendered while the capsule closes.
   const [held, setHeld] = useState<Notice | null>(notice);
   if (notice && held !== notice) setHeld(notice);
@@ -26,7 +27,7 @@ export function NoticeCapsule({ notice, onAction, onHoverChange, onFocusChange }
   const id = notice?.id ?? null;
   const release = useCallback(() => setHeld(null), []);
 
-  useCapsuleMorph({ layerRef, capsuleRef, id: shown?.id ?? null, closing, onClosed: release });
+  useCapsuleMorph({ layerRef, capsuleRef, contentRef, id: shown?.id ?? null, closing, onClosed: release });
 
   // A focused button that leaves the DOM sends no blur, and a removed capsule sends no mouseleave.
   useLayoutEffect(() => {
@@ -54,15 +55,17 @@ export function NoticeCapsule({ notice, onAction, onHoverChange, onFocusChange }
           onFocus={() => onFocusChange(true)}
           onBlur={handleBlur}
         >
-          <svg className="icon notice-icon" viewBox="0 0 16 16" aria-hidden="true" data-icon={shown.icon ?? "done"}>
-            <path d={ICON_PATHS[shown.icon ?? "done"]} />
-          </svg>
-          <span className="notice-message">{shown.message}</span>
-          {shown.action ? (
-            <button type="button" className="notice-action" disabled={closing} onClick={() => onAction(shown.id)}>
-              {shown.action.label}
-            </button>
-          ) : null}
+          <div ref={contentRef} className="notice-content">
+            <svg className="icon notice-icon" viewBox="0 0 16 16" aria-hidden="true" data-icon={shown.icon ?? "done"}>
+              <path d={ICON_PATHS[shown.icon ?? "done"]} />
+            </svg>
+            <span className="notice-message">{shown.message}</span>
+            {shown.action ? (
+              <button type="button" className="notice-action" disabled={closing} onClick={() => onAction(shown.id)}>
+                {shown.action.label}
+              </button>
+            ) : null}
+          </div>
         </div>
       ) : null}
     </div>

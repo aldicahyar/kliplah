@@ -23,6 +23,7 @@ import {
 } from "../api/system";
 import { StatusNotice } from "./StatusNotice";
 import { StorageAlert } from "./StorageAlert";
+import { useVersionDelete } from "./clipGroup/VersionDeleteProvider";
 import {
   THEME_STORAGE_KEY,
   applyThemeClass,
@@ -253,6 +254,7 @@ function AppShellFrame({
   const navigate = useNavigate();
   const location = useLocation();
   const slotValues = useSlotValue(slotStore ?? null);
+  const versionDelete = useVersionDelete();
   const effectiveSummary = slotStore ? slotValues.summary : summary;
   const effectiveSidebarExtra = slotStore ? slotValues.sidebarExtra : sidebarExtra;
 
@@ -754,6 +756,18 @@ function AppShellFrame({
           ) : null}
           {warnings.length > 0 ? (
             <StatusNotice role="alert" title="PERINGATAN SISTEM" items={warnings} />
+          ) : null}
+          {versionDelete.error ? (
+            <StatusNotice
+              role="alert"
+              title="VERSI GAGAL DIHAPUS"
+              message={versionDelete.error}
+              action={
+                <button type="button" className="btn-outline" onClick={versionDelete.clearError}>
+                  Tutup
+                </button>
+              }
+            />
           ) : null}
           {children}
           </div>

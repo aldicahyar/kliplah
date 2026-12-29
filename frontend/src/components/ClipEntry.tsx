@@ -119,7 +119,7 @@ function formatTimecode(totalSeconds: number): string {
   return `${mm}:${ss}`;
 }
 
-function formatDuration(seconds: number): string {
+export function formatDuration(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return "0 dtk";
   const rounded = Math.round(seconds);
   if (rounded < 60) return `${rounded} dtk`;
