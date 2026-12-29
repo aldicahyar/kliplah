@@ -7,7 +7,6 @@ import {
   isVersion,
   rejectBlockedReason,
   twinReason,
-  unqueuedInGroup,
   type ClipGroupMember,
 } from "../lib/clipGroups";
 
@@ -128,7 +127,7 @@ describe("lib/clipGroups", () => {
         makeMember("w1", "16:9", "ready"),
         makeMember("w2", "16:9", "rendered"),
       ]),
-    ).toBe("Ada dua versi 16:9. Hapus salah satu dulu.");
+    ).toBe("Ada 2 klip 16:9 yang dicentang. Pilih salah satu saja.");
     expect(
       twinReason([
         makeMember("p", "9:16", "ready"),
@@ -136,11 +135,6 @@ describe("lib/clipGroups", () => {
         makeMember("w2", "16:9", "ready"),
         makeMember("w3", "16:9", "rendered"),
       ]),
-    ).toBe("Ada 3 versi 16:9. Hapus salah satu dulu.");
-  });
-
-  it("collects unqueued clip ids belonging to one group", () => {
-    expect(unqueuedInGroup([p, w, s, x], "p")).toEqual(["p", "w"]);
-    expect(unqueuedInGroup([p, w, s, x], "x")).toEqual(["x"]);
+    ).toBe("Ada 3 klip 16:9 yang dicentang. Pilih salah satu saja.");
   });
 });

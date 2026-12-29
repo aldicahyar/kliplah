@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   materialsPollInterval,
@@ -18,11 +18,12 @@ import {
   type RenderQueueStatus,
 } from "../api/system";
 import { AppShell } from "../components/AppShell";
+import { ClipGroupList } from "../components/clipGroup/ClipGroupList";
 import { ClipRow } from "../components/clipGroup/ClipRow";
 import { ElsewhereLinks } from "../components/clipGroup/ElsewhereLinks";
-import { RenderAllRatiosButton } from "../components/clipGroup/RenderAllRatiosButton";
+import { RenderTickedRatiosButton } from "../components/clipGroup/RenderTickedRatiosButton";
 import { VersionDeleteButton } from "../components/clipGroup/VersionDeleteButton";
-import { buildClipRows, canReject, isVersion } from "../lib/clipGroups";
+import { canReject, isVersion } from "../lib/clipGroups";
 import { emptyListNotice } from "../lib/pendingVersion";
 import { useClampPage } from "../lib/useClampPage";
 import { ConfirmBar } from "../components/ConfirmBar";
@@ -32,6 +33,7 @@ import { StatusNotice } from "../components/StatusNotice";
 import { useHighlightScroll, useLocateHighlightPage } from "../lib/useHighlightScroll";
 import { latestFailure } from "../lib/latestFailure";
 import { useOwnedNotice } from "../lib/useOwnedNotice";
+import { useVersionDisclosure } from "../lib/useVersionDisclosure";
 
 const PAGE_SIZE = 20;
 const HEAVY_BATCH_THRESHOLD = 10;
@@ -145,6 +147,7 @@ export function ReadyRenderPage() {
     queryParams: highlightQueryParams,
     setPage,
   });
+  const versionDisclosure = useVersionDisclosure(items, highlightId);
   useHighlightScroll("clip", highlightId, items);
   const totalPages = Math.max(1, serverTotalPages ?? 1);
   const anyClipActive = items.some((clip) => Boolean(clip.active_render_job));
@@ -209,7 +212,7 @@ export function ReadyRenderPage() {
       {
         onSuccess: (res) => {
           setConfirmHeavyBatch(false);
-          setSelectedIds([]);
+          setSelectedIds((prev) => prev.filter((id) => !ids.includes(id)));
           if (res.ok.length > 0) {
             pushNotice({ message: messageFor(res.ok.length) });
           }
@@ -360,82 +363,83 @@ export function ReadyRenderPage() {
           })}
         />
       ) : (
-        <div className="clip-list">
-          {buildClipRows(items).map((row, index, rows) => {
-            const clip = row.clip;
+        <ClipGroupList
+          items={items}
+          selectedIds={selectedIds}
+          disclosure={versionDisclosure}
+          renderRow={(slot) => {
+            const clip = slot.row.clip;
             const isQueuedOrRunning = Boolean(clip.active_render_job);
             const statusLabel = getClipRenderStatusLabel(clip, renderQueue);
-            const isLastInGroup = rows[index + 1]?.clip.group.primary_id !== clip.group.primary_id;
 
             return (
-              <Fragment key={clip.id}>
-                {row.firstOfGroup ? (
-                  <RenderAllRatiosButton
-                    clip={clip}
-                    items={items}
-                    pending={anyMutationPending}
-                    onRender={executeRenderGroup}
-                  />
-                ) : null}
-                <ClipRow
-                  row={row}
-                  isLastInGroup={isLastInGroup}
-                  variant="compact"
-                  clip={clip}
-                  highlighted={highlightId === clip.id}
-                  selected={selectedIds.includes(clip.id)}
-                  onToggleSelect={handleToggleSelect}
-                  platformLimits={platformLimitsQuery.data}
-                  metaExtra={<span className="caps">{statusLabel}</span>}
-                  actions={
-                    <>
+              <ClipRow
+                key={clip.id}
+                {...slot}
+                variant="compact"
+                clip={clip}
+                highlighted={highlightId === clip.id}
+                selected={selectedIds.includes(clip.id)}
+                onToggleSelect={handleToggleSelect}
+                platformLimits={platformLimitsQuery.data}
+                metaExtra={<span className="caps">{statusLabel}</span>}
+                actions={
+                  <>
+                    <button
+                      type="button"
+                      className="link-act"
+                      disabled={isQueuedOrRunning || anyMutationPending}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRenderSingle(clip.id);
+                      }}
+                    >
+                      {`Render klip ini (${singleEstimateLabel})`}
+                    </button>
+                    {slot.row.firstOfGroup ? (
+                      <RenderTickedRatiosButton
+                        clip={clip}
+                        items={items}
+                        selectedIds={selectedIds}
+                        pending={anyMutationPending}
+                        onRender={executeRenderGroup}
+                      />
+                    ) : null}
+                    {!isQueuedOrRunning ? (
+                      <Link
+                        to={`/siap-render/${clip.id}/sunting`}
+                        className="link-act is-sub"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        Sunting lanjutan
+                      </Link>
+                    ) : null}
+                    {canReject(clip) ? (
                       <button
                         type="button"
-                        className="link-act"
-                        disabled={isQueuedOrRunning || anyMutationPending}
+                        className="link-act is-sub"
+                        disabled={anyMutationPending}
                         onClick={(e) => {
                           e.stopPropagation();
-                          handleRenderSingle(clip.id);
+                          handleRejectSingle(clip);
                         }}
                       >
-                        {`Render klip ini (${singleEstimateLabel})`}
+                        Tolak
                       </button>
-                      {!isQueuedOrRunning ? (
-                        <Link
-                          to={`/siap-render/${clip.id}/sunting`}
-                          className="link-act is-sub"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          Sunting lanjutan
-                        </Link>
-                      ) : null}
-                      {canReject(clip) ? (
-                        <button
-                          type="button"
-                          className="link-act is-sub"
-                          disabled={anyMutationPending}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleRejectSingle(clip);
-                          }}
-                        >
-                          Tolak
-                        </button>
-                      ) : null}
-                      {!canReject(clip) && isVersion(clip) ? (
-                        <VersionDeleteButton clip={clip} disabled={anyMutationPending} />
-                      ) : null}
-                      {!canReject(clip) && !isVersion(clip) ? (
-                        <ElsewhereLinks clip={clip} items={items} />
-                      ) : null}
-                    </>
-                  }
-                  footerExtra={<MaterialsStatusRow clip={clip} />}
-                />
-              </Fragment>
+                    ) : null}
+                    {!canReject(clip) && isVersion(clip) ? (
+                      <VersionDeleteButton clip={clip} disabled={anyMutationPending} />
+                    ) : null}
+                    {!canReject(clip) && !isVersion(clip) ? (
+                      <ElsewhereLinks clip={clip} items={items} />
+                    ) : null}
+                  </>
+                }
+                footerExtra={<MaterialsStatusRow clip={clip} />}
+              />
             );
-          })}
-        </div>
+          }}
+        />
       )}
 
       {totalPages > 1 ? (

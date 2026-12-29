@@ -17,10 +17,11 @@ import { useProjects } from "../api/projects";
 import { usePlatformLimits } from "../api/system";
 import { AppShell } from "../components/AppShell";
 import { BulkActionBar } from "../components/BulkActionBar";
+import { ClipGroupList } from "../components/clipGroup/ClipGroupList";
 import { ClipRow } from "../components/clipGroup/ClipRow";
 import { ElsewhereLinks } from "../components/clipGroup/ElsewhereLinks";
 import { VersionDeleteButton } from "../components/clipGroup/VersionDeleteButton";
-import { buildClipRows, canReject, isVersion, splitRejectable } from "../lib/clipGroups";
+import { canReject, isVersion, splitRejectable } from "../lib/clipGroups";
 import { emptyListNotice } from "../lib/pendingVersion";
 import { useClampPage } from "../lib/useClampPage";
 import { LoadingRule } from "../components/LoadingRule";
@@ -41,6 +42,8 @@ import { useNotice } from "../components/notice/NoticeProvider";
 import { latestFailure } from "../lib/latestFailure";
 import { useReviewNotice } from "../lib/useReviewNotice";
 import { useReviewUndo, type ReviewDecision } from "../lib/useReviewUndo";
+import { useVersionDisclosure } from "../lib/useVersionDisclosure";
+import { nextFocusAfter } from "../lib/versionDisclosure";
 
 const PAGE_SIZE = 20;
 
@@ -169,7 +172,10 @@ export function ReviewQueuePage() {
     [visibleItems, leavingIds],
   );
 
-  // Only clips on screen: a version that was deleted must not stay counted (undo selects it again).
+  const versionDisclosure = useVersionDisclosure(activeItems, highlightId);
+  const { shownItems, focusTarget } = versionDisclosure;
+
+  // Closed versions stay counted; a version that was deleted must not (undo selects it again).
   const selectedClips = useMemo(() => {
     const selected = new Set(selectedIds);
     return activeItems.filter((c) => selected.has(c.id));
@@ -244,13 +250,13 @@ export function ReviewQueuePage() {
   const resolvedFocusedId = useMemo(() => {
     if (activeItems.length === 0) return null;
     if (focusedClipId && activeItems.some((c) => c.id === focusedClipId)) {
-      return focusedClipId;
+      return focusTarget(focusedClipId);
     }
     if (highlightId && activeItems.some((c) => c.id === highlightId)) {
-      return highlightId;
+      return focusTarget(highlightId);
     }
-    return activeItems[0].id;
-  }, [focusedClipId, highlightId, activeItems]);
+    return focusTarget(activeItems[0].id);
+  }, [focusedClipId, highlightId, activeItems, focusTarget]);
 
   // Scroll focused entry into view when focus moves via keyboard, decision, or undo
   useEffect(() => {
@@ -301,9 +307,7 @@ export function ReviewQueuePage() {
 
       const targetIds = new Set(targetClips.map((c) => c.id));
       if (targetClips.length === 1) {
-        const idx = activeItems.findIndex((c) => c.id === targetClips[0].id);
-        const nextFocus =
-          activeItems[idx + 1]?.id ?? activeItems[idx - 1]?.id ?? null;
+        const nextFocus = nextFocusAfter(targetClips[0], activeItems, shownItems);
         if (nextFocus) {
           shouldScrollOnFocusRef.current = true;
           setFocusedClipId(nextFocus);
@@ -334,7 +338,7 @@ export function ReviewQueuePage() {
         }
       }
     },
-    [activeItems, resolvedFocusedId, previewClipId, decide, trim, pushNotice],
+    [activeItems, shownItems, resolvedFocusedId, previewClipId, decide, trim, pushNotice],
   );
 
   const handleUndo = useCallback(async () => {
@@ -405,22 +409,22 @@ export function ReviewQueuePage() {
 
       const key = event.key.toLowerCase();
       if (key === "j" || event.key === "ArrowDown") {
-        if (activeItems.length === 0) return;
+        if (shownItems.length === 0) return;
         event.preventDefault();
-        const idx = activeItems.findIndex((c) => c.id === resolvedFocusedId);
-        const nextIdx = idx < 0 ? 0 : Math.min(activeItems.length - 1, idx + 1);
+        const idx = shownItems.findIndex((c) => c.id === resolvedFocusedId);
+        const nextIdx = idx < 0 ? 0 : Math.min(shownItems.length - 1, idx + 1);
         shouldScrollOnFocusRef.current = true;
-        setFocusedClipId(activeItems[nextIdx].id);
+        setFocusedClipId(shownItems[nextIdx].id);
         return;
       }
 
       if (key === "k" || event.key === "ArrowUp") {
-        if (activeItems.length === 0) return;
+        if (shownItems.length === 0) return;
         event.preventDefault();
-        const idx = activeItems.findIndex((c) => c.id === resolvedFocusedId);
+        const idx = shownItems.findIndex((c) => c.id === resolvedFocusedId);
         const prevIdx = idx <= 0 ? 0 : idx - 1;
         shouldScrollOnFocusRef.current = true;
-        setFocusedClipId(activeItems[prevIdx].id);
+        setFocusedClipId(shownItems[prevIdx].id);
         return;
       }
 
@@ -506,6 +510,7 @@ export function ReviewQueuePage() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     activeItems,
+    shownItems,
     resolvedFocusedId,
     last,
     previewClipId,
@@ -652,19 +657,20 @@ export function ReviewQueuePage() {
           })}
         />
       ) : (
-        <div className="clip-list">
-          {buildClipRows(visibleItems).map((row, index, rows) => {
-            const clip = row.clip;
+        <ClipGroupList
+          items={visibleItems}
+          selectedIds={selectedIds}
+          disclosure={versionDisclosure}
+          renderRow={(slot, index) => {
+            const clip = slot.row.clip;
             const projMeta = clip.project_id ? projectMap.get(clip.project_id) : undefined;
             const isLeaving = leavingIds.has(clip.id);
-            const isLastInGroup = rows[index + 1]?.clip.group.primary_id !== clip.group.primary_id;
             const expanded = previewClipId === clip.id || editingHookClipId === clip.id || Boolean(openCaptionsIds[clip.id]);
             return (
               <ClipRow
                 key={clip.id}
-                row={row}
+                {...slot}
                 expanded={expanded}
-                isLastInGroup={isLastInGroup}
                 variant={index === 0 ? "lead" : "compact"}
                 clip={clip}
                 selected={selectedIds.includes(clip.id)}
@@ -793,8 +799,8 @@ export function ReviewQueuePage() {
                 footerExtra={<MaterialsStatusRow clip={clip} />}
               />
             );
-          })}
-        </div>
+          }}
+        />
       )}
 
       {selectedClips.length > 0 ? (

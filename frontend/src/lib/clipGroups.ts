@@ -100,22 +100,14 @@ export function elsewhere(
   return links;
 }
 
-export function twinReason(members: ClipGroupMember[]): string | null {
+/** Why the ticked clips cannot be rendered together: two outputs of the same ratio. */
+export function twinReason(clips: Array<Pick<ClipCrossItem, "aspect">>): string | null {
   const counts = new Map<string, number>();
-  for (const member of members) {
-    counts.set(member.aspect, (counts.get(member.aspect) ?? 0) + 1);
+  for (const { aspect } of clips) {
+    counts.set(aspect, (counts.get(aspect) ?? 0) + 1);
   }
   for (const [aspect, count] of counts) {
-    if (count >= 2) {
-      const label = count === 2 ? "dua" : String(count);
-      return `Ada ${label} versi ${aspect}. Hapus salah satu dulu.`;
-    }
+    if (count >= 2) return `Ada ${count} klip ${aspect} yang dicentang. Pilih salah satu saja.`;
   }
   return null;
-}
-
-export function unqueuedInGroup(items: ClipCrossItem[], primaryId: string): string[] {
-  return items
-    .filter((item) => item.group.primary_id === primaryId && !item.active_render_job)
-    .map((item) => item.id);
 }

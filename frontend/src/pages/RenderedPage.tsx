@@ -10,10 +10,11 @@ import {
 import { useProjects } from "../api/projects";
 import { usePlatformLimits } from "../api/system";
 import { AppShell } from "../components/AppShell";
+import { ClipGroupList } from "../components/clipGroup/ClipGroupList";
 import { ClipRow } from "../components/clipGroup/ClipRow";
 import { ElsewhereLinks } from "../components/clipGroup/ElsewhereLinks";
 import { VersionDeleteButton } from "../components/clipGroup/VersionDeleteButton";
-import { buildClipRows, isVersion } from "../lib/clipGroups";
+import { isVersion } from "../lib/clipGroups";
 import { emptyListNotice } from "../lib/pendingVersion";
 import { useClampPage } from "../lib/useClampPage";
 import { EditorialDropdown } from "../components/EditorialDropdown";
@@ -25,6 +26,7 @@ import { StatusNotice } from "../components/StatusNotice";
 import { formatElapsedSince, formatStageDuration, formatStallNotice } from "../lib/format";
 import { resolveProjectSearchTitle } from "../lib/search";
 import { useHighlightScroll, useLocateHighlightPage } from "../lib/useHighlightScroll";
+import { useVersionDisclosure } from "../lib/useVersionDisclosure";
 
 const PAGE_SIZE = 20;
 
@@ -155,6 +157,7 @@ export function RenderedPage() {
     queryParams: highlightQueryParams,
     setPage,
   });
+  const versionDisclosure = useVersionDisclosure(items, highlightId);
   useHighlightScroll("clip", highlightId, items);
   const totalPages = Math.max(1, serverTotalPages ?? 1);
 
@@ -325,10 +328,12 @@ export function RenderedPage() {
           })}
         />
       ) : (
-        <div className="clip-list">
-          {buildClipRows(items).map((row, index, rows) => {
-            const clip = row.clip;
-            const isLastInGroup = rows[index + 1]?.clip.group.primary_id !== clip.group.primary_id;
+        <ClipGroupList
+          items={items}
+          selectedIds={selectedIds}
+          disclosure={versionDisclosure}
+          renderRow={(slot) => {
+            const { clip, primary } = slot.row;
             const isRendering = clip.status === "rendering";
             const isFailed = clip.status === "render_failed";
             const isRendered = clip.status === "rendered";
@@ -350,8 +355,8 @@ export function RenderedPage() {
               : null;
             const captionSummary = isRendered ? extractCaptionSummary(clip.captions) : null;
             const primaryCaption =
-              row.primary && row.primary.status === "rendered"
-                ? extractCaptionSummary(row.primary.captions)
+              primary && primary.status === "rendered"
+                ? extractCaptionSummary(primary.captions)
                 : null;
             const hideDuplicateCaption =
               Boolean(captionSummary && primaryCaption && captionSummary.copyText === primaryCaption.copyText);
@@ -447,8 +452,7 @@ export function RenderedPage() {
             return (
               <ClipRow
                 key={clip.id}
-                row={row}
-                isLastInGroup={isLastInGroup}
+                {...slot}
                 variant="compact"
                 clip={clip}
                 highlighted={highlightId === clip.id}
@@ -460,8 +464,8 @@ export function RenderedPage() {
                 footerExtra={footerExtra}
               />
             );
-          })}
-        </div>
+          }}
+        />
       )}
 
       {totalPages > 1 ? (

@@ -9,6 +9,7 @@ import { NoticeProvider } from "../components/notice/NoticeProvider";
 import { capsule, queryCapsule } from "./noticeHarness";
 import type { ClipCrossItem, ClipCrossListResponse } from "../api/clips";
 import { soloGroup } from "./clipFixtures";
+import { openVersions } from "./versionHarness";
 import type { RenderQueueStatus } from "../api/system";
 
 const HEALTHY_SYSTEM = {
@@ -627,7 +628,7 @@ describe("ReadyRenderPage kapsul", () => {
   });
 });
 
-describe("ReadyRenderPage Render semua rasio (V20d-2)", () => {
+describe("ReadyRenderPage Render rasio terpilih (V20e)", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
@@ -657,7 +658,14 @@ describe("ReadyRenderPage Render semua rasio (V20d-2)", () => {
     return bulkPayloads;
   }
 
-  it("renders all 3 unqueued members in one bulk call and shows capsule", async () => {
+  /** Ticks the given rows; versions must be open. */
+  function tick(...ids: string[]) {
+    for (const id of ids) {
+      fireEvent.click(within(document.getElementById(`clip-${id}`)!).getByRole("checkbox"));
+    }
+  }
+
+  it("appears only once a clip of the group is ticked, and renders only the ticked ones", async () => {
     const members = [
       { id: "p", aspect: "9:16", status: "ready" },
       { id: "w", aspect: "16:9", status: "ready" },
@@ -671,13 +679,17 @@ describe("ReadyRenderPage Render semua rasio (V20d-2)", () => {
     const bulkPayloads = stubGroup(clips);
     renderReadyPage();
 
-    const btn = await screen.findByRole("button", { name: "Render semua rasio (3)" });
-    fireEvent.click(btn);
-    await waitFor(() => expect(bulkPayloads).toEqual([{ ids: ["p", "w", "s"], action: "render" }]));
-    expect(capsule()).toHaveTextContent("3 klip masuk antrean render");
+    await waitFor(() => expect(document.getElementById("clip-p")).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: /Render rasio terpilih/ })).toBeNull();
+    openVersions("p");
+    tick("p", "w");
+    fireEvent.click(screen.getByRole("button", { name: "Render rasio terpilih (2)" }));
+    await waitFor(() => expect(bulkPayloads).toEqual([{ ids: ["p", "w"], action: "render" }]));
+    expect(capsule()).toHaveTextContent("2 klip masuk antrean render");
+    expect(screen.queryByRole("button", { name: /Render rasio terpilih/ })).toBeNull();
   });
 
-  it("counts only unqueued members, hides for 1 or solo, and renders on orphan group's first row", async () => {
+  it("counts only unqueued ticked clips, hides for a solo clip, and sits on an orphan group's first row", async () => {
     const members3 = [
       { id: "p", aspect: "9:16", status: "ready" },
       { id: "w", aspect: "16:9", status: "ready" },
@@ -726,11 +738,23 @@ describe("ReadyRenderPage Render semua rasio (V20d-2)", () => {
     stubGroup(clips);
     renderReadyPage();
 
-    expect(await screen.findByRole("button", { name: "Render semua rasio (2)" })).toBeInTheDocument();
-    expect(screen.queryAllByRole("button", { name: /Render semua rasio/ })).toHaveLength(1);
+    await waitFor(() => expect(document.getElementById("clip-w")).toBeInTheDocument());
+    tick("solo");
+    expect(screen.queryByRole("button", { name: /Render rasio terpilih/ })).toBeNull();
+    tick("s");
+    expect(
+      within(document.getElementById("clip-w")!).getByRole("button", { name: "Render rasio terpilih (1)" }),
+    ).toBeEnabled();
+    openVersions("q-p");
+    tick("q-p");
+    expect(screen.getAllByRole("button", { name: /Render rasio terpilih/ })).toHaveLength(1);
+    tick("q-v");
+    expect(
+      within(document.getElementById("clip-q-p")!).getByRole("button", { name: "Render rasio terpilih (1)" }),
+    ).toBeEnabled();
   });
 
-  it("disables on twin aspects with describedby reason, excludes pending delete, and re-enables once one twin is removed", async () => {
+  it("is disabled while both twins of one ratio are ticked, and re-enabled once one twin is deleted", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const members = [
       { id: "p", aspect: "9:16", status: "ready" },
@@ -745,9 +769,14 @@ describe("ReadyRenderPage Render semua rasio (V20d-2)", () => {
     const bulkPayloads = stubGroup(clips);
     renderReadyPage();
 
-    const btn = await screen.findByRole("button", { name: "Render semua rasio (3)" });
+    await waitFor(() => expect(document.getElementById("clip-p")).toBeInTheDocument());
+    openVersions("p");
+    tick("p", "w1");
+    expect(screen.getByRole("button", { name: "Render rasio terpilih (2)" })).toBeEnabled();
+    tick("w2");
+    const btn = screen.getByRole("button", { name: "Render rasio terpilih (3)" });
     expect(btn).toBeDisabled();
-    expect(btn).toHaveAccessibleDescription("Ada dua versi 16:9. Hapus salah satu dulu.");
+    expect(btn).toHaveAccessibleDescription("Ada 2 klip 16:9 yang dicentang. Pilih salah satu saja.");
     // Per-row Render remains enabled
     expect(screen.getAllByRole("button", { name: /Render klip ini/ })[0]).toBeEnabled();
 
@@ -758,7 +787,7 @@ describe("ReadyRenderPage Render semua rasio (V20d-2)", () => {
       vi.advanceTimersByTime(800);
     });
 
-    const enabledBtn = await screen.findByRole("button", { name: "Render semua rasio (2)" });
+    const enabledBtn = await screen.findByRole("button", { name: "Render rasio terpilih (2)" });
     expect(enabledBtn).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: /^Render semua \(2 klip/ }));
     await waitFor(() => expect(bulkPayloads).toEqual([{ ids: ["p", "w1"], action: "render" }]));
@@ -776,7 +805,10 @@ describe("ReadyRenderPage Render semua rasio (V20d-2)", () => {
     stubGroup(clips, () => jsonResponse({ ok: ["p"], errors: { w: "INVALID_STATE" } }));
     renderReadyPage();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Render semua rasio (2)" }));
+    await waitFor(() => expect(document.getElementById("clip-p")).toBeInTheDocument());
+    openVersions("p");
+    tick("p", "w");
+    fireEvent.click(screen.getByRole("button", { name: "Render rasio terpilih (2)" }));
     await waitFor(() => expect(capsule()).toHaveTextContent("1 klip masuk antrean render"));
     expect(await screen.findByRole("alert")).toHaveTextContent("1 klip gagal dimasukkan ke antrean render.");
   });

@@ -1,12 +1,9 @@
-import { QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useClips } from "../api/clips";
 import { ClipRow } from "../components/clipGroup/ClipRow";
 import { ElsewhereLinks } from "../components/clipGroup/ElsewhereLinks";
-import { VersionDeleteProvider } from "../components/clipGroup/VersionDeleteProvider";
-import { NoticeProvider } from "../components/notice/NoticeProvider";
 import { buildClipRows } from "../lib/clipGroups";
 import { useClampPage } from "../lib/useClampPage";
 import { useLocateHighlightPage } from "../lib/useHighlightScroll";
@@ -17,97 +14,16 @@ import { ReviewQueuePage } from "../pages/ReviewQueuePage";
 import { capsule } from "./noticeHarness";
 import {
   createTestQueryClient,
+  emptyResp,
+  jsonResp,
   makeGroupMembers,
   makeVersionClip,
   makeVersionListResponse,
+  openVersions,
+  renderPage,
   renderWithVersionDelete,
+  stubCommonRoutes,
 } from "./versionHarness";
-
-function jsonResp(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
-}
-
-function emptyResp(status = 204) {
-  return new Response(null, { status });
-}
-
-const DEFAULT_QUEUE = {
-  paused: false,
-  queued_count: 0,
-  running_count: 0,
-  ready_count: 0,
-  running_clip_id: null,
-  avg_render_sec: null,
-  sample_count: 0,
-  fallback_min_sec: 14,
-  fallback_max_sec: 70,
-};
-
-function stubCommonRoutes(
-  onFetch: (url: string, init?: RequestInit) => Response | Promise<Response> | null,
-) {
-  const fetchMock = vi.fn((url: string, init?: RequestInit) => {
-    const custom = onFetch(url, init);
-    if (custom) return Promise.resolve(custom);
-    if (url.startsWith("/api/system/health")) {
-      return Promise.resolve(
-        jsonResp({
-          ffmpeg: true,
-          ffmpeg_has_libass: true,
-          ollama: true,
-          ollama_model: true,
-          whisper_model_cached: true,
-          disk_free_gb: 20,
-          data_dir: "tmp",
-          db: true,
-        }),
-      );
-    }
-    if (url.startsWith("/api/system/render-queue")) return Promise.resolve(jsonResp(DEFAULT_QUEUE));
-    if (url.startsWith("/api/system/platform-limits")) {
-      return Promise.resolve(
-        jsonResp({
-          tiktok: { max_sec: 90, estimated: false, note: "" },
-          reels: { max_sec: 90, estimated: false, note: "" },
-          shorts: { max_sec: 90, estimated: false, note: "" },
-        }),
-      );
-    }
-    if (url.startsWith("/api/system/storage/summary")) {
-      return Promise.resolve(jsonResp({ data_total_bytes: 0, disk_free_bytes: 1000, warnings: [] }));
-    }
-    if (url.startsWith("/api/projects/activity")) {
-      return Promise.resolve(jsonResp({ processing: [], rendering: 0, queued: 0 }));
-    }
-    if (url.startsWith("/api/projects")) return Promise.resolve(jsonResp([]));
-    return Promise.resolve(jsonResp(makeVersionListResponse([])));
-  });
-  vi.stubGlobal("fetch", fetchMock);
-  return fetchMock;
-}
-
-function renderPage(ui: React.ReactElement, initialEntry = "/") {
-  const qc = createTestQueryClient();
-  return {
-    qc,
-    ...render(
-      <QueryClientProvider client={qc}>
-        <NoticeProvider>
-          <VersionDeleteProvider>
-            <MemoryRouter initialEntries={[initialEntry]}>
-              <Routes>
-                <Route path="*" element={ui} />
-              </Routes>
-            </MemoryRouter>
-          </VersionDeleteProvider>
-        </NoticeProvider>
-      </QueryClientProvider>,
-    ),
-  };
-}
 
 describe("Task 4: ClipRow, VersionRow, ElsewhereLinks, and list pages", () => {
   afterEach(() => {
@@ -229,6 +145,7 @@ describe("Task 4: ClipRow, VersionRow, ElsewhereLinks, and list pages", () => {
     const soloEl = document.getElementById("clip-solo")!;
     expect(within(soloEl).getByRole("button", { name: "Tolak" })).toBeInTheDocument();
 
+    openVersions("p-here");
     const verHereEl = screen.getByRole("article", { name: "Versi 16:9" });
     expect(within(verHereEl).getByRole("button", { name: /Render klip ini/ })).toBeInTheDocument();
     expect(within(verHereEl).getByRole("link", { name: "Sunting lanjutan" })).toBeInTheDocument();
@@ -266,6 +183,7 @@ describe("Task 4: ClipRow, VersionRow, ElsewhereLinks, and list pages", () => {
     expect(within(document.getElementById("clip-p")!).queryByRole("button", { name: /Hapus/ })).toBeNull();
     expect(within(document.getElementById("clip-solo")!).queryByRole("button", { name: /Hapus/ })).toBeNull();
 
+    openVersions("p");
     const vDoneEl = screen.getByRole("article", { name: "Versi 16:9" });
     expect(within(vDoneEl).getByRole("button", { name: /Hapus versi 16:9/ })).toBeEnabled();
     expect(within(vDoneEl).queryByText("Caption sama")).toBeNull();
@@ -321,6 +239,7 @@ describe("Task 4: ClipRow, VersionRow, ElsewhereLinks, and list pages", () => {
     expect(capsule()).toHaveTextContent("Klip ini masih punya versi 16:9. Hapus versinya dulu.");
     expect(rejectCalls).toEqual([]);
 
+    openVersions("p");
     // J moves to version row v; H expands v into full editor view
     fireEvent.keyDown(window, { key: "j" });
     expect(document.getElementById("clip-v")).toHaveAttribute("data-focused", "true");
@@ -383,7 +302,8 @@ describe("Task 4: ClipRow, VersionRow, ElsewhereLinks, and list pages", () => {
       return null;
     });
     renderPage(<ReviewQueuePage />, "/tinjau");
-    await waitFor(() => expect(document.getElementById("clip-v")).toBeInTheDocument());
+    await waitFor(() => expect(document.getElementById("clip-p")).toBeInTheDocument());
+    openVersions("p");
 
     fireEvent.click(screen.getByRole("checkbox", { name: "Pilih versi 16:9" }));
     expect(screen.getByRole("region", { name: "Aksi klip terpilih" })).toHaveTextContent("1 dipilih");

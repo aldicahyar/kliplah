@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render } from "@testing-library/react";
+import { fireEvent, render, within } from "@testing-library/react";
 import { StrictMode, type ReactElement, type ReactNode } from "react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { vi } from "vitest";
 import type { ClipCrossItem, ClipCrossListResponse } from "../api/clips";
 import { VersionDeleteProvider } from "../components/clipGroup/VersionDeleteProvider";
 import { NoticeProvider } from "../components/notice/NoticeProvider";
@@ -114,4 +116,96 @@ export function renderWithVersionDelete(
     queryClient,
     ...render(<Wrapper>{content}</Wrapper>),
   };
+}
+
+export function jsonResp(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+export function emptyResp(status = 204) {
+  return new Response(null, { status });
+}
+
+const DEFAULT_QUEUE = {
+  paused: false,
+  queued_count: 0,
+  running_count: 0,
+  ready_count: 0,
+  running_clip_id: null,
+  avg_render_sec: null,
+  sample_count: 0,
+  fallback_min_sec: 14,
+  fallback_max_sec: 70,
+};
+
+export function stubCommonRoutes(
+  onFetch: (url: string, init?: RequestInit) => Response | Promise<Response> | null,
+) {
+  const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+    const custom = onFetch(url, init);
+    if (custom) return Promise.resolve(custom);
+    if (url.startsWith("/api/system/health")) {
+      return Promise.resolve(
+        jsonResp({
+          ffmpeg: true,
+          ffmpeg_has_libass: true,
+          ollama: true,
+          ollama_model: true,
+          whisper_model_cached: true,
+          disk_free_gb: 20,
+          data_dir: "tmp",
+          db: true,
+        }),
+      );
+    }
+    if (url.startsWith("/api/system/render-queue")) return Promise.resolve(jsonResp(DEFAULT_QUEUE));
+    if (url.startsWith("/api/system/platform-limits")) {
+      return Promise.resolve(
+        jsonResp({
+          tiktok: { max_sec: 90, estimated: false, note: "" },
+          reels: { max_sec: 90, estimated: false, note: "" },
+          shorts: { max_sec: 90, estimated: false, note: "" },
+        }),
+      );
+    }
+    if (url.startsWith("/api/system/storage/summary")) {
+      return Promise.resolve(jsonResp({ data_total_bytes: 0, disk_free_bytes: 1000, warnings: [] }));
+    }
+    if (url.startsWith("/api/projects/activity")) {
+      return Promise.resolve(jsonResp({ processing: [], rendering: 0, queued: 0 }));
+    }
+    if (url.startsWith("/api/projects")) return Promise.resolve(jsonResp([]));
+    return Promise.resolve(jsonResp(makeVersionListResponse([])));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+export function renderPage(ui: ReactElement, initialEntry = "/") {
+  const qc = createTestQueryClient();
+  return {
+    qc,
+    ...render(
+      <QueryClientProvider client={qc}>
+        <NoticeProvider>
+          <VersionDeleteProvider>
+            <MemoryRouter initialEntries={[initialEntry]}>
+              <Routes>
+                <Route path="*" element={ui} />
+              </Routes>
+            </MemoryRouter>
+          </VersionDeleteProvider>
+        </NoticeProvider>
+      </QueryClientProvider>,
+    ),
+  };
+}
+
+/** Opens the versions listed under a primary clip through its own toggle button. */
+export function openVersions(primaryId: string) {
+  const row = document.getElementById(`clip-${primaryId}`)!;
+  fireEvent.click(within(row).getByRole("button", { name: /^\d+ versi: /, expanded: false }));
 }
