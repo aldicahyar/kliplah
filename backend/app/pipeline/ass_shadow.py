@@ -50,12 +50,15 @@ def text_alpha_tag(alpha: str, state_opacity: float, base_shadow_opacity: float 
     return f"\\alpha{alpha}\\4a{ass_alpha(base_shadow_opacity * state_opacity)}"
 
 
-def typewriter_body(text: str, dur_ms: int, base_shadow_opacity: float | None) -> str:
+def typewriter_body(
+    text: str, dur_ms: int, base_shadow_opacity: float | None, base_fill_opacity: float = 1.0
+) -> str:
     """Reveal ``text`` letter by letter; ``\\N`` line breaks take no time."""
     lines = text.split("\\N")
     step_ms = dur_ms / max(1, sum(len(line) for line in lines))
     hidden = f"\\1a{HIDDEN_ALPHA}"
-    shown = f"\\1a{SHOWN_ALPHA}"
+    shown_alpha = SHOWN_ALPHA if base_fill_opacity >= 1.0 else ass_alpha(base_fill_opacity)
+    shown = f"\\1a{shown_alpha}"
     if base_shadow_opacity is not None:
         hidden += f"\\4a{HIDDEN_ALPHA}"
         shown += f"\\4a{ass_alpha(base_shadow_opacity)}"

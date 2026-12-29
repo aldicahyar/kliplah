@@ -217,7 +217,8 @@ def _segment_anim_events(
         dur_ms = max(1, round(dur_sec * 1000))
         return [
             f"Dialogue: {layer},{ass_timestamp(t_start)},{ass_timestamp(t_end)},{style_name},,0,0,0,,"
-            f"{{\\an5\\pos({round(cx)},{round(cy)}){base_tags}}}{typewriter_body(text, dur_ms, base_shadow_opacity)}"
+            f"{{\\an5\\pos({round(cx)},{round(cy)}){base_tags}}}"
+            f"{typewriter_body(text, dur_ms, base_shadow_opacity, base_fill_opacity=base_fill_opacity)}"
         ]
 
     if not _anim_has_move(kind, anim_type):
@@ -255,6 +256,20 @@ def _segment_anim_events(
     return events
 
 
+def _hold_alpha_tags(base_tags: str, base_fill_opacity: float, base_shadow_opacity: float | None) -> str:
+    """Keep reduced fill or shadow opacity during hold segments without duplicating tags in ``base_tags``."""
+    tags = ""
+    if base_fill_opacity < 1.0:
+        fill_tag = f"\\1a{ass_alpha(base_fill_opacity)}"
+        if fill_tag not in base_tags:
+            tags += fill_tag
+    if base_shadow_opacity is not None:
+        shadow_tag = f"\\4a{ass_alpha(base_shadow_opacity)}"
+        if shadow_tag not in base_tags:
+            tags += shadow_tag
+    return tags
+
+
 def _in_out_events(
     layer: int,
     style_name: str,
@@ -269,14 +284,25 @@ def _in_out_events(
     base_box_opacity: float = 1.0,
     base_fill_opacity: float = 1.0,
     base_shadow_opacity: float | None = None,
+    *,
+    fit_in_type: str | None = None,
+    fit_in_chars: int | None = None,
 ) -> list[str]:
     shown = max(0.0, end - start)
     if shown <= 1e-4:
         return []
     in_chars = len(text.replace("\\N", ""))
-    d_in, d_out = fit_in_out(shown, in_type, out_type, in_chars)
+    d_in, d_out = fit_in_out(
+        shown,
+        in_type if fit_in_type is None else fit_in_type,
+        out_type,
+        in_chars if fit_in_chars is None else fit_in_chars,
+    )
+    if fit_in_type is not None and in_type == "none":
+        d_in = 0.0
     t_in_end = start + d_in
     t_out_start = end - d_out
+    hold_alpha = _hold_alpha_tags(base_tags, base_fill_opacity, base_shadow_opacity)
     events: list[str] = []
 
     if d_in > 1e-4 and d_out <= 1e-4 and not _anim_has_move("in", in_type) and in_type != "typewriter":
@@ -318,12 +344,12 @@ def _in_out_events(
             if t_out_start - t_in_end > 1e-4:
                 events.append(
                     f"Dialogue: {layer},{ass_timestamp(t_in_end)},{ass_timestamp(t_out_start)},{style_name},,0,0,0,,"
-                    f"{{\\an5\\pos({round(cx)},{round(cy)}){base_tags}}}{text}"
+                    f"{{\\an5\\pos({round(cx)},{round(cy)}){base_tags}{hold_alpha}}}{text}"
                 )
     elif t_out_start - start > 1e-4:
         events.append(
             f"Dialogue: {layer},{ass_timestamp(start)},{ass_timestamp(t_out_start)},{style_name},,0,0,0,,"
-            f"{{\\an5\\pos({round(cx)},{round(cy)}){base_tags}}}{text}"
+            f"{{\\an5\\pos({round(cx)},{round(cy)}){base_tags}{hold_alpha}}}{text}"
         )
 
     if d_out > 1e-4:

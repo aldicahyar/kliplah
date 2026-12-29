@@ -96,3 +96,121 @@ def test_set_project_style_invalid(engine, ready_project):
     with pytest.raises(AppError) as e:
         styles.set_project_style(engine, project.id, {"subtitle": {"size": -1}})
     assert e.value.code == "VALIDATION" and e.value.status == 422
+
+
+def test_strip_custom_source_timing_does_not_mutate_input():
+    original = deep_merge(
+        default_style(),
+        {
+            "source_label": {
+                "timing": "custom",
+                "start": 12.0,
+                "end": 18.0,
+                "animation": {"in": "pop", "out": "fade"},
+                "color": "#FFD21F",
+            }
+        },
+    )
+    cleaned = styles.strip_custom_source_timing(original)
+    assert cleaned["source_label"]["timing"] == "full"
+    assert cleaned["source_label"]["start"] is None
+    assert cleaned["source_label"]["end"] is None
+    assert cleaned["source_label"]["animation"] == {"in": "pop", "out": "fade"}
+    assert cleaned["source_label"]["color"] == "#FFD21F"
+    assert original["source_label"]["timing"] == "custom"
+    assert original["source_label"]["start"] == 12.0
+    assert original["source_label"]["end"] == 18.0
+
+
+def test_save_clip_as_template_strips_custom_source_timing(engine, make_clip):
+    clip = make_clip(
+        style_override={
+            "source_label": {
+                "timing": "custom",
+                "start": 12.0,
+                "end": 18.0,
+                "animation": {"in": "pop", "out": "fade"},
+                "color": "#FFD21F",
+            }
+        }
+    )
+    tpl = styles.save_clip_as_template(engine, clip.id, "Label Kustom")
+    label = tpl.style["source_label"]
+    assert label["timing"] == "full"
+    assert label["start"] is None
+    assert label["end"] is None
+    assert label["animation"] == {"in": "pop", "out": "fade"}
+    assert label["color"] == "#FFD21F"
+
+
+@pytest.mark.parametrize("timing", ["start", "end"])
+def test_save_clip_as_template_keeps_relative_source_timing(engine, make_clip, timing):
+    clip = make_clip(style_override={"source_label": {"timing": timing}})
+    tpl = styles.save_clip_as_template(engine, clip.id, f"Label {timing}")
+    assert tpl.style["source_label"]["timing"] == timing
+
+
+def test_templates_and_project_style_reject_custom_source_timing(engine, ready_project):
+    project, _ = ready_project
+    custom_style = deep_merge(
+        default_style(),
+        {"source_label": {"timing": "custom", "start": 2.0, "end": 6.0}},
+    )
+    existing_tpl = styles.create_template(engine, "Aman", default_style())
+
+    with pytest.raises(AppError) as create_err:
+        styles.create_template(engine, "Kustom", custom_style)
+    assert create_err.value.code == "VALIDATION" and create_err.value.status == 422
+    assert "Waktu kustom hanya berlaku per klip" in create_err.value.message
+
+    with pytest.raises(AppError) as update_err:
+        styles.update_template(engine, existing_tpl.id, style=custom_style)
+    assert update_err.value.code == "VALIDATION" and update_err.value.status == 422
+    assert "Waktu kustom hanya berlaku per klip" in update_err.value.message
+
+    with pytest.raises(AppError) as project_full_err:
+        styles.set_project_style(engine, project.id, custom_style)
+    assert project_full_err.value.code == "VALIDATION" and project_full_err.value.status == 422
+    assert "Waktu kustom hanya berlaku per klip" in project_full_err.value.message
+
+    with pytest.raises(AppError) as project_patch_err:
+        styles.set_project_style(engine, project.id, {"source_label": {"timing": "custom"}})
+    assert project_patch_err.value.code == "VALIDATION" and project_patch_err.value.status == 422
+    assert "Waktu kustom hanya berlaku per klip" in project_patch_err.value.message
+
+    with Session(engine) as s:
+        loaded_project = s.get(Project, project.id)
+        with pytest.raises(AppError) as apply_err:
+            styles.apply_project_style(s, loaded_project, {"source_label": {"timing": "custom"}})
+        assert apply_err.value.code == "VALIDATION" and apply_err.value.status == 422
+        assert "Waktu kustom hanya berlaku per klip" in apply_err.value.message
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"source_label": {"animation": {"in": "pop"}}},
+        {"source_label": {"timing": "start"}},
+    ],
+)
+def test_apply_project_style_source_label_change_flags_only_clips_with_label_on(
+    engine, ready_project, make_clip, patch
+):
+    project, _ = ready_project
+    with Session(engine) as s:
+        p = s.get(Project, project.id)
+        p.source_name = "Sumber Tes"
+        s.add(p)
+        s.commit()
+
+    with_label = make_clip(status="rendered", rank=1, source_label_on=True)
+    without_label = make_clip(status="rendered", rank=2, source_label_on=False)
+
+    with Session(engine) as s:
+        loaded_project = s.get(Project, project.id)
+        styles.apply_project_style(s, loaded_project, patch)
+        s.commit()
+
+    with Session(engine) as s:
+        assert s.get(Clip, with_label.id).needs_rerender is True
+        assert s.get(Clip, without_label.id).needs_rerender is False

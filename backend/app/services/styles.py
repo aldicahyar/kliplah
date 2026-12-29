@@ -1,4 +1,6 @@
 """Style templates (spec 4.6) and the project-style change that flags rendered clips for re-render."""
+import copy
+
 from sqlalchemy import Engine
 from sqlmodel import Session, select
 
@@ -51,7 +53,32 @@ def list_templates(engine: Engine) -> list[StyleTemplate]:
         return list(s.exec(select(StyleTemplate).order_by(StyleTemplate.created_at)).all())
 
 
+def _has_custom_source_timing(style: dict | None) -> bool:
+    source_label = style.get("source_label") if isinstance(style, dict) else None
+    return isinstance(source_label, dict) and source_label.get("timing") == "custom"
+
+
+def strip_custom_source_timing(style: dict) -> dict:
+    """Return a copy of ``style`` with per-clip custom source timing reset to full duration."""
+    cleaned = copy.deepcopy(style)
+    if _has_custom_source_timing(cleaned):
+        cleaned["source_label"]["timing"] = "full"
+        cleaned["source_label"]["start"] = None
+        cleaned["source_label"]["end"] = None
+    return cleaned
+
+
+def reject_custom_source_timing(style: dict | None) -> None:
+    """Reject clip-specific custom source timing in templates and project styles."""
+    if _has_custom_source_timing(style):
+        raise err(
+            "VALIDATION",
+            "Waktu kustom hanya berlaku per klip, tidak bisa disimpan ke templat atau gaya project.",
+        )
+
+
 def create_template(engine: Engine, name: str, style: dict) -> StyleTemplate:
+    reject_custom_source_timing(style)
     full = full_style(style)
     with session_scope(engine) as s:
         tpl = StyleTemplate(name=_clean_name(s, name), style=full)
@@ -66,6 +93,7 @@ def update_template(engine: Engine, template_id: str, *, name: str | None = None
         if name is not None:
             tpl.name = _clean_name(s, name, exclude_id=tpl.id)
         if style is not None:
+            reject_custom_source_timing(style)
             tpl.style = full_style(style)
         tpl.updated_at = utcnow()
         s.add(tpl)
@@ -103,7 +131,7 @@ def save_clip_as_template(engine: Engine, clip_id: str, name: str) -> StyleTempl
         clip = fetch(s, Clip, clip_id, "Klip")
         with domain_errors("style"):
             style = effective_style(clip_base_style(s, clip), clip.style_override)
-        tpl = StyleTemplate(name=_clean_name(s, name), style=style)
+        tpl = StyleTemplate(name=_clean_name(s, name), style=strip_custom_source_timing(style))
         s.add(tpl)
         return tpl
 
@@ -114,7 +142,9 @@ def apply_project_style(session: Session, project: Project, style_patch: dict) -
     if not isinstance(style_patch, dict):
         raise err("VALIDATION", "Gaya tidak valid: harus berupa objek.")
     old = project.style or {}
-    full = full_style(deep_merge(old, style_patch))
+    merged = deep_merge(old, style_patch)
+    reject_custom_source_timing(merged)
+    full = full_style(merged)
     rendered = session.exec(select(Clip).where(Clip.project_id == project.id, Clip.status == "rendered")).all()
     for clip in rendered:
         with domain_errors("style"):

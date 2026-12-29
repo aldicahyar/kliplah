@@ -6,6 +6,7 @@ import pytest
 
 from app.core.models import SubtitleLine, Word
 from app.domain.style import deep_merge, default_style
+from app.pipeline.ass_shadow import ass_alpha, typewriter_body
 from app.pipeline.ass_v2 import build_ass_v2
 from app.pipeline.caption_layout import shadow_offset
 from tests.pipeline.ass_helpers import dialogues, style_fields
@@ -101,3 +102,17 @@ def test_shadow_not_on_box_events():
     for name in ("SubBox", "HookBox"):
         assert (style_fields(ass, name)[6], style_fields(ass, name)[17]) == ("&H00000000", "0")
         assert all(r"\4a" not in row[9] for row in dialogues(ass, name))
+
+
+def test_typewriter_body_default_fill_opacity_unchanged():
+    body = typewriter_body("Halo", 400, None)
+    assert body.count(r"\1a&H00&") == 4
+    assert r"\4a" not in body
+
+
+def test_typewriter_body_respects_base_fill_and_shadow_opacity():
+    body = typewriter_body("Halo", 400, 0.6, base_fill_opacity=0.85)
+    fill_alpha = ass_alpha(0.85)
+    shadow_alpha = ass_alpha(0.6)
+    assert body.count(rf"\1a{fill_alpha}\4a{shadow_alpha})") == 4
+    assert body.count(r"\1a&HFF&\4a&HFF&\t(") == 4

@@ -19,8 +19,10 @@ from app.pipeline.text_box import BoxRect
 
 MIN_MARGIN_PCT: float = TABLE["min_margin_pct"]
 PAD_V_RATIO: float = TABLE["pad_v_ratio"]
+START_WINDOW_S: float = TABLE["start_window_s"]
 END_WINDOW_S: float = TABLE["end_window_s"]
 _MIDDLE_LEFT = 4  # ASS alignment
+_MIN_WINDOW_S = 1e-4
 
 
 @dataclass(frozen=True)
@@ -61,9 +63,22 @@ def source_label_layout(text: str, style: dict, canvas: Canvas) -> SourceLabelLa
     return SourceLabelLayout(size=size, rect=rect, pad_h=pad_h)
 
 
-def source_label_window(timing: str, clip_duration: float) -> tuple[float, float]:
-    start = max(0.0, clip_duration - END_WINDOW_S) if timing == "end" else 0.0
-    return start, clip_duration
+def source_label_window(
+    timing: str, clip_duration: float, start: float | None = None, end: float | None = None
+) -> tuple[float, float]:
+    """Visible ``(start, end)`` window in seconds, clamped to ``[0, clip_duration]``."""
+    duration = max(0.0, float(clip_duration))
+    if timing == "start":
+        return 0.0, min(duration, START_WINDOW_S)
+    if timing == "end":
+        return max(0.0, duration - END_WINDOW_S), duration
+    if timing == "custom":
+        raw_start = 0.0 if start is None else float(start)
+        raw_end = duration if end is None else float(end)
+        win_start = min(max(0.0, raw_start), duration)
+        win_end = min(max(win_start, raw_end), duration)
+        return win_start, win_end
+    return 0.0, duration
 
 
 def _text_style_line(style: dict, size: int) -> str:
@@ -91,15 +106,39 @@ def source_label_ass(
     clean = sanitize_ass_text(text).strip()
     if not clean:
         return [], []
+    start, end = source_label_window(style["timing"], clip_duration, style.get("start"), style.get("end"))
+    if end - start <= _MIN_WINDOW_S:
+        return [], []
     layout = source_label_layout(clean, style, canvas)
-    start, end = source_label_window(style["timing"], clip_duration)
+    anim = style.get("animation") or {}
+    in_type = anim.get("in", "none")
+    out_type = anim.get("out", "none")
+
     styles, events = [_text_style_line(style, layout.size)], []
     if style["box"]["enabled"]:
         styles.append(box_style_line("SourceLabelBox", ass_font_spec(style["font_family"])[0]))
-        events += box_events(first_layer, "SourceLabelBox", start, end, [layout.rect], style["box"])
-    x, y = _round_half_up(layout.rect.x + layout.pad_h), _round_half_up(layout.rect.y + layout.rect.h / 2)
-    events.append(
-        f"Dialogue: {first_layer + 1},{ass_timestamp(start)},{ass_timestamp(end)},SourceLabel,,0,0,0,,"
-        f"{{\\an{_MIDDLE_LEFT}\\pos({x},{y})\\q2{_alpha_tags(style)}}}{clean}"
+        events += box_events(
+            first_layer, "SourceLabelBox", start, end, [layout.rect], style["box"],
+            in_type=in_type, out_type=out_type, in_chars=len(clean),
+        )
+    if in_type == "none" and out_type == "none":
+        x, y = _round_half_up(layout.rect.x + layout.pad_h), _round_half_up(layout.rect.y + layout.rect.h / 2)
+        events.append(
+            f"Dialogue: {first_layer + 1},{ass_timestamp(start)},{ass_timestamp(end)},SourceLabel,,0,0,0,,"
+            f"{{\\an{_MIDDLE_LEFT}\\pos({x},{y})\\q2{_alpha_tags(style)}}}{clean}"
+        )
+        return styles, events
+
+    # Deferred import avoids a cycle with ass_v2 (which calls source_label_ass).
+    from app.pipeline.ass_v2 import _in_out_events
+
+    shadow = style["shadow"]
+    opacity = float(style["opacity"])
+    base_shadow_opacity = opacity * float(shadow["opacity"]) if shadow["enabled"] else None
+    cx = layout.rect.x + layout.rect.w / 2.0
+    cy = layout.rect.y + layout.rect.h / 2.0
+    events += _in_out_events(
+        first_layer + 1, "SourceLabel", start, end, cx, cy, clean, "\\q2", in_type, out_type,
+        base_box_opacity=0.0, base_fill_opacity=opacity, base_shadow_opacity=base_shadow_opacity,
     )
     return styles, events

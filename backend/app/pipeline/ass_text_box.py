@@ -73,6 +73,7 @@ def box_events(
     rotation: float = 0.0,
     in_type: str = "none",
     out_type: str = "none",
+    in_chars: int | None = None,
 ) -> list[str]:
     """Emit ASS ``\\p1`` drawing event(s) for ``rects``; typewriter enters full-box from start."""
     if not rects or end - start <= 1e-4:
@@ -99,9 +100,13 @@ def box_events(
     from app.pipeline.ass_v2 import _in_out_events
 
     body = f"{{\\p1}}{drawing}{{\\p0}}"
+    # Preserve the text typewriter's fit budget when sizing the box's exit window.
+    fit_in_type = in_type if in_chars is not None and in_type == "typewriter" and out_type != "none" else None
+    fit_in_chars = in_chars if fit_in_type is not None else None
     return _in_out_events(
         layer, style_name, start, end, cx, cy, body, base_tags, eff_in, out_type,
         base_box_opacity=0.0, base_fill_opacity=opacity,
+        fit_in_type=fit_in_type, fit_in_chars=fit_in_chars,
     )
 
 

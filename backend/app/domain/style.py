@@ -173,7 +173,7 @@ class SourceLabelShadow(ShadowStyle):
 
 
 class SourceLabelStyle(_StyleModel):
-    """Look and place of the source label (V21). Whether it shows is a clip column, so no template can turn it on."""
+    """Look, place, timing, and animation of the source label (V21/V21b). Whether it shows is a clip column, so no template can turn it on."""
 
     font_family: FontFamily = "Montserrat ExtraBold"
     size: Annotated[int, Field(ge=16, le=200)] = 40
@@ -184,7 +184,24 @@ class SourceLabelStyle(_StyleModel):
     # Top left corner as a fraction of the canvas; None = the automatic place inside the safe area.
     x: Annotated[float, Field(ge=0, le=1)] | None = None
     y: Annotated[float, Field(ge=0, le=1)] | None = None
-    timing: Literal["full", "end"] = "full"
+    timing: Literal["full", "start", "end", "custom"] = "full"
+    start: Annotated[float, Field(ge=0)] | None = None
+    end: Annotated[float, Field(ge=0)] | None = None
+    animation: InOutAnimation = Field(default_factory=InOutAnimation)
+
+    @model_validator(mode="after")
+    def _check_custom_window(self) -> "SourceLabelStyle":
+        if self.timing == "custom" and (self.start is None or self.end is None):
+            raise PydanticCustomError(
+                "source_label_window_missing",
+                "Waktu mulai dan selesai wajib diisi untuk pilihan 'custom'.",
+            )
+        if self.start is not None and self.end is not None and self.end <= self.start:
+            raise PydanticCustomError(
+                "source_label_window_order",
+                "Waktu selesai harus lebih besar dari waktu mulai.",
+            )
+        return self
 
 
 class Background(_StyleModel):

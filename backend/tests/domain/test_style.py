@@ -288,3 +288,54 @@ def test_unknown_font_message_is_indonesian_and_lists_choices():
     message = caught.value.message
     assert message.startswith("Gaya tidak valid pada 'font_family': Huruf 'Zapfino' tidak tersedia.")
     assert all(family in message for family in selectable_families())
+
+
+def test_source_label_v21b_defaults():
+    label = default_style()["source_label"]
+    assert label["timing"] == "full"
+    assert label["start"] is None
+    assert label["end"] is None
+    assert label["animation"] == {"in": "none", "out": "none"}
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"timing": "start"},
+        {"timing": "custom", "start": 1.5, "end": 4.5},
+        {"animation": {"in": "typewriter", "out": "fade"}},
+    ],
+)
+def test_source_label_v21b_valid_patches(patch):
+    eff = effective_style(default_style(), {"source_label": patch})
+    for key, value in patch.items():
+        assert eff["source_label"][key] == value
+
+
+@pytest.mark.parametrize(
+    "patch, expected_snippet",
+    [
+        ({"timing": "custom"}, "Waktu mulai dan selesai"),
+        ({"timing": "custom", "start": 1.5}, "Waktu mulai dan selesai"),
+        ({"timing": "custom", "end": 4.5}, "Waktu mulai dan selesai"),
+        ({"timing": "custom", "start": 5.0, "end": 5.0}, "Waktu selesai harus lebih besar"),
+        ({"timing": "custom", "start": 6.0, "end": 4.0}, "Waktu selesai harus lebih besar"),
+        ({"timing": "full", "start": 5.0, "end": 4.0}, "Waktu selesai harus lebih besar"),
+        ({"animation": {"in": "spin", "out": "none"}}, "source_label.animation.in"),
+        ({"animation": {"in": "none", "out": "spin"}}, "source_label.animation.out"),
+    ],
+)
+def test_source_label_v21b_invalid_patches_rejected(patch, expected_snippet):
+    with pytest.raises(AppError) as exc:
+        effective_style(default_style(), {"source_label": patch})
+    assert exc.value.code == "VALIDATION"
+    assert expected_snippet in exc.value.message
+    if "animation" not in patch:
+        assert "Value error" not in exc.value.message
+
+
+def test_source_label_shared_constants():
+    table = json.loads((REPO_DIR / "shared" / "source_label.json").read_text(encoding="utf-8"))
+    assert table["start_window_s"] == 3
+    assert table["end_window_s"] == 3
+    assert table["min_duration_s"] == 0.2
