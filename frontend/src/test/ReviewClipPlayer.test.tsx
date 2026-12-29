@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ReviewClipPlayer } from "../components/ReviewClipPlayer";
+import { YOUTUBE_SOURCE } from "./clipFixtures";
 import { resolveHookOverlayStyle, resolveSubtitleOverlayStyle } from "../lib/clipPreview";
 
 const BOX = { enabled: true, opacity: 0.55, padding: 16, radius: 20, width: "text", filled: true, outline_width: 4 };
@@ -91,6 +92,30 @@ describe("ReviewClipPlayer", () => {
     expect(await screen.findByText(/Gaya klip tidak bisa dimuat/)).toBeInTheDocument();
     expect(screen.getByTestId("clip-subtitle-overlay")).toHaveTextContent("halo dunia");
     expect(boxFills(container)).not.toContain("#112233");
+  });
+
+  it("shows the source label as a plain picture when the clip has it on", async () => {
+    const source_label = { color: "#FFFFFF", box: { ...BOX, color: "#00AA00" } };
+    detail = () =>
+      json({
+        id: "clip-1",
+        effective_style: { ...EFFECTIVE_STYLE, source_label },
+        source_label_on: true,
+        source: YOUTUBE_SOURCE,
+      });
+    const { container } = renderPlayer();
+    const text = await screen.findByText("YT: Budi");
+    expect(boxFills(container)).toContain("#00AA00");
+    expect(container.querySelector('[data-stage-key="source"]')).toBeNull();
+    expect(text.closest("[tabindex]")).toBeNull();
+  });
+
+  it("leaves the source label out when the clip has it off", async () => {
+    detail = () =>
+      json({ id: "clip-1", effective_style: EFFECTIVE_STYLE, source_label_on: false, source: YOUTUBE_SOURCE });
+    const { container } = renderPlayer();
+    await waitFor(() => expect(boxFills(container)).toContain("#112233"));
+    expect(screen.queryByText("YT: Budi")).toBeNull();
   });
 
   it("reloads the clip style after moving the project's subtitles", async () => {

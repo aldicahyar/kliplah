@@ -68,8 +68,15 @@ function dedupeSorted(values: number[]): number[] {
   return out;
 }
 
+/** Blocks that follow the clip and can only be selected. */
+export type FixedBlockKind = "logo" | "source";
+
+export function isFixedBlock(kind: DragBlockKind | FixedBlockKind): kind is FixedBlockKind {
+  return kind === "logo" || kind === "source";
+}
+
 export function dragKindsFor(
-  blockKind: DragBlockKind | "logo",
+  blockKind: DragBlockKind | FixedBlockKind,
   index: number,
   doc: EditDoc,
   _ctx: DocContext,

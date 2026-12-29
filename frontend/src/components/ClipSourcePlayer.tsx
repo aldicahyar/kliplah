@@ -46,6 +46,8 @@ import type { Overlay } from "../lib/overlayEdit";
 import { PLAYBACK_RATES } from "../lib/playerPrefs";
 import { drawBlurBackdrop, useClipPlayback } from "../lib/useClipPlayback";
 import { hookMaxWidth, wrapText } from "../lib/wrapText";
+import { readSourceLabel } from "../editor/sourceLabel";
+import { StageSourceLabel } from "../editor/stage/StageSourceLabel";
 
 export interface PlayerCommand {
   seq: number;
@@ -94,6 +96,8 @@ export interface ClipSourcePlayerProps {
     opts?: { debounce?: boolean; delta?: boolean },
   ) => void;
   logo?: { url: string; anchor: string; size: number; opacity: number } | null;
+  /** Text of the source label; drawn only together with `effectiveStyle`, which says how it looks. */
+  sourceLabelText?: string;
   onClose?: () => void;
 }
 
@@ -140,6 +144,7 @@ export function ClipSourcePlayer({
   selectedOverlayId = null,
   onOverlayMove,
   logo = null,
+  sourceLabelText = "",
   onClose,
 }: ClipSourcePlayerProps) {
   const normalizedPieces = useMemo(
@@ -231,6 +236,7 @@ export function ClipSourcePlayer({
     () => (effectiveStyle ? previewStyleFromEffective(effectiveStyle, fontsQuery.data, outputCanvas) : null),
     [effectiveStyle, fontsQuery.data, outputCanvas],
   );
+  const sourceStyle = useMemo(() => (effectiveStyle ? readSourceLabel(effectiveStyle) : null), [effectiveStyle]);
   const resolvedHookStyle = effPreview ? effPreview.hook : hookStyle;
   const resolvedSubStyle = effPreview ? effPreview.subtitle : subtitleStyle;
 
@@ -658,6 +664,9 @@ export function ClipSourcePlayer({
                 opacity: logo.opacity,
               }}
             />
+          ) : null}
+          {sourceStyle ? (
+            <StageSourceLabel text={sourceLabelText} style={sourceStyle} outTime={outTime} durationS={totalDuration} />
           ) : null}
         </div>
 

@@ -11,6 +11,8 @@ export interface CaptionEditorProps {
   onToggle: () => void;
   onSave: (platform: PlatformName, field: CaptionField, value: string | string[]) => void;
   error?: string | null;
+  /** Source line added after the caption on copy and download; shown here, never edited or saved. */
+  credit?: string;
 }
 
 const PLATFORMS: Array<{ key: PlatformName; label: string }> = [
@@ -47,6 +49,7 @@ export function CaptionEditor({
   onToggle,
   onSave,
   error = null,
+  credit = "",
 }: CaptionEditorProps) {
   const [platform, setPlatform] = useState<PlatformName>("tiktok");
   const current = readPlatformValues(captions, platform);
@@ -150,6 +153,7 @@ export function CaptionEditor({
                 }
               }}
             />
+            {credit ? <p className="key-footnote">{`Ditambahkan otomatis: ${credit}`}</p> : null}
           </div>
 
           <div className="caption-field">

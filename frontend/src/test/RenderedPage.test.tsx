@@ -7,7 +7,7 @@ import { AppRoutes } from "../App";
 import { NoticeProvider } from "../components/notice/NoticeProvider";
 import { capsule } from "./noticeHarness";
 import type { ClipCrossItem, ClipCrossListResponse } from "../api/clips";
-import { soloGroup } from "./clipFixtures";
+import { NO_SOURCE, NO_SOURCE_LABEL, YOUTUBE_SOURCE, soloGroup } from "./clipFixtures";
 import type { ProjectSummary } from "../api/projects";
 import { EditorialProgressBar } from "../components/EditorialProgressBar";
 
@@ -36,6 +36,7 @@ const RENDER_QUEUE = {
 
 function makeProject(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
   return {
+    source: NO_SOURCE,
     id: "proj-1",
     source_type: "youtube",
     youtube_url: "https://youtube.com/watch?v=abc123",
@@ -131,6 +132,7 @@ function makeClip(overrides: Partial<ClipCrossItem> = {}): ClipCrossItem {
     project_content_type: "podcast",
     materials_status: "idle",
     materials_stale: false,
+    ...NO_SOURCE_LABEL,
     group: soloGroup(overrides.id ?? "clip-1", overrides.aspect ?? "9:16", overrides.status ?? "rendered"),
     active_render_job: null,
     ...overrides,
@@ -416,6 +418,35 @@ describe("RenderedPage (/selesai)", () => {
     writeTextMock.mockRejectedValueOnce(new Error("papan klip ditolak"));
     await user.click(screen.getByRole("button", { name: /Salin caption|Tersalin|disalin/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Gagal menyalin caption ke papan klip.");
+  });
+
+  it("copies the source credit between the caption and the hashtags, only for a clip that wants it", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const done = { status: "rendered", source: YOUTUBE_SOURCE } as const;
+    const clips = [
+      makeClip({ ...done, id: "with", source_credit_on: true, group: soloGroup("with") }),
+      makeClip({ ...done, id: "without", source_credit_on: false, group: soloGroup("without") }),
+      makeClip({ ...done, id: "no-caption", source_credit_on: true, captions: {}, group: soloGroup("no-caption") }),
+    ];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.includes("/api/projects")) return jsonResponse([makeProject()]);
+      if (url.includes("/api/clips")) return jsonResponse(makeClipList(clips));
+      return jsonResponse({}, 404);
+    });
+    renderSelesaiPage();
+
+    const buttons = await screen.findAllByRole("button", { name: "Salin caption" });
+    expect(buttons).toHaveLength(2);
+    await user.click(buttons[0]);
+    await user.click(buttons[1]);
+    expect(writeText.mock.calls.map(([text]) => text)).toEqual([
+      "Validasi ide ke calon pembeli sebelum menulis kode.\n\nSumber: YouTube - Budi\n\n#startup #validasi",
+      "Validasi ide ke calon pembeli sebelum menulis kode.\n\n#startup #validasi",
+    ]);
   });
 
   it("renders empty state, error state, and pagination", async () => {

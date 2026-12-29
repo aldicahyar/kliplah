@@ -23,6 +23,7 @@ import { OtherOverlayProps } from "./OtherOverlayProps";
 import { PartProps } from "./PartProps";
 import { SfxProps } from "./SfxProps";
 import { ShapeProps } from "./ShapeProps";
+import { SourceLabelProps } from "./SourceLabelProps";
 import { StickerProps } from "./StickerProps";
 import { TransitionProps } from "./TransitionProps";
 import { ZoomProps } from "./ZoomProps";
@@ -303,6 +304,19 @@ export const PropertiesPanel = memo(function PropertiesPanel({
     return (
       <LogoProps
         doc={doc}
+        locked={locked}
+        dispatch={dispatch}
+        preview={preview}
+        commit={commit}
+      />
+    );
+  }
+
+  if (selection?.kind === "source") {
+    return (
+      <SourceLabelProps
+        doc={doc}
+        projectStyle={projectStyle}
         locked={locked}
         dispatch={dispatch}
         preview={preview}

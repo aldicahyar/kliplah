@@ -13,6 +13,8 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
     hook_text: "Hook",
     subtitles: [],
     audio: DEFAULT_AUDIO,
+    source_label_on: false,
+    source_credit_on: false,
     overlays: [
       {
         id: "stk-1",

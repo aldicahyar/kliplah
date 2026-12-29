@@ -8,6 +8,8 @@ import { LOGO_ANCHOR_OPTIONS } from "../editor/logoAnchors";
 import type { Selection } from "../editor/selection";
 import { TEXT_PRESETS } from "../editor/textPresets";
 import { NoticeProvider } from "../components/notice/NoticeProvider";
+import type { SourceInfo } from "../api/projectSource";
+import { YOUTUBE_SOURCE } from "./clipFixtures";
 import { capsule } from "./noticeHarness";
 
 function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
@@ -17,6 +19,8 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
     hook_text: "Judul hook",
     effects: [],
     audio: DEFAULT_AUDIO,
+    source_label_on: false,
+    source_credit_on: false,
     subtitles: [
       {
         id: 1,
@@ -94,6 +98,8 @@ it("gaya samples show the selected line and follow edits to its text", () => {
       <EditorLibrary
         {...handlers}
         category="gaya"
+        projectId="proj-1"
+        source={null}
         clipId="clip-1"
         doc={doc}
         ctx={defaultCtx}
@@ -149,6 +155,8 @@ function renderLibrary(
         <EditorLibrary
           category={category}
           onCategory={vi.fn()}
+          projectId="proj-1"
+          source={null}
           clipId="clip-1"
           doc={opts.doc ?? makeDoc()}
           ctx={opts.ctx ?? defaultCtx}
@@ -413,7 +421,7 @@ describe("editor/EditorLibrary", () => {
   it("V15b: Filter category appears after Bingkai and renders FilterLibrary", () => {
     renderLibrary("bingkai");
     const buttons = screen.getAllByRole("button").filter((b) => b.classList.contains("editor-library-cat"));
-    expect(buttons.map((b) => b.textContent)).toEqual(["Teks", "Stiker", "Audio", "Efek", "Subtitel", "Logo", "Bingkai", "Filter", "Gaya"]);
+    expect(buttons.map((b) => b.textContent)).toEqual(["Teks", "Stiker", "Audio", "Efek", "Subtitel", "Logo", "Sumber", "Bingkai", "Filter", "Gaya"]);
 
     renderLibrary("filter" as EditorCategory);
     expect(screen.getByText("Diterapkan ke: Seluruh klip")).toBeInTheDocument();
@@ -425,4 +433,39 @@ describe("editor/EditorLibrary", () => {
     expect(buttons[0].textContent).toBe("Teks");
     expect(buttons[1].textContent).toBe("Stiker");
   });
+});
+
+it("Sumber category redraws when the source or a source switch changes", () => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const fixed = {
+    onCategory: vi.fn(),
+    clipId: "clip-1",
+    ctx: defaultCtx,
+    locked: false,
+    playerTime: 1,
+    playerPlaying: false,
+    selection: null,
+    onSelect: vi.fn(),
+    seek: vi.fn(),
+    dispatch: vi.fn(),
+    preview: vi.fn(),
+    commit: vi.fn(),
+    projectStyle: {},
+  };
+  const doc = makeDoc();
+  const ui = (source: SourceInfo, nextDoc: EditDoc, projectId: string | null = "proj-1") => (
+    <QueryClientProvider client={qc}>
+      <EditorLibrary {...fixed} category="sumber" projectId={projectId} source={source} doc={nextDoc} />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(ui(YOUTUBE_SOURCE, doc), { wrapper: NoticeProvider });
+  expect(screen.getByRole("textbox", { name: "Nama sumber" })).toHaveValue("Budi");
+  rerender(ui({ ...YOUTUBE_SOURCE, name: "Sari" }, doc));
+  expect(screen.getByRole("textbox", { name: "Nama sumber" })).toHaveValue("Sari");
+  rerender(ui(YOUTUBE_SOURCE, { ...doc, source_label_on: true }));
+  expect(screen.getByRole("checkbox", { name: "Tampilkan di video" })).toBeChecked();
+  rerender(ui(YOUTUBE_SOURCE, { ...doc, source_label_on: true, source_credit_on: true }));
+  expect(screen.getByRole("checkbox", { name: "Tulis di caption" })).toBeChecked();
+  rerender(ui(YOUTUBE_SOURCE, doc, null));
+  expect(screen.getByText(/^Klip gabungan berisi beberapa video/)).toBeInTheDocument();
 });

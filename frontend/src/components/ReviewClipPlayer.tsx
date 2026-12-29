@@ -4,7 +4,7 @@ import { parseOverlays } from "../lib/overlayEdit";
 import { ClipSourcePlayer, type ClipSourcePlayerProps } from "./ClipSourcePlayer";
 
 export interface ReviewClipPlayerProps
-  extends Omit<ClipSourcePlayerProps, "effectiveStyle" | "overlays"> {
+  extends Omit<ClipSourcePlayerProps, "effectiveStyle" | "overlays" | "sourceLabelText"> {
   /** Raw overlays of the clip as the API returns them. */
   overlays: unknown[];
 }
@@ -24,6 +24,7 @@ export function ReviewClipPlayer({ overlays, ...player }: ReviewClipPlayerProps)
         {...player}
         effectiveStyle={effectiveStyle}
         overlays={parsedOverlays}
+        sourceLabelText={clipQuery.data?.source_label_on ? clipQuery.data.source?.label_text : undefined}
       />
       {clipQuery.isError ? (
         <p className="key-footnote" role="status">

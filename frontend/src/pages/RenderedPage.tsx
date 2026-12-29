@@ -14,6 +14,7 @@ import { ClipGroupList } from "../components/clipGroup/ClipGroupList";
 import { ClipRow } from "../components/clipGroup/ClipRow";
 import { ElsewhereLinks } from "../components/clipGroup/ElsewhereLinks";
 import { VersionDeleteButton } from "../components/clipGroup/VersionDeleteButton";
+import { clipCredit } from "../lib/clipCredit";
 import { isVersion } from "../lib/clipGroups";
 import { emptyListNotice } from "../lib/pendingVersion";
 import { useClampPage } from "../lib/useClampPage";
@@ -61,7 +62,8 @@ interface CaptionSummary {
   copyText: string;
 }
 
-function extractCaptionSummary(captions: ClipCrossItem["captions"]): CaptionSummary | null {
+function extractCaptionSummary(clip: ClipCrossItem): CaptionSummary | null {
+  const { captions } = clip;
   if (!captions || typeof captions !== "object") return null;
 
   const record = captions as Record<string, unknown>;
@@ -93,8 +95,8 @@ function extractCaptionSummary(captions: ClipCrossItem["captions"]): CaptionSumm
   }
 
   const hashtagsText = hashtags.join(" ");
-  const copyText = [captionText, hashtagsText].filter(Boolean).join("\n\n");
-  if (!copyText) return null;
+  if (!captionText && !hashtagsText) return null;
+  const copyText = [captionText, clipCredit(clip), hashtagsText].filter(Boolean).join("\n\n");
 
   return { captionText, hashtagsText, copyText };
 }
@@ -353,13 +355,15 @@ export function RenderedPage() {
                   nowMs,
                 )
               : null;
-            const captionSummary = isRendered ? extractCaptionSummary(clip.captions) : null;
+            const captionSummary = isRendered ? extractCaptionSummary(clip) : null;
             const primaryCaption =
               primary && primary.status === "rendered"
-                ? extractCaptionSummary(primary.captions)
+                ? extractCaptionSummary(primary)
                 : null;
             const hideDuplicateCaption =
-              Boolean(captionSummary && primaryCaption && captionSummary.copyText === primaryCaption.copyText);
+              captionSummary !== null &&
+              captionSummary.captionText === primaryCaption?.captionText &&
+              captionSummary.hashtagsText === primaryCaption.hashtagsText;
 
             const metaExtra = (
               <>

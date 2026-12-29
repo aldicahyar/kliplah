@@ -10,6 +10,7 @@ import type { ProjectSummary } from "../api/projects";
 import { ProjectRow } from "../components/ProjectRow";
 import { NoticeProvider } from "../components/notice/NoticeProvider";
 import { capsule } from "./noticeHarness";
+import { NO_SOURCE } from "./clipFixtures";
 
 const HEALTHY_SYSTEM = {
   ffmpeg: true,
@@ -24,6 +25,7 @@ const HEALTHY_SYSTEM = {
 
 function makeProject(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
   return {
+    source: NO_SOURCE,
     id: "proj-1",
     source_type: "youtube",
     youtube_url: "https://www.youtube.com/watch?v=abc123",

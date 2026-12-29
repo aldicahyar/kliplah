@@ -6,7 +6,7 @@ import type { DocContext, EditAction, EditDoc } from "../editor/doc";
 import { PropertiesPanel } from "../editor/properties/PropertiesPanel";
 import type { Selection } from "../editor/selection";
 import { openPicker, renderWithClient } from "./animationPickerHelpers";
-import { soloGroup } from "./clipFixtures";
+import { NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
 
 function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
   return {
@@ -41,6 +41,7 @@ function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
     updated_at: "2026-12-01T00:00:00Z",
     effective_style: {},
     materials_stale: true,
+    ...NO_SOURCE_LABEL,
     group: soloGroup("clip-1", "9:16", "ready"),
     ...overrides,
   };
@@ -53,6 +54,8 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
     hook_text: "Judul hook",
     effects: [],
     audio: DEFAULT_AUDIO,
+    source_label_on: false,
+    source_credit_on: false,
     subtitles: [
       { id: 1, start: 1.0, end: 4.0, text: "Baris pertama" },
     ],
@@ -418,4 +421,28 @@ describe("editor/PropertiesPanel", () => {
       color: { mode: "none" },
     });
   });
+});
+
+it("opens the source label panel for the selected label", () => {
+  renderWithClient(
+    <PropertiesPanel
+      clip={makeClip()}
+      doc={makeDoc()}
+      ctx={defaultCtx}
+      locked={false}
+      trimPending={false}
+      selection={{ kind: "source" }}
+      onSelect={vi.fn()}
+      dispatch={vi.fn()}
+      preview={vi.fn()}
+      commit={vi.fn()}
+      trim={vi.fn()}
+      sentences={[]}
+      sourceDuration={60}
+      projectStyle={{ source_label: { size: 77 } }}
+      onOpenStyle={vi.fn()}
+    />,
+  );
+  expect(screen.getByRole("heading", { name: "Label sumber" })).toBeInTheDocument();
+  expect(screen.getByRole("slider", { name: "Ukuran (px)" })).toHaveValue("77");
 });

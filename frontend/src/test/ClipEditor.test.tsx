@@ -7,7 +7,7 @@ import type { ClipWithStyleOut } from "../api/clips";
 import { ClipEditor } from "../editor/ClipEditor";
 import { VersionDeleteProvider } from "../components/clipGroup/VersionDeleteProvider";
 import { NoticeProvider } from "../components/notice/NoticeProvider";
-import { soloGroup } from "./clipFixtures";
+import { NO_SOURCE_LABEL, YOUTUBE_SOURCE, soloGroup } from "./clipFixtures";
 
 function LocationEcho() {
   const loc = useLocation();
@@ -59,6 +59,7 @@ function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
       subtitle: { size: 56 },
     },
     materials_stale: false,
+    ...NO_SOURCE_LABEL,
     group: soloGroup("clip-1", "9:16", "ready"),
     ...overrides,
   };
@@ -1322,5 +1323,79 @@ describe("editor/ClipEditor", () => {
     const tile169 = screen.getByRole("radio", { name: /16:9/ });
     expect(tile169).toHaveAttribute("aria-disabled", "true");
     expect(tile169).toHaveTextContent("Sudah ada");
+  });
+});
+
+describe("ClipEditor source label", () => {
+  const RENAMED = { ...YOUTUBE_SOURCE, name: "Sari", label_text: "YT: Sari", origin: "manual", overridden: true };
+  let previewRequests: number;
+
+  beforeEach(() => {
+    previewRequests = 0;
+    let source: unknown = YOUTUBE_SOURCE;
+    const project = () => ({ id: "proj-1", title: "Proyek Uji", facecam_box: null, style: {}, source });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: RequestInit) => {
+        if (url.includes("/api/clips/clip-1/preview")) {
+          previewRequests += 1;
+          return jsonResponse({ state: "ready", key: "k", window_start: 0, window_end: 8, url: "/preview.mp4" });
+        }
+        if (url.includes("/api/clips/clip-1")) return jsonResponse(makeClip({ source_label_on: true }));
+        if (url.includes("/transcript")) return jsonResponse({ language: "id", duration: 60, sentences: [] });
+        if (url === "/api/projects/proj-1" && init?.method === "PATCH") {
+          source = RENAMED;
+          return jsonResponse(project());
+        }
+        if (url.includes("/api/projects/proj-1")) {
+          return jsonResponse({ project: project(), active_job: null, ranges: [] });
+        }
+        return jsonResponse({ fonts: [], presets: [], names: [], sounds: [] });
+      }),
+    );
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  const stageLabel = () => screen.findByRole("group", { name: "Label sumber" });
+
+  it("shows the project's name on the stage and lets go of the label when it is switched off", async () => {
+    renderAtEdit("/siap-render/clip-1/sunting?bagian=sumber");
+    expect(await stageLabel()).toHaveTextContent("YT: Budi");
+    fireEvent.click(screen.getByRole("button", { name: /^Label sumber, / }));
+    expect(await screen.findByRole("heading", { name: "Label sumber" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Tampilkan di video" }));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Label sumber" })).toBeNull());
+    expect(screen.queryByRole("group", { name: "Label sumber" })).toBeNull();
+  });
+
+  it("renaming drops the cached render preview", async () => {
+    const { container } = renderAtEdit("/siap-render/clip-1/sunting?bagian=sumber");
+    await stageLabel();
+    const canvas = container.querySelector(".editor-stage-canvas");
+    if (!canvas) throw new Error("stage canvas is missing");
+    const dwell = async (x: number) => {
+      const move = new MouseEvent("pointermove", { bubbles: true, clientX: x, clientY: 200 });
+      Object.defineProperty(move, "pointerType", { value: "mouse" });
+      act(() => void canvas.dispatchEvent(move));
+      await act(() => vi.advanceTimersByTimeAsync(800));
+    };
+    vi.useFakeTimers();
+    await dwell(100);
+    await dwell(150);
+    expect(previewRequests).toBe(1);
+    vi.useRealTimers();
+
+    const field = screen.getByRole("textbox", { name: "Nama sumber" });
+    fireEvent.change(field, { target: { value: "Sari" } });
+    fireEvent.blur(field);
+    await waitFor(async () => expect(await stageLabel()).toHaveTextContent("YT: Sari"));
+    vi.useFakeTimers();
+    await dwell(200);
+    expect(previewRequests).toBe(2);
   });
 });

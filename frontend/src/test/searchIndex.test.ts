@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ClipCrossItem } from "../api/clips";
-import { soloGroup } from "./clipFixtures";
+import { NO_SOURCE, NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
 import type { ProjectSummary } from "../api/projects";
 import {
   buildSearchGroups,
@@ -14,6 +14,7 @@ import {
 
 function makeProject(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
   return {
+    source: NO_SOURCE,
     id: "proj-1",
     source_type: "youtube",
     youtube_url: "https://youtube.com/watch?v=1",
@@ -104,6 +105,7 @@ function makeClip(overrides: Partial<ClipCrossItem> = {}): ClipCrossItem {
     active_render_job: null,
     materials_status: "idle",
     materials_stale: false,
+    ...NO_SOURCE_LABEL,
     group: soloGroup("clip-1", "9:16", "proposed"),
     ...overrides,
   };

@@ -19,6 +19,7 @@ import { GlowControls, readGlowValues } from "../properties/GlowControls";
 import { ShadowControls, readShadowValues } from "../properties/ShadowControls";
 import { StylePresetGallery } from "./StylePresetGallery";
 import { useNotice } from "../../components/notice/NoticeProvider";
+import { keepSourceLabel } from "../sourceLabel";
 
 export interface StyleLibraryProps {
   clipId: string;
@@ -155,7 +156,7 @@ export function StyleLibrary({
     if (!tpl || locked) return;
     dispatch({
       type: "replaceStyle",
-      style: (tpl.style ?? {}) as Record<string, unknown>,
+      style: keepSourceLabel((tpl.style ?? {}) as Record<string, unknown>, doc.style),
     });
     pushNotice({ message: `Templat "${tpl.name}" diterapkan.` });
     setTemplateErr(null);

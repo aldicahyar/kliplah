@@ -7,7 +7,7 @@ import { AppRoutes } from "../App";
 import { NoticeProvider } from "../components/notice/NoticeProvider";
 import { capsule, queryCapsule } from "./noticeHarness";
 import type { ClipCrossItem, ClipCrossListResponse } from "../api/clips";
-import { soloGroup } from "./clipFixtures";
+import { NO_SOURCE, NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
 import type { ProjectSummary } from "../api/projects";
 
 const HEALTHY_SYSTEM = {
@@ -35,6 +35,7 @@ const RENDER_QUEUE = {
 
 function makeProject(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
   return {
+    source: NO_SOURCE,
     id: "proj-1",
     source_type: "youtube",
     youtube_url: "https://youtube.com/watch?v=abc123",
@@ -125,6 +126,7 @@ function makeRejectedClip(overrides: Partial<ClipCrossItem> = {}): ClipCrossItem
     active_render_job: null,
     materials_status: "idle",
     materials_stale: false,
+    ...NO_SOURCE_LABEL,
     group: soloGroup(overrides.id ?? "clip-rej-1", overrides.aspect ?? "9:16", overrides.status ?? "rejected"),
     ...overrides,
   };

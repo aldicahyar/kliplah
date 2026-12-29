@@ -11,7 +11,7 @@ const UNSAVED_PREVIEW_MESSAGE = "Perubahan belum tersimpan, pratinjau tidak dibu
 
 export interface UseRenderPreviewOptions {
   clipId: string;
-  docRevision: number;
+  docRevision: number | string;
   locked: boolean;
   flushNow: () => Promise<boolean>;
   outTime: number;
@@ -37,7 +37,7 @@ const EMPTY_VIEW: RenderPreviewView = {
 
 interface CachedPreview {
   clipId: string;
-  revision: number;
+  revision: number | string;
   window_start: number;
   window_end: number;
   url: string;

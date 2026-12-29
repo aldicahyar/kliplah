@@ -526,7 +526,7 @@ function toRecord(raw: unknown): Record<string, unknown> {
   return (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
 }
 
-function readBox(raw: unknown): PreviewBoxStyle {
+export function readBox(raw: unknown): PreviewBoxStyle {
   const rec = toRecord(raw);
   return {
     enabled: isBool(rec.enabled) ? rec.enabled : false,
@@ -554,7 +554,7 @@ function readHighlightBox(raw: unknown): PreviewBoxStyle {
 }
 
 /** Defaults match `ShadowStyle` in backend/app/domain/style.py. */
-function readShadow(raw: unknown): PreviewShadowStyle | null {
+export function readShadow(raw: unknown): PreviewShadowStyle | null {
   const rec = toRecord(raw);
   if (rec.enabled !== true) return null;
   return {

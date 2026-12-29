@@ -36,13 +36,21 @@ export function readShadowValues(raw: unknown): ShadowValues {
 
 export interface ShadowControlsProps {
   shadow: ShadowValues;
+  /** False where the renderer cannot blur the shadow. */
+  allowSoftness?: boolean;
   locked: boolean;
   onPreview: (key: ShadowKey, value: ShadowValues[ShadowKey]) => void;
   onCommit: (key: ShadowKey, value: ShadowValues[ShadowKey]) => void;
 }
 
-/** Hard text shadow of the subtitle or the hook. */
-export function ShadowControls({ shadow, locked, onPreview, onCommit }: ShadowControlsProps) {
+/** Text shadow of the subtitle, the hook or the source label. */
+export function ShadowControls({
+  shadow,
+  allowSoftness = true,
+  locked,
+  onPreview,
+  onCommit,
+}: ShadowControlsProps) {
   const latestRef = useRef<ShadowValues>(shadow);
   latestRef.current = shadow;
 
@@ -105,19 +113,21 @@ export function ShadowControls({ shadow, locked, onPreview, onCommit }: ShadowCo
               onCommit={() => commitKey("distance")}
             />
           </label>
-          <label className="editor-field">
-            <span>{`Kelembutan (${shadow.softness} px)`}</span>
-            <GestureSliderInput
-              aria-label="Kelembutan"
-              min={0}
-              max={SOFTNESS_MAX}
-              step={1}
-              value={shadow.softness}
-              disabled={locked}
-              onPreviewValue={(val) => previewKey("softness", Math.round(val))}
-              onCommit={() => commitKey("softness")}
-            />
-          </label>
+          {allowSoftness ? (
+            <label className="editor-field">
+              <span>{`Kelembutan (${shadow.softness} px)`}</span>
+              <GestureSliderInput
+                aria-label="Kelembutan"
+                min={0}
+                max={SOFTNESS_MAX}
+                step={1}
+                value={shadow.softness}
+                disabled={locked}
+                onPreviewValue={(val) => previewKey("softness", Math.round(val))}
+                onCommit={() => commitKey("softness")}
+              />
+            </label>
+          ) : null}
         </>
       ) : null}
     </div>

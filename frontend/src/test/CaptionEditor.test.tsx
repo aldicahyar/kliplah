@@ -73,4 +73,19 @@ describe("CaptionEditor", () => {
     fireEvent.blur(hashtagInput);
     expect(onSave).toHaveBeenCalledWith("reels", "hashtags", ["#baru", "#seru"]);
   });
+
+  it("shows the source credit under the caption without ever saving it", () => {
+    const onSave = vi.fn();
+    const props = { captions: CAPTIONS, editedFields: [], open: true, onToggle: vi.fn(), onSave };
+    const { rerender } = render(<CaptionEditor {...props} credit="Sumber: YouTube - Budi" />);
+    expect(screen.getByText("Ditambahkan otomatis: Sumber: YouTube - Budi")).toBeInTheDocument();
+    const caption = screen.getByLabelText("Caption");
+    expect(caption).toHaveValue("Isi TikTok");
+    fireEvent.change(caption, { target: { value: "Isi baru" } });
+    fireEvent.blur(caption);
+    expect(onSave).toHaveBeenCalledWith("tiktok", "caption", "Isi baru");
+
+    rerender(<CaptionEditor {...props} credit="" />);
+    expect(screen.queryByText(/Ditambahkan otomatis/)).toBeNull();
+  });
 });

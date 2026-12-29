@@ -5,7 +5,7 @@ import type { ClipWithStyleOut } from "../api/clips";
 import { StyleLibrary } from "../editor/library/StyleLibrary";
 import { HookProps } from "../editor/properties/HookProps";
 import { useEditorDoc } from "../editor/useEditorDoc";
-import { soloGroup } from "./clipFixtures";
+import { NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
 
 const HINT = "Hanya untuk subtitel tanpa animasi atau Kata aktif (pop, bounce, zoom, rise, wiggle).";
 const ACTIVE_COLOR = "Warna kata aktif";
@@ -45,6 +45,7 @@ function clipWithStyle(style: StyleRecord): ClipWithStyleOut {
     updated_at: "2026-12-01T00:00:00Z",
     effective_style: style,
     materials_stale: false,
+    ...NO_SOURCE_LABEL,
     group: soloGroup("clip-1", "9:16", "ready"),
   };
 }

@@ -94,6 +94,8 @@ export interface EditDoc {
   layout_segments: LayoutSegment[];
   effects: ZoomEffect[];
   audio: ClipAudio;
+  source_label_on: boolean;
+  source_credit_on: boolean;
   style: Record<string, unknown>;
 }
 
@@ -163,6 +165,8 @@ export type EditAction =
   | { type: "setTransition"; index: number; transition: SegmentTransition | null }
   | { type: "applyTransitionToAll"; transition: SegmentTransition | null }
   | { type: "setLogo"; logo: Record<string, unknown> | null }
+  | { type: "setSourceOption"; key: "source_label_on" | "source_credit_on"; on: boolean }
+  | { type: "setSourceLabel"; patch: Record<string, unknown> }
   | AudioAction
   | { type: "replaceDoc"; doc: EditDoc };
 
@@ -444,6 +448,8 @@ export function docFromClip(clip: ClipWithStyleOut): EditDoc {
     layout_segments: parseLayoutSegments(clip.layout_segments ?? []),
     effects: parseEffects(clip.effects ?? []),
     audio: audioFromClip(clip.audio),
+    source_label_on: clip.source_label_on,
+    source_credit_on: clip.source_credit_on,
     style: deepClone(clip.effective_style ?? {}),
   };
 }
@@ -1088,6 +1094,12 @@ function applyAction(doc: EditDoc, action: EditAction, ctx: DocContext): EditDoc
       if (nextStyle === doc.style) return doc;
       return { ...doc, style: nextStyle };
     }
+    case "setSourceOption":
+      return doc[action.key] === action.on ? doc : { ...doc, [action.key]: action.on };
+    case "setSourceLabel": {
+      const style = applyPresetToStyle(doc.style, { source_label: action.patch });
+      return deepEqual(doc.style, style) ? doc : { ...doc, style };
+    }
     case "setAudioVolume":
     case "setMusic":
     case "updateMusic":
@@ -1151,6 +1163,13 @@ export function diffDocToPatch(base: EditDoc, doc: EditDoc): ClipPatch | null {
   if (base.aspect !== doc.aspect) {
     patch.aspect = doc.aspect;
     hasChanges = true;
+  }
+
+  for (const key of ["source_label_on", "source_credit_on"] as const) {
+    if (base[key] !== doc[key]) {
+      patch[key] = doc[key];
+      hasChanges = true;
+    }
   }
 
   if (base.hook_text !== doc.hook_text) {

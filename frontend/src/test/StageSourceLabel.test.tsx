@@ -1,0 +1,230 @@
+import { act, fireEvent, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CanvasProvider } from "../editor/CanvasContext";
+import { canvasFor } from "../editor/canvas";
+import type { DocContext, EditDoc } from "../editor/doc";
+import type { Selection } from "../editor/selection";
+import { readSourceLabel, sourceLabelLayout } from "../editor/sourceLabel";
+import { EditorStage } from "../editor/stage/EditorStage";
+import { StageSourceLabel } from "../editor/stage/StageSourceLabel";
+import type { UseClipPlaybackResult } from "../lib/useClipPlayback";
+import { json, makeSourceDoc, mockRect, renderWithApp } from "./sourceLabelHelpers";
+
+const TEXT = "YT: Budi";
+const CTX: DocContext = { duration: 12, language: "id", boundaries: [], hasFacecam: false, autoLayout: null };
+const SEGMENT = { index: 0, src: "/api/projects/proj-1/proxy", localStart: 0, localEnd: 12, sourceStart: 0, sourceEnd: 12 };
+
+function playback(outTime: number): UseClipPlaybackResult {
+  return {
+    sourceSize: null,
+    videoRef: { current: null },
+    blurCanvasRef: { current: null },
+    segments: [SEGMENT],
+    activeSegment: SEGMENT,
+    segmentIndex: 0,
+    outTime,
+    duration: 12,
+    playing: false,
+    isEnded: false,
+    looping: false,
+    setLooping: vi.fn(),
+    mediaError: null,
+    prefs: { volume: 1, muted: false, rate: 1 },
+    updatePrefs: vi.fn(),
+    play: vi.fn(),
+    pause: vi.fn(),
+    toggle: vi.fn(),
+    seek: vi.fn(),
+    seekBy: vi.fn(),
+    stepFrame: vi.fn(),
+    replay: vi.fn(),
+    videoProps: { src: SEGMENT.src, onLoadedMetadata: vi.fn(), onTimeUpdate: vi.fn(), onError: vi.fn() },
+  };
+}
+
+interface StageOptions {
+  doc?: EditDoc;
+  text?: string;
+  selection?: Selection;
+  outTime?: number;
+  locked?: boolean;
+}
+
+function setup(options: StageOptions = {}) {
+  const spies = { preview: vi.fn(), commit: vi.fn(), cancel: vi.fn(), onSelect: vi.fn() };
+  const ui = (o: StageOptions) => (
+    <EditorStage
+      doc={o.doc ?? makeSourceDoc()}
+      ctx={CTX}
+      playback={playback(o.outTime ?? 1)}
+      selection={o.selection ?? null}
+      safeArea={false}
+      onToggleSafeArea={vi.fn()}
+      sourceLabelText={o.text ?? TEXT}
+      locked={o.locked ?? false}
+      {...spies}
+    />
+  );
+  const view = renderWithApp(ui(options));
+  return { ...view, ...spies, update: (o: StageOptions) => view.rerender(ui(o)) };
+}
+
+const label = () => screen.queryByRole("group", { name: "Label sumber" });
+const pointer = (target: Element | Window, name: string, clientX: number, clientY: number) =>
+  fireEvent(target, new MouseEvent(name, { bubbles: true, clientX, clientY, button: 0 }));
+
+function measuredStage(options: StageOptions = {}) {
+  const view = setup(options);
+  const canvas = view.container.querySelector(".editor-stage-canvas");
+  if (!canvas) throw new Error("stage canvas is missing");
+  mockRect(canvas, 0, 0, 360, 640);
+  mockRect(label(), 18, 51.2, 100, 20);
+  return { ...view, canvas };
+}
+
+describe("StageSourceLabel", () => {
+  beforeEach(() => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => json({ fonts: [] }));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it.each(["9:16", "16:9"] as const)("sits where the renderer puts it in %s", (aspect) => {
+    const canvas = canvasFor(aspect);
+    const style = readSourceLabel({ source_label: { shadow: { enabled: true } } });
+    const { rect } = sourceLabelLayout(TEXT, style, canvas);
+    const { container } = renderWithApp(
+      <CanvasProvider value={canvas}>
+        <StageSourceLabel text={TEXT} style={style} outTime={0} durationS={12} />
+      </CanvasProvider>,
+    );
+    const el = container.querySelector<HTMLElement>(".stage-source-label");
+    expect(parseFloat(el?.style.left ?? "")).toBeCloseTo((rect.x / canvas.width) * 100, 3);
+    expect(parseFloat(el?.style.top ?? "")).toBeCloseTo((rect.y / canvas.height) * 100, 3);
+    expect(parseFloat(el?.style.width ?? "")).toBeCloseTo((rect.w / canvas.width) * 100, 3);
+    expect(parseFloat(el?.style.height ?? "")).toBeCloseTo((rect.h / canvas.height) * 100, 3);
+    expect(container.querySelector("svg.editor-text-box-layer path")).not.toBeNull();
+    expect(screen.getByText(TEXT).style.filter).toContain("drop-shadow");
+    expect(el).not.toHaveAttribute("data-stage-key");
+    expect(el).not.toHaveAttribute("tabindex");
+  });
+
+  it("shows only in the last three seconds when set to the end", () => {
+    const doc = makeSourceDoc({ timing: "end" });
+    const { update } = setup({ doc, outTime: 8.9 });
+    expect(label()).toBeNull();
+    update({ doc, outTime: 9.1 });
+    expect(label()).toHaveTextContent(TEXT);
+  });
+
+  it("draws nothing while the label is off or has no name", () => {
+    const { container, update } = setup({ doc: makeSourceDoc({}, { source_label_on: false }) });
+    expect(container.querySelector('[data-stage-key="source"]')).toBeNull();
+    update({ text: "" });
+    expect(container.querySelector('[data-stage-key="source"]')).toBeNull();
+  });
+
+  it("is picked first, as the topmost thing drawn, then a text label and the logo", () => {
+    const overlay = { id: "l1", type: "label" as const, start: 0, end: 12, x: 0.1, y: 0.1, rotation: 0, text: "Teks", style: {} };
+    const logo = { enabled: true, asset_id: "a", url: "/api/assets/a", anchor: "top-left", size: 160, opacity: 1 };
+    const base = makeSourceDoc();
+    const doc = makeSourceDoc({}, { overlays: [overlay], style: { ...base.style, logo } });
+    const { container, canvas, onSelect } = measuredStage({ doc });
+    mockRect(container.querySelector(".clip-label-overlay"), 0, 0, 200, 200);
+    mockRect(container.querySelector(".editor-stage-logo"), 0, 0, 200, 200);
+    for (const expected of [{ kind: "source" }, { kind: "overlay", id: "l1" }, { kind: "logo" }]) {
+      pointer(canvas, "pointerdown", 60, 60);
+      pointer(window, "pointerup", 60, 60);
+      expect(onSelect).toHaveBeenLastCalledWith(expected);
+    }
+  });
+
+  it("clicked and then dragged from the same spot, it moves instead of what lies under it", () => {
+    const overlay = { id: "l1", type: "label" as const, start: 0, end: 12, x: 0.1, y: 0.1, rotation: 0, text: "Teks", style: {} };
+    const { container, canvas, onSelect, preview } = measuredStage({ doc: makeSourceDoc({}, { overlays: [overlay] }) });
+    mockRect(container.querySelector(".clip-label-overlay"), 0, 0, 200, 200);
+    pointer(canvas, "pointerdown", 60, 60);
+    pointer(window, "pointerup", 60, 60);
+    pointer(canvas, "pointerdown", 60, 60);
+    pointer(window, "pointermove", 96, 188);
+    pointer(window, "pointerup", 96, 188);
+    expect(preview).toHaveBeenLastCalledWith({ type: "setSourceLabel", patch: { x: 0.15, y: 0.28 } });
+    expect(onSelect).toHaveBeenLastCalledWith({ kind: "source" });
+  });
+
+  it("a locked clip still lets a second click pick what lies under the label", () => {
+    const overlay = { id: "l1", type: "label" as const, start: 0, end: 12, x: 0.1, y: 0.1, rotation: 0, text: "Teks", style: {} };
+    const doc = makeSourceDoc({}, { overlays: [overlay] });
+    const { container, canvas, onSelect } = measuredStage({ doc, locked: true });
+    mockRect(container.querySelector(".clip-label-overlay"), 0, 0, 200, 200);
+    for (const expected of [{ kind: "source" }, { kind: "overlay", id: "l1" }]) {
+      pointer(canvas, "pointerdown", 60, 60);
+      pointer(window, "pointerup", 60, 60);
+      expect(onSelect).toHaveBeenLastCalledWith(expected);
+    }
+  });
+
+  it("drags as one undo step, and a returned drag changes nothing", () => {
+    const { canvas, preview, commit, cancel } = measuredStage({ selection: { kind: "source" } });
+    pointer(canvas, "pointerdown", 60, 60);
+    pointer(window, "pointermove", 80, 160);
+    pointer(window, "pointermove", 96, 188);
+    pointer(window, "pointerup", 96, 188);
+    expect(preview).toHaveBeenLastCalledWith({ type: "setSourceLabel", patch: { x: 0.15, y: 0.28 } });
+    expect(commit).toHaveBeenCalledTimes(1);
+
+    commit.mockClear();
+    pointer(canvas, "pointerdown", 60, 60);
+    pointer(window, "pointermove", 96, 188);
+    pointer(window, "pointermove", 60, 60);
+    pointer(window, "pointerup", 60, 60);
+    expect(commit).not.toHaveBeenCalled();
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("resizes from the size on screen and has no rotate handle or text editing", () => {
+    // Too long for one line, so it is drawn smaller than the 200 px it asks for.
+    const doc = makeSourceDoc({ size: 200 });
+    const shown = sourceLabelLayout(TEXT.repeat(4), readSourceLabel(doc.style), canvasFor("9:16")).size;
+    expect(shown).toBeLessThan(200);
+    const { container, preview, commit } = measuredStage({ doc, text: TEXT.repeat(4), selection: { kind: "source" } });
+    expect(container.querySelectorAll("[data-handle='rotate']")).toHaveLength(0);
+    const handles = container.querySelectorAll("[data-handle='resize']");
+    expect(handles).toHaveLength(4);
+    pointer(handles[3], "pointerdown", 118, 71.2);
+    pointer(window, "pointermove", 93, 66.2); // half the distance to the middle of the label
+    pointer(window, "pointerup", 93, 66.2);
+    expect(preview).toHaveBeenLastCalledWith({ type: "setSourceLabel", patch: { size: Math.round(shown / 2) } });
+    expect(commit).toHaveBeenCalledTimes(1);
+
+    const el = label();
+    if (el) fireEvent.doubleClick(el);
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("moves with the arrow keys and saves once after they stop", () => {
+    vi.useFakeTimers();
+    const { preview, commit } = measuredStage({ selection: { kind: "source" } });
+    const el = label();
+    if (!el) throw new Error("label is missing");
+    el.focus();
+    fireEvent.keyDown(el, { key: "ArrowRight" });
+    expect(preview).toHaveBeenLastCalledWith({ type: "setSourceLabel", patch: { x: 0.06, y: 0.08 } });
+    fireEvent.keyDown(el, { key: "ArrowDown", shiftKey: true });
+    expect(preview).toHaveBeenLastCalledWith({ type: "setSourceLabel", patch: { x: 0.05, y: 0.13 } });
+    act(() => vi.advanceTimersByTime(1000));
+    expect(commit).toHaveBeenCalledTimes(1);
+  });
+
+  it("cannot be moved while the clip is locked", () => {
+    const { canvas, preview } = measuredStage({ selection: { kind: "source" }, locked: true });
+    pointer(canvas, "pointerdown", 60, 60);
+    pointer(window, "pointermove", 96, 188);
+    pointer(window, "pointerup", 96, 188);
+    const el = label();
+    if (el) fireEvent.keyDown(el, { key: "ArrowRight" });
+    expect(preview).not.toHaveBeenCalled();
+  });
+});

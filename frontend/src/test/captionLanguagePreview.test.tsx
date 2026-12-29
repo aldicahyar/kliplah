@@ -41,6 +41,8 @@ function makeDoc(line: SubtitleLine, languageMode: LanguageMode, animation: "non
     overlays: [],
     effects: [],
     audio: DEFAULT_AUDIO,
+    source_label_on: false,
+    source_credit_on: false,
     layout_segments: [],
     style: {
       font_family: "Montserrat ExtraBold",
@@ -136,6 +138,8 @@ it("style picker samples split the sample line by its own language", () => {
   renderWithClient(
     <EditorLibrary
       category="gaya"
+      projectId="proj-1"
+      source={null}
       clipId="clip-1"
       doc={makeDoc(TRANSLATED, "original", "none")}
       ctx={makeCtx("ja")}

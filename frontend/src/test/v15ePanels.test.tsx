@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Profiler, useEffect, useMemo, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { ClipWithStyleOut } from "../api/clips";
-import { soloGroup } from "./clipFixtures";
+import { NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
 import { DEFAULT_AUDIO } from "../editor/audio/clipAudio";
 import type { DocContext, EditDoc } from "../editor/doc";
 import { createPlayheadStore } from "../editor/playheadStore";
@@ -411,6 +411,7 @@ function makeTestClip(): ClipWithStyleOut {
     updated_at: "2026-12-01T00:00:00Z",
     effective_style: {},
     materials_stale: false,
+    ...NO_SOURCE_LABEL,
     group: soloGroup("clip-1", "9:16", "ready"),
   };
 }
@@ -422,6 +423,8 @@ function makeTestDoc(): EditDoc {
     hook_text: "Judul hook",
     effects: [],
     audio: DEFAULT_AUDIO,
+    source_label_on: false,
+    source_credit_on: false,
     subtitles: [],
     overlays: [
       {

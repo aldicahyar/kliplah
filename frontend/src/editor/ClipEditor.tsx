@@ -117,6 +117,8 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
   } = editor;
 
   const projectQuery = useProjectDetail(clip?.project_id ?? undefined);
+  const source = projectQuery.data?.project?.source ?? clip?.source ?? null;
+  const sourceLabelText = source?.label_text ?? "";
   const transcriptQuery = useProjectTranscript(clip?.project_id ?? "", Boolean(clip?.project_id));
   const renderQueueQuery = useRenderQueue();
   const fontsQuery = useFonts();
@@ -225,6 +227,8 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
       if (!docCur.audio.music) {
         setSelection(null);
       }
+    } else if (selection.kind === "source" && !docCur.source_label_on) {
+      setSelection(null);
     }
   }, [editor.doc, selection]);
 
@@ -655,6 +659,8 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             category={category}
             onCategory={handleLibraryCategory}
             clipId={clip.id}
+            projectId={clip.project_id}
+            source={source}
             doc={doc}
             ctx={editor.ctx}
             locked={locked || trimPending}
@@ -678,7 +684,8 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
           <CanvasProvider value={outputCanvas}>
             <EditorStage
               clipId={clip.id}
-              docRevision={editor.docRevision}
+              docRevision={`${editor.docRevision}:${sourceLabelText}`}
+              sourceLabelText={sourceLabelText}
               flushNow={flushNow}
               doc={doc}
               ctx={editor.ctx}
@@ -783,6 +790,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
         />
         <section className="editor-timeline" aria-label="Lajur waktu">
           <EditorTimeline
+            sourceLabelText={sourceLabelText}
             doc={doc}
             ctx={editor.ctx}
             view={timelineView}

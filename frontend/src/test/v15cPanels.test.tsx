@@ -25,6 +25,8 @@ function makeDoc(overlays: Overlay[] = []): EditDoc {
     overlays,
     effects: [],
     audio: DEFAULT_AUDIO,
+    source_label_on: false,
+    source_credit_on: false,
     layout_segments: [
       { start: 0, end: 20, layout: "fit_blur", params: { y: 0, scale: 1 }, piece_index: 0, user_override: true },
     ],
@@ -76,6 +78,8 @@ describe("V15c panels (StickerLibrary, ShapeProps, StickerProps, OtherOverlayPro
         <EditorLibrary
           category={"stiker" as never}
           onCategory={vi.fn()}
+          projectId="proj-1"
+          source={null}
           clipId="c1"
           doc={makeDoc()}
           ctx={defaultCtx}
@@ -172,6 +176,8 @@ describe("V15c panels (StickerLibrary, ShapeProps, StickerProps, OtherOverlayPro
         <EditorLibrary
           category={"stiker" as never}
           onCategory={vi.fn()}
+          projectId="proj-1"
+          source={null}
           clipId="c1"
           doc={makeDoc([...maxStickers, ...maxShapes])}
           ctx={defaultCtx}
@@ -365,6 +371,8 @@ describe("V15c panels (StickerLibrary, ShapeProps, StickerProps, OtherOverlayPro
         <EditorLibrary
           category={"stiker" as never}
           onCategory={vi.fn()}
+          projectId="proj-1"
+          source={null}
           clipId="c1"
           doc={makeDoc()}
           ctx={defaultCtx}
@@ -416,6 +424,8 @@ describe("V15c panels (StickerLibrary, ShapeProps, StickerProps, OtherOverlayPro
         <EditorLibrary
           category={"stiker" as never}
           onCategory={vi.fn()}
+          projectId="proj-1"
+          source={null}
           clipId="c1"
           doc={makeDoc()}
           ctx={defaultCtx}
@@ -454,6 +464,8 @@ describe("V15c panels (StickerLibrary, ShapeProps, StickerProps, OtherOverlayPro
         <EditorLibrary
           category={"stiker" as never}
           onCategory={vi.fn()}
+          projectId="proj-1"
+          source={null}
           clipId="c1"
           doc={makeDoc(stickers20)}
           ctx={defaultCtx}
@@ -491,6 +503,8 @@ describe("V15c panels (StickerLibrary, ShapeProps, StickerProps, OtherOverlayPro
         <EditorLibrary
           category={"stiker" as never}
           onCategory={vi.fn()}
+          projectId="proj-1"
+          source={null}
           clipId="c1"
           doc={makeDoc(shapes30)}
           ctx={defaultCtx}
@@ -767,6 +781,8 @@ describe("V15c panels (StickerLibrary, ShapeProps, StickerProps, OtherOverlayPro
         <EditorLibrary
           category={"stiker" as never}
           onCategory={vi.fn()}
+          projectId="proj-1"
+          source={null}
           clipId="c1"
           doc={makeDoc()}
           ctx={defaultCtx}
@@ -849,6 +865,8 @@ describe("V15c panels (StickerLibrary, ShapeProps, StickerProps, OtherOverlayPro
         <EditorLibrary
           category={"stiker" as never}
           onCategory={vi.fn()}
+          projectId="proj-1"
+          source={null}
           clipId="c1"
           doc={makeDoc([...maxStickers, ...maxShapes])}
           ctx={defaultCtx}

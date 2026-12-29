@@ -7,6 +7,8 @@ import { dragToAction } from "../editor/timelineDrag";
 function makeDoc(audio: ClipAudio): EditDoc {
   return {
     aspect: "9:16",
+    source_label_on: false,
+    source_credit_on: false,
     pieces: [{ project_id: "p1", start: 0, end: 20 }],
     hook_text: "",
     subtitles: [],

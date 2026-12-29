@@ -76,6 +76,8 @@ import {
   subtitleTextStyle,
 } from "./textOverlayStyle";
 import { LegacyArrow, StageShape } from "./StageShape";
+import { StageSourceLabel } from "./StageSourceLabel";
+import { useStageSourceLabel } from "./useStageSourceLabel";
 import { StageSticker } from "./StageSticker";
 import { StickerMotionPath } from "./StickerMotionPath";
 import {
@@ -136,7 +138,9 @@ const EMPTY_PARAMS: Record<string, unknown> = {};
 
 export interface EditorStageProps {
   clipId?: string;
-  docRevision?: number;
+  /** Changes whenever the rendered clip would look different. */
+  docRevision?: number | string;
+  sourceLabelText?: string;
   flushNow?: () => Promise<boolean>;
   doc: EditDoc;
   ctx: DocContext;
@@ -191,6 +195,7 @@ function clamp01(n: number): number {
 function selectionFromStageKey(key: string): Selection {
   if (key === "hook") return { kind: "hook" };
   if (key === "logo") return { kind: "logo" };
+  if (key === "source") return { kind: "source" };
   if (key.startsWith("subtitle:")) {
     const id = Number(key.slice("subtitle:".length));
     return Number.isFinite(id) ? { kind: "line", id } : null;
@@ -243,6 +248,7 @@ function StageHandles({
 export function EditorStage({
   clipId = "",
   docRevision = 0,
+  sourceLabelText = "",
   flushNow,
   doc,
   ctx,
@@ -402,6 +408,7 @@ export function EditorStage({
   );
 
   usePreviewFonts([effPreview.fontFamily, effPreview.subtitle.highlightFont]);
+  const sourceLabel = useStageSourceLabel(doc, sourceLabelText, projectStyle, preview);
 
   const activeLayout = activeLayoutAt(doc.layout_segments, outTime);
   const activePartIndex = activeLayout
@@ -586,7 +593,8 @@ export function EditorStage({
     const curDoc = docRef.current;
     const keysTopToBottom: string[] = [];
 
-    // Click priority: all active overlays (top visual layer first) before logo/subtitle/hook.
+    // Click priority follows what is drawn on top: source label, active overlays (top visual layer first), the rest.
+    keysTopToBottom.push("source");
     const activeOvs = sortOverlaysForStage(
       curDoc.overlays.filter((o) => outTime >= o.start && outTime <= o.end),
     );
@@ -616,7 +624,7 @@ export function EditorStage({
     startClientX: number,
     startClientY: number,
     onFrame: (clientX: number, clientY: number, shiftKey: boolean) => boolean,
-    onDone?: () => void,
+    onDone?: (clicked: boolean) => void,
   ) => {
     flushKbdCommit();
     flushWheelCommit();
@@ -682,7 +690,7 @@ export function EditorStage({
       dragRef.current = null;
       setDragging(false);
       setActiveGuides([]);
-      onDone?.();
+      onDone?.(!cancelled && !session.moved);
 
       if (cancelled) {
         cancelRef.current?.();
@@ -781,6 +789,8 @@ export function EditorStage({
         previewRef.current?.({ type: "setStyle", path: ["subtitle", "size"], value: nextSize });
         return nextSize === startSize;
       });
+    } else if (stageKey === "source") {
+      startPointerSession(e.pointerId, e.clientX, e.clientY, sourceLabel.resize(cx, cy, startDist));
     } else if (stageKey === "logo") {
       const logoRec = (curDoc.style.logo as Record<string, unknown> | undefined) ?? {};
       const startSize = typeof logoRec.size === "number" ? logoRec.size : 160;
@@ -920,19 +930,24 @@ export function EditorStage({
       Math.hypot(e.clientX - prev.x, e.clientY - prev.y) <= 4 &&
       stack.includes(prev.key);
     const keepOnDblClick = e.detail >= 2 && prev !== null && stack.includes(prev.key);
-    const chosenKey =
-      (isRepeat ? nextInStack(stack, prev.key) : keepOnDblClick ? prev.key : stack[0]) ?? stack[0];
-    lastClickRef.current = { x: e.clientX, y: e.clientY, key: chosenKey };
+    const canDrag = !locked && !trimPending;
+    const nextKey = (isRepeat ? nextInStack(stack, prev.key) : null) ?? stack[0];
+    const chosenKey = keepOnDblClick || (isRepeat && canDrag) ? prev.key : nextKey;
+    const pick = (key: string) => {
+      lastClickRef.current = { x: e.clientX, y: e.clientY, key };
+      onSelect(selectionFromStageKey(key));
+      const el = getStageElementByKey(key);
+      if (el && document.activeElement !== el) el.focus({ preventScroll: true });
+      return el;
+    };
+    const chosenEl = pick(chosenKey);
 
-    const nextSel = selectionFromStageKey(chosenKey);
-    onSelect(nextSel);
-
-    const chosenEl = getStageElementByKey(chosenKey);
-    if (chosenEl && document.activeElement !== chosenEl) {
-      chosenEl.focus({ preventScroll: true });
-    }
-
-    if (locked || trimPending || !chosenEl) return;
+    if (!canDrag || !chosenEl) return;
+    // A second press may start a drag, so the element underneath is picked only once it proves to be a click.
+    const startDrag = (onFrame: (px: number, py: number) => boolean) =>
+      startPointerSession(e.pointerId, e.clientX, e.clientY, onFrame, (clicked) => {
+        if (clicked && isRepeat) pick(nextKey);
+      });
 
     const curDoc = docRef.current;
     const elRect = chosenEl.getBoundingClientRect();
@@ -944,7 +959,7 @@ export function EditorStage({
       const startNx = ov.x;
       const startNy = ov.y;
       const kfTarget = captureStickerKeyframeTarget(ov, outTimeRef.current);
-      startPointerSession(e.pointerId, e.clientX, e.clientY, (px, py) => {
+      startDrag((px, py) => {
         if (kfTarget) {
           const r = buildStickerKfDragAction(kfTarget, px - e.clientX, py - e.clientY, canvasBox.width, canvasBox.height);
           if (r.capped) setEditError("Batas 20 keyframe per stiker");
@@ -980,16 +995,20 @@ export function EditorStage({
       const heightPx = (elRect.height / canvasBox.height) * outputCanvas.height;
       const prevPos = ((curDoc.style[styleKey] as Record<string, unknown> | undefined)?.position ??
         {}) as { anchor?: string; offset_y?: number };
-      startPointerSession(e.pointerId, e.clientX, e.clientY, (_px, py) => {
+      startDrag((_px, py) => {
         const dyPx = ((py - e.clientY) / canvasBox.height) * outputCanvas.height;
         const pos = verticalPosition(startTopPx + dyPx, heightPx, outputCanvas);
         previewRef.current?.({ type: "setStyle", path: [styleKey, "position"], value: pos });
         return pos.anchor === prevPos.anchor && pos.offset_y === prevPos.offset_y;
       });
+    } else if (chosenKey === "source") {
+      const place = { screenRect: elRect, canvasBox, safeArea: safeAreaRef.current };
+      const frame = sourceLabel.drag(e.clientX, e.clientY, place, setActiveGuides);
+      startDrag(frame);
     } else if (chosenKey === "logo") {
       const logoRec = (curDoc.style.logo as Record<string, unknown> | undefined) ?? {};
       const startAnchor = typeof logoRec.anchor === "string" ? logoRec.anchor : "top-right";
-      startPointerSession(e.pointerId, e.clientX, e.clientY, (px, py) => {
+      startDrag((px, py) => {
         const { nx, ny } = screenToCanvas(px, py, canvasBox);
         const nextAnchor = nearestLogoAnchor(nx, ny, outputCanvas);
         previewRef.current?.({ type: "setLogo", logo: { ...logoRec, anchor: nextAnchor } });
@@ -1000,7 +1019,7 @@ export function EditorStage({
 
   const isStageKeySelected = (stageKey: string): boolean => {
     if (!selection) return false;
-    if (stageKey === "hook") return selection.kind === "hook";
+    if (stageKey === "hook" || stageKey === "source") return selection.kind === stageKey;
     if (stageKey.startsWith("subtitle:")) {
       return selection.kind === "line" && currentLineId !== null && selection.id === currentLineId;
     }
@@ -1020,6 +1039,14 @@ export function EditorStage({
     const isArrowX = e.key === "ArrowLeft" || e.key === "ArrowRight";
     const isArrowY = e.key === "ArrowUp" || e.key === "ArrowDown";
     if (!isArrowX && !isArrowY) return;
+
+    if (stageKey === "source") {
+      e.preventDefault();
+      e.stopPropagation();
+      sourceLabel.nudge(e.key, e.shiftKey);
+      scheduleKbdCommit();
+      return;
+    }
 
     if (stageKey === "hook" || stageKey.startsWith("subtitle:")) {
       if (!isArrowY) return; // Let ArrowLeft/ArrowRight bubble to playhead shortcuts
@@ -1752,6 +1779,18 @@ export function EditorStage({
               ) : null}
             </div>
           ) : null}
+
+          <StageSourceLabel
+            text={sourceLabel.text}
+            style={sourceLabel.style}
+            outTime={outTime}
+            durationS={duration}
+            interactive={{
+              selected: selection?.kind === "source" && !previewVisible,
+              onKeyDown: (e) => handleElementKeyDown(e, "source"),
+              handles: <StageHandles onHandlePointerDown={(e, m) => handleHandlePointerDown(e, m, "source")} />,
+            }}
+          />
 
           {activeGuides.includes("vcenter") ? (
             <div

@@ -7,7 +7,7 @@ import {
   UNDO_MS,
   useReviewUndo,
 } from "../lib/useReviewUndo";
-import { soloGroup } from "./clipFixtures";
+import { NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
 
 function makeClip(id: string, hook = `Hook ${id}`): ClipCrossItem {
   return {
@@ -48,6 +48,7 @@ function makeClip(id: string, hook = `Hook ${id}`): ClipCrossItem {
     active_render_job: null,
     materials_status: "idle",
     materials_stale: false,
+    ...NO_SOURCE_LABEL,
     group: soloGroup(id, "9:16", "proposed"),
   };
 }

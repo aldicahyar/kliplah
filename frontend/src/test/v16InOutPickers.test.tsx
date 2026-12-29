@@ -23,6 +23,8 @@ function makeDoc(hookText: string, animation: { in: string; out: string }): Edit
     overlays: [],
     effects: [],
     audio: DEFAULT_AUDIO,
+    source_label_on: false,
+    source_credit_on: false,
     layout_segments: [],
     style: { hook: { size: 84, animation } },
   };

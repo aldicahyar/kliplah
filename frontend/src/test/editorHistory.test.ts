@@ -18,6 +18,8 @@ function makeDoc(label: string): EditDoc {
     overlays: [],
     effects: [],
     audio: DEFAULT_AUDIO,
+    source_label_on: false,
+    source_credit_on: false,
     layout_segments: [],
     style: {},
   };

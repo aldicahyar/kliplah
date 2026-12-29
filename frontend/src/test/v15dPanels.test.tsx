@@ -17,7 +17,7 @@ import {
 import { PropertiesPanel } from "../editor/properties/PropertiesPanel";
 import type { Selection } from "../editor/selection";
 import type { ZoomEffect } from "../editor/videoEffects";
-import { soloGroup } from "./clipFixtures";
+import { NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
 
 function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
   return {
@@ -55,6 +55,7 @@ function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
     updated_at: "2026-12-01T00:00:00Z",
     effective_style: {},
     materials_stale: false,
+    ...NO_SOURCE_LABEL,
     group: soloGroup("clip-1", "9:16", "ready"),
     ...overrides,
   };
@@ -69,6 +70,8 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
     overlays: [],
     effects: [],
     audio: DEFAULT_AUDIO,
+    source_label_on: false,
+    source_credit_on: false,
     layout_segments: [
       { start: 0, end: 10, layout: "fit_blur", params: { y: 0, scale: 1 }, piece_index: 0, user_override: true },
       { start: 10, end: 20, layout: "face_crop", params: { x: 0.5, zoom: 1 }, piece_index: 0, user_override: true },
@@ -105,6 +108,8 @@ function renderLibrary(
       <EditorLibrary
         category={opts.cat ?? "efek"}
         onCategory={vi.fn()}
+        projectId="proj-1"
+        source={null}
         clipId="clip-1"
         doc={doc}
         ctx={defaultCtx}
@@ -171,6 +176,7 @@ describe("V15d EffectLibrary, ZoomProps, and TransitionProps", () => {
       "efek",
       "subtitel",
       "logo",
+      "sumber",
       "bingkai",
       "filter",
       "gaya",

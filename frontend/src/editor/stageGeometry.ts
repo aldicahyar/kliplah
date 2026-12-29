@@ -36,6 +36,7 @@ export type StageElementKind =
   | "hook"
   | "subtitle"
   | "logo"
+  | "source"
   | "arrow"
   | "emoji"
   | "shape"
@@ -46,6 +47,7 @@ export type ResizeEdge = "n" | "s" | "e" | "w" | "nw" | "ne" | "sw" | "se";
 const SIZE_LIMITS: Record<StageElementKind, readonly [number, number]> = {
   label: [16, 200],
   logo: [24, 600],
+  source: [16, 200],
   hook: [20, 160],
   subtitle: [20, 140],
   arrow: [16, 400],

@@ -15,6 +15,7 @@ import type { EditorAudioState } from "../audio/useEditorAudio";
 import { canApplyAction, duplicateCommand, removeCommand, splitCommand } from "../timelineCommands";
 import type { TrimResult } from "../useEditorDoc";
 import { BlockMenu, type BlockMenuItem } from "./BlockMenu";
+import { buildSourceBlocks } from "./sourceBlocks";
 import { buildEfekBlocks, EffectTrackDecorations, efekTrackProps } from "./EffectLane";
 import { KeyframeDiamonds } from "./KeyframeDiamonds";
 import { useTimelineScroll } from "./useTimelineScroll";
@@ -37,12 +38,14 @@ import {
   sentenceOutputTimes,
   snapPoints,
   sourceContext,
+  isFixedBlock,
   type DragBlockKind,
   type DragTarget,
+  type FixedBlockKind,
   type SourceContextResult,
 } from "../timelineDrag";
 
-export type LaneId = "teks" | "stiker" | "subtitel" | "efek" | "audio" | "bingkai" | "video" | "logo";
+export type LaneId = "teks" | "stiker" | "subtitel" | "efek" | "audio" | "bingkai" | "video" | "logo" | "sumber";
 export type TimelineMode = "sederhana" | "lengkap";
 
 export const TIMELINE_MODE_KEY = "kliplah:editor-timeline-mode";
@@ -109,6 +112,7 @@ export interface EditorTimelineProps {
   imageAssetNames?: Record<string, string>;
   sounds?: SoundCatalog;
   editorAudio?: EditorAudioState;
+  sourceLabelText?: string;
 }
 
 function shortAssetLabel(raw: string | undefined, maxLen = 16): string {
@@ -120,7 +124,7 @@ function shortAssetLabel(raw: string | undefined, maxLen = 16): string {
 
 interface TimelineBlock {
   lane: LaneId;
-  kind: DragBlockKind | "logo";
+  kind: DragBlockKind | FixedBlockKind;
   id: string;
   index: number;
   start: number;
@@ -145,6 +149,7 @@ const LANE_LABELS: Record<LaneId, string> = {
   bingkai: "Bingkai",
   video: "Video",
   logo: "Logo",
+  sumber: "Sumber",
 };
 
 function isSelectionMatch(a: Selection, b: Selection): boolean {
@@ -279,6 +284,7 @@ export const EditorTimeline = memo(function EditorTimeline({
   imageAssetNames,
   sounds,
   editorAudio,
+  sourceLabelText = "",
 }: EditorTimelineProps) {
   const [fetchedAssetNames, setFetchedAssetNames] = useState<Record<string, string>>({});
   const [hoverJoinIndex, setHoverJoinIndex] = useState<number | null>(null);
@@ -478,7 +484,7 @@ export const EditorTimeline = memo(function EditorTimeline({
   const visibleLanes: LaneId[] =
     mode === "sederhana"
       ? ["teks", "stiker", "subtitel", "efek", "audio"]
-      : ["teks", "stiker", "subtitel", "efek", "audio", "bingkai", "video", "logo"];
+      : ["teks", "stiker", "subtitel", "efek", "audio", "bingkai", "video", "logo", "sumber"];
 
   const teksData = useMemo(() => {
     const blocks: TimelineBlock[] = [];
@@ -661,6 +667,14 @@ export const EditorTimeline = memo(function EditorTimeline({
     return [];
   }, [doc.style.logo, duration]);
 
+  const sourceBlocks = useMemo<TimelineBlock[]>(
+    () =>
+      buildSourceBlocks(
+        { source_label_on: doc.source_label_on, style: doc.style }, ctx.projectStyle, sourceLabelText, duration,
+      ),
+    [doc.source_label_on, doc.style, ctx.projectStyle, sourceLabelText, duration],
+  );
+
   const efekBlocks = useMemo<TimelineBlock[]>(
     () => buildEfekBlocks(doc.effects),
     [doc.effects],
@@ -679,13 +693,14 @@ export const EditorTimeline = memo(function EditorTimeline({
       bingkai: bingkaiBlocks,
       video: videoBlocks,
       logo: logoBlocks,
+      sumber: sourceBlocks,
     }),
-    [teksData.blocks, stikerData.blocks, subtitelBlocks, efekBlocks, audioData.blocks, bingkaiBlocks, videoBlocks, logoBlocks],
+    [teksData.blocks, stikerData.blocks, subtitelBlocks, efekBlocks, audioData.blocks, bingkaiBlocks, videoBlocks, logoBlocks, sourceBlocks],
   );
   const teksRowCount = teksData.rowCount;
   const stikerRowCount = stikerData.rowCount;
   const rowCounts: Record<LaneId, number> = {
-    teks: teksRowCount, stiker: stikerRowCount, subtitel: 1, efek: 1, audio: audioRowCount, bingkai: 1, video: 1, logo: 1,
+    teks: teksRowCount, stiker: stikerRowCount, subtitel: 1, efek: 1, audio: audioRowCount, bingkai: 1, video: 1, logo: 1, sumber: 1,
   };
   const handleScroll = useTimelineScroll({
     scrollRef,
@@ -736,7 +751,7 @@ export const EditorTimeline = memo(function EditorTimeline({
       blk: TimelineBlock,
       kinds: { move: boolean; start: boolean; end: boolean },
     ) => {
-      if (locked || trimPending || e.button !== 0 || blk.kind === "logo") return;
+      if (locked || trimPending || e.button !== 0 || isFixedBlock(blk.kind)) return;
       if (kbdCommitTimerRef.current !== null) {
         clearTimeout(kbdCommitTimerRef.current);
         kbdCommitTimerRef.current = null;
@@ -966,7 +981,7 @@ export const EditorTimeline = memo(function EditorTimeline({
       if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
         e.preventDefault();
         e.stopPropagation();
-        if (locked || trimPending || blk.kind === "logo" || blk.kind === "piece") return;
+        if (locked || trimPending || isFixedBlock(blk.kind) || blk.kind === "piece") return;
         const curDoc = latestDocRef.current;
         const curCtx = ctxRef.current;
         const kinds = dragKindsFor(blk.kind, blk.index, curDoc, curCtx);

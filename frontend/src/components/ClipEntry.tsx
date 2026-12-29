@@ -12,6 +12,7 @@ import {
   type NormalizedPiece,
   type TranscriptSentence,
 } from "../lib/clipPreview";
+import { clipCredit } from "../lib/clipCredit";
 import { clipDurationSec, type TrimEdge, type TrimStep } from "../lib/clipTrim";
 import { CaptionEditor, type CaptionField } from "./CaptionEditor";
 import type { PlayerCommand } from "./ClipSourcePlayer";
@@ -375,6 +376,7 @@ export function ClipEntry({
             onToggle={() => onToggleCaptions?.(clip.id)}
             onSave={(platform, field, value) => onCaptionSave(clip.id, platform, field, value)}
             error={captionError}
+            credit={clipCredit(clip)}
           />
         ) : null}
 

@@ -119,6 +119,8 @@ describe("editor/properties/PartProps", () => {
       overlays: [],
       effects: [],
       audio: DEFAULT_AUDIO,
+      source_label_on: false,
+      source_credit_on: false,
       style: {},
     };
     const ctx: DocContext = {

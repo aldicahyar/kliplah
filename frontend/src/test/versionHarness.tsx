@@ -6,6 +6,7 @@ import { vi } from "vitest";
 import type { ClipCrossItem, ClipCrossListResponse } from "../api/clips";
 import { VersionDeleteProvider } from "../components/clipGroup/VersionDeleteProvider";
 import { NoticeProvider } from "../components/notice/NoticeProvider";
+import { NO_SOURCE_LABEL } from "./clipFixtures";
 
 export function makeGroupMembers(
   items: Array<{ id: string; aspect: string; status?: string }>,
@@ -61,6 +62,7 @@ export function makeVersionClip(
     active_render_job: null,
     materials_status: "idle",
     materials_stale: false,
+    ...NO_SOURCE_LABEL,
     group: { primary_id: primaryId, members },
     ...overrides,
   };

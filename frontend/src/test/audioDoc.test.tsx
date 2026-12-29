@@ -173,6 +173,8 @@ describe("audio document integration", () => {
       effects: [],
       style: {},
       audio: DEFAULT_AUDIO,
+      source_label_on: false,
+      source_credit_on: false,
     };
     const withTrim = { ...base, pieces: [{ project_id: "p1", start: 1, end: 10 }] };
     expect(diffDocToPatch(base, withTrim)?.audio).toEqual(DEFAULT_AUDIO);
@@ -223,6 +225,8 @@ describe("audio document integration", () => {
 
     const doc: EditDoc = {
       aspect: "9:16",
+      source_label_on: false,
+      source_credit_on: false,
       pieces: [{ project_id: "p1", start: 0, end: 10 }],
       hook_text: "",
       subtitles: [],

@@ -8,5 +8,6 @@ export type Selection =
   | { kind: "sfx"; id: string }
   | { kind: "music" }
   | { kind: "logo" }
+  | { kind: "source" }
   | { kind: "video" }
   | null;

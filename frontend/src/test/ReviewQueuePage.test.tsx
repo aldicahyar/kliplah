@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "../App";
 import type { ClipCrossItem, ClipCrossListResponse } from "../api/clips";
-import { soloGroup } from "./clipFixtures";
+import { NO_SOURCE, NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
 import type { ProjectSummary } from "../api/projects";
 import { NoticeProvider } from "../components/notice/NoticeProvider";
 import { capsule, queryCapsule } from "./noticeHarness";
@@ -23,6 +23,7 @@ const HEALTHY_SYSTEM = {
 
 function makeProject(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
   return {
+    source: NO_SOURCE,
     id: "proj-1",
     source_type: "youtube",
     youtube_url: "https://www.youtube.com/watch?v=abc123",
@@ -117,6 +118,7 @@ function makeClip(overrides: Partial<ClipCrossItem> = {}): ClipCrossItem {
     active_render_job: null,
     materials_status: "idle",
     materials_stale: false,
+    ...NO_SOURCE_LABEL,
     group: soloGroup(overrides.id ?? "clip-1", overrides.aspect ?? "9:16", overrides.status ?? "proposed"),
     ...overrides,
   };

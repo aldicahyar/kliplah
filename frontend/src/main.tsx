@@ -6,6 +6,7 @@ import "./styles/editorAudio.css";
 import "./styles/stylePresets.css";
 import "./styles/notice.css";
 import "./styles/clipGroup.css";
+import "./styles/sourceLabel.css";
 import { App } from "./App";
 import {
   applyThemeClass,

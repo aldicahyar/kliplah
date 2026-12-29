@@ -1,5 +1,6 @@
 import { memo } from "react";
 import type { SubtitleLine } from "../../api/clips";
+import type { SourceInfo } from "../../api/projectSource";
 import { lineCaptionLanguage } from "../captionLanguage";
 import type { DocContext, EditAction, EditDoc } from "../doc";
 import type { Selection } from "../selection";
@@ -11,6 +12,7 @@ import { FilterLibrary } from "./FilterLibrary";
 import { LayoutLibrary } from "./LayoutLibrary";
 import { LibraryRail } from "./LibraryRail";
 import { LogoLibrary } from "./LogoLibrary";
+import { SourceLibrary } from "./SourceLibrary";
 import { StyleLibrary } from "./StyleLibrary";
 import { StickerLibrary } from "./StickerLibrary";
 import { SubtitleScript } from "./SubtitleScript";
@@ -23,6 +25,7 @@ export type EditorCategory =
   | "efek"
   | "subtitel"
   | "logo"
+  | "sumber"
   | "bingkai"
   | "filter"
   | "gaya";
@@ -34,6 +37,7 @@ export const EDITOR_CATEGORIES: ReadonlyArray<{ id: EditorCategory; label: strin
   { id: "efek", label: "Efek" },
   { id: "subtitel", label: "Subtitel" },
   { id: "logo", label: "Logo" },
+  { id: "sumber", label: "Sumber" },
   { id: "bingkai", label: "Bingkai" },
   { id: "filter", label: "Filter" },
   { id: "gaya", label: "Gaya" },
@@ -46,6 +50,7 @@ export function parseEditorCategory(raw: string | null): EditorCategory {
     raw === "efek" ||
     raw === "subtitel" ||
     raw === "logo" ||
+    raw === "sumber" ||
     raw === "bingkai" ||
     raw === "filter" ||
     raw === "gaya"
@@ -59,6 +64,9 @@ export interface EditorLibraryProps {
   category: EditorCategory;
   onCategory: (cat: EditorCategory) => void;
   clipId: string;
+  /** Null for a compilation. */
+  projectId: string | null;
+  source: SourceInfo | null;
   doc: EditDoc;
   ctx: DocContext;
   locked: boolean;
@@ -82,6 +90,8 @@ function libraryPropsEqual(prev: EditorLibraryProps, next: EditorLibraryProps): 
     prev.category !== next.category ||
     prev.onCategory !== next.onCategory ||
     prev.clipId !== next.clipId ||
+    prev.projectId !== next.projectId ||
+    prev.source !== next.source ||
     prev.locked !== next.locked ||
     prev.playerTime !== next.playerTime ||
     prev.playerPlaying !== next.playerPlaying ||
@@ -121,6 +131,12 @@ function libraryPropsEqual(prev: EditorLibraryProps, next: EditorLibraryProps): 
       return prev.doc.subtitles === next.doc.subtitles;
     case "logo":
       return prev.doc.style === next.doc.style;
+    case "sumber":
+      return (
+        prev.doc.style === next.doc.style &&
+        prev.doc.source_label_on === next.doc.source_label_on &&
+        prev.doc.source_credit_on === next.doc.source_credit_on
+      );
     case "bingkai":
       return prev.doc.layout_segments === next.doc.layout_segments;
     case "filter":
@@ -144,6 +160,8 @@ export const EditorLibrary = memo(function EditorLibrary({
   category,
   onCategory,
   clipId,
+  projectId,
+  source,
   doc,
   ctx,
   locked,
@@ -220,6 +238,15 @@ export const EditorLibrary = memo(function EditorLibrary({
           />
         ) : category === "logo" ? (
           <LogoLibrary doc={doc} locked={locked} dispatch={dispatch} />
+        ) : category === "sumber" ? (
+          <SourceLibrary
+            projectId={projectId}
+            source={source}
+            doc={doc}
+            projectStyle={projectStyle}
+            locked={locked}
+            dispatch={dispatch}
+          />
         ) : category === "bingkai" ? (
           <LayoutLibrary
             doc={doc}

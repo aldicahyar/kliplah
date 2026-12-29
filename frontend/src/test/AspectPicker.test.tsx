@@ -28,6 +28,8 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
     overlays: [],
     effects: [],
     audio: DEFAULT_AUDIO,
+    source_label_on: false,
+    source_credit_on: false,
     style: {
       font: { family: "Poppins" },
       hook: { enabled: true, duration_sec: 3, size: 72, color: "#FFFFFF" },

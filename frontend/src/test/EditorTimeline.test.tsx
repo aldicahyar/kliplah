@@ -33,6 +33,8 @@ function makeDoc(): EditDoc {
     ],
     effects: [],
     audio: DEFAULT_AUDIO,
+    source_label_on: false,
+    source_credit_on: false,
     layout_segments: [
       {
         start: 0,
@@ -171,6 +173,81 @@ describe("editor/EditorTimeline", () => {
     const track = container.querySelector(".editor-timeline-lanes") as HTMLElement;
     fireEvent.click(track);
     expect(onSelect).toHaveBeenCalledWith(null);
+  });
+
+  it("Sumber lane takes the time from the project style when the clip has none of its own", () => {
+    render(
+      <EditorTimeline
+        doc={{ ...makeDoc(), source_label_on: true, style: {} }}
+        ctx={{ ...defaultCtx, projectStyle: { source_label: { timing: "end" } } }}
+        view={defaultView}
+        onView={vi.fn()}
+        playerTime={2}
+        playing={false}
+        seek={vi.fn()}
+        selection={null}
+        onSelect={vi.fn()}
+        mode="lengkap"
+        onMode={vi.fn()}
+        dispatch={vi.fn()}
+        preview={vi.fn()}
+        sourceLabelText="YT: Budi"
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Label sumber, 00:17,00 sampai 00:20,00" })).toBeInTheDocument();
+  });
+
+  it("Sumber lane follows the label's time, can only be selected, and is empty without a label", () => {
+    const base = makeDoc();
+    const onSelect = vi.fn();
+    const dispatch = vi.fn();
+    const preview = vi.fn();
+    const ui = (timing: string, on: boolean, text: string, mode: "lengkap" | "sederhana" = "lengkap") => (
+      <EditorTimeline
+        doc={{ ...base, source_label_on: on, style: { ...base.style, source_label: { timing } } }}
+        ctx={defaultCtx}
+        view={defaultView}
+        onView={vi.fn()}
+        playerTime={2}
+        playing={false}
+        seek={vi.fn()}
+        selection={null}
+        onSelect={onSelect}
+        mode={mode}
+        onMode={vi.fn()}
+        dispatch={dispatch}
+        preview={preview}
+        sourceLabelText={text}
+      />
+    );
+    const { container, rerender } = render(ui("full", true, "YT: Budi"));
+    const lanes = Array.from(container.querySelectorAll(".editor-timeline-track[data-lane]"));
+    expect(lanes.slice(-2).map((el) => el.getAttribute("data-lane"))).toEqual(["logo", "sumber"]);
+    const full = screen.getByRole("button", { name: "Label sumber, 00:00,00 sampai 00:20,00" });
+    expect(full).toHaveTextContent("YT: Budi");
+    expect(full).not.toHaveAttribute("data-draggable");
+
+    fireEvent.click(full);
+    expect(onSelect).toHaveBeenLastCalledWith({ kind: "source" });
+    fireEvent(full, new MouseEvent("pointerdown", { bubbles: true, clientX: 100, clientY: 5, button: 0 }));
+    fireEvent(window, new MouseEvent("pointermove", { bubbles: true, clientX: 300, clientY: 5 }));
+    fireEvent(window, new MouseEvent("pointerup", { bubbles: true, clientX: 300, clientY: 5 }));
+    fireEvent.keyDown(full, { key: "ArrowRight", altKey: true });
+    expect(preview).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+    fireEvent.contextMenu(full, { clientX: 10, clientY: 10 });
+    expect(screen.queryByRole("menuitem", { name: "Hapus" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Duplikat" })).toBeNull();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+
+    rerender(ui("end", true, "YT: Budi"));
+    expect(screen.getByRole("button", { name: "Label sumber, 00:17,00 sampai 00:20,00" })).toBeInTheDocument();
+    rerender(ui("full", false, "YT: Budi"));
+    expect(screen.queryByRole("button", { name: /^Label sumber/ })).toBeNull();
+    rerender(ui("full", true, ""));
+    expect(screen.queryByRole("button", { name: /^Label sumber/ })).toBeNull();
+    rerender(ui("full", true, "YT: Budi", "sederhana"));
+    expect(container.querySelector('.editor-timeline-track[data-lane="sumber"]')).toBeNull();
   });
 
   it("seeks when clicking ruler and supports zoom +/- and Ctrl+wheel", () => {

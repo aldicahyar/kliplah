@@ -72,6 +72,8 @@ export type ClipPatch = Partial<{
   overlays: unknown[];
   effects: ZoomEffect[];
   audio: ClipAudio;
+  source_label_on: boolean;
+  source_credit_on: boolean;
 }>;
 
 export type ClipCaptionsPatch = Partial<

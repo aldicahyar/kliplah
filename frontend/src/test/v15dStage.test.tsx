@@ -28,6 +28,8 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
     ],
     effects: [],
     audio: DEFAULT_AUDIO,
+    source_label_on: false,
+    source_credit_on: false,
     layout_segments: [
       {
         start: 0,

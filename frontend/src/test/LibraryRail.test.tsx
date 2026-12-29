@@ -23,7 +23,7 @@ describe("LibraryRail", () => {
     globalThis.ResizeObserver = originalResizeObserver;
   });
 
-  it("renders all 9 categories, marks active, and calls onSelect", () => {
+  it("renders all 10 categories including Sumber, marks active, and calls onSelect", () => {
     const onSelect = vi.fn();
     render(
       <LibraryRail
@@ -41,6 +41,7 @@ describe("LibraryRail", () => {
       "Efek",
       "Subtitel",
       "Logo",
+      "Sumber",
       "Bingkai",
       "Filter",
       "Gaya",
@@ -48,9 +49,9 @@ describe("LibraryRail", () => {
     expect(screen.getByRole("button", { name: "Gaya" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Filter" })).toHaveAttribute("aria-pressed", "false");
 
-    fireEvent.click(screen.getByRole("button", { name: "Logo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sumber" }));
     expect(onSelect).toHaveBeenCalledTimes(1);
-    expect(onSelect).toHaveBeenCalledWith("logo");
+    expect(onSelect).toHaveBeenCalledWith("sumber");
   });
 
   it("toggles bottom fade on overflow and scroll without ResizeObserver", () => {

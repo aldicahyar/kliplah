@@ -8,7 +8,7 @@ import { ClipProps } from "../editor/properties/ClipProps";
 import { useEditorDoc } from "../editor/useEditorDoc";
 import { NoticeProvider } from "../components/notice/NoticeProvider";
 import { capsule } from "./noticeHarness";
-import { soloGroup } from "./clipFixtures";
+import { NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
 
 function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
   return {
@@ -57,6 +57,7 @@ function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
       subtitle: { size: 56 },
     },
     materials_stale: false,
+    ...NO_SOURCE_LABEL,
     group: soloGroup("clip-1", "9:16", "ready"),
     ...overrides,
   };
@@ -161,6 +162,25 @@ describe("editor/useEditorDoc", () => {
       });
     });
     expect(result.current.ctx.language).toBe("ja");
+  });
+
+  it("undo and redo cover the source switches and look", async () => {
+    globalThis.fetch = vi.fn(async () => jsonResponse(makeClip())) as unknown as typeof fetch;
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useEditorDoc("clip-1", { language: "id", hasFacecam: false }), { wrapper });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    act(() => result.current.dispatch({ type: "setSourceOption", key: "source_label_on", on: true }));
+    act(() => result.current.dispatch({ type: "setSourceLabel", patch: { color: "#111111" } }));
+    act(() => result.current.undo());
+    act(() => result.current.undo());
+    expect(result.current.doc?.source_label_on).toBe(false);
+    expect(result.current.doc?.style.source_label).toBeUndefined();
+    act(() => result.current.redo());
+    act(() => result.current.redo());
+    expect(result.current.doc?.source_label_on).toBe(true);
+    expect(result.current.doc?.style.source_label).toEqual({ color: "#111111" });
   });
 
   it("two commits within 800ms send one PATCH", async () => {
