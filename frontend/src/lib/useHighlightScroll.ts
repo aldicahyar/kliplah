@@ -7,12 +7,12 @@ export function useLocateHighlightPage(options: {
   items: Array<{ id: string }>;
   page: number;
   pageSize: number;
-  total: number;
+  totalPages: number;
   isLoading: boolean;
   queryParams: Omit<FetchClipsParams, "page" | "page_size">;
   setPage: (nextPage: number) => void;
 }): void {
-  const { highlightId, items, page, pageSize, total, isLoading, queryParams, setPage } = options;
+  const { highlightId, items, page, pageSize, totalPages, isLoading, queryParams, setPage } = options;
   const locatedForRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -20,7 +20,7 @@ export function useLocateHighlightPage(options: {
       locatedForRef.current = null;
       return;
     }
-    if (isLoading || total <= items.length) {
+    if (isLoading || totalPages <= 1) {
       return;
     }
     if (items.some((item) => item.id === highlightId)) {
@@ -33,7 +33,6 @@ export function useLocateHighlightPage(options: {
     locatedForRef.current = highlightId;
 
     const controller = new AbortController();
-    const totalPages = Math.max(1, Math.ceil(total / Math.max(1, pageSize)));
 
     void (async () => {
       for (let candidate = 1; candidate <= totalPages; candidate += 1) {
@@ -57,7 +56,7 @@ export function useLocateHighlightPage(options: {
     })();
 
     return () => controller.abort();
-  }, [highlightId, isLoading, items, page, pageSize, queryParams, setPage, total]);
+  }, [highlightId, isLoading, items, page, pageSize, queryParams, setPage, totalPages]);
 }
 
 /** Scrolls the matching `[prefix]-[highlightId]` entry into view once per highlight key. */

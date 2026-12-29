@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "../App";
 import type { ClipWithStyleOut } from "../api/clips";
 import { ClipEditor } from "../editor/ClipEditor";
+import { VersionDeleteProvider } from "../components/clipGroup/VersionDeleteProvider";
 import { NoticeProvider } from "../components/notice/NoticeProvider";
+import { soloGroup } from "./clipFixtures";
 
 function LocationEcho() {
   const loc = useLocation();
@@ -57,6 +59,7 @@ function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
       subtitle: { size: 56 },
     },
     materials_stale: false,
+    group: soloGroup("clip-1", "9:16", "ready"),
     ...overrides,
   };
 }
@@ -77,9 +80,11 @@ function renderAtEdit(initialEntry = "/siap-render/clip-1/sunting") {
   return render(
     <QueryClientProvider client={qc}>
       <NoticeProvider>
-        <MemoryRouter initialEntries={[initialEntry]}>
-          <AppRoutes />
-        </MemoryRouter>
+        <VersionDeleteProvider>
+          <MemoryRouter initialEntries={[initialEntry]}>
+            <AppRoutes />
+          </MemoryRouter>
+        </VersionDeleteProvider>
       </NoticeProvider>
     </QueryClientProvider>,
   );
@@ -1224,5 +1229,98 @@ describe("editor/ClipEditor", () => {
     expect(within(propsPanel).getByRole("heading", { name: "Zoom" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Urungkan" }));
     expect(within(propsPanel).getByRole("heading", { name: "Zoom" })).toBeInTheDocument();
+  });
+
+  it("undo to a used aspect shows the server's reason in the save error spot", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const clip = makeClip({ aspect: "9:16" });
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes("/api/clips/clip-1") && init?.method === "PATCH") {
+        return jsonResponse(
+          {
+            error: {
+              code: "INVALID_STATE",
+              message: "Versi 9:16 sudah ada. Buka versi itu atau pilih rasio lain.",
+            },
+          },
+          409,
+        );
+      }
+      if (url.includes("/api/clips/clip-1")) return jsonResponse(clip);
+      if (url.includes("/api/projects/proj-1/transcript")) {
+        return jsonResponse({ language: "id", duration: 60, sentences: [] });
+      }
+      if (url.includes("/api/projects/proj-1")) {
+        return jsonResponse({
+          project: { id: "proj-1", title: "P", source_language: "id", duration_sec: 60, facecam_box: null, style: {} },
+          active_job: null,
+          ranges: [],
+        });
+      }
+      return jsonResponse({});
+    });
+
+    renderAtEdit();
+    await screen.findByText(/Klip #2/);
+
+    fireEvent.click(screen.getByRole("button", { name: "Rasio: 9:16" }));
+    fireEvent.click(screen.getByRole("radio", { name: /16:9/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Ganti rasio klip ini" }));
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(await screen.findByText("Versi 9:16 sudah ada. Buka versi itu atau pilih rasio lain.")).toBeInTheDocument();
+    vi.useRealTimers();
+  });
+
+  it("immediately marks a duplicated aspect as Sudah ada without reloading the page", async () => {
+    const prim = makeClip({
+      id: "clip-1",
+      aspect: "9:16",
+      group: { primary_id: "clip-1", members: [{ id: "clip-1", aspect: "9:16", status: "ready" }] },
+    });
+    const dupGroup = {
+      primary_id: "clip-1",
+      members: [
+        { id: "clip-1", aspect: "9:16", status: "ready" },
+        { id: "dup-169", aspect: "16:9", status: "ready" },
+      ],
+    };
+    const dup = makeClip({ id: "dup-169", aspect: "16:9", group: dupGroup });
+    let duplicated = false;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes("/api/clips/clip-1/duplicate") && init?.method === "POST") {
+        duplicated = true;
+        return jsonResponse(dup, 201);
+      }
+      if (url.includes("/api/clips/clip-1")) {
+        return jsonResponse(duplicated ? { ...prim, group: dupGroup } : prim);
+      }
+      if (url.includes("/api/projects/proj-1/transcript")) {
+        return jsonResponse({ language: "id", duration: 60, sentences: [] });
+      }
+      if (url.includes("/api/projects/proj-1")) {
+        return jsonResponse({
+          project: { id: "proj-1", title: "P", source_language: "id", duration_sec: 60, facecam_box: null, style: {} },
+          active_job: null,
+          ranges: [],
+        });
+      }
+      return jsonResponse({});
+    });
+
+    renderAtEdit();
+    await screen.findByText(/Klip #2/);
+    fireEvent.click(screen.getByRole("button", { name: "Rasio: 9:16" }));
+    fireEvent.click(screen.getByRole("radio", { name: /16:9/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Gandakan ke rasio ini" }));
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Rasio: 9:16" }));
+    const tile169 = screen.getByRole("radio", { name: /16:9/ });
+    expect(tile169).toHaveAttribute("aria-disabled", "true");
+    expect(tile169).toHaveTextContent("Sudah ada");
   });
 });

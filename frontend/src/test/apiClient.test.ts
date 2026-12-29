@@ -456,6 +456,7 @@ describe("api/projects & api/system hooks", () => {
         { id: "c-2", hook_text: "Hook Dua", status: "proposed" } as ClipCrossListResponse["items"][number],
       ],
       total: 2,
+      total_pages: 1,
       page: 1,
       page_size: 20,
       status_counts: {

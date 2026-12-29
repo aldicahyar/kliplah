@@ -153,6 +153,33 @@ describe("components/notice/NoticeCapsule", () => {
     expect(css).toMatch(/html:has\(\.editor-root\) \.notice-layer \{\s*top: 64px;/);
   });
 
+  it("opens the shape first, then fades the text in", () => {
+    const animate = fakeAnimate();
+    setup();
+    push({ message: "Satu." });
+    expect(animate.mock.contexts).toEqual([capsule().firstElementChild, capsule()]);
+    expect(animate.mock.calls).toEqual([
+      [[{ opacity: 0 }, { opacity: 1 }], { duration: 180, delay: 320, fill: "backwards" }],
+      [expect.anything(), { duration: 420, easing: "cubic-bezier(0.4, 0, 0.2, 1)" }],
+    ]);
+  });
+
+  it("fades the text out before the shape closes", () => {
+    const animate = fakeAnimate();
+    setup();
+    const id = push({ message: "Satu." });
+    animate.mockClear();
+    act(() => api.dismissNotice(id));
+    expect(animate.mock.contexts).toEqual([capsule().firstElementChild, capsule()]);
+    expect(animate.mock.calls).toEqual([
+      [[{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: "forwards" }],
+      [
+        expect.anything(),
+        { duration: 320, delay: 180, easing: "cubic-bezier(0.4, 0, 0.2, 1)", fill: "forwards" },
+      ],
+    ]);
+  });
+
   it("removes at once when motion is reduced", () => {
     const animate = fakeAnimate();
     fakeReducedMotion();

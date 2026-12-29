@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { FontOption } from "../../api/system";
+import type { ClipGroupMember } from "../../lib/clipGroups";
 import { CANVASES } from "../canvas";
 import type { SourceSize } from "../../lib/framing";
 import type { DocContext, EditDoc } from "../doc";
@@ -12,6 +13,9 @@ import "./aspect.css";
 const GRID_COLUMNS = 4;
 
 export interface AspectPickerProps {
+  clipId: string;
+  members: ClipGroupMember[];
+  onOpenClip: (clipId: string) => Promise<boolean>;
   doc: EditDoc;
   ctx?: DocContext;
   playerTime: number;
@@ -29,8 +33,16 @@ export interface AspectPickerProps {
   onClearError?: () => void;
 }
 
+function tileBadge(isUsed: boolean, isCurrent: boolean): string | null {
+  if (isUsed) return "Sudah ada";
+  return isCurrent ? "Sekarang" : null;
+}
+
 /** Button + modal gallery to change or duplicate a clip into another output aspect ratio. */
 export function AspectPicker({
+  clipId,
+  members,
+  onOpenClip,
   doc,
   ctx,
   playerTime,
@@ -54,9 +66,22 @@ export function AspectPicker({
   const [frameVideo, setFrameVideo] = useState<HTMLVideoElement | null>(null);
   const [frameTick, setFrameTick] = useState(0);
   const [snapshotTime, setSnapshotTime] = useState(playerTime);
+  const [openError, setOpenError] = useState<string | null>(null);
   const initialTileRef = useRef<HTMLButtonElement | null>(null);
   const tileRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const retriedRef = useRef(false);
+
+  const existingByAspect = new Map<string, ClipGroupMember>();
+  for (const member of members) {
+    // Old data can hold a twin with this clip's own ratio; that tile must stay "Sekarang".
+    const isOwn = member.id === clipId || member.aspect === doc.aspect;
+    if (!isOwn && !existingByAspect.has(member.aspect)) {
+      existingByAspect.set(member.aspect, member);
+    }
+  }
+  const primaryId = members[0]?.id ?? clipId;
+  const selectedUsed = existingByAspect.has(selected);
+  const displayedError = error ?? openError;
 
   const openPicker = () => {
     const idx = Math.max(0, CANVASES.findIndex((c) => c.id === doc.aspect));
@@ -65,12 +90,14 @@ export function AspectPicker({
     setFrameVideo(getFrameSource());
     setSnapshotTime(playerTime);
     setFrameTick(0);
+    setOpenError(null);
     retriedRef.current = false;
     onClearError?.();
     setOpen(true);
   };
 
   const closePicker = () => {
+    setOpenError(null);
     onClearError?.();
     setOpen(false);
   };
@@ -93,7 +120,9 @@ export function AspectPicker({
   }, [open, frameVideo]);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    const next = nextGridIndex(focusIndex, event.key, CANVASES.length, GRID_COLUMNS);
+    const activeIdx = tileRefs.current.findIndex((el) => el === event.target);
+    const base = activeIdx >= 0 ? activeIdx : focusIndex;
+    const next = nextGridIndex(base, event.key, CANVASES.length, GRID_COLUMNS);
     if (next === null) return;
     event.preventDefault();
     setFocusIndex(next);
@@ -101,16 +130,27 @@ export function AspectPicker({
   };
 
   const handleApplyChange = () => {
-    if (selected === doc.aspect || locked || trimPending || duplicating) return;
+    if (selected === doc.aspect || selectedUsed || locked || trimPending || duplicating) return;
     onChange(selected);
     closePicker();
   };
 
   const handleDuplicateClick = async () => {
-    if (duplicating || trimPending) return;
+    if (selected === doc.aspect || selectedUsed || duplicating || trimPending) return;
     const ok = await onDuplicate(selected);
     // The result arrives as a capsule with a button, which an open dialog would block.
     if (ok) closePicker();
+  };
+
+  const handleOpenExisting = async (targetId: string) => {
+    setOpenError(null);
+    onClearError?.();
+    const ok = await onOpenClip(targetId);
+    if (ok) {
+      closePicker();
+    } else {
+      setOpenError("Perubahan belum tersimpan. Simpan dulu sebelum membuka versi lain.");
+    }
   };
 
   return (
@@ -128,7 +168,7 @@ export function AspectPicker({
       <PickerDialog
         open={open}
         title="Rasio klip"
-        description="Pilih rasio, lalu ganti klip ini atau buat salinannya."
+        description="Pilih rasio, lalu ganti klip ini atau buat versinya."
         onClose={closePicker}
         initialFocusRef={initialTileRef}
         className="aspect-picker"
@@ -141,51 +181,59 @@ export function AspectPicker({
         >
           {CANVASES.map((canvas, index) => {
             const isCurrent = canvas.id === doc.aspect;
-            const isSelected = canvas.id === selected;
+            const existing = existingByAspect.get(canvas.id) ?? null;
+            const isUsed = existing !== null;
+            const isSelected = canvas.id === selected && !isUsed;
+            const badge = tileBadge(isUsed, isCurrent);
+            const openLabel = existing && existing.id === primaryId
+              ? `Buka klip ${canvas.id}`
+              : `Buka versi ${canvas.id}`;
             return (
-              <button
-                key={canvas.id}
-                ref={(el) => {
-                  tileRefs.current[index] = el;
-                  if (canvas.id === doc.aspect) initialTileRef.current = el;
-                }}
-                type="button"
-                role="radio"
-                aria-checked={isSelected}
-                tabIndex={index === focusIndex ? 0 : -1}
-                className="aspect-picker-tile"
-                onFocus={() => setFocusIndex(index)}
-                onClick={() => {
-                  if (canvas.id !== selected) onClearError?.();
-                  setSelected(canvas.id);
-                }}
-              >
-                <AspectTile
-                  outputCanvas={canvas}
-                  doc={doc}
-                  ctx={ctx}
-                  playerTime={snapshotTime}
-                  effectiveStyle={effectiveStyle}
-                  fonts={fonts}
-                  frameVideo={frameVideo}
-                  sourceSize={sourceSize}
-                  frameTick={frameTick}
-                />
-                <div className="aspect-picker-meta">
-                  <span className="aspect-picker-meta-top">
-                    <span className="aspect-picker-id tabular">{canvas.id}</span>
-                    {isCurrent ? <span className="aspect-picker-current">Sekarang</span> : null}
-                  </span>
-                  <span className="aspect-picker-note">{canvas.note}</span>
-                </div>
-              </button>
+              <div key={canvas.id} className="aspect-picker-cell">
+                <button
+                  ref={(el) => {
+                    tileRefs.current[index] = el;
+                    if (canvas.id === doc.aspect) initialTileRef.current = el;
+                  }}
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected}
+                  aria-disabled={isUsed ? "true" : undefined}
+                  tabIndex={index === focusIndex ? 0 : -1}
+                  className="aspect-picker-tile"
+                  onFocus={() => setFocusIndex(index)}
+                  onKeyDown={(e) => { if (isUsed && (e.key === "Enter" || e.key === " ")) e.preventDefault(); }}
+                  onClick={() => {
+                    if (isUsed) return;
+                    if (canvas.id !== selected) { setOpenError(null); onClearError?.(); }
+                    setSelected(canvas.id);
+                  }}
+                >
+                  <AspectTile outputCanvas={canvas} doc={doc} ctx={ctx} playerTime={snapshotTime}
+                    effectiveStyle={effectiveStyle} fonts={fonts} frameVideo={frameVideo}
+                    sourceSize={sourceSize} frameTick={frameTick} />
+                  <div className="aspect-picker-meta">
+                    <span className="aspect-picker-meta-top">
+                      <span className="aspect-picker-id tabular">{canvas.id}</span>
+                      {badge ? <span className="aspect-picker-current">{badge}</span> : null}
+                    </span>
+                    <span className="aspect-picker-note">{canvas.note}</span>
+                  </div>
+                </button>
+                {existing ? (
+                  <button type="button" className="link-act aspect-picker-open" aria-label={openLabel}
+                    onClick={() => void handleOpenExisting(existing.id)}>
+                    Buka
+                  </button>
+                ) : null}
+              </div>
             );
           })}
         </div>
 
-        {error ? (
+        {displayedError ? (
           <div className="aspect-picker-error" role="alert">
-            {error}
+            {displayedError}
           </div>
         ) : null}
 
@@ -193,7 +241,7 @@ export function AspectPicker({
           <button
             type="button"
             className="editor-btn"
-            disabled={selected === doc.aspect || locked || trimPending || duplicating}
+            disabled={selected === doc.aspect || selectedUsed || locked || trimPending || duplicating}
             onClick={handleApplyChange}
           >
             Ganti rasio klip ini
@@ -201,7 +249,7 @@ export function AspectPicker({
           <button
             type="button"
             className="btn-signal"
-            disabled={duplicating || trimPending}
+            disabled={selected === doc.aspect || selectedUsed || duplicating || trimPending}
             onClick={() => void handleDuplicateClick()}
           >
             {duplicating ? "Menggandakan..." : "Gandakan ke rasio ini"}

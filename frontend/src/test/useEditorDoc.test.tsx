@@ -8,6 +8,7 @@ import { ClipProps } from "../editor/properties/ClipProps";
 import { useEditorDoc } from "../editor/useEditorDoc";
 import { NoticeProvider } from "../components/notice/NoticeProvider";
 import { capsule } from "./noticeHarness";
+import { soloGroup } from "./clipFixtures";
 
 function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
   return {
@@ -56,6 +57,7 @@ function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
       subtitle: { size: 56 },
     },
     materials_stale: false,
+    group: soloGroup("clip-1", "9:16", "ready"),
     ...overrides,
   };
 }

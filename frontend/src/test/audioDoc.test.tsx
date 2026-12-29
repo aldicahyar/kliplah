@@ -9,6 +9,7 @@ import { ClipEditor } from "../editor/ClipEditor";
 import { diffDocToPatch, type EditDoc } from "../editor/doc";
 import { duplicateCommand, removeCommand } from "../editor/timelineCommands";
 import { useEditorDoc } from "../editor/useEditorDoc";
+import { soloGroup } from "./clipFixtures";
 
 function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
   return {
@@ -35,6 +36,7 @@ function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
     materials_pieces: [{ project_id: "proj-1", start: 100, end: 130 }],
     active_render_job: null,
     platform_uploads: [],
+    group: soloGroup(overrides.id ?? "clip-1", overrides.aspect ?? "9:16", overrides.status ?? "ready"),
     audio: {
       voice_volume: 100,
       music_volume: 20,

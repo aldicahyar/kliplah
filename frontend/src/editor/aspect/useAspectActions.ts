@@ -1,6 +1,7 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
 import { ApiError } from "../../api/client";
-import { useDuplicateClip } from "../../api/clips";
+import { CLIP_KEYS, useDuplicateClip, type ClipWithStyleOut } from "../../api/clips";
 import type { EditAction } from "../doc";
 
 export interface UseAspectActionsInput {
@@ -34,6 +35,7 @@ export function useAspectActions({
   flushNow,
   dispatch,
 }: UseAspectActionsInput): UseAspectActionsResult {
+  const queryClient = useQueryClient();
   const duplicateMutation = useDuplicateClip();
   const [duplicating, setDuplicating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -74,6 +76,9 @@ export function useAspectActions({
           clipId: clipIdRef.current,
           aspect,
         });
+        queryClient.setQueryData<ClipWithStyleOut>(CLIP_KEYS.detail(clipIdRef.current), (old) =>
+          old ? { ...old, group: copy.group } : old,
+        );
         setCreated({ id: copy.id, aspect: copy.aspect ?? aspect });
         return true;
       } catch (err) {
@@ -91,7 +96,7 @@ export function useAspectActions({
         setDuplicating(false);
       }
     },
-    [duplicateMutation],
+    [duplicateMutation, queryClient],
   );
 
   const clearError = useCallback(() => {

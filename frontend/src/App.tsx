@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppShellLayout } from "./components/AppShell";
 import { NoticeProvider } from "./components/notice/NoticeProvider";
+import { VersionDeleteProvider } from "./components/clipGroup/VersionDeleteProvider";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { ClipEditPage } from "./pages/ClipEditPage";
 import { ReadyRenderPage } from "./pages/ReadyRenderPage";
@@ -46,9 +47,11 @@ export function App() {
   return (
     <QueryClientProvider client={defaultQueryClient}>
       <NoticeProvider>
-        <BrowserRouter>
-          <AppRoutes />
-        </BrowserRouter>
+        <VersionDeleteProvider>
+          <BrowserRouter>
+            <AppRoutes />
+          </BrowserRouter>
+        </VersionDeleteProvider>
       </NoticeProvider>
     </QueryClientProvider>
   );

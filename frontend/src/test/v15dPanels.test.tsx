@@ -17,6 +17,7 @@ import {
 import { PropertiesPanel } from "../editor/properties/PropertiesPanel";
 import type { Selection } from "../editor/selection";
 import type { ZoomEffect } from "../editor/videoEffects";
+import { soloGroup } from "./clipFixtures";
 
 function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
   return {
@@ -54,6 +55,7 @@ function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
     updated_at: "2026-12-01T00:00:00Z",
     effective_style: {},
     materials_stale: false,
+    group: soloGroup("clip-1", "9:16", "ready"),
     ...overrides,
   };
 }

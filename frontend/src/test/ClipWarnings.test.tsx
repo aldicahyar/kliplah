@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ClipCrossItem } from "../api/clips";
 import type { PlatformLimits } from "../api/system";
 import { ClipEntry } from "../components/ClipEntry";
+import { soloGroup } from "./clipFixtures";
 
 function makeClip(overrides: Partial<ClipCrossItem> = {}): ClipCrossItem {
   return {
@@ -44,6 +45,7 @@ function makeClip(overrides: Partial<ClipCrossItem> = {}): ClipCrossItem {
     active_render_job: null,
     materials_status: "idle",
     materials_stale: false,
+    group: soloGroup("clip-1", "9:16", "proposed"),
     ...overrides,
   };
 }

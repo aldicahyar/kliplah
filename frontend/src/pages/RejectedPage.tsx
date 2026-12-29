@@ -40,6 +40,7 @@ export function RejectedPage() {
 
   const items = clipsQuery.data?.items ?? [];
   const total = clipsQuery.data?.total ?? 0;
+  const serverTotalPages = clipsQuery.data?.total_pages;
 
   const highlightQueryParams = useMemo(
     () => ({
@@ -54,13 +55,13 @@ export function RejectedPage() {
     items,
     page,
     pageSize: PAGE_SIZE,
-    total,
+    totalPages: serverTotalPages ?? 0,
     isLoading: clipsQuery.isLoading,
     queryParams: highlightQueryParams,
     setPage,
   });
   useHighlightScroll("clip", highlightId, items);
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const totalPages = Math.max(1, serverTotalPages ?? 1);
 
   const anyMutationPending = restoreMutation.isPending || bulkMutation.isPending;
 
@@ -203,7 +204,7 @@ export function RejectedPage() {
         </div>
       )}
 
-      {total > PAGE_SIZE ? (
+      {totalPages > 1 ? (
         <footer className="review-footer">
           <div className="pagination-bar">
             <button

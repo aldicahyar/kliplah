@@ -49,6 +49,7 @@ import { CanvasProvider } from "./CanvasContext";
 import { AspectPicker } from "./aspect/AspectPicker";
 import { useAspectActions } from "./aspect/useAspectActions";
 import { useAspectCreatedNotice } from "./aspect/useAspectCreatedNotice";
+import { useOpenClipEditor } from "./useOpenClipEditor";
 
 export interface ClipEditorProps {
   clipId: string;
@@ -493,6 +494,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
     flushNow,
     dispatch: editor.dispatch,
   });
+  const openClipEditor = useOpenClipEditor({ clipId: clip?.id ?? clipId, locked, flushNow });
   useAspectCreatedNotice({ clipId: clip?.id ?? clipId, created: aspectActions.created, locked, flushNow });
 
   if (isLoading) {
@@ -688,6 +690,9 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
               onToggleSafeArea={handleToggleSafeArea}
               stageActions={
                 <AspectPicker
+                  clipId={clip.id}
+                  members={clip.group.members}
+                  onOpenClip={openClipEditor}
                   doc={doc}
                   ctx={editor.ctx}
                   playerTime={playback.outTime}

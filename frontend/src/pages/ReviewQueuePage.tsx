@@ -17,7 +17,12 @@ import { useProjects } from "../api/projects";
 import { usePlatformLimits } from "../api/system";
 import { AppShell } from "../components/AppShell";
 import { BulkActionBar } from "../components/BulkActionBar";
-import { ClipEntry } from "../components/ClipEntry";
+import { ClipRow } from "../components/clipGroup/ClipRow";
+import { ElsewhereLinks } from "../components/clipGroup/ElsewhereLinks";
+import { VersionDeleteButton } from "../components/clipGroup/VersionDeleteButton";
+import { buildClipRows, canReject, isVersion, splitRejectable } from "../lib/clipGroups";
+import { emptyListNotice } from "../lib/pendingVersion";
+import { useClampPage } from "../lib/useClampPage";
 import { LoadingRule } from "../components/LoadingRule";
 import type { PlayerCommand } from "../components/ClipSourcePlayer";
 import { EditorialDropdown } from "../components/EditorialDropdown";
@@ -99,6 +104,7 @@ export function ReviewQueuePage() {
       sort: "score_desc",
       page,
       page_size: PAGE_SIZE,
+      grouped: true,
     },
     {
       refetchInterval: (data) => materialsPollInterval(data?.items ?? [], false),
@@ -116,7 +122,9 @@ export function ReviewQueuePage() {
 
   const items = clipsQuery.data?.items ?? [];
   const total = clipsQuery.data?.total ?? 0;
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const serverTotalPages = clipsQuery.data?.total_pages;
+  const totalPages = Math.max(1, serverTotalPages ?? 1);
+  useClampPage(page, serverTotalPages, setPage);
   const { refetch: refetchClips } = clipsQuery;
 
   const sendDecision = useCallback(
@@ -161,6 +169,12 @@ export function ReviewQueuePage() {
     [visibleItems, leavingIds],
   );
 
+  // Only clips on screen: a version that was deleted must not stay counted (undo selects it again).
+  const selectedClips = useMemo(() => {
+    const selected = new Set(selectedIds);
+    return activeItems.filter((c) => selected.has(c.id));
+  }, [activeItems, selectedIds]);
+
   const projectMap = useMemo(() => {
     const map = new Map<
       string,
@@ -204,6 +218,7 @@ export function ReviewQueuePage() {
       project_id: projectId || null,
       min_score: minScore > 0 ? minScore : null,
       sort: "score_desc",
+      grouped: true,
     }),
     [minScore, projectId],
   );
@@ -212,7 +227,7 @@ export function ReviewQueuePage() {
     items,
     page,
     pageSize: PAGE_SIZE,
-    total,
+    totalPages: serverTotalPages ?? 0,
     isLoading: clipsQuery.isLoading,
     queryParams: highlightQueryParams,
     setPage,
@@ -263,8 +278,19 @@ export function ReviewQueuePage() {
   }, []);
 
   const handleDecide = useCallback(
-    async (kind: ReviewDecision, targetClips: ClipCrossItem[]) => {
-      if (targetClips.length === 0) return;
+    async (kind: ReviewDecision, rawClips: ClipCrossItem[]) => {
+      if (rawClips.length === 0) return;
+      let targetClips = rawClips;
+      let note: string | undefined;
+      if (kind === "reject") {
+        const split = splitRejectable(rawClips);
+        if (split.blockedMessage !== null) {
+          pushNotice({ message: split.blockedMessage, icon: "info" });
+          return;
+        }
+        targetClips = split.targets;
+        note = split.note;
+      }
       setPartialBulkError(null);
 
       try {
@@ -295,7 +321,7 @@ export function ReviewQueuePage() {
         setPlayerCommand(null);
       }
 
-      const res = await decide(kind, targetClips);
+      const res = await decide(kind, targetClips, note);
       if (res.ok.length > 0) {
         const okSet = new Set(res.ok);
         setSelectedIds((prev) => prev.filter((id) => !okSet.has(id)));
@@ -308,7 +334,7 @@ export function ReviewQueuePage() {
         }
       }
     },
-    [activeItems, resolvedFocusedId, previewClipId, decide, trim],
+    [activeItems, resolvedFocusedId, previewClipId, decide, trim, pushNotice],
   );
 
   const handleUndo = useCallback(async () => {
@@ -328,11 +354,8 @@ export function ReviewQueuePage() {
   useReviewNotice({ last, onUndo: () => void handleUndo(), onExpire: expireLast });
 
   const handleBulkDecision = (kind: ReviewDecision) => {
-    if (selectedIds.length === 0) return;
-    const selectedSet = new Set(selectedIds);
-    const targetClips = activeItems.filter((c) => selectedSet.has(c.id));
-    if (targetClips.length === 0) return;
-    void handleDecide(kind, targetClips);
+    if (selectedClips.length === 0) return;
+    void handleDecide(kind, selectedClips);
   };
 
   const handleConfirmRejectBelow = () => {
@@ -343,7 +366,9 @@ export function ReviewQueuePage() {
         onSuccess: (res) => {
           setConfirmRejectBelow(false);
           setSelectedIds([]);
-          pushNotice({ message: `${res.rejected_count} klip di bawah skor ${minScore} ditolak.` });
+          pushNotice({
+            message: `${res.rejected_count} klip di bawah skor ${minScore} ditolak.${res.skipped_count > 0 ? ` ${res.skipped_count} dilewati karena punya versi.` : ""}`,
+          });
         },
       },
     );
@@ -371,7 +396,7 @@ export function ReviewQueuePage() {
       }
 
       if (event.key === "Escape") {
-        if (selectedIds.length > 0) {
+        if (selectedClips.length > 0) {
           event.preventDefault();
           setSelectedIds([]);
         }
@@ -485,7 +510,7 @@ export function ReviewQueuePage() {
     last,
     previewClipId,
     shortcutHelpOpen,
-    selectedIds.length,
+    selectedClips.length,
     handleDecide,
     handleUndo,
   ]);
@@ -621,17 +646,25 @@ export function ReviewQueuePage() {
       ) : visibleItems.length === 0 ? (
         <StatusNotice
           role="status"
-          title="ANTREAN KOSONG"
-          message="Belum ada klip menunggu tinjauan untuk penyaringan ini."
+          {...emptyListNotice(total - (items.length - visibleItems.length), {
+            title: "ANTREAN KOSONG",
+            message: "Belum ada klip menunggu tinjauan untuk penyaringan ini.",
+          })}
         />
       ) : (
         <div className="clip-list">
-          {visibleItems.map((clip, index) => {
+          {buildClipRows(visibleItems).map((row, index, rows) => {
+            const clip = row.clip;
             const projMeta = clip.project_id ? projectMap.get(clip.project_id) : undefined;
             const isLeaving = leavingIds.has(clip.id);
+            const isLastInGroup = rows[index + 1]?.clip.group.primary_id !== clip.group.primary_id;
+            const expanded = previewClipId === clip.id || editingHookClipId === clip.id || Boolean(openCaptionsIds[clip.id]);
             return (
-              <ClipEntry
+              <ClipRow
                 key={clip.id}
+                row={row}
+                expanded={expanded}
+                isLastInGroup={isLastInGroup}
                 variant={index === 0 ? "lead" : "compact"}
                 clip={clip}
                 selected={selectedIds.includes(clip.id)}
@@ -747,17 +780,14 @@ export function ReviewQueuePage() {
                     >
                       Setuju ke siap render
                     </button>
-                    <button
-                      type="button"
-                      className="link-act is-sub"
-                      disabled={isLeaving}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void handleDecide("reject", [clip]);
-                      }}
-                    >
-                      Tolak
-                    </button>
+                    {canReject(clip) ? (
+                      <button type="button" className="link-act is-sub" disabled={isLeaving}
+                        onClick={(e) => { e.stopPropagation(); void handleDecide("reject", [clip]); }}>
+                        Tolak
+                      </button>
+                    ) : null}
+                    {!canReject(clip) && isVersion(clip) ? <VersionDeleteButton clip={clip} disabled={isLeaving} /> : null}
+                    {!canReject(clip) && !isVersion(clip) ? <ElsewhereLinks clip={clip} items={visibleItems} /> : null}
                   </>
                 }
                 footerExtra={<MaterialsStatusRow clip={clip} />}
@@ -767,10 +797,10 @@ export function ReviewQueuePage() {
         </div>
       )}
 
-      {selectedIds.length > 0 ? (
+      {selectedClips.length > 0 ? (
         <div className="review-dock">
           <BulkActionBar
-            count={selectedIds.length}
+            count={selectedClips.length}
             pending={bulkMutation.isPending}
             onReady={() => handleBulkDecision("ready")}
             onReject={() => handleBulkDecision("reject")}
@@ -782,7 +812,7 @@ export function ReviewQueuePage() {
       <footer className="review-footer">
         <p className="key-footnote">{reviewFootnote()}</p>
 
-        {total > PAGE_SIZE ? (
+        {totalPages > 1 ? (
           <div className="pagination-bar">
             <button
               type="button"

@@ -148,11 +148,11 @@ Hasil render ada di `DATA_DIR/projects/<id>/clips/<clip_id>/`: `final.mp4` dan `
 
 ## Rasio keluaran
 
-Setiap klip punya satu rasio: `9:16` (bawaan), `3:4`, `4:5`, `1:1`, `4:3`, `16:9`, `21:9`, atau `2.39:1`. Saat ini rasio diatur lewat API; pilihan bergambar di editor menyusul. `PATCH /api/clips/{id}` dengan `{"aspect": "16:9"}` mengubah rasio klip, `POST /api/clips/{id}/duplicate` dengan `{"aspect": "1:1"}` membuat salinan klip berasio lain, dan `clip_aspect` saat membuat project menentukan rasio semua klip barunya. Mengubah rasio menandai klip yang sudah dirender agar dirender ulang.
+Setiap klip punya satu rasio: `9:16` (bawaan), `3:4`, `4:5`, `1:1`, `4:3`, `16:9`, `21:9`, atau `2.39:1`. `PATCH /api/clips/{id}` dengan `{"aspect": "16:9"}` mengubah rasio klip, `POST /api/clips/{id}/duplicate` dengan `{"aspect": "1:1"}` membuat versi baru dari klip yang sama, dan `clip_aspect` saat membuat project menentukan rasio semua klip barunya. Satu rasio hanya boleh ada sekali per klip (kecuali pasangan lama yang sudah ada sebelum skema 18); menggandakan atau mengganti ke rasio yang sudah dipakai ditolak, dan galeri rasio di editor menandai rasio tersebut `Sudah ada` lengkap dengan tombol `Buka`. Versi dihapus lewat tombol Hapus yang ditahan di daftar klip atau `DELETE /api/clips/{id}` (klip utama memakai tolak). Mengubah rasio menandai klip yang sudah dirender agar dirender ulang.
 
 Daftar rasio ada di `shared/canvas_aspects.json`. Untuk menambah rasio, tambahkan satu entri (lebar dan tinggi genap, lebar paling banyak 2580 px, `legacy_framing: false`), lalu jalankan `uv run python -m scripts.export_canvas_cases` di folder `backend` untuk memperbarui kasus uji bersama, dan jalankan tesnya.
 
-Rasio disimpan di skema basis data 17. Sesudah basis data dibuka versi ini, versi Kliplah sebelumnya menolak membukanya.
+Versi klip disimpan di skema basis data 18. Sesudah basis data dibuka versi ini, versi Kliplah sebelumnya menolak membukanya.
 
 ## Batas yang diketahui
 

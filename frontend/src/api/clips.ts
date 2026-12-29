@@ -1,6 +1,10 @@
+import { useCallback } from "react";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useVersionDelete } from "../components/clipGroup/VersionDeleteProvider";
 import type { ClipAudio } from "../editor/audio/clipAudio";
 import type { ZoomEffect } from "../editor/videoEffects";
+import { beforeClipWrite } from "../lib/clipWriteGate";
+import { hideFromGroup, hideFromList } from "../lib/pendingVersion";
 import { apiFetch } from "./client";
 import { PROJECT_KEYS } from "./projects";
 import type { components } from "./schema";
@@ -83,6 +87,7 @@ export interface FetchClipsParams {
   sort?: string;
   page?: number;
   page_size?: number;
+  grouped?: boolean;
 }
 
 export const CLIP_KEYS = {
@@ -107,6 +112,7 @@ function buildClipsQueryString(params: FetchClipsParams): string {
   if (params.sort) search.set("sort", params.sort);
   if (params.page !== undefined) search.set("page", String(params.page));
   if (params.page_size !== undefined) search.set("page_size", String(params.page_size));
+  if (params.grouped === true) search.set("grouped", "true");
   const qs = search.toString();
   return qs ? `/api/clips?${qs}` : "/api/clips";
 }
@@ -122,41 +128,65 @@ export async function fetchClip(clipId: string, signal?: AbortSignal): Promise<C
   return apiFetch<ClipWithStyleOut>(`/api/clips/${clipId}`, { signal });
 }
 
+function clipWrite<T>(path: string, init: RequestInit): Promise<T> {
+  const pending = beforeClipWrite();
+  if (pending) {
+    return pending.then(() => apiFetch<T>(path, init));
+  }
+  return apiFetch<T>(path, init);
+}
+
 export async function patchClip(clipId: string, patch: ClipPatch): Promise<ClipWithStyleOut> {
-  return apiFetch<ClipWithStyleOut>(`/api/clips/${clipId}`, {
+  return clipWrite<ClipWithStyleOut>(`/api/clips/${clipId}`, {
     method: "PATCH",
     body: JSON.stringify(patch),
   });
 }
 
 export async function saveClipAsTemplate(clipId: string, name: string): Promise<StyleTemplate> {
-  return apiFetch<StyleTemplate>(`/api/clips/${clipId}/save-as-template`, {
+  return clipWrite<StyleTemplate>(`/api/clips/${clipId}/save-as-template`, {
     method: "POST",
     body: JSON.stringify({ name }),
   });
 }
 
 export async function readyClip(clipId: string): Promise<ClipOut> {
-  return apiFetch<ClipOut>(`/api/clips/${clipId}/ready`, { method: "POST" });
+  return clipWrite<ClipOut>(`/api/clips/${clipId}/ready`, { method: "POST" });
 }
 
 export async function rejectClip(clipId: string): Promise<ClipOut> {
-  return apiFetch<ClipOut>(`/api/clips/${clipId}/reject`, { method: "POST" });
+  return clipWrite<ClipOut>(`/api/clips/${clipId}/reject`, { method: "POST" });
 }
 
 export async function restoreClip(clipId: string): Promise<ClipOut> {
-  return apiFetch<ClipOut>(`/api/clips/${clipId}/restore`, { method: "POST" });
+  return clipWrite<ClipOut>(`/api/clips/${clipId}/restore`, { method: "POST" });
 }
 
 export async function renderClip(clipId: string): Promise<ClipOut> {
-  return apiFetch<ClipOut>(`/api/clips/${clipId}/render`, { method: "POST" });
+  return clipWrite<ClipOut>(`/api/clips/${clipId}/render`, { method: "POST" });
+}
+
+export async function deleteVersion(clipId: string): Promise<void> {
+  return apiFetch<void>(`/api/clips/${clipId}`, {
+    method: "DELETE",
+    keepalive: true,
+  });
+}
+
+export async function cancelClipRender(
+  clipId: string,
+): Promise<components["schemas"]["CancelRenderOut"]> {
+  return apiFetch<components["schemas"]["CancelRenderOut"]>(
+    `/api/clips/${clipId}/cancel-render`,
+    { method: "POST" },
+  );
 }
 
 export async function duplicateClip(
   clipId: string,
   aspect: string,
 ): Promise<ClipWithStyleOut> {
-  return apiFetch<ClipWithStyleOut>(`/api/clips/${clipId}/duplicate`, {
+  return clipWrite<ClipWithStyleOut>(`/api/clips/${clipId}/duplicate`, {
     method: "POST",
     body: JSON.stringify({ aspect }),
   });
@@ -166,7 +196,7 @@ export async function bulkClips(
   clipIds: string[],
   action: BulkClipsAction,
 ): Promise<BulkActionResult> {
-  return apiFetch<BulkActionResult>("/api/clips/bulk", {
+  return clipWrite<BulkActionResult>("/api/clips/bulk", {
     method: "POST",
     body: JSON.stringify({ ids: clipIds, action }),
   });
@@ -180,7 +210,7 @@ export async function rejectBelow(
     min_score: minScore,
     ...(projectId ? { project_id: projectId } : {}),
   };
-  return apiFetch<RejectBelowResult>("/api/clips/reject-below", {
+  return clipWrite<RejectBelowResult>("/api/clips/reject-below", {
     method: "POST",
     body: JSON.stringify(payload),
   });
@@ -190,7 +220,7 @@ export async function updateClipHook(
   clipId: string,
   hookText: string,
 ): Promise<ClipWithStyleOut> {
-  return apiFetch<ClipWithStyleOut>(`/api/clips/${clipId}`, {
+  return clipWrite<ClipWithStyleOut>(`/api/clips/${clipId}`, {
     method: "PATCH",
     body: JSON.stringify({ hook_text: hookText }),
   });
@@ -200,7 +230,7 @@ export async function updateClipPieces(
   clipId: string,
   pieces: ClipPiece[],
 ): Promise<ClipWithStyleOut> {
-  return apiFetch<ClipWithStyleOut>(`/api/clips/${clipId}`, {
+  return clipWrite<ClipWithStyleOut>(`/api/clips/${clipId}`, {
     method: "PATCH",
     body: JSON.stringify({ pieces }),
   });
@@ -210,14 +240,14 @@ export async function updateClipCaptions(
   clipId: string,
   captions: ClipCaptionsPatch,
 ): Promise<ClipWithStyleOut> {
-  return apiFetch<ClipWithStyleOut>(`/api/clips/${clipId}`, {
+  return clipWrite<ClipWithStyleOut>(`/api/clips/${clipId}`, {
     method: "PATCH",
     body: JSON.stringify({ captions }),
   });
 }
 
 export async function regenerateMaterials(clipId: string): Promise<ClipWithStyleOut> {
-  return apiFetch<ClipWithStyleOut>(`/api/clips/${clipId}/materials`, {
+  return clipWrite<ClipWithStyleOut>(`/api/clips/${clipId}/materials`, {
     method: "POST",
   });
 }
@@ -319,7 +349,7 @@ export async function updatePlatformUpload(
   platform: PlatformName,
   uploaded: boolean,
 ): Promise<ClipOut> {
-  return apiFetch<ClipOut>(`/api/clips/${clipId}/uploads`, {
+  return clipWrite<ClipOut>(`/api/clips/${clipId}/uploads`, {
     method: "PATCH",
     body: JSON.stringify({ platform, uploaded }),
   });
@@ -329,11 +359,14 @@ export function useClip(
   clipId: string | undefined,
   options?: { refetchInterval?: number | false },
 ) {
+  const { hiddenIds } = useVersionDelete();
+  const select = useCallback((clip: ClipWithStyleOut) => hideFromGroup(clip, hiddenIds), [hiddenIds]);
   return useQuery({
     queryKey: CLIP_KEYS.detail(clipId ?? ""),
     queryFn: ({ signal }) => fetchClip(clipId!, signal),
     enabled: Boolean(clipId),
     refetchInterval: options?.refetchInterval,
+    select,
   });
 }
 
@@ -358,13 +391,19 @@ export function useClips(
   },
 ) {
   const intervalOpt = options?.refetchInterval;
+  const { hiddenIds } = useVersionDelete();
+  const select = useCallback(
+    (list: ClipCrossListResponse) => hideFromList(list, hiddenIds),
+    [hiddenIds],
+  );
   return useQuery({
     queryKey: CLIP_KEYS.list(params),
     queryFn: ({ signal }) => fetchClips(params, signal),
     refetchInterval:
       typeof intervalOpt === "function"
-        ? (query) => intervalOpt(query.state.data)
+        ? (q) => intervalOpt(q.state.data)
         : intervalOpt,
+    select,
   });
 }
 
@@ -511,7 +550,7 @@ export function useUpdateClipLayout() {
   const invalidate = useInvalidateClips();
   return useMutation({
     mutationFn: ({ clipId, layoutSegments }: { clipId: string; layoutSegments: unknown[] }) =>
-      apiFetch<ClipWithStyleOut>(`/api/clips/${clipId}`, {
+      clipWrite<ClipWithStyleOut>(`/api/clips/${clipId}`, {
         method: "PATCH",
         body: JSON.stringify({ layout_segments: layoutSegments }),
       }),

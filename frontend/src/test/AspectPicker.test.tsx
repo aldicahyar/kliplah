@@ -80,10 +80,15 @@ function mockCanvas2d(drawImageImpl?: (...args: unknown[]) => void) {
 function renderPicker(overrides: Partial<Parameters<typeof AspectPicker>[0]> = {}) {
   const onChange = vi.fn();
   const onDuplicate = vi.fn(async () => true);
+  const onOpenClip = vi.fn(async () => true);
+  const doc = overrides.doc ?? makeDoc();
   const props: Parameters<typeof AspectPicker>[0] = {
-    doc: makeDoc(),
+    clipId: "clip-1",
+    members: [{ id: "clip-1", aspect: doc.aspect, status: "ready" }],
+    onOpenClip,
+    doc,
     playerTime: 1,
-    effectiveStyle: makeDoc().style,
+    effectiveStyle: doc.style,
     getFrameSource: () => makeFakeVideo(),
     locked: false,
     trimPending: false,
@@ -94,7 +99,7 @@ function renderPicker(overrides: Partial<Parameters<typeof AspectPicker>[0]> = {
     ...overrides,
   };
   const view = render(<AspectPicker {...props} />);
-  return { ...view, onChange, onDuplicate };
+  return { ...view, onChange, onDuplicate, onOpenClip };
 }
 
 describe("editor/aspect/AspectPicker", () => {
@@ -107,7 +112,7 @@ describe("editor/aspect/AspectPicker", () => {
 
     const dialog = screen.getByRole("dialog", { name: "Rasio klip" });
     expect(dialog).toHaveAccessibleDescription(
-      "Pilih rasio, lalu ganti klip ini atau buat salinannya.",
+      "Pilih rasio, lalu ganti klip ini atau buat versinya.",
     );
 
     const radios = screen.getAllByRole("radio");
@@ -141,13 +146,14 @@ describe("editor/aspect/AspectPicker", () => {
     const changeBtn = screen.getByRole("button", { name: "Ganti rasio klip ini" });
     const dupBtn = screen.getByRole("button", { name: "Gandakan ke rasio ini" });
     expect(changeBtn).toBeDisabled();
-    expect(dupBtn).toBeEnabled();
+    expect(dupBtn).toBeDisabled();
 
     const radio169 = screen.getByRole("radio", { name: /16:9/ });
     fireEvent.click(radio169);
     expect(onChange).not.toHaveBeenCalled();
     expect(radio169).toHaveAttribute("aria-checked", "true");
     expect(changeBtn).toBeEnabled();
+    expect(dupBtn).toBeEnabled();
 
     fireEvent.click(changeBtn);
     expect(onChange).toHaveBeenCalledExactlyOnceWith("16:9");
@@ -156,6 +162,9 @@ describe("editor/aspect/AspectPicker", () => {
     // Locked disables Change
     rerender(
       <AspectPicker
+        clipId="clip-1"
+        members={[{ id: "clip-1", aspect: "9:16", status: "ready" }]}
+        onOpenClip={vi.fn(async () => true)}
         doc={makeDoc({ aspect: "9:16" })}
         playerTime={1}
         effectiveStyle={makeDoc().style}
@@ -175,6 +184,9 @@ describe("editor/aspect/AspectPicker", () => {
     // trimPending disables Change
     rerender(
       <AspectPicker
+        clipId="clip-1"
+        members={[{ id: "clip-1", aspect: "9:16", status: "ready" }]}
+        onOpenClip={vi.fn(async () => true)}
         doc={makeDoc({ aspect: "9:16" })}
         playerTime={1}
         effectiveStyle={makeDoc().style}
@@ -191,7 +203,7 @@ describe("editor/aspect/AspectPicker", () => {
     expect(screen.getByRole("button", { name: "Gandakan ke rasio ini" })).toBeDisabled();
   });
 
-  it("duplicates same or other aspect, shows Menggandakan..., keeps open on error with role=alert", async () => {
+  it("duplicates unused aspect, shows Menggandakan..., keeps open on error with role=alert", async () => {
     mockCanvas2d();
     const onDuplicate = vi.fn(async () => false);
     const { rerender } = renderPicker({
@@ -200,12 +212,16 @@ describe("editor/aspect/AspectPicker", () => {
       error: null,
     });
     fireEvent.click(screen.getByRole("button", { name: "Rasio: 9:16" }));
+    fireEvent.click(screen.getByRole("radio", { name: /16:9/ }));
     fireEvent.click(screen.getByRole("button", { name: "Gandakan ke rasio ini" }));
-    await waitFor(() => expect(onDuplicate).toHaveBeenCalledExactlyOnceWith("9:16"));
+    await waitFor(() => expect(onDuplicate).toHaveBeenCalledExactlyOnceWith("16:9"));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
 
     rerender(
       <AspectPicker
+        clipId="clip-1"
+        members={[{ id: "clip-1", aspect: "9:16", status: "ready" }]}
+        onOpenClip={vi.fn(async () => true)}
         doc={makeDoc({ aspect: "9:16" })}
         playerTime={1}
         effectiveStyle={makeDoc().style}
@@ -229,6 +245,7 @@ describe("editor/aspect/AspectPicker", () => {
     renderPicker({ onDuplicate: () => new Promise<boolean>((done) => (finish = done)) });
     const trigger = () => screen.getByRole("button", { name: "Rasio: 9:16" });
     fireEvent.click(trigger());
+    fireEvent.click(screen.getByRole("radio", { name: /16:9/ }));
     fireEvent.click(screen.getByRole("button", { name: /Gandakan/i }));
     fireEvent.click(screen.getByRole("button", { name: /Tutup/i }));
     fireEvent.click(trigger());
@@ -391,5 +408,96 @@ describe("editor/aspect/AspectPicker", () => {
     const tile169 = screen.getByRole("radio", { name: /16:9/ });
     expect(tile169).toHaveTextContent("Original line");
     expect(tile169).not.toHaveTextContent("Terjemahan");
+  });
+
+  it("keeps the clip's own ratio marked Sekarang when an old twin has the same ratio", () => {
+    mockCanvas2d();
+    renderPicker({
+      clipId: "w1",
+      doc: makeDoc({ aspect: "16:9" }),
+      members: [
+        { id: "prim", aspect: "9:16", status: "ready" },
+        { id: "w1", aspect: "16:9", status: "ready" },
+        { id: "w2", aspect: "16:9", status: "ready" },
+      ],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Rasio: 16:9" }));
+    const own = screen.getByRole("radio", { name: /16:9/ });
+    expect(own).toHaveTextContent("Sekarang");
+    expect(own).toHaveAttribute("aria-checked", "true");
+    expect(own).not.toHaveAttribute("aria-disabled");
+    expect(screen.queryByRole("button", { name: "Buka versi 16:9" })).toBeNull();
+  });
+
+  it("marks used ratios aria-disabled with Sudah ada and external Buka button, skips selection, keeps arrow nav", async () => {
+    mockCanvas2d();
+    const onOpenClip = vi.fn(async () => false);
+    const { rerender } = renderPicker({
+      clipId: "prim",
+      doc: makeDoc({ aspect: "9:16" }),
+      members: [
+        { id: "prim", aspect: "9:16", status: "ready" },
+        { id: "w1", aspect: "16:9", status: "ready" },
+        { id: "w2", aspect: "16:9", status: "ready" },
+      ],
+      onOpenClip,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Rasio: 9:16" }));
+
+    const radios = screen.getAllByRole("radio");
+    expect(radios).toHaveLength(CANVASES.length);
+    const tile169 = screen.getByRole("radio", { name: /16:9/ });
+    expect(tile169).toHaveAttribute("aria-disabled", "true");
+    expect(tile169).toHaveTextContent("Sudah ada");
+
+    // Cannot select via click, Enter, or Space
+    fireEvent.click(tile169);
+    expect(tile169).toHaveAttribute("aria-checked", "false");
+    fireEvent.keyDown(tile169, { key: "Enter" });
+    fireEvent.keyDown(tile169, { key: " " });
+    expect(tile169).toHaveAttribute("aria-checked", "false");
+
+    // Arrow key still passes over the aria-disabled tile
+    const idx169 = CANVASES.findIndex((c) => c.id === "16:9");
+    radios[idx169 - 1].focus();
+    fireEvent.keyDown(radios[idx169 - 1], { key: "ArrowRight" });
+    expect(tile169).toHaveFocus();
+    fireEvent.keyDown(tile169, { key: "ArrowRight" });
+    expect(radios[idx169 + 1]).toHaveFocus();
+
+    // External Buka button targets first matching version; failed save keeps gallery open with message
+    const openBtn = screen.getByRole("button", { name: "Buka versi 16:9" });
+    expect(tile169.contains(openBtn)).toBe(false);
+    await act(async () => {
+      fireEvent.click(openBtn);
+    });
+    expect(onOpenClip).toHaveBeenCalledExactlyOnceWith("w1");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Perubahan belum tersimpan. Simpan dulu sebelum membuka versi lain.",
+    );
+
+    // Opened from a version: primary clip's tile reads "Buka klip 9:16"
+    rerender(
+      <AspectPicker
+        clipId="w1"
+        doc={makeDoc({ aspect: "16:9" })}
+        members={[
+          { id: "prim", aspect: "9:16", status: "ready" },
+          { id: "w1", aspect: "16:9", status: "ready" },
+        ]}
+        onOpenClip={vi.fn(async () => true)}
+        playerTime={1}
+        effectiveStyle={makeDoc().style}
+        getFrameSource={() => makeFakeVideo()}
+        locked={false}
+        trimPending={false}
+        onChange={vi.fn()}
+        onDuplicate={vi.fn(async () => true)}
+        duplicating={false}
+        error={null}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Buka klip 9:16" })).toBeInTheDocument();
   });
 });

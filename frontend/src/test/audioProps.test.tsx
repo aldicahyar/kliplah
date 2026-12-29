@@ -10,6 +10,7 @@ import { emptyHistory, pushHistory, undoHistory } from "../editor/history";
 import { PropertiesPanel } from "../editor/properties/PropertiesPanel";
 import { SfxProps } from "../editor/properties/SfxProps";
 import type { Selection } from "../editor/selection";
+import { soloGroup } from "./clipFixtures";
 
 function makeClip(): ClipWithStyleOut {
   return {
@@ -45,6 +46,7 @@ function makeClip(): ClipWithStyleOut {
     updated_at: "2026-12-01T00:00:00Z",
     effective_style: {},
     materials_stale: false,
+    group: soloGroup("clip-1", "9:16", "ready"),
   };
 }
 

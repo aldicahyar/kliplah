@@ -590,7 +590,8 @@ export interface paths {
         get: operations["get_clip_api_clips__clip_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Hapus versi klip */
+        delete: operations["delete_version_api_clips__clip_id__delete"];
         options?: never;
         head?: never;
         /** Patch Clip */
@@ -676,6 +677,23 @@ export interface paths {
         put?: never;
         /** Reject */
         post: operations["reject_api_clips__clip_id__reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clips/{clip_id}/cancel-render": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Batalkan antrean render klip */
+        post: operations["cancel_render_api_clips__clip_id__cancel_render_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1626,6 +1644,11 @@ export interface components {
             /** Overlaps Current */
             overlaps_current: boolean;
         };
+        /** CancelRenderOut */
+        CancelRenderOut: {
+            /** Cancelled */
+            cancelled: boolean;
+        };
         /** CleanupFailureOut */
         CleanupFailureOut: {
             /** Name */
@@ -1781,6 +1804,7 @@ export interface components {
             }[] | null;
             /** Edited Fields */
             edited_fields?: string[];
+            group: components["schemas"]["ClipGroupOut"];
             /**
              * Created At
              * Format: date-time
@@ -1807,11 +1831,29 @@ export interface components {
             items: components["schemas"]["ClipCrossItemOut"][];
             /** Total */
             total: number;
+            /** Total Pages */
+            total_pages: number;
             /** Page */
             page: number;
             /** Page Size */
             page_size: number;
             status_counts: components["schemas"]["ClipCountsOut"];
+        };
+        /** ClipGroupMemberOut */
+        ClipGroupMemberOut: {
+            /** Id */
+            id: string;
+            /** Aspect */
+            aspect: string;
+            /** Status */
+            status: string;
+        };
+        /** ClipGroupOut */
+        ClipGroupOut: {
+            /** Primary Id */
+            primary_id: string;
+            /** Members */
+            members: components["schemas"]["ClipGroupMemberOut"][];
         };
         /** ClipMusic */
         ClipMusic: {
@@ -1932,6 +1974,7 @@ export interface components {
             }[] | null;
             /** Edited Fields */
             edited_fields?: string[];
+            group: components["schemas"]["ClipGroupOut"];
             /**
              * Created At
              * Format: date-time
@@ -2093,6 +2136,7 @@ export interface components {
             }[] | null;
             /** Edited Fields */
             edited_fields?: string[];
+            group: components["schemas"]["ClipGroupOut"];
             /**
              * Created At
              * Format: date-time
@@ -2928,6 +2972,8 @@ export interface components {
         RejectBelowOut: {
             /** Rejected Count */
             rejected_count: number;
+            /** Skipped Count */
+            skipped_count: number;
         };
         /** RenderQueueStatusOut */
         RenderQueueStatusOut: {
@@ -5724,6 +5770,7 @@ export interface operations {
                 sort?: string;
                 page?: number;
                 page_size?: number;
+                grouped?: boolean;
             };
             header?: never;
             path?: never;
@@ -5944,6 +5991,71 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ClipWithStyleOut"];
                 };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    delete_version_api_clips__clip_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Bad Request */
             400: {
@@ -6351,6 +6463,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClipOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    cancel_render_api_clips__clip_id__cancel_render_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CancelRenderOut"];
                 };
             };
             /** @description Bad Request */

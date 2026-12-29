@@ -7,6 +7,7 @@ import { AppRoutes } from "../App";
 import { NoticeProvider } from "../components/notice/NoticeProvider";
 import { capsule } from "./noticeHarness";
 import type { ClipCrossItem, ClipCrossListResponse } from "../api/clips";
+import { soloGroup } from "./clipFixtures";
 import type { ProjectSummary } from "../api/projects";
 import { EditorialProgressBar } from "../components/EditorialProgressBar";
 
@@ -130,6 +131,7 @@ function makeClip(overrides: Partial<ClipCrossItem> = {}): ClipCrossItem {
     project_content_type: "podcast",
     materials_status: "idle",
     materials_stale: false,
+    group: soloGroup(overrides.id ?? "clip-1", overrides.aspect ?? "9:16", overrides.status ?? "rendered"),
     active_render_job: null,
     ...overrides,
   };
@@ -139,11 +141,14 @@ function makeClipList(
   items: ClipCrossItem[],
   overrides: Partial<ClipCrossListResponse> = {},
 ): ClipCrossListResponse {
+  const total = overrides.total ?? items.length;
+  const pageSize = overrides.page_size ?? 20;
   return {
     items,
-    total: items.length,
+    total,
+    total_pages: total > 0 ? Math.ceil(total / pageSize) : 0,
     page: 1,
-    page_size: 20,
+    page_size: pageSize,
     status_counts: {
       proposed: 0,
       ready: 0,

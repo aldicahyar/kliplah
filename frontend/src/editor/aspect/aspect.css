@@ -19,9 +19,17 @@
   gap: 10px;
 }
 
+.aspect-picker-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .aspect-picker-tile {
   display: flex;
   flex-direction: column;
+  width: 100%;
+  flex: 1;
   padding: 1px;
   border: 1px solid var(--rule);
   border-radius: 0;
@@ -30,6 +38,16 @@
   font-family: var(--font-ui);
   text-align: left;
   cursor: pointer;
+}
+
+.aspect-picker-tile[aria-disabled="true"] {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.aspect-picker-open {
+  align-self: flex-start;
+  font-size: 12px;
 }
 
 .aspect-picker-tile:hover {

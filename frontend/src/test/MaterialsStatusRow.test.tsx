@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { ClipCrossItem } from "../api/clips";
 import { MaterialsStatusRow } from "../components/MaterialsStatusRow";
+import { soloGroup } from "./clipFixtures";
 
 function makeClip(overrides: Partial<ClipCrossItem> = {}): ClipCrossItem {
   return {
@@ -44,6 +45,7 @@ function makeClip(overrides: Partial<ClipCrossItem> = {}): ClipCrossItem {
     active_render_job: null,
     materials_status: "idle",
     materials_stale: false,
+    group: soloGroup("clip-1", "9:16", "proposed"),
     ...overrides,
   };
 }

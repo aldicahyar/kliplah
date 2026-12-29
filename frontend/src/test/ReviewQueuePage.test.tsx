@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "../App";
 import type { ClipCrossItem, ClipCrossListResponse } from "../api/clips";
+import { soloGroup } from "./clipFixtures";
 import type { ProjectSummary } from "../api/projects";
 import { NoticeProvider } from "../components/notice/NoticeProvider";
 import { capsule, queryCapsule } from "./noticeHarness";
@@ -116,6 +117,7 @@ function makeClip(overrides: Partial<ClipCrossItem> = {}): ClipCrossItem {
     active_render_job: null,
     materials_status: "idle",
     materials_stale: false,
+    group: soloGroup(overrides.id ?? "clip-1", overrides.aspect ?? "9:16", overrides.status ?? "proposed"),
     ...overrides,
   };
 }
@@ -124,11 +126,14 @@ function makeClipList(
   items: ClipCrossItem[],
   overrides: Partial<ClipCrossListResponse> = {},
 ): ClipCrossListResponse {
+  const total = overrides.total ?? items.length;
+  const pageSize = overrides.page_size ?? 20;
   return {
     items,
-    total: items.length,
+    total,
+    total_pages: total > 0 ? Math.ceil(total / pageSize) : 0,
     page: 1,
-    page_size: 20,
+    page_size: pageSize,
     status_counts: {
       proposed: items.length,
       ready: 0,
@@ -1033,6 +1038,7 @@ describe("ReviewQueuePage (/tinjau)", () => {
           return jsonResponse({
             ...makeClipList([makeClip({ id: "clip-p2-35", hook_text: "Klip Halaman Dua", hook_options: ["Klip Halaman Dua"] })]),
             total: 25,
+            total_pages: 2,
             page: 2,
             page_size: 20,
           });
@@ -1040,6 +1046,7 @@ describe("ReviewQueuePage (/tinjau)", () => {
         return jsonResponse({
           ...makeClipList([makeClip({ id: "clip-p1-1", hook_text: "Klip Halaman Satu", hook_options: ["Klip Halaman Satu"] })]),
           total: 25,
+          total_pages: 2,
           page: 1,
           page_size: 20,
         });

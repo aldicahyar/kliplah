@@ -1,12 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "../App";
+import { VersionDeleteProvider } from "../components/clipGroup/VersionDeleteProvider";
 import { NoticeProvider } from "../components/notice/NoticeProvider";
 import { capsule, queryCapsule } from "./noticeHarness";
 import type { ClipCrossItem, ClipCrossListResponse } from "../api/clips";
+import { soloGroup } from "./clipFixtures";
 import type { RenderQueueStatus } from "../api/system";
 
 const HEALTHY_SYSTEM = {
@@ -74,6 +76,7 @@ function makeClip(overrides: Partial<ClipCrossItem> = {}): ClipCrossItem {
     active_render_job: null,
     materials_status: "idle",
     materials_stale: false,
+    group: soloGroup(overrides.id ?? "clip-1", overrides.aspect ?? "9:16", overrides.status ?? "ready"),
     ...overrides,
   };
 }
@@ -82,11 +85,14 @@ function makeClipList(
   items: ClipCrossItem[],
   overrides: Partial<ClipCrossListResponse> = {},
 ): ClipCrossListResponse {
+  const total = overrides.total ?? items.length;
+  const pageSize = overrides.page_size ?? 20;
   return {
     items,
-    total: items.length,
+    total,
+    total_pages: total > 0 ? Math.ceil(total / pageSize) : 0,
     page: 1,
-    page_size: 20,
+    page_size: pageSize,
     status_counts: {
       proposed: 0,
       ready: items.length,
@@ -118,9 +124,11 @@ function renderReadyPage() {
   return render(
     <QueryClientProvider client={client}>
       <NoticeProvider>
-        <MemoryRouter initialEntries={["/siap-render"]}>
-          <AppRoutes />
-        </MemoryRouter>
+        <VersionDeleteProvider>
+          <MemoryRouter initialEntries={["/siap-render"]}>
+            <AppRoutes />
+          </MemoryRouter>
+        </VersionDeleteProvider>
       </NoticeProvider>
     </QueryClientProvider>,
   );
@@ -616,5 +624,160 @@ describe("ReadyRenderPage kapsul", () => {
     await user.click(screen.getByRole("button", { name: /Render semua/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent("1 klip gagal dimasukkan ke antrean render.");
     expect(queryCapsule()).toBeNull();
+  });
+});
+
+describe("ReadyRenderPage Render semua rasio (V20d-2)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  function stubGroup(
+    clips: ClipCrossItem[],
+    bulkHandler?: (ids: string[]) => Response,
+  ) {
+    const bulkPayloads: Array<{ ids: string[]; action: string }> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/system/health")) return jsonResponse(HEALTHY_SYSTEM);
+      if (url.includes("/api/system/render-queue")) return jsonResponse(makeRenderQueue());
+      if (url.endsWith("/cancel-render")) return jsonResponse({ cancelled: false });
+      if (init?.method === "DELETE") return new Response(null, { status: 204 });
+      if (url === "/api/clips/bulk" && init?.method === "POST") {
+        const body = JSON.parse(String(init.body)) as { ids: string[]; action: string };
+        bulkPayloads.push(body);
+        return bulkHandler
+          ? bulkHandler(body.ids)
+          : jsonResponse({ ok: body.ids, errors: {} });
+      }
+      if (url.includes("/api/clips")) return jsonResponse(makeClipList(clips));
+      return jsonResponse({}, 404);
+    });
+    return bulkPayloads;
+  }
+
+  it("renders all 3 unqueued members in one bulk call and shows capsule", async () => {
+    const members = [
+      { id: "p", aspect: "9:16", status: "ready" },
+      { id: "w", aspect: "16:9", status: "ready" },
+      { id: "s", aspect: "1:1", status: "ready" },
+    ];
+    const clips = [
+      makeClip({ id: "p", aspect: "9:16", group: { primary_id: "p", members } }),
+      makeClip({ id: "w", aspect: "16:9", group: { primary_id: "p", members } }),
+      makeClip({ id: "s", aspect: "1:1", group: { primary_id: "p", members } }),
+    ];
+    const bulkPayloads = stubGroup(clips);
+    renderReadyPage();
+
+    const btn = await screen.findByRole("button", { name: "Render semua rasio (3)" });
+    fireEvent.click(btn);
+    await waitFor(() => expect(bulkPayloads).toEqual([{ ids: ["p", "w", "s"], action: "render" }]));
+    expect(capsule()).toHaveTextContent("3 klip masuk antrean render");
+  });
+
+  it("counts only unqueued members, hides for 1 or solo, and renders on orphan group's first row", async () => {
+    const members3 = [
+      { id: "p", aspect: "9:16", status: "ready" },
+      { id: "w", aspect: "16:9", status: "ready" },
+      { id: "s", aspect: "1:1", status: "ready" },
+    ];
+    const clips = [
+      makeClip({
+        id: "w",
+        aspect: "16:9",
+        group: { primary_id: "p", members: members3 },
+      }),
+      makeClip({
+        id: "s",
+        aspect: "1:1",
+        group: { primary_id: "p", members: members3 },
+      }),
+      makeClip({
+        id: "solo",
+        aspect: "9:16",
+        group: { primary_id: "solo", members: [{ id: "solo", aspect: "9:16", status: "ready" }] },
+      }),
+      makeClip({
+        id: "q-p",
+        aspect: "9:16",
+        group: {
+          primary_id: "q-p",
+          members: [
+            { id: "q-p", aspect: "9:16", status: "ready" },
+            { id: "q-v", aspect: "16:9", status: "ready" },
+          ],
+        },
+        active_render_job: { id: "j1", status: "queued", progress: 0 },
+      }),
+      makeClip({
+        id: "q-v",
+        aspect: "16:9",
+        group: {
+          primary_id: "q-p",
+          members: [
+            { id: "q-p", aspect: "9:16", status: "ready" },
+            { id: "q-v", aspect: "16:9", status: "ready" },
+          ],
+        },
+      }),
+    ];
+    stubGroup(clips);
+    renderReadyPage();
+
+    expect(await screen.findByRole("button", { name: "Render semua rasio (2)" })).toBeInTheDocument();
+    expect(screen.queryAllByRole("button", { name: /Render semua rasio/ })).toHaveLength(1);
+  });
+
+  it("disables on twin aspects with describedby reason, excludes pending delete, and re-enables once one twin is removed", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const members = [
+      { id: "p", aspect: "9:16", status: "ready" },
+      { id: "w1", aspect: "16:9", status: "ready" },
+      { id: "w2", aspect: "16:9", status: "ready" },
+    ];
+    const clips = [
+      makeClip({ id: "p", aspect: "9:16", group: { primary_id: "p", members } }),
+      makeClip({ id: "w1", aspect: "16:9", group: { primary_id: "p", members } }),
+      makeClip({ id: "w2", aspect: "16:9", group: { primary_id: "p", members } }),
+    ];
+    const bulkPayloads = stubGroup(clips);
+    renderReadyPage();
+
+    const btn = await screen.findByRole("button", { name: "Render semua rasio (3)" });
+    expect(btn).toBeDisabled();
+    expect(btn).toHaveAccessibleDescription("Ada dua versi 16:9. Hapus salah satu dulu.");
+    // Per-row Render remains enabled
+    expect(screen.getAllByRole("button", { name: /Render klip ini/ })[0]).toBeEnabled();
+
+    const w2Row = document.getElementById("clip-w2")!;
+    const delBtn = within(w2Row).getByRole("button", { name: /Hapus versi 16:9/ });
+    fireEvent(delBtn, new MouseEvent("pointerdown", { button: 0, bubbles: true, cancelable: true }));
+    await act(async () => {
+      vi.advanceTimersByTime(800);
+    });
+
+    const enabledBtn = await screen.findByRole("button", { name: "Render semua rasio (2)" });
+    expect(enabledBtn).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: /^Render semua \(2 klip/ }));
+    await waitFor(() => expect(bulkPayloads).toEqual([{ ids: ["p", "w1"], action: "render" }]));
+  });
+
+  it("reports only succeeded count in capsule and failed count on the page for partial failure", async () => {
+    const members = [
+      { id: "p", aspect: "9:16", status: "ready" },
+      { id: "w", aspect: "16:9", status: "ready" },
+    ];
+    const clips = [
+      makeClip({ id: "p", aspect: "9:16", group: { primary_id: "p", members } }),
+      makeClip({ id: "w", aspect: "16:9", group: { primary_id: "p", members } }),
+    ];
+    stubGroup(clips, () => jsonResponse({ ok: ["p"], errors: { w: "INVALID_STATE" } }));
+    renderReadyPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Render semua rasio (2)" }));
+    await waitFor(() => expect(capsule()).toHaveTextContent("1 klip masuk antrean render"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("1 klip gagal dimasukkan ke antrean render.");
   });
 });

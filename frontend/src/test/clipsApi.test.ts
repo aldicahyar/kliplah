@@ -6,6 +6,9 @@ import {
   type ClipCrossListResponse,
   type ClipPreview,
   type ClipWithStyleOut,
+  cancelClipRender,
+  deleteVersion,
+  fetchClips,
   getClipPreviewStatus,
   materialsPollInterval,
   regenerateMaterials,
@@ -15,6 +18,7 @@ import {
   updateClipPieces,
 } from "../api/clips";
 import { ApiError } from "../api/client";
+import { soloGroup } from "./clipFixtures";
 
 function makeClipItem(overrides: Partial<ClipCrossItem> = {}): ClipCrossItem {
   return {
@@ -55,6 +59,7 @@ function makeClipItem(overrides: Partial<ClipCrossItem> = {}): ClipCrossItem {
     active_render_job: null,
     materials_status: "idle",
     materials_stale: false,
+    group: soloGroup("clip-1", "9:16", "proposed"),
     ...overrides,
   };
 }
@@ -63,6 +68,7 @@ function makeListResponse(items: ClipCrossItem[]): ClipCrossListResponse {
   return {
     items,
     total: items.length,
+    total_pages: items.length > 0 ? 1 : 0,
     page: 1,
     page_size: 20,
     status_counts: {
@@ -242,5 +248,48 @@ describe("clips API (V8)", () => {
     expect(res).toEqual({ state: "running", progress: 0.4 });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][0]).toBe("/api/clips/clip-1/preview/abcdef0123456789");
+  });
+
+  it("fetchClips sends grouped=true only when grouped is true", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(() =>
+        Promise.resolve(
+          new Response(JSON.stringify(makeListResponse([])), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        ),
+      );
+
+    await fetchClips({ status: "ready", grouped: true });
+    await fetchClips({ status: "ready", grouped: false });
+    await fetchClips({ status: "ready" });
+
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/clips?status=ready&grouped=true");
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/clips?status=ready");
+    expect(fetchMock.mock.calls[2][0]).toBe("/api/clips?status=ready");
+  });
+
+  it("deleteVersion sends DELETE with keepalive: true and accepts 204", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 204 }));
+    await expect(deleteVersion("ver-1")).resolves.toBeUndefined();
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/clips/ver-1");
+    expect(init?.method).toBe("DELETE");
+    expect(init?.keepalive).toBe(true);
+  });
+
+  it("cancelClipRender sends POST /cancel-render", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ cancelled: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    await expect(cancelClipRender("ver-1")).resolves.toEqual({ cancelled: true });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/clips/ver-1/cancel-render");
+    expect(init?.method).toBe("POST");
   });
 });

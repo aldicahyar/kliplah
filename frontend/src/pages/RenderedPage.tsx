@@ -10,7 +10,12 @@ import {
 import { useProjects } from "../api/projects";
 import { usePlatformLimits } from "../api/system";
 import { AppShell } from "../components/AppShell";
-import { ClipEntry } from "../components/ClipEntry";
+import { ClipRow } from "../components/clipGroup/ClipRow";
+import { ElsewhereLinks } from "../components/clipGroup/ElsewhereLinks";
+import { VersionDeleteButton } from "../components/clipGroup/VersionDeleteButton";
+import { buildClipRows, isVersion } from "../lib/clipGroups";
+import { emptyListNotice } from "../lib/pendingVersion";
+import { useClampPage } from "../lib/useClampPage";
 import { EditorialDropdown } from "../components/EditorialDropdown";
 import { EditorialProgressBar } from "../components/EditorialProgressBar";
 import { LoadingRule } from "../components/LoadingRule";
@@ -119,12 +124,15 @@ export function RenderedPage() {
       sort: "created_desc",
       page,
       page_size: PAGE_SIZE,
+      grouped: true,
     },
     { refetchInterval: shouldPoll ? 2000 : false },
   );
 
   const items = clipsQuery.data?.items ?? [];
   const total = clipsQuery.data?.total ?? 0;
+  const serverTotalPages = clipsQuery.data?.total_pages;
+  useClampPage(page, serverTotalPages, setPage);
 
   const highlightQueryParams = useMemo(
     () => ({
@@ -133,6 +141,7 @@ export function RenderedPage() {
       platform: uploadParams.platform,
       uploaded: uploadParams.uploaded,
       sort: "created_desc",
+      grouped: true,
     }),
     [projectId, statusFilter, uploadParams.platform, uploadParams.uploaded],
   );
@@ -141,13 +150,13 @@ export function RenderedPage() {
     items,
     page,
     pageSize: PAGE_SIZE,
-    total,
+    totalPages: serverTotalPages ?? 0,
     isLoading: clipsQuery.isLoading,
     queryParams: highlightQueryParams,
     setPage,
   });
   useHighlightScroll("clip", highlightId, items);
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const totalPages = Math.max(1, serverTotalPages ?? 1);
 
   useEffect(() => {
     const active = items.some(
@@ -310,12 +319,16 @@ export function RenderedPage() {
       ) : items.length === 0 ? (
         <StatusNotice
           role="status"
-          title="BELUM ADA KLIP SELESAI RENDER"
-          message="Belum ada klip yang selesai dirender atau sesuai dengan penyaringan ini."
+          {...emptyListNotice(total, {
+            title: "BELUM ADA KLIP SELESAI RENDER",
+            message: "Belum ada klip yang selesai dirender atau sesuai dengan penyaringan ini.",
+          })}
         />
       ) : (
         <div className="clip-list">
-          {items.map((clip) => {
+          {buildClipRows(items).map((row, index, rows) => {
+            const clip = row.clip;
+            const isLastInGroup = rows[index + 1]?.clip.group.primary_id !== clip.group.primary_id;
             const isRendering = clip.status === "rendering";
             const isFailed = clip.status === "render_failed";
             const isRendered = clip.status === "rendered";
@@ -336,6 +349,12 @@ export function RenderedPage() {
                 )
               : null;
             const captionSummary = isRendered ? extractCaptionSummary(clip.captions) : null;
+            const primaryCaption =
+              row.primary && row.primary.status === "rendered"
+                ? extractCaptionSummary(row.primary.captions)
+                : null;
+            const hideDuplicateCaption =
+              Boolean(captionSummary && primaryCaption && captionSummary.copyText === primaryCaption.copyText);
 
             const metaExtra = (
               <>
@@ -380,6 +399,12 @@ export function RenderedPage() {
                     }
                   />
                 ) : null}
+
+                {isVersion(clip) ? (
+                  <VersionDeleteButton clip={clip} disabled={isRendering} />
+                ) : (
+                  <ElsewhereLinks clip={clip} items={items} />
+                )}
               </>
             );
 
@@ -396,11 +421,11 @@ export function RenderedPage() {
                 {clip.active_render_job?.error_message || "Proses render gagal dijalankan."}
               </p>
             ) : captionSummary ? (
-              <div className="clip-caption-box">
-                {captionSummary.captionText ? (
+              <div className={hideDuplicateCaption ? undefined : "clip-caption-box"}>
+                {!hideDuplicateCaption && captionSummary.captionText ? (
                   <p className="clip-caption-text">{captionSummary.captionText}</p>
                 ) : null}
-                {captionSummary.hashtagsText ? (
+                {!hideDuplicateCaption && captionSummary.hashtagsText ? (
                   <p className="clip-caption-tags">{captionSummary.hashtagsText}</p>
                 ) : null}
                 <div className="clip-caption-actions">
@@ -420,8 +445,10 @@ export function RenderedPage() {
             ) : undefined;
 
             return (
-              <ClipEntry
+              <ClipRow
                 key={clip.id}
+                row={row}
+                isLastInGroup={isLastInGroup}
                 variant="compact"
                 clip={clip}
                 highlighted={highlightId === clip.id}
@@ -437,7 +464,7 @@ export function RenderedPage() {
         </div>
       )}
 
-      {total > PAGE_SIZE ? (
+      {totalPages > 1 ? (
         <footer className="review-footer">
           <div className="pagination-bar">
             <button

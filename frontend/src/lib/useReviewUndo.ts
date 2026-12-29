@@ -151,7 +151,7 @@ export function useReviewUndo({
   }, []);
 
   const decide = useCallback(
-    async (kind: ReviewDecision, clips: ClipCrossItem[]): Promise<DecideResult> => {
+    async (kind: ReviewDecision, clips: ClipCrossItem[], note?: string): Promise<DecideResult> => {
       const candidates = clips.filter(
         (c) => !hiddenRef.current.has(c.id) && !leavingRef.current.has(c.id),
       );
@@ -212,10 +212,11 @@ export function useReviewUndo({
 
       if (okIds.length > 0) {
         const okClips = candidates.filter((c) => okSet.has(c.id));
+        const baseMessage = describeDecision(kind, okClips, candidates.length > 1);
         const nextLast: LastDecision = {
           kind,
           ids: okIds,
-          message: describeDecision(kind, okClips, candidates.length > 1),
+          message: note ? `${baseMessage} ${note}` : baseMessage,
           bulk: candidates.length > 1,
         };
         lastRef.current = nextLast;

@@ -24,7 +24,6 @@ html:has(.editor-root) .notice-layer {
 .notice-capsule {
   display: flex;
   align-items: center;
-  gap: 10px;
   max-width: min(560px, calc(100vw - 24px));
   min-height: 40px;
   padding: 7px 8px 7px 16px;
@@ -38,6 +37,13 @@ html:has(.editor-root) .notice-layer {
 
 html.theme-dark .notice-capsule {
   border-color: var(--side-rule);
+}
+
+.notice-content {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
 }
 
 .notice-icon {
