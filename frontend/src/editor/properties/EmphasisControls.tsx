@@ -1,6 +1,7 @@
-import { useId } from "react";
+import { useId, useMemo } from "react";
 import { HIGHLIGHT_SCALE_MAX, HIGHLIGHT_SCALE_MIN, emphasisSupported } from "../emphasis";
 import { readCaptionStyle } from "../picker/CaptionAnimationPickers";
+import { FontPickerButton, type FontPickerOption } from "../picker/FontPicker";
 import { BoxControls, readBoxControlValues, type BoxStyleValues } from "./BoxControls";
 import { GestureSliderInput } from "./SliderField";
 
@@ -47,6 +48,15 @@ export function EmphasisControls({
   const { styleMode, animation } = readCaptionStyle({ subtitle });
   const highlightsWords = styleMode === "highlight_word";
   const isClipSweep = animation.mode === "active" && animation.type === "sweep";
+  const activeFontOptions = useMemo<FontPickerOption[]>(
+    () => [
+      { value: "", label: "Sama dengan huruf utama", previewFamily: mainFont },
+      ...fonts
+        .filter((family) => family !== mainFont)
+        .map((family) => ({ value: family, label: family, previewFamily: family })),
+    ],
+    [fonts, mainFont],
+  );
   // Sweep paints with the active word color in line captions too, including when only one line overrides it.
   if (!highlightsWords && !isClipSweep && !hasSweepLine) return null;
 
@@ -76,26 +86,17 @@ export function EmphasisControls({
       </label>
       {highlightsWords ? (
         <>
-          <label className="editor-field">
-            <span>Huruf kata aktif</span>
-            <select
-              aria-describedby={supported ? undefined : hintId}
-              value={secondFont}
-              disabled={disabled}
-              onChange={(e) =>
-                onCommit(["highlight_font"], e.target.value === "" ? null : e.target.value)
-              }
-            >
-              <option value="">Sama dengan huruf utama</option>
-              {fonts
-                .filter((family) => family !== mainFont)
-                .map((family) => (
-                  <option key={family} value={family}>
-                    {family}
-                  </option>
-                ))}
-            </select>
-          </label>
+          <FontPickerButton
+            label="Huruf kata aktif"
+            title="Pilih huruf kata aktif"
+            description="Khusus kata yang sedang diucapkan di mode Kata aktif."
+            options={activeFontOptions}
+            value={secondFont}
+            disabled={disabled}
+            ariaDescribedBy={supported ? undefined : hintId}
+            highlightPreview
+            onPick={(value) => onCommit(["highlight_font"], value === "" ? null : value)}
+          />
           <label className="editor-field">
             <span>{`Skala kata aktif (${scalePct}%)`}</span>
             <GestureSliderInput

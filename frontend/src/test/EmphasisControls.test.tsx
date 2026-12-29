@@ -254,25 +254,42 @@ describe("emphasis and shadow controls", () => {
     expect(group.getByRole("slider", { name: "Jarak" })).toBeDisabled();
   });
 
-  it("second font select writes highlight_font and null", async () => {
+  it("second font picker writes highlight_font and null", async () => {
     await renderPanel({ font_family: "Montserrat ExtraBold", ...highlightWord() });
-    const select = screen.getByLabelText("Huruf kata aktif");
-    const options = [...select.querySelectorAll("option")].map((opt) => opt.textContent);
-    expect(options).toEqual(["Sama dengan huruf utama", "Lilita One"]);
-    fireEvent.change(select, { target: { value: "Lilita One" } });
+    const trigger = screen.getByRole("button", { name: "Huruf kata aktif: Sama dengan huruf utama" });
+    fireEvent.click(trigger);
+    const radios = screen.getAllByRole("radio");
+    expect(radios).toHaveLength(2);
+    const sameTile = screen.getByRole("radio", { name: "Sama dengan huruf utama" });
+    const activeTile = screen.getByRole("radio", { name: "Lilita One" });
+    expect(sameTile.querySelector(".font-picker-keyword")).not.toHaveClass("is-highlight");
+    expect(activeTile.querySelector(".font-picker-keyword")).toHaveClass("is-highlight");
+    fireEvent.click(activeTile);
     expect(docStyle().subtitle.highlight_font).toBe("Lilita One");
     fireEvent.click(screen.getByRole("button", { name: "Urungkan" }));
     expect(docStyle().subtitle.highlight_font).toBeUndefined();
-    fireEvent.change(select, { target: { value: "Lilita One" } });
-    fireEvent.change(select, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Huruf kata aktif: Sama dengan huruf utama" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Lilita One" }));
+    fireEvent.click(screen.getByRole("button", { name: "Huruf kata aktif: Lilita One" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Sama dengan huruf utama" }));
     expect(docStyle().subtitle.highlight_font).toBeNull();
+  });
+
+  it("treats highlight_font equal to mainFont as same as main font", async () => {
+    await renderPanel({
+      font_family: "Montserrat ExtraBold",
+      ...highlightWord({ highlight_font: "Montserrat ExtraBold" }),
+    });
+    expect(
+      screen.getByRole("button", { name: "Huruf kata aktif: Sama dengan huruf utama" }),
+    ).toBeInTheDocument();
   });
 
   it("second font disabled with hint in Per kata mode", async () => {
     await renderPanel(highlightWord({ animation: { mode: "word", type: "pop" } }));
-    const select = screen.getByLabelText("Huruf kata aktif");
-    expect(select).toBeDisabled();
-    expect(select).toHaveAccessibleDescription(HINT);
+    const trigger = screen.getByRole("button", { name: /^Huruf kata aktif:/ });
+    expect(trigger).toBeDisabled();
+    expect(trigger).toHaveAccessibleDescription(HINT);
   });
 
   it("active color shown when only one line sweeps", async () => {
@@ -294,5 +311,13 @@ describe("emphasis and shadow controls", () => {
     );
     expect(screen.getByLabelText(ACTIVE_COLOR)).toBeEnabled();
     expect(screen.queryByRole("slider", SCALE_SLIDER)).toBeNull();
+  });
+
+  it("switches from line mode to highlight_word mode without changing hook order", async () => {
+    await renderPanel({ subtitle: { mode: "line", animation: { mode: "none", type: "pop" } } });
+    expect(screen.queryByRole("button", { name: /^Huruf kata aktif:/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Mode subtitel: Per baris" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Sorot kata" }));
+    expect(screen.getByRole("button", { name: "Huruf kata aktif: Sama dengan huruf utama" })).toBeEnabled();
   });
 });

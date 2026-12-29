@@ -5168,13 +5168,59 @@ textarea:focus-visible {
   min-height: 0;
 }
 
+.editor-library-rail-wrap {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  min-height: 0;
+}
+
 .editor-library-rail {
   display: flex;
   flex-direction: column;
-  width: 64px;
+  width: 72px;
   flex-shrink: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border-right: 1px solid var(--rule);
   background: var(--surface-side);
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule-strong) transparent;
+}
+
+/* Fallback for engines without scrollbar-width (global reset hides WebKit scrollbars). */
+.editor-library-rail::-webkit-scrollbar {
+  display: block;
+  width: 5px;
+}
+
+.editor-library-rail::-webkit-scrollbar-track {
+  background: var(--surface-sub);
+}
+
+.editor-library-rail::-webkit-scrollbar-thumb {
+  background: var(--rule-strong);
+}
+
+.editor-library-rail-fade {
+  position: absolute;
+  left: 0;
+  right: 1px;
+  bottom: 0;
+  height: 22px;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    color-mix(in srgb, var(--surface-side) 96%, transparent)
+  );
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.editor-library-rail-fade.is-visible {
+  opacity: 1;
 }
 
 .editor-library-cat {
@@ -5182,11 +5228,13 @@ textarea:focus-visible {
   color: var(--ink-soft);
   border: none;
   border-bottom: 1px solid var(--rule);
-  padding: 12px 4px;
+  padding: 12px 2px;
   font-size: 11px;
   font-family: var(--font-ui);
   cursor: pointer;
   text-align: center;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .editor-library-cat.is-active {

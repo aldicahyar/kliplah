@@ -185,8 +185,9 @@ describe("editor/EditorLibrary", () => {
           new Response(
             JSON.stringify({
               fonts: [
-                { family: "Poppins", file: "Poppins.ttf", file_url: "/fonts/Poppins.ttf" },
-                { family: "Montserrat", file: "Montserrat.ttf", file_url: "/fonts/Montserrat.ttf" },
+                { family: "Poppins", file: "Poppins.ttf", file_url: "/fonts/Poppins.ttf", fallback: false },
+                { family: "Montserrat", file: "Montserrat.ttf", file_url: "/fonts/Montserrat.ttf", fallback: false },
+                { family: "Noto Sans JP", file: "NotoSansJP-Bold.ttf", file_url: "/fonts/NotoSansJP-Bold.ttf", fallback: true },
               ],
             }),
             { status: 200, headers: { "Content-Type": "application/json" } },
@@ -311,16 +312,16 @@ describe("editor/EditorLibrary", () => {
     expect(dispatch).toHaveBeenCalledWith({ type: "wholeClipLayout", kind: "face" });
   });
 
-  it("Gaya: font dropdown shows font_family of the style and changes that key", async () => {
+  it("Gaya: font picker shows font_family, excludes fallback fonts, and changes that key", async () => {
     const doc = makeDoc();
     doc.style.font_family = "Montserrat";
     const { dispatch } = renderLibrary("gaya", { doc });
-    await screen.findByRole("option", { name: "Montserrat" });
-    await screen.findByRole("option", { name: "Poppins" });
-    const select = screen.getByLabelText("Jenis huruf");
-    expect(select).toHaveValue("Montserrat");
+    const trigger = screen.getByRole("button", { name: "Jenis huruf: Montserrat" });
+    fireEvent.click(trigger);
+    await screen.findByRole("radio", { name: "Poppins" });
+    expect(screen.queryByRole("radio", { name: "Noto Sans JP" })).toBeNull();
 
-    fireEvent.change(select, { target: { value: "Poppins" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Poppins" }));
     expect(dispatch).toHaveBeenCalledTimes(1);
     expect(dispatch).toHaveBeenCalledWith({
       type: "setStyle",

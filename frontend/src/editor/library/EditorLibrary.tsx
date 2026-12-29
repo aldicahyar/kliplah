@@ -9,6 +9,7 @@ import { AudioLibrary } from "./AudioLibrary";
 import { EffectLibrary } from "./EffectLibrary";
 import { FilterLibrary } from "./FilterLibrary";
 import { LayoutLibrary } from "./LayoutLibrary";
+import { LibraryRail } from "./LibraryRail";
 import { LogoLibrary } from "./LogoLibrary";
 import { StyleLibrary } from "./StyleLibrary";
 import { StickerLibrary } from "./StickerLibrary";
@@ -163,22 +164,11 @@ export const EditorLibrary = memo(function EditorLibrary({
   const sampleLine = sampleLineFor(doc, selection);
   return (
     <div className="editor-library-inner">
-      <nav className="editor-library-rail" aria-label="Kategori pustaka">
-        {EDITOR_CATEGORIES.map((item) => {
-          const active = item.id === category;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              className={`editor-library-cat${active ? " is-active" : ""}`}
-              aria-pressed={active}
-              onClick={() => onCategory(item.id)}
-            >
-              {item.label}
-            </button>
-          );
-        })}
-      </nav>
+      <LibraryRail
+        categories={EDITOR_CATEGORIES}
+        activeCategory={category}
+        onSelect={onCategory}
+      />
 
       <div className="editor-library-body">
         {category === "teks" ? (

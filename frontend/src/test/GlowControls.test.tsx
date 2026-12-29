@@ -200,6 +200,6 @@ describe("glow and softness controls (V19c Task 9)", () => {
     }
     const shadowGroup = within(screen.getByRole("group", { name: "Bayangan" }));
     expect(shadowGroup.getByRole("slider", { name: "Kelembutan" })).toBeDisabled();
-    expect(screen.getByLabelText("Huruf kata aktif")).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Huruf kata aktif:/ })).toBeDisabled();
   });
 });

@@ -17,3 +17,10 @@ it.each([
 ])("from tile %i, %s goes to %s in a 7-tile 3-column grid", (from, key, expected) => {
   expect(nextGridIndex(from, key, 7, 3)).toBe(expected);
 });
+
+it.each(["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp", "Home", "End"])(
+  "returns null for %s when count is 0",
+  (key) => {
+    expect(nextGridIndex(0, key, 0, 3)).toBeNull();
+  },
+);

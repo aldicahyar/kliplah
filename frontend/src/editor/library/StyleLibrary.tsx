@@ -1,9 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSaveClipAsTemplate, type SubtitleLine } from "../../api/clips";
 import { ApiError } from "../../api/client";
 import { useFonts, useStyleTemplates } from "../../api/system";
 import type { EditAction, EditDoc } from "../doc";
 import { SubtitleAnimationPickers } from "../picker/CaptionAnimationPickers";
+import {
+  FontPickerButton,
+  selectableFontFamilies,
+  type FontPickerOption,
+} from "../picker/FontPicker";
 import {
   BoxControls,
   DEFAULT_STYLE_BOX,
@@ -126,12 +131,21 @@ export function StyleLibrary({
     }
   };
 
-  const fonts = Array.isArray(fontsQuery.data) ? fontsQuery.data : [];
   const templates = Array.isArray(templatesQuery.data) ? templatesQuery.data : [];
   const subObj = isRecord(doc.style.subtitle) ? doc.style.subtitle : {};
   const subBoxValues = readBoxControlValues(subObj.box, DEFAULT_STYLE_BOX, true);
   const mainFont = getStr(doc.style, ["font_family"], DEFAULT_FONT_FAMILY);
-  const selectableFonts = fonts.filter((f) => !f.fallback).map((f) => f.family);
+  const selectableFonts = useMemo(() => selectableFontFamilies(fontsQuery.data), [fontsQuery.data]);
+  const mainFontOptions = useMemo<FontPickerOption[]>(
+    () => selectableFonts.map((family) => ({ value: family, label: family, previewFamily: family })),
+    [selectableFonts],
+  );
+  const mainFontEmptyMessage = fontsQuery.isPending
+    ? "Memuat daftar huruf..."
+    : fontsQuery.isError
+      ? "Daftar huruf gagal dimuat."
+      : "Tidak ada huruf tersedia.";
+  const mainFontEmptyRole = fontsQuery.isError ? "alert" : "status";
   const hasSweepLine = doc.subtitles.some(
     (line) => line.animation?.mode === "active" && line.animation?.type === "sweep",
   );
@@ -165,28 +179,17 @@ export function StyleLibrary({
       <StylePresetGallery docStyle={doc.style} locked={locked} dispatch={dispatch} />
 
       <h2 className="editor-lib-heading caps">Huruf</h2>
-      <label className="editor-field">
-        <span>Jenis huruf</span>
-        <select
-          value={getStr(doc.style, ["font_family"], DEFAULT_FONT_FAMILY)}
-          disabled={locked}
-          onChange={(e) =>
-            dispatch({ type: "setStyle", path: ["font_family"], value: e.target.value })
-          }
-        >
-          {fonts.length > 0 ? (
-            fonts.map((f) => (
-              <option key={f.family} value={f.family}>
-                {f.family}
-              </option>
-            ))
-          ) : (
-            <option value={getStr(doc.style, ["font_family"], DEFAULT_FONT_FAMILY)}>
-              {getStr(doc.style, ["font_family"], DEFAULT_FONT_FAMILY)}
-            </option>
-          )}
-        </select>
-      </label>
+      <FontPickerButton
+        label="Jenis huruf"
+        title="Pilih jenis huruf"
+        description="Dipakai untuk subtitel, hook, dan label teks klip."
+        options={mainFontOptions}
+        value={mainFont}
+        disabled={locked}
+        emptyMessage={mainFontEmptyMessage}
+        emptyRole={mainFontEmptyRole}
+        onPick={(value) => dispatch({ type: "setStyle", path: ["font_family"], value })}
+      />
 
       <h2 className="editor-lib-heading caps">Subtitel</h2>
       <label className="editor-check-row">

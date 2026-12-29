@@ -150,3 +150,53 @@ button.anim-picker-trigger:focus-visible,
   font-weight: 700;
   text-align: center;
 }
+
+.font-picker-sample {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  padding: 4px 6px;
+  overflow: hidden;
+  background: #0f100a;
+}
+
+.font-picker-keyword {
+  max-width: 100%;
+  padding-inline: 0.15em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+  font-size: 28px;
+  /* OS/2 win_ascent overrides push tall fonts downward; 1.45 keeps baselines and italic overhangs unclipped. */
+  line-height: 1.45;
+  color: #ffffff;
+}
+
+.font-picker-keyword.is-highlight {
+  color: #ffe14d;
+}
+
+.font-picker .anim-picker-name {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.font-picker-empty {
+  margin: 0;
+  padding: 12px 0;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+@media (max-width: 520px) {
+  .font-picker .anim-picker-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .font-picker .font-picker-keyword {
+    font-size: clamp(20px, 6vw, 28px);
+  }
+}
