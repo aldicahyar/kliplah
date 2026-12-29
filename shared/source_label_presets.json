@@ -1,0 +1,17 @@
+[
+  { "id": "kotak-hitam", "name": "Kotak Hitam", "description": "Teks putih di kotak hitam tembus pandang", "look": {} },
+  { "id": "pil-putih", "name": "Pil Putih", "description": "Teks gelap di pil putih",
+    "look": { "font_family": "Rubik Bold", "color": "#111111", "box": { "color": "#FFFFFF", "opacity": 1, "radius": 60 } } },
+  { "id": "pil-hitam", "name": "Pil Hitam", "description": "Teks putih di pil hitam pekat",
+    "look": { "font_family": "Rubik Bold", "box": { "opacity": 1, "radius": 60 } } },
+  { "id": "kotak-merah", "name": "Kotak Merah", "description": "Teks putih di kotak merah",
+    "look": { "box": { "color": "#D7261E", "opacity": 1, "radius": 8 } } },
+  { "id": "kotak-kuning", "name": "Kotak Kuning", "description": "Teks gelap di kotak kuning",
+    "look": { "color": "#1C1D14", "box": { "color": "#FFD21F", "opacity": 1 } } },
+  { "id": "garis-tepi", "name": "Garis Tepi", "description": "Teks putih di dalam garis putih",
+    "look": { "font_family": "Poppins Black", "box": { "color": "#FFFFFF", "opacity": 1, "radius": 60, "filled": false, "outline_width": 3 } } },
+  { "id": "polos", "name": "Polos", "description": "Teks putih dengan bayangan, tanpa kotak",
+    "look": { "opacity": 0.85, "box": { "enabled": false }, "shadow": { "enabled": true } } },
+  { "id": "elegan", "name": "Elegan", "description": "Huruf miring berkait di pil tembus pandang",
+    "look": { "font_family": "DM Serif Display Italic", "box": { "opacity": 0.35, "radius": 60 } } }
+]

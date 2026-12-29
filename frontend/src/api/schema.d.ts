@@ -130,6 +130,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/source-names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Nama sumber yang pernah dipakai */
+        get: operations["get_source_names_api_projects_source_names_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}": {
         parameters: {
             query?: never;
@@ -826,7 +843,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Captions */
+        /** Caption semua platform dengan baris kredit sumber */
         get: operations["captions_api_clips__clip_id__captions_get"];
         put?: never;
         post?: never;
@@ -1260,6 +1277,23 @@ export interface paths {
         };
         /** Daftar preset gaya bawaan */
         get: operations["list_style_presets_api_system_style_presets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/source-label-presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daftar preset label sumber */
+        get: operations["list_source_label_presets_api_system_source_label_presets_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1804,6 +1838,10 @@ export interface components {
             }[] | null;
             /** Edited Fields */
             edited_fields?: string[];
+            /** Source Label On */
+            source_label_on: boolean;
+            /** Source Credit On */
+            source_credit_on: boolean;
             group: components["schemas"]["ClipGroupOut"];
             /**
              * Created At
@@ -1815,6 +1853,7 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            source: components["schemas"]["SourceInfoOut"] | null;
             /** Duration Sec */
             duration_sec: number;
             /** Project Title */
@@ -1974,6 +2013,10 @@ export interface components {
             }[] | null;
             /** Edited Fields */
             edited_fields?: string[];
+            /** Source Label On */
+            source_label_on: boolean;
+            /** Source Credit On */
+            source_credit_on: boolean;
             group: components["schemas"]["ClipGroupOut"];
             /**
              * Created At
@@ -2136,6 +2179,10 @@ export interface components {
             }[] | null;
             /** Edited Fields */
             edited_fields?: string[];
+            /** Source Label On */
+            source_label_on: boolean;
+            /** Source Credit On */
+            source_credit_on: boolean;
             group: components["schemas"]["ClipGroupOut"];
             /**
              * Created At
@@ -2147,6 +2194,7 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            source: components["schemas"]["SourceInfoOut"] | null;
             /** Effective Style */
             effective_style: {
                 [key: string]: unknown;
@@ -2817,6 +2865,7 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            readonly source: components["schemas"]["SourceInfoOut"];
             /** Source Resolution Class */
             readonly source_resolution_class: number | null;
         };
@@ -2946,6 +2995,7 @@ export interface components {
             last_error: components["schemas"]["ProjectErrorOut"] | null;
             clip_counts: components["schemas"]["ClipCountsOut"];
             current_step?: components["schemas"]["CurrentStepOut"] | null;
+            readonly source: components["schemas"]["SourceInfoOut"];
             /** Source Resolution Class */
             readonly source_resolution_class: number | null;
         };
@@ -3084,6 +3134,68 @@ export interface components {
         SfxListOut: {
             /** Sfx */
             sfx: components["schemas"]["SfxItemOut"][];
+        };
+        /**
+         * SourceInfoOut
+         * @description Source name in use, where it came from, and the finished label and credit texts.
+         */
+        SourceInfoOut: {
+            /** Platform */
+            platform: ("youtube" | "tiktok" | "instagram" | "lainnya") | null;
+            /** Name */
+            name: string | null;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "manual" | "youtube" | "file" | "none";
+            /** Auto Platform */
+            auto_platform: ("youtube" | "tiktok" | "instagram" | "lainnya") | null;
+            /** Auto Name */
+            auto_name: string | null;
+            /** Suggestion */
+            suggestion: string | null;
+            /** Overridden */
+            overridden: boolean;
+            /** Label Text */
+            label_text: string;
+            /** Credit Text */
+            credit_text: string;
+        };
+        /** SourceLabelPresetOut */
+        SourceLabelPresetOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Look */
+            look: {
+                [key: string]: unknown;
+            };
+        };
+        /** SourceLabelPresetsOut */
+        SourceLabelPresetsOut: {
+            /** Presets */
+            presets: components["schemas"]["SourceLabelPresetOut"][];
+        };
+        /** SourceNameOut */
+        SourceNameOut: {
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "youtube" | "tiktok" | "instagram" | "lainnya";
+            /** Name */
+            name: string;
+            /** Label Text */
+            label_text: string;
+        };
+        /** SourceNamesOut */
+        SourceNamesOut: {
+            /** Names */
+            names: components["schemas"]["SourceNameOut"][];
         };
         /** StageRateOut */
         StageRateOut: {
@@ -4001,6 +4113,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActivityOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    get_source_names_api_projects_source_names_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceNamesOut"];
                 };
             };
             /** @description Bad Request */
@@ -7077,7 +7254,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "text/plain": string;
                 };
             };
             /** @description Bad Request */
@@ -7086,7 +7263,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                    "text/plain": components["schemas"]["ErrorEnvelopeOut"];
                 };
             };
             /** @description Not Found */
@@ -7095,7 +7272,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                    "text/plain": components["schemas"]["ErrorEnvelopeOut"];
                 };
             };
             /** @description Conflict */
@@ -7104,7 +7281,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                    "text/plain": components["schemas"]["ErrorEnvelopeOut"];
                 };
             };
             /** @description Unprocessable Entity */
@@ -7113,7 +7290,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                    "text/plain": components["schemas"]["ErrorEnvelopeOut"];
                 };
             };
             /** @description Internal Server Error */
@@ -7122,7 +7299,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                    "text/plain": components["schemas"]["ErrorEnvelopeOut"];
                 };
             };
         };
@@ -9214,6 +9391,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StylePresetsOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    list_source_label_presets_api_system_source_label_presets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceLabelPresetsOut"];
                 };
             };
             /** @description Bad Request */

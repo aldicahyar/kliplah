@@ -29,6 +29,7 @@ from app.domain.render_spec import (
     clip_output_dir,
     compose_render_spec,
 )
+from app.domain.source_label import clip_label_text, without_source_label
 from app.domain.style import deep_merge, default_style, effective_style
 from app.domain.timeline import Piece, output_duration
 from app.pipeline.command_file import runnable_command
@@ -198,6 +199,8 @@ def preview_key(clip: Clip, session: Session, settings: Settings, window: Previe
     }
 
     clip_proj = get_proj(clip.project_id)
+    label_text = clip_label_text(clip, clip_proj)
+    # A label that is not drawn must not change the key, so previews cached before V21 stay valid too.
 
     payload = {
         "v": PREVIEW_FORMAT_VERSION,
@@ -206,8 +209,8 @@ def preview_key(clip: Clip, session: Session, settings: Settings, window: Previe
         "pieces": clip.pieces,
         "layout_segments": clip.layout_segments,
         "overlays": clip.overlays,
-        "style_override": clip.style_override,
-        "base_style": base_style,
+        "style_override": clip.style_override if label_text else without_source_label(clip.style_override),
+        "base_style": base_style if label_text else without_source_label(base_style),
         "hook_text": clip.hook_text,
         "subtitles": clip.subtitles,
         "logo": _logo_fingerprint(eff_style, session, settings),
@@ -223,6 +226,8 @@ def preview_key(clip: Clip, session: Session, settings: Settings, window: Previe
         payload["effects"] = clip.effects
     if clip.aspect != DEFAULT_ASPECT:  # left out for 9:16, so previews cached before V20 stay valid
         payload["aspect"] = clip.aspect
+    if label_text:
+        payload["source_label"] = label_text
     raw = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     return hashlib.sha1(raw).hexdigest()[:16]
 

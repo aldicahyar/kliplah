@@ -29,6 +29,7 @@ from app.domain.layouts import (
 )
 from app.domain.ranges import RangeFile, SourceMap
 from app.domain.color_filter import resolve_filter
+from app.domain.source_label import clip_label_text
 from app.domain.style import effective_style
 from app.domain.timeline import Piece, output_duration
 from app.domain.video_effects import effective_transitions
@@ -392,6 +393,7 @@ def compose_render_spec(
         overlays,
         clip_dur,
         canvas=canvas,
+        source_label_text=clip_label_text(clip, _get_project(db, clip.project_id) if clip.project_id else None),
     )
     png_overlays = overlay_pngs(
         overlays,

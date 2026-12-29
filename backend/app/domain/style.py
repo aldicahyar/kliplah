@@ -160,6 +160,33 @@ class LogoStyle(_StyleModel):
     opacity: Opacity
 
 
+class SourceLabelBox(BoxStyle):
+    opacity: Opacity = 0.55
+    padding: Annotated[int, Field(ge=0)] = 18
+    enabled: bool = True
+
+
+class SourceLabelShadow(ShadowStyle):
+    """``softness`` is ignored: the label is a single line without the copy layer that blurs a shadow."""
+
+    distance: Annotated[int, Field(ge=0, le=20)] = 2
+
+
+class SourceLabelStyle(_StyleModel):
+    """Look and place of the source label (V21). Whether it shows is a clip column, so no template can turn it on."""
+
+    font_family: FontFamily = "Montserrat ExtraBold"
+    size: Annotated[int, Field(ge=16, le=200)] = 40
+    color: Color = "#FFFFFF"
+    opacity: Opacity = 1.0
+    box: SourceLabelBox = Field(default_factory=SourceLabelBox)
+    shadow: SourceLabelShadow = Field(default_factory=SourceLabelShadow)
+    # Top left corner as a fraction of the canvas; None = the automatic place inside the safe area.
+    x: Annotated[float, Field(ge=0, le=1)] | None = None
+    y: Annotated[float, Field(ge=0, le=1)] | None = None
+    timing: Literal["full", "end"] = "full"
+
+
 class Background(_StyleModel):
     type: Literal["blur", "solid"] = "blur"
     color: Color = "#000000"
@@ -180,6 +207,7 @@ class Style(_StyleModel):
     subtitle: SubtitleStyle = Field(default_factory=SubtitleStyle)
     hook: HookStyle = Field(default_factory=HookStyle)
     logo: LogoStyle | None = None
+    source_label: SourceLabelStyle = Field(default_factory=SourceLabelStyle)
     background: Background = Field(default_factory=Background)
     color_filter: ColorFilterStyle = Field(default_factory=ColorFilterStyle)
 

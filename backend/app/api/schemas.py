@@ -4,7 +4,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, computed_field, field_validator
 
+from app.api.schemas_source import SourceInfoOut
 from app.domain.clip_audio import ClipAudio, normalize_audio
+from app.domain.source_label import source_info
 from app.pipeline.ingest import resolution_class
 
 
@@ -140,6 +142,15 @@ class ProjectOut(BaseModel):
     download_max_height: int | None = None
     source_width: int | None = None
     source_height: int | None = None
+    source_platform: str | None = Field(default=None, exclude=True)
+    source_name: str | None = Field(default=None, exclude=True)
+    file_source_platform: str | None = Field(default=None, exclude=True)
+    file_source_name: str | None = Field(default=None, exclude=True)
+
+    @computed_field
+    @property
+    def source(self) -> SourceInfoOut:
+        return SourceInfoOut.model_validate(source_info(self))
 
     @computed_field
     @property
@@ -376,6 +387,8 @@ class ClipOut(BaseModel):
     materials_error: str | None = None
     materials_pieces: list[dict[str, Any]] | None = None
     edited_fields: list[str] = Field(default_factory=list)
+    source_label_on: bool
+    source_credit_on: bool
     group: ClipGroupOut
     created_at: datetime
     updated_at: datetime
@@ -407,6 +420,7 @@ class ActiveRenderJobOut(BaseModel):
 
 
 class ClipWithStyleOut(ClipOut):
+    source: SourceInfoOut | None
     effective_style: dict[str, Any]
     active_render_job: ActiveRenderJobOut | None = None
 
@@ -600,6 +614,7 @@ class PlatformUploadsOut(BaseModel):
 
 
 class ClipCrossItemOut(ClipOut):
+    source: SourceInfoOut | None
     duration_sec: float
     project_title: str | None = None
     project_content_type: str | None = None

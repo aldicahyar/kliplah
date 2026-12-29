@@ -506,6 +506,8 @@ class _Run:
             "duration_sec": self.project.duration_sec or meta.duration,  # 0/None = unknown, use the probe
             "video_id": self.project.video_id or meta.video_id,
             "has_heatmap": bool(self.project.has_heatmap or meta.heatmap),
+            "file_source_platform": self.project.file_source_platform or meta.file_source_platform,
+            "file_source_name": self.project.file_source_name or meta.file_source_name,
         }
 
     def _on_early_meta(self, meta: VideoMeta) -> None:

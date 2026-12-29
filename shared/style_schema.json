@@ -421,6 +421,193 @@
       "title": "ShadowStyle",
       "type": "object"
     },
+    "SourceLabelBox": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "color": {
+          "default": "#000000",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "title": "Color",
+          "type": "string"
+        },
+        "opacity": {
+          "default": 0.55,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Opacity",
+          "type": "number"
+        },
+        "padding": {
+          "default": 18,
+          "minimum": 0,
+          "title": "Padding",
+          "type": "integer"
+        },
+        "radius": {
+          "default": 12,
+          "maximum": 200,
+          "minimum": 0,
+          "title": "Radius",
+          "type": "integer"
+        },
+        "width": {
+          "default": "text",
+          "enum": [
+            "text",
+            "full"
+          ],
+          "title": "Width",
+          "type": "string"
+        },
+        "filled": {
+          "default": true,
+          "title": "Filled",
+          "type": "boolean"
+        },
+        "outline_width": {
+          "default": 4,
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Outline Width",
+          "type": "integer"
+        }
+      },
+      "title": "SourceLabelBox",
+      "type": "object"
+    },
+    "SourceLabelShadow": {
+      "additionalProperties": false,
+      "description": "``softness`` is ignored: the label is a single line without the copy layer that blurs a shadow.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "color": {
+          "default": "#000000",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "title": "Color",
+          "type": "string"
+        },
+        "opacity": {
+          "default": 0.6,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Opacity",
+          "type": "number"
+        },
+        "distance": {
+          "default": 2,
+          "maximum": 20,
+          "minimum": 0,
+          "title": "Distance",
+          "type": "integer"
+        },
+        "softness": {
+          "default": 0,
+          "maximum": 20,
+          "minimum": 0,
+          "title": "Softness",
+          "type": "integer"
+        }
+      },
+      "title": "SourceLabelShadow",
+      "type": "object"
+    },
+    "SourceLabelStyle": {
+      "additionalProperties": false,
+      "description": "Look and place of the source label (V21). Whether it shows is a clip column, so no template can turn it on.",
+      "properties": {
+        "font_family": {
+          "default": "Montserrat ExtraBold",
+          "enum": [
+            "Montserrat ExtraBold",
+            "Poppins Black",
+            "Anton",
+            "Bebas Neue",
+            "Archivo Black",
+            "Rubik Bold",
+            "Bangers",
+            "Lilita One",
+            "DM Serif Display Italic",
+            "Caveat Brush"
+          ],
+          "title": "Font Family",
+          "type": "string"
+        },
+        "size": {
+          "default": 40,
+          "maximum": 200,
+          "minimum": 16,
+          "title": "Size",
+          "type": "integer"
+        },
+        "color": {
+          "default": "#FFFFFF",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "title": "Color",
+          "type": "string"
+        },
+        "opacity": {
+          "default": 1.0,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Opacity",
+          "type": "number"
+        },
+        "box": {
+          "$ref": "#/$defs/SourceLabelBox"
+        },
+        "shadow": {
+          "$ref": "#/$defs/SourceLabelShadow"
+        },
+        "x": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Y"
+        },
+        "timing": {
+          "default": "full",
+          "enum": [
+            "full",
+            "end"
+          ],
+          "title": "Timing",
+          "type": "string"
+        }
+      },
+      "title": "SourceLabelStyle",
+      "type": "object"
+    },
     "SubtitleStyle": {
       "additionalProperties": false,
       "properties": {
@@ -584,6 +771,9 @@
         }
       ],
       "default": null
+    },
+    "source_label": {
+      "$ref": "#/$defs/SourceLabelStyle"
     },
     "background": {
       "$ref": "#/$defs/Background"

@@ -37,12 +37,14 @@ from app.api.schemas import (
     StylePresetsOut,
     StyleSchemaOut,
 )
+from app.api.schemas_source import SourceLabelPresetsOut
 from app.core.config import BACKEND_DIR, REPO_DIR, Settings
 from app.core.errors import AppError
 from app.db.engine import session_scope
 from app.domain.languages import LOW_CONFIDENCE_PROB, load_languages
 from app.domain.profiles import load_profiles
 from app.domain.sfx_set import SFX_DIR, load_sfx_set
+from app.domain.source_label_presets import SourceLabelPreset, load_source_label_presets
 from app.domain.style_presets import StylePreset, load_presets
 from app.services import ai_providers, memory, storage
 from app.services.render_queue import render_queue_status
@@ -303,6 +305,11 @@ def sfx_file(file: str) -> FileResponse:
 @router.get("/style-presets", response_model=StylePresetsOut, summary="Daftar preset gaya bawaan")
 def list_style_presets() -> dict[str, list[StylePreset]]:
     return {"presets": load_presets()}
+
+
+@router.get("/source-label-presets", response_model=SourceLabelPresetsOut, summary="Daftar preset label sumber")
+def list_source_label_presets() -> dict[str, list[SourceLabelPreset]]:
+    return {"presets": load_source_label_presets()}
 
 
 # ---------- storage (P-21) ----------

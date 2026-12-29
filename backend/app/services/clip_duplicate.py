@@ -22,6 +22,7 @@ COPIED_FIELDS = (
     "project_id", "kind", "origin", "score", "llm_score", "heatmap_bonus", "signal_bonus", "category", "reason",
     "pieces", "layout_segments", "auto_layout_segments", "style_override", "style", "overlays", "effects", "audio",
     "hook_text", "hook_options", "subtitles", "captions", "generated_by_model", "materials_pieces", "edited_fields",
+    "source_label_on", "source_credit_on",
 )
 
 # A running analysis ends by replacing the project's unrendered clips; a copy made meanwhile would be lost.

@@ -78,6 +78,10 @@ class Project(SQLModel, table=True):
     download_max_height: int | None = None  # V3 R-15: 720|1080|1440|2160
     source_width: int | None = None  # V10 R-15: actual probed width of first source video
     source_height: int | None = None  # V10 R-15: actual probed height of first source video
+    source_platform: str | None = None  # V21: typed by the user, id from shared/source_label.json
+    source_name: str | None = None  # V21: typed by the user; None = use the automatic name
+    file_source_platform: str | None = None  # V21: read from the uploaded file
+    file_source_name: str | None = None
     keep_source: bool = False
     source_deleted_at: datetime | None = _ts_opt()
     archive_note: dict | None = Field(default=None, sa_column=_json())  # P-21b: what archiving removed
@@ -96,6 +100,8 @@ class Clip(SQLModel, table=True):
     aspect: str = "9:16"  # V20: output aspect, id from shared/canvas_aspects.json
     # No FK so deleting a project keeps its existing clip deletion order.
     version_of: str | None = Field(default=None, index=True)
+    source_label_on: bool = False  # V21: draw the source label on the video
+    source_credit_on: bool = False  # V21: add the credit line to captions
     origin: str  # ai|manual|fallback|m1
     rank: int
     score: int

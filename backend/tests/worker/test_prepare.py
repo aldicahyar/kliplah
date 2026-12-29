@@ -87,6 +87,7 @@ def test_prepare_creates_ranked_v2_clips(engine, settings, project_id):
     top = clips[0]
     assert (top.rank, top.score, clips[1].rank, clips[1].score) == (1, 90, 2, 70)
     assert top.origin == "ai" and top.status == "proposed" and top.kind == "single"
+    assert (top.source_label_on, top.source_credit_on) == (True, True)
     assert (top.llm_score, top.heatmap_bonus, top.category, top.reason) == (90, 5, "cerita", "alasan")
     assert len(top.pieces) == 1
     piece = top.pieces[0]

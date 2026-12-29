@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Response
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import Engine
 
@@ -29,11 +30,13 @@ from app.api.schemas import (
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.db.engine import session_scope
-from app.db.tables import Clip
+from app.db.tables import Clip, Project
 from app.domain.render_spec import clip_thumbnail_path
+from app.domain.source_label import source_info
 from app.domain.style import effective_style
 from app.services import clip_delete, clip_duplicate, clip_sound, clip_versions, clips, preview, styles
 from app.services._common import domain_errors
+from app.services.clip_captions import clip_captions_text
 
 router = APIRouter(prefix="/clips", tags=["clips"], responses=ERROR_RESPONSES)
 
@@ -67,11 +70,14 @@ def _with_style(engine: Engine, clip: Clip) -> dict:
         base = styles.clip_base_style(s, clip)
         active_job = clips.active_render_job_for(s, clip.id)
         group = clip_versions.groups_for(s, [clip])[clip.id]
+        project = s.get(Project, clip.project_id) if clip.project_id else None
+        source = source_info(project) if project else None
     with domain_errors("style"):
         eff = effective_style(base, clip.style_override)
     dumped = dump(clip)
     dumped["platform_uploads"] = clips.normalize_platform_uploads(dumped.get("platform_uploads"))
-    return {**dumped, "effective_style": eff, "active_render_job": active_job, "group": group}
+    return {**dumped, "effective_style": eff, "active_render_job": active_job, "group": group,
+            "source": source}
 
 
 def _dump_clip(engine: Engine, clip: Clip) -> dict:
@@ -225,11 +231,13 @@ def download(clip_id: str, engine: Engine = Depends(get_engine_dep)):
     return file_or_404(path, "video klip", media_type="video/mp4", filename=f"{clip.rank}_{clip.id}.mp4")
 
 
-@router.get("/{clip_id}/captions")
-def captions(clip_id: str, engine: Engine = Depends(get_engine_dep)):
+@router.get("/{clip_id}/captions", response_class=PlainTextResponse,
+            summary="Caption semua platform dengan baris kredit sumber")
+def captions(clip_id: str, engine: Engine = Depends(get_engine_dep)) -> str:
     clip = clips.get_clip(engine, clip_id)
-    path = Path(clip.output_path).parent / "captions.txt" if clip.output_path else None
-    return file_or_404(path, "caption", media_type="text/plain; charset=utf-8")
+    if not clip.output_path:
+        raise AppError("NOT_FOUND", "File caption tidak ditemukan.", status=404)
+    return clip_captions_text(engine, clip)
 
 
 # ---------- render preview (V14) ----------

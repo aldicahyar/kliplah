@@ -765,3 +765,22 @@ def test_compose_rejects_an_unknown_stored_aspect(tmp_path, settings):
                             ass_path=tmp_path / "subs.ass")
     assert exc.value.code == "VALIDATION"
     assert not (tmp_path / "subs.ass").exists()
+
+
+@pytest.mark.parametrize("flag, project_id, channel, shown", [
+    (True, "p1", "Budi", True),
+    (False, "p1", "Budi", False),
+    (True, "p1", None, False),
+    (True, None, "Budi", False),
+])
+def test_source_label_is_drawn_only_when_on_and_named(engine, settings, tmp_path, flag, project_id, channel, shown):
+    """V21: the switch is the clip's, the name is the project's; a compilation has no project of its own."""
+    ass_path = tmp_path / "subs.ass"
+    with Session(engine) as s:
+        s.add(Project(id="p1", channel=channel, status="ready"))
+        s.commit()
+        clip = _make_clip(project_id=project_id, source_label_on=flag)
+        compose_render_spec(clip, default_style(), FakeResolver(), settings, session=s, ass_path=ass_path)
+    text = ass_path.read_text(encoding="utf-8")
+    assert ("YT: Budi" in text) is shown
+    assert ("SourceLabel" in text) is shown

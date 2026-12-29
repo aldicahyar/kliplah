@@ -1,0 +1,18 @@
+[
+  {"name": "otomatis 9:16", "text": "YT: Deddy Corbuzier", "style": {}, "aspect": "9:16", "expected": {"size": 40, "x": 54.0, "y": 153.6, "w": 313.939, "h": 60.0}},
+  {"name": "otomatis 3:4", "text": "YT: Deddy Corbuzier", "style": {}, "aspect": "3:4", "expected": {"size": 40, "x": 54.0, "y": 72.0, "w": 313.939, "h": 60.0}},
+  {"name": "otomatis 4:5", "text": "YT: Deddy Corbuzier", "style": {}, "aspect": "4:5", "expected": {"size": 40, "x": 54.0, "y": 67.5, "w": 313.939, "h": 60.0}},
+  {"name": "otomatis 1:1", "text": "YT: Deddy Corbuzier", "style": {}, "aspect": "1:1", "expected": {"size": 40, "x": 54.0, "y": 54.0, "w": 313.939, "h": 60.0}},
+  {"name": "otomatis 4:3", "text": "YT: Deddy Corbuzier", "style": {}, "aspect": "4:3", "expected": {"size": 40, "x": 72.0, "y": 54.0, "w": 313.939, "h": 60.0}},
+  {"name": "otomatis 16:9", "text": "YT: Deddy Corbuzier", "style": {}, "aspect": "16:9", "expected": {"size": 40, "x": 96.0, "y": 54.0, "w": 313.939, "h": 60.0}},
+  {"name": "otomatis 21:9", "text": "YT: Deddy Corbuzier", "style": {}, "aspect": "21:9", "expected": {"size": 40, "x": 126.0, "y": 54.0, "w": 313.939, "h": 60.0}},
+  {"name": "otomatis 2.39:1", "text": "YT: Deddy Corbuzier", "style": {}, "aspect": "2.39:1", "expected": {"size": 40, "x": 129.0, "y": 54.0, "w": 313.939, "h": 60.0}},
+  {"name": "nama panjang", "text": "YT: MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM", "style": {}, "aspect": "9:16", "expected": {"size": 22, "x": 54.0, "y": 153.6, "w": 868.719, "h": 42.0}},
+  {"name": "nama panjang mendatar", "text": "Sumber: MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM", "style": {"size": 120}, "aspect": "16:9", "expected": {"size": 42, "x": 96.0, "y": 54.0, "w": 1701.969, "h": 62.0}},
+  {"name": "dijepit kanan bawah", "text": "YT: Deddy Corbuzier", "style": {"x": 1.0, "y": 1.0}, "aspect": "9:16", "expected": {"size": 40, "x": 766.061, "y": 1860.0, "w": 313.939, "h": 60.0}},
+  {"name": "tanpa kotak", "text": "YT: Deddy Corbuzier", "style": {"x": 0.5, "y": 0.25, "box": {"enabled": false}}, "aspect": "9:16", "expected": {"size": 40, "x": 540.0, "y": 480.0, "w": 277.939, "h": 40.0}},
+  {"name": "jarak ganjil", "text": "YT: Deddy Corbuzier", "style": {"box": {"padding": 9}}, "aspect": "1:1", "expected": {"size": 40, "x": 54.0, "y": 54.0, "w": 295.939, "h": 50.0}},
+  {"name": "huruf jepang", "text": "YT: 日本チャンネル", "style": {}, "aspect": "9:16", "expected": {"size": 40, "x": 54.0, "y": 153.6, "w": 263.891, "h": 60.0}},
+  {"name": "garis tepi", "text": "YT: Deddy Corbuzier", "style": {"font_family": "Poppins Black", "color": "#FFFFFF", "opacity": 1.0, "box": {"enabled": true, "color": "#FFFFFF", "opacity": 1.0, "padding": 18, "radius": 60, "width": "text", "filled": false, "outline_width": 3}, "shadow": {"enabled": false, "color": "#000000", "opacity": 0.6, "distance": 2, "softness": 0}}, "aspect": "9:16", "expected": {"size": 40, "x": 54.0, "y": 153.6, "w": 275.855, "h": 62.857}},
+  {"name": "elegan", "text": "YT: Deddy Corbuzier", "style": {"font_family": "DM Serif Display Italic", "color": "#FFFFFF", "opacity": 1.0, "box": {"enabled": true, "color": "#000000", "opacity": 0.35, "padding": 18, "radius": 60, "width": "text", "filled": true, "outline_width": 4}, "shadow": {"enabled": false, "color": "#000000", "opacity": 0.6, "distance": 2, "softness": 0}}, "aspect": "4:5", "expected": {"size": 40, "x": 54.0, "y": 67.5, "w": 296.982, "h": 60.0}}
+]

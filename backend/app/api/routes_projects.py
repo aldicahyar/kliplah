@@ -42,6 +42,7 @@ from app.api.schemas import (
     SuggestFocusTranslateOut,
     TranslationImportOut,
 )
+from app.api.schemas_source import SourceNamesOut
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.fs import read_json
@@ -49,6 +50,7 @@ from app.db.engine import session_scope
 from app.db.tables import Clip, Job, Project, utcnow
 from app.services import clip_versions, clips, memory, moments, projects, steps, storage, translation
 from app.services._common import fetch
+from app.services.project_source import list_source_names
 from app.services.settings_store import get_app_settings
 from app.worker.process import transcript_dir
 
@@ -380,6 +382,11 @@ def list_projects(engine: Engine = Depends(get_engine_dep)) -> list[dict]:
 @router.get("/activity", response_model=ActivityOut)
 def get_activity(engine: Engine = Depends(get_engine_dep)) -> dict:
     return projects.activity(engine)
+
+
+@router.get("/source-names", response_model=SourceNamesOut, summary="Nama sumber yang pernah dipakai")
+def get_source_names(engine: Engine = Depends(get_engine_dep)) -> dict:
+    return {"names": list_source_names(engine)}
 
 
 @router.get("/{project_id}", response_model=ProjectDetailOut)

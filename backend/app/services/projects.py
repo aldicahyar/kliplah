@@ -63,12 +63,13 @@ from app.services.estimates import (
 from app.services.focus_topics import focus_topics, lang_base
 from app.providers.llm import OllamaClient
 from app.services._common import domain_errors, err, fetch
+from app.services.project_source import SOURCE_KEYS, apply_source
 from app.services.settings_store import FRAME_MODES, MOMENT_SOURCES, get_app_settings
 from app.worker import queue
 
 logger = logging.getLogger(__name__)
 
-UPDATABLE = ("style", "facecam_box", "keep_source", "content_type")
+UPDATABLE = ("style", "facecam_box", "keep_source", "content_type", *SOURCE_KEYS)
 CLIP_COUNT_STATUSES = (
     "proposed",
     "ready",
@@ -882,7 +883,8 @@ def _validate_facecam(box: Any) -> dict | None:
 
 
 def update_project(engine: Engine, project_id: str, patch: dict) -> Project:
-    """Change `style` (flags affected rendered clips), `facecam_box`, `keep_source` or `content_type`."""
+    """Change `style` or the source name (both flag affected rendered clips), `facecam_box`, `keep_source` or
+    `content_type`."""
     if not isinstance(patch, dict):
         raise err("VALIDATION", "Perubahan project harus berupa objek.")
     unknown = sorted(set(patch) - set(UPDATABLE))
@@ -903,6 +905,8 @@ def update_project(engine: Engine, project_id: str, patch: dict) -> Project:
         project = fetch(s, Project, project_id, "Project")
         if "style" in patch:
             styles.apply_project_style(s, project, patch["style"])
+        if any(key in patch for key in SOURCE_KEYS):
+            apply_source(s, project, patch)
         if "facecam_box" in fields and fields["facecam_box"] != project.facecam_box:
             for clip in s.exec(select(Clip).where(Clip.project_id == project_id, Clip.status == "rendered")).all():
                 if any(seg.get("layout") in FACECAM_LAYOUTS for seg in clip.layout_segments):

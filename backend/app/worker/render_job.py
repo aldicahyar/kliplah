@@ -10,13 +10,14 @@ from sqlmodel import Session
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.core.fs import atomic_write_text
-from app.db.tables import Clip, Job, utcnow
-from app.domain.clip_doc import _caption
+from app.db.tables import Clip, Job, Project, utcnow
 from app.domain.fonts import FONTS_DIR
 from app.domain.render_spec import DiskSourceResolver, clip_output_dir, compose_render_spec
+from app.domain.source_label import clip_label_text
 from app.domain.style import deep_merge, default_style
 from app.pipeline.render import _probe
 from app.pipeline.render_v2 import render_clip_v2
+from app.services.clip_captions import clip_captions_text
 from app.services.clip_sound import resolve_audio_mix
 from app.services.styles import clip_base_style
 from app.worker import queue
@@ -38,6 +39,12 @@ def _set_clip(session: Session, clip: Clip, **fields) -> None:
     session.commit()
 
 
+def _stored_label_text(engine: Engine, clip: Clip) -> str:
+    """Label text with the source name as it is in the database now, whatever the render session has cached."""
+    with Session(engine) as s:
+        return clip_label_text(clip, s.get(Project, clip.project_id) if clip.project_id else None)
+
+
 def _progress_writer(engine: Engine, job_id: str, duration: float) -> Callable[[float], None]:
     """ffmpeg reports output seconds from a reader thread: write the fraction with its own session, throttled."""
     last = {"value": -1.0}
@@ -54,14 +61,6 @@ def _progress_writer(engine: Engine, job_id: str, duration: float) -> Callable[[
             log.warning("progress render job %s tidak tersimpan: %s", job_id, e)
 
     return on_progress
-
-
-def _captions_text(captions: dict) -> str:
-    out: list[str] = []
-    for name, key in (("TIKTOK", "tiktok"), ("INSTAGRAM REELS", "reels"), ("YOUTUBE SHORTS", "shorts")):
-        cap = _caption(captions, key)
-        out += [f"=== {name} ===", f"Judul: {cap.title}", cap.caption, " ".join(cap.hashtags), ""]
-    return "\n".join(out)
 
 
 def run_render_job(
@@ -98,6 +97,7 @@ def run_render_job(
             if clip.status != "rendering":
                 job.resume_cursor = {**(job.resume_cursor or {}), "prev_clip_status": clip.status}
                 session.add(job)
+            label_text = _stored_label_text(engine, clip)
             _set_clip(session, clip, status="rendering")
             queue.set_progress(session, job_id, "render", 0.0)
             style_base = deep_merge(default_style(), clip_base_style(session, clip) or {})
@@ -115,8 +115,10 @@ def run_render_job(
             )
             spec = replace(spec, audio_mix=resolve_audio_mix(clip, spec, session, settings))
             out = render(spec, out_dir, on_progress=_progress_writer(engine, job_id, spec.duration))
-            atomic_write_text(out_dir / "captions.txt", _captions_text(clip.captions))
+            atomic_write_text(out_dir / "captions.txt", clip_captions_text(engine, clip))
             _set_clip(session, clip, status="rendered", output_path=str(out), needs_rerender=False)
+            if _stored_label_text(engine, clip) != label_text:  # renamed while rendering: the video has the old name
+                _set_clip(session, clip, needs_rerender=True)
             queue.finish_job(session, job_id)
         except Exception as e:
             log.exception("render job %s failed", job_id)

@@ -24,6 +24,7 @@ from app.core.fs import atomic_write_json, project_dir, read_json
 from app.core.models import HeatPoint, VideoMeta
 from app.domain.languages import normalize_language
 from app.domain.ranges import RangeFile, normalize_ranges
+from app.pipeline.source_tags import read_file_source
 
 log = logging.getLogger(__name__)
 
@@ -685,7 +686,8 @@ def probe_media_file(path: Path, *, fallback_title: str | None = None) -> dict:
         proc = subprocess.run(
             ["ffprobe", "-v", "error", "-show_format", "-show_streams", "-show_chapters", "-of", "json", str(path)],
             capture_output=True,
-            text=True,
+            encoding="utf-8",  # ffprobe always prints UTF-8; the Windows default garbles non-Latin titles
+            errors="replace",
             check=True,
             timeout=PROBE_FILE_TIMEOUT_SEC,
         )
@@ -747,6 +749,11 @@ def _file_id(path: Path) -> str:
         h.update(f.read(10 * 1024**2))
     h.update(str(path.stat().st_size).encode())
     return "file-" + h.hexdigest()[:12]
+
+
+def _file_source_fields(path: Path) -> dict[str, str | None]:
+    platform, name = read_file_source(path)
+    return {"file_source_platform": platform, "file_source_name": name}
 
 
 def ingest_file(path: Path, settings: Settings, project_id: str | None = None,
@@ -812,6 +819,7 @@ def ingest_file(path: Path, settings: Settings, project_id: str | None = None,
             title=path.stem,
             duration=dur,
             ranges=[asdict(f) for f in adjusted],
+            **_file_source_fields(path),
         )
         atomic_write_json(meta_path, meta.model_dump())
         return d / adjusted[0].file, meta
@@ -821,6 +829,12 @@ def ingest_file(path: Path, settings: Settings, project_id: str | None = None,
         shutil.copyfile(path, src)
     else:
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(path), "-c", "copy", str(src)], check=True)
-    meta = VideoMeta(source_type="upload", project_id=pid, title=path.stem, duration=probe_duration(src))
+    meta = VideoMeta(
+        source_type="upload",
+        project_id=pid,
+        title=path.stem,
+        duration=probe_duration(src),
+        **_file_source_fields(path),
+    )
     atomic_write_json(meta_path, meta.model_dump())
     return src, meta

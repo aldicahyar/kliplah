@@ -315,6 +315,7 @@ def build_clips_from_picks(
                 captions={"tiktok": mats.tiktok.model_dump(), "reels": mats.reels.model_dump(),
                           "shorts": mats.shorts.model_dump()},
                 generated_by_model=cand.generated_by_model,
+                source_label_on=True, source_credit_on=True,
                 status="proposed"))
 
             h.activity("thumbnail")

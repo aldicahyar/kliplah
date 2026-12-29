@@ -13,6 +13,7 @@ from app.db.engine import get_engine, init_db
 from app.db.tables import Clip, Job, Project
 from app.pipeline.render import RenderError
 from app.services import clip_sound
+from app.services.projects import update_project
 from app.worker import queue
 from app.worker import render_job as render_job_mod
 from app.worker.render_job import FONTS_DIR, run_render_job
@@ -109,6 +110,39 @@ def test_render_job_sets_rendered_and_output_path(engine, settings):
     assert clip.needs_rerender is False
     job = _get(engine, Job, jid)
     assert job.status == "succeeded" and job.stage == "render" and job.progress == 1.0
+
+
+def test_captions_file_has_the_credit_line(engine, settings):
+    pid, cid, jid = _setup(engine, settings)
+    with Session(engine) as s:
+        project, clip = s.get(Project, pid), s.get(Clip, cid)
+        project.channel, clip.source_credit_on = "Budi", True
+        s.add_all([project, clip])
+        s.commit()
+    run_render_job(engine, jid, render=FakeRender(), settings=settings, probe=_fake_probe)
+    text = (Path(settings.data_dir) / "projects" / pid / "clips" / cid / "captions.txt").read_text(encoding="utf-8")
+    assert text.count("Sumber: YouTube - Budi") == 3
+
+
+@pytest.mark.parametrize("label_on, new_name, flagged", [(True, "Baru", True), (True, "Lama", False), (False, "Baru", False)])
+def test_renaming_the_source_during_a_render_flags_the_clip(engine, settings, label_on, new_name, flagged):
+    """V21: the video keeps the name it started with, so it must ask for a new render."""
+    pid, cid, jid = _setup(engine, settings)
+    with Session(engine) as s:
+        project, clip = s.get(Project, pid), s.get(Clip, cid)
+        project.channel, clip.source_label_on = "Lama", label_on
+        s.add_all([project, clip])
+        s.commit()
+    fake = FakeRender()
+
+    def rename_then_finish(spec, out_dir, on_progress=None):
+        update_project(engine, pid, {"source_name": new_name})
+        return fake(spec, out_dir, on_progress)
+
+    run_render_job(engine, jid, render=rename_then_finish, settings=settings, probe=_fake_probe)
+    clip = _get(engine, Clip, cid)
+    assert (clip.status, clip.needs_rerender) == ("rendered", flagged)
+    assert _get(engine, Job, jid).status == "succeeded"
 
 
 def test_rerender_from_rendered_clears_needs_rerender(engine, settings):

@@ -15,7 +15,7 @@ from app.services.clips import get_clip, patch_clip
 COPIED = ("project_id", "kind", "origin", "score", "llm_score", "heatmap_bonus", "signal_bonus", "category", "reason",
           "pieces", "layout_segments", "auto_layout_segments", "style_override", "style", "overlays", "effects",
           "audio", "hook_text", "hook_options", "subtitles", "captions", "generated_by_model", "materials_pieces",
-          "edited_fields")
+          "edited_fields", "source_label_on", "source_credit_on")
 
 
 @pytest.fixture
@@ -31,7 +31,7 @@ def rich_clip(make_clip) -> Clip:
         audio={"voice_volume": 80}, captions={"tiktok": {"title": "T", "caption": "C", "hashtags": ["#a"]}},
         generated_by_model="model-x", materials_pieces=[{"start": 12.0, "end": 24.0}], edited_fields=["hook_text"],
         materials_status="failed", materials_error="gagal", output_path="lama/final.mp4", needs_rerender=True,
-        platform_uploads={"tiktok": {"uploaded": True}},
+        platform_uploads={"tiktok": {"uploaded": True}}, source_label_on=True, source_credit_on=True,
     )
 
 

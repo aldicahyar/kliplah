@@ -23,6 +23,7 @@ from app.pipeline.ass_shadow import (
     shadow_style_columns,
     typewriter_body,
 )
+from app.pipeline.ass_source_label import source_label_ass
 from app.pipeline.ass_text_box import (
     LABEL_DEFAULT_COLOR,
     LABEL_DEFAULT_SIZE,
@@ -513,6 +514,7 @@ def build_ass_v2(
     *,
     language: str | None = None,
     canvas: Canvas = DEFAULT_CANVAS,
+    source_label_text: str = "",
 ) -> str:
     """Build complete v2 ASS script from effective style, subtitle lines, hook, and label/arrow/shape overlays.
 
@@ -753,6 +755,13 @@ def build_ass_v2(
                 border_style=1,
             )
         )
+
+    if source_label_text:
+        label_styles, label_events = source_label_ass(
+            source_label_text, style["source_label"], clip_duration, label_layer + 1, canvas
+        )
+        styles.extend(label_styles)
+        events.extend(label_events)
 
     out = [
         *ass_header(canvas.width, canvas.height),

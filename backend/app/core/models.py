@@ -53,6 +53,8 @@ class VideoMeta(BaseModel):
     estimated_bytes: int | None = None
     resolution_options: list[dict] = []  # V3 R-15: [{"height", "label", "estimated_bytes"}]
     description: str | None = None  # V3 R-14: truncated video description for focus suggestions
+    file_source_platform: str | None = None  # V21: where an uploaded file came from, read from its tags
+    file_source_name: str | None = None
 
 
 class Window(BaseModel):

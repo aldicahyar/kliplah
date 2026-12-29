@@ -39,6 +39,7 @@ from app.domain.layouts import (
     validate_layout_params,
 )
 from app.domain.ranges import RangeFile, SourceMap
+from app.domain.source_label import clip_label_text, source_info, without_source_label
 from app.domain.sticker_keyframe_remap import adjust_after_remap, shift_keyframes
 from app.domain.style import effective_style, style_diff
 from app.domain.subtitle_groups import keep_edited_flags, same_joined_lines
@@ -56,9 +57,9 @@ from app.worker import queue
 from app.worker.process import transcript_dir
 
 PATCHABLE = ("pieces", "layout_segments", "style_override", "overlays", "subtitles", "hook_text", "captions", "effects",
-             "audio", "aspect")
+             "audio", "aspect", "source_label_on", "source_credit_on")
 RERENDER_FIELDS = ("pieces", "layout_segments", "style_override", "overlays", "subtitles", "hook_text", "effects",
-                   "audio", "aspect")
+                   "audio", "aspect", "source_label_on")
 PLATFORMS = ("tiktok", "reels", "shorts")
 CAPTION_FIELDS = ("title", "caption", "hashtags")
 VALID_CLIP_STATUSES = ("proposed", "ready", "approved", "rejected", "rendering", "rendered", "render_failed")
@@ -248,6 +249,7 @@ def list_clips_cross(
             data["platform_uploads"] = uploads
             data["active_render_job"] = active_jobs_by_clip.get(clip.id)
             data["group"] = page_groups[clip.id]
+            data["source"] = source_info(proj) if proj else None
             items.append(data)
 
         return {
@@ -501,6 +503,15 @@ def _validate_overlay_refs_and_caps(session: Session, overlays: list[dict]) -> N
                 raise err("VALIDATION", "Gambar stiker tidak ditemukan; hapus atau ganti unsurnya")
 
 
+def _changes_video(session: Session, clip: Clip, before: dict, changed: list[str]) -> bool:
+    """Whether the ``changed`` fields, already set on ``clip``, show in its video."""
+    fields = [f for f in changed if f in RERENDER_FIELDS]
+    project = session.get(Project, clip.project_id) if clip.project_id else None
+    if fields != ["style_override"] or clip_label_text(clip, project):
+        return bool(fields)
+    return without_source_label(before["style_override"]) != without_source_label(clip.style_override)
+
+
 def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings | None = None) -> Clip:
     """Apply a partial clip document. Items sent together with new `pieces` are taken as already on the new
     output timeline; items not sent are remapped. Rendered clips that really changed get `needs_rerender`."""
@@ -525,6 +536,11 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
             if not isinstance(patch["hook_text"], str):
                 raise err("VALIDATION", "Data 'hook_text' harus berupa teks.")
             new["hook_text"] = patch["hook_text"]
+        for field in ("source_label_on", "source_credit_on"):
+            if field in patch:
+                if not isinstance(patch[field], bool):
+                    raise err("VALIDATION", f"Data '{field}' harus bernilai true atau false.")
+                new[field] = patch[field]
         if "aspect" in patch:
             new["aspect"] = canvas_for(patch["aspect"]).id
             if new["aspect"] != before["aspect"]:
@@ -653,7 +669,7 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
                 clip.auto_layout_segments = strip_segment_effects(before["layout_segments"])
             elif not new_is_override:
                 clip.auto_layout_segments = None
-        if clip.status == "rendered" and any(f in RERENDER_FIELDS for f in changed):
+        if clip.status == "rendered" and _changes_video(s, clip, before, changed):
             clip.needs_rerender = True
         clip.updated_at = utcnow()
         s.add(clip)
@@ -840,7 +856,7 @@ def create_manual(engine: Engine, project_id: str, start: float, end: float, *,
                     hook_text="", hook_options=[],
                     subtitles=_renumber(_piece_lines(t, piece, 0.0, max_words, tr=tr, source=source)),
                     captions={k: {"title": "", "caption": "", "hashtags": []} for k in PLATFORMS},
-                    status="proposed")
+                    source_label_on=True, source_credit_on=True, status="proposed")
         s.add(clip)
         return clip
 

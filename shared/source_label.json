@@ -1,0 +1,12 @@
+{
+  "max_name_chars": 60,
+  "min_margin_pct": 5,
+  "pad_v_ratio": 0.55,
+  "end_window_s": 3,
+  "platforms": [
+    { "id": "youtube", "name": "YouTube", "label_prefix": "YT: ", "credit_prefix": "Sumber: YouTube - ", "hosts": ["youtube.com", "youtu.be"] },
+    { "id": "tiktok", "name": "TikTok", "label_prefix": "TikTok: ", "credit_prefix": "Sumber: TikTok - ", "hosts": ["tiktok.com"] },
+    { "id": "instagram", "name": "Instagram", "label_prefix": "IG: ", "credit_prefix": "Sumber: Instagram - ", "hosts": ["instagram.com"] },
+    { "id": "lainnya", "name": "Lainnya", "label_prefix": "", "credit_prefix": "Sumber: ", "hosts": [] }
+  ]
+}

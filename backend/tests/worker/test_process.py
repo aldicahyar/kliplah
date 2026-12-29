@@ -1231,6 +1231,35 @@ def test_stage_ingest_upload_records_file_step_and_cache(engine, settings):
     assert [(st.key, st.label, st.status) for st in steps2] == [("ingest.file", "Memeriksa file", "cached")]
 
 
+def test_reprocessing_keeps_the_typed_name(engine, settings):
+    """V21: what the user typed survives; what the file says is stored next to it and not lost by a poorer read."""
+    pid, jid = _setup(engine, source_type="upload", youtube_url=None, original_filename="clip.mp4",
+                      moment_source="claude_manual", source_name="Ani")
+    found = {"file_source_platform": "tiktok", "file_source_name": "Budi"}
+
+    def ingest_with(**source):
+        def fake(project, s):
+            d = settings.data_dir / "projects" / project.id
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "source.mp4").write_bytes(b"v")
+            return d / "source.mp4", VideoMeta(
+                source_type="upload", project_id=project.id, title="clip", duration=60.0, **source)
+        return fake
+
+    deps = Recorder(settings).deps()
+    for source in (found, {}):
+        deps.ingest = ingest_with(**source)
+        with Session(engine) as s:
+            project, job = s.get(Project, pid), s.get(Job, jid)
+            project.last_completed_stage, job.status = None, "running"
+            s.add_all([project, job])
+            s.commit()
+        assert run_process_job(engine, jid, deps) == "paused"
+        project, _ = _rows(engine, pid, jid)
+        assert (project.source_name, project.source_platform) == ("Ani", None)
+        assert (project.file_source_platform, project.file_source_name) == ("tiktok", "Budi")
+
+
 def test_stage_audio_single_source_and_cached_steps(engine, settings):
     # Case 1: fresh single-source audio extraction and silence detection
     pid1, jid1 = _setup(engine, moment_source="claude_manual", last_completed_stage="ingest")

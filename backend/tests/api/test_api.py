@@ -188,14 +188,14 @@ def test_download_and_captions_of_rendered_clip(client, engine, settings):
     out = settings.data_dir / "projects" / p.id / "clips" / "c1"
     out.mkdir(parents=True)
     (out / "final.mp4").write_bytes(b"mp4")
-    (out / "captions.txt").write_text("TikTok: halo", encoding="utf-8")
     c = _add(engine, Clip(project_id=p.id, origin="ai", rank=3, score=70, status="rendered",
-                          output_path=str(out / "final.mp4")))
+                          output_path=str(out / "final.mp4"),
+                          captions={"tiktok": {"title": "", "caption": "halo", "hashtags": []}}))
     r = client.get(f"/api/clips/{c.id}/download")
     assert r.status_code == 200 and r.content == b"mp4"
     assert r.headers["content-disposition"].startswith("attachment;")
     assert f"3_{c.id}.mp4" in r.headers["content-disposition"]
-    assert client.get(f"/api/clips/{c.id}/captions").text == "TikTok: halo"
+    assert client.get(f"/api/clips/{c.id}/captions").text.startswith("=== TIKTOK ===\nJudul: \nhalo\n")
 
 
 def test_style_templates_crud_and_save_clip_as_template(client, engine):

@@ -938,3 +938,21 @@ def test_preview_key_depends_on_aspect_but_old_portrait_previews_stay_valid(engi
         keys = {a: preview_key(_portable_clip(a), s, settings, preview_window(0.0, 25.0)) for a in CANVASES}
     assert keys["9:16"] == "6c3ac2f6e6bf7c58"  # recorded at fd7cd16
     assert len(set(keys.values())) == len(CANVASES)
+
+
+def test_key_follows_the_source_name_only_while_the_label_shows(engine, settings):
+    pid, cid = _seed(engine, settings)
+
+    def key(name: str, label_on: bool, look: dict | None = None) -> str:
+        with Session(engine) as s:
+            project, clip = s.get(Project, pid), s.get(Clip, cid)
+            project.source_name, clip.source_label_on = name, label_on
+            clip.style_override = {"source_label": look} if look else {}
+            s.add_all([project, clip])
+            s.commit()
+            return preview_key(clip, s, settings, PreviewWindow(0.0, 8.0))
+
+    look = {"color": "#FF0000"}
+    assert key("Ani", False) == key("Budi", False) == key("Ani", False, look)
+    assert key("Ani", True) != key("Ani", True, look)
+    assert len({key("Ani", False), key("Ani", True), key("Budi", True)}) == 3

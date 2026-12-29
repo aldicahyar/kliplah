@@ -93,6 +93,32 @@
     }
   },
   "logo": null,
+  "source_label": {
+    "font_family": "Montserrat ExtraBold",
+    "size": 40,
+    "color": "#FFFFFF",
+    "opacity": 1.0,
+    "box": {
+      "enabled": true,
+      "color": "#000000",
+      "opacity": 0.55,
+      "padding": 18,
+      "radius": 12,
+      "width": "text",
+      "filled": true,
+      "outline_width": 4
+    },
+    "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 0.6,
+      "distance": 2,
+      "softness": 0
+    },
+    "x": null,
+    "y": null,
+    "timing": "full"
+  },
   "background": {
     "type": "blur",
     "color": "#000000"

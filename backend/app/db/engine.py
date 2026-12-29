@@ -13,7 +13,7 @@ from app.core.config import Settings
 from app.core.errors import AppError
 
 DB_FILENAME = "kliplah.db"
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 
 # Statements that bring a database from version ``v - 1`` to ``v``. Fresh databases are created
 # directly at SCHEMA_VERSION by ``create_all`` and never run these.
@@ -108,6 +108,14 @@ MIGRATIONS: dict[int, list[str]] = {
         WHERE version_of IS NOT NULL
           AND aspect = (SELECT root.aspect FROM clip AS root WHERE root.id = clip.version_of)
         """.strip(),
+    ],
+    19: [  # V21: existing clips keep the label and the credit off
+        "ALTER TABLE project ADD COLUMN source_platform TEXT",
+        "ALTER TABLE project ADD COLUMN source_name TEXT",
+        "ALTER TABLE project ADD COLUMN file_source_platform TEXT",
+        "ALTER TABLE project ADD COLUMN file_source_name TEXT",
+        "ALTER TABLE clip ADD COLUMN source_label_on BOOLEAN NOT NULL DEFAULT 0",
+        "ALTER TABLE clip ADD COLUMN source_credit_on BOOLEAN NOT NULL DEFAULT 0",
     ],
 }
 
