@@ -82,6 +82,11 @@ def clip_thumbnail_path(clip: Clip, settings: Settings) -> Path:
     return clip_output_dir(clip, settings) / "thumb.jpg"
 
 
+def cover_dir(clip: Clip, settings: Settings) -> Path:
+    """Pictures and suggestions for the clip's cover; what the user chose is in ``clip.cover``."""
+    return clip_output_dir(clip, settings) / "cover"
+
+
 class DiskSourceResolver:
     """Resolve source video files, local timestamps, ffprobe metadata, and facecam boxes from DB + disk."""
 

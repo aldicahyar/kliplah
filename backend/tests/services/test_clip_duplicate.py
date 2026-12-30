@@ -7,15 +7,17 @@ from sqlmodel import Session, select
 
 from app.core.errors import AppError
 from app.db.tables import Clip, Job, Project
-from app.domain.render_spec import clip_output_dir
+from app.domain.cover import normalize_cover
+from app.domain.render_spec import clip_output_dir, cover_dir
 from app.domain.style import default_style
+from app.services.clip_delete import delete_version
 from app.services.clip_duplicate import duplicate_clip
 from app.services.clips import get_clip, patch_clip
 
 COPIED = ("project_id", "kind", "origin", "score", "llm_score", "heatmap_bonus", "signal_bonus", "category", "reason",
           "pieces", "layout_segments", "auto_layout_segments", "style_override", "style", "overlays", "effects",
           "audio", "hook_text", "hook_options", "subtitles", "captions", "generated_by_model", "materials_pieces",
-          "edited_fields", "source_label_on", "source_credit_on")
+          "edited_fields", "source_label_on", "source_credit_on", "cover")
 
 
 @pytest.fixture
@@ -32,6 +34,7 @@ def rich_clip(make_clip) -> Clip:
         generated_by_model="model-x", materials_pieces=[{"start": 12.0, "end": 24.0}], edited_fields=["hook_text"],
         materials_status="failed", materials_error="gagal", output_path="lama/final.mp4", needs_rerender=True,
         platform_uploads={"tiktok": {"uploaded": True}}, source_label_on=True, source_credit_on=True,
+        cover=normalize_cover({"base": {"kind": "frame", "project_id": "p1", "source_t": 13.0}, "text": "PIKIR"}),
     )
 
 
@@ -156,3 +159,41 @@ def test_no_copy_while_the_project_is_being_analysed(engine, settings, make_clip
         duplicate_clip(engine, clip.id, "16:9", settings=settings)
     assert exc.value.code == "INVALID_STATE"
     assert _clip_count(engine) == 1
+
+
+COVER_FILES = ("base_1.png", "cand_1.jpg", "frames.json", "texts.json", "image_prompt.txt")
+
+
+@pytest.fixture
+def clip_with_cover_files(settings, rich_clip) -> Clip:
+    folder = cover_dir(rich_clip, settings)
+    folder.mkdir(parents=True)
+    for name in (*COVER_FILES, "preview_1.jpg", "final_1.jpg", "tmp_1.png"):
+        (folder / name).write_text(name, encoding="utf-8")
+    return rich_clip
+
+
+def test_cover_materials_are_copied_but_not_its_results(engine, settings, clip_with_cover_files):
+    copy_ = duplicate_clip(engine, clip_with_cover_files.id, "16:9", settings=settings)
+    copied = {path.name: path.read_text(encoding="utf-8") for path in cover_dir(copy_, settings).iterdir()}
+    assert copied == {name: name for name in COVER_FILES}
+
+
+def test_covers_of_versions_are_independent(engine, settings, clip_with_cover_files):
+    copy_ = duplicate_clip(engine, clip_with_cover_files.id, "16:9", settings=settings)
+    patch_clip(engine, copy_.id, {"cover": {**copy_.cover, "text": "LAIN"}}, settings=settings)
+    assert get_clip(engine, clip_with_cover_files.id).cover["text"] == "PIKIR"
+    delete_version(engine, copy_.id, settings=settings)
+    assert not cover_dir(copy_, settings).exists()
+    assert (cover_dir(clip_with_cover_files, settings) / "base_1.png").is_file()
+
+
+def test_locked_cover_files_do_not_stop_the_copy(engine, settings, clip_with_cover_files, monkeypatch, caplog):
+    def refuse(*_args, **_kwargs):
+        raise PermissionError("terkunci")
+
+    monkeypatch.setattr(shutil, "copyfile", refuse)
+    with caplog.at_level(logging.WARNING, logger="app.services.clip_duplicate"):
+        copy_ = duplicate_clip(engine, clip_with_cover_files.id, "16:9", settings=settings)
+    assert get_clip(engine, copy_.id).cover["text"] == "PIKIR"
+    assert "Bahan sampul" in caplog.text

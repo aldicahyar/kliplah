@@ -7,6 +7,7 @@ from sqlmodel import Session, col, select
 
 from app.db.engine import session_scope
 from app.db.tables import Clip, Project, utcnow
+from app.domain.cover import video_label_text
 from app.domain.source_label import SourcePlatform, clean_name, source_info, source_override
 from app.services._common import domain_errors, err
 
@@ -31,17 +32,16 @@ def apply_source(session: Session, project: Project, patch: dict) -> None:
             raise err("VALIDATION", f"Data '{key}' harus berupa teks atau null.")
     name_cleared = "source_name" in patch and not clean_name(patch["source_name"] or "")
     platform = patch.get("source_platform", None if name_cleared else project.source_platform)
-    old_text = source_info(project).label_text
+    rendered = session.exec(select(Clip).where(Clip.project_id == project.id, Clip.status == "rendered")).all()
+    old_texts = [video_label_text(clip, project) for clip in rendered]
     with domain_errors("source_name"):
         project.source_platform, project.source_name = source_override(
             platform, patch.get("source_name", project.source_name), project)
-    if source_info(project).label_text == old_text:
-        return
-    shown = select(Clip).where(Clip.project_id == project.id, Clip.status == "rendered", col(Clip.source_label_on))
-    for clip in session.exec(shown).all():
-        clip.needs_rerender = True
-        clip.updated_at = utcnow()
-        session.add(clip)
+    for clip, old_text in zip(rendered, old_texts):
+        if video_label_text(clip, project) != old_text:
+            clip.needs_rerender = True
+            clip.updated_at = utcnow()
+            session.add(clip)
 
 
 def list_source_names(engine: Engine) -> list[SourceName]:

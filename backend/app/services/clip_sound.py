@@ -96,7 +96,7 @@ def resolve_audio_mix(clip: Clip, spec: RenderSpec, session: Session, settings: 
     return AudioMix(voice_gain=voice, files=tuple(files.paths), music=music, sfx=tuple(sfx))
 
 
-def _playback_piece(piece: PieceInput) -> PieceInput:
+def playback_piece(piece: PieceInput) -> PieceInput:
     """The proxy the editor plays (same times, much faster to read), or the source when there is none."""
     proxy = piece.path.with_name(piece.path.name.replace("source", "proxy", 1))
     return replace(piece, path=proxy) if proxy.is_file() else piece
@@ -109,7 +109,7 @@ def voice_loudness(engine: Engine, settings: Settings, clip_id: str) -> VoiceLou
         for project_id in {p["project_id"] for p in clip.pieces}:
             ensure_source_available(fetch(s, Project, project_id, "Project"))
         resolver = DiskSourceResolver(s, settings, probe=_probe)
-        pieces = [_playback_piece(resolver.piece(p["project_id"], p["start"], p["end"])) for p in clip.pieces]
+        pieces = [playback_piece(resolver.piece(p["project_id"], p["start"], p["end"])) for p in clip.pieces]
     lufs = measure_voice_lufs(pieces)
     if lufs is None:
         return VoiceLoudness(None, 0.0)

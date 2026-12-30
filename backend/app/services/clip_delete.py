@@ -49,7 +49,7 @@ def cancel_render(engine: Engine, clip_id: str) -> bool:
         return cancel_queued_renders(s, clip.id) > 0
 
 
-def _remove_clip_folder(clip_id: str, folder: Path, data_dir: Path) -> None:
+def remove_clip_folder(clip_id: str, folder: Path, data_dir: Path) -> None:
     resolved_dir = folder.resolve()
     if not resolved_dir.is_relative_to(data_dir.resolve()):
         log.warning("Lewati hapus folder di luar DATA_DIR untuk versi %s: %s", clip_id, folder)
@@ -81,5 +81,5 @@ def delete_version(engine: Engine, clip_id: str, *, settings: Settings) -> None:
         folder = clip_output_dir(clip, settings)
         s.delete(clip)
 
-    _remove_clip_folder(clip_id, folder, Path(settings.data_dir))
+    remove_clip_folder(clip_id, folder, Path(settings.data_dir))
     storage.invalidate_cache()

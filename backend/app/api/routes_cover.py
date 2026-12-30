@@ -1,0 +1,172 @@
+"""Cover of a clip: suggestions made in the background, a preview of unsaved choices, and the finished picture."""
+import re
+
+from fastapi import APIRouter, Depends
+from fastapi.responses import FileResponse
+from sqlalchemy import Engine
+
+from app.api.deps import file_or_404, get_cover_jobs_dep, get_engine_dep, get_settings_dep
+from app.api.schemas import ERROR_RESPONSES
+from app.api.schemas_cover import CoverMaterialsOut, CoverMomentIn, CoverPreviewOut
+from app.core.config import Settings
+from app.core.errors import AppError
+from app.db.tables import Clip
+from app.domain.canvas import canvas_for
+from app.domain.cover import CoverSpec, FrameBase, cover_position
+from app.domain.render_spec import cover_dir
+from app.services import clips, cover, cover_jobs, cover_materials, cover_texts
+from app.services.cover_jobs import CoverJobs, JobKind
+
+router = APIRouter(prefix="/clips/{clip_id}/cover", tags=["cover"], responses=ERROR_RESPONSES)
+
+_PICTURE_NAME = re.compile(r"[0-9a-f]{16}")
+_JPEG = "image/jpeg"
+_JPEG_RESPONSE = {200: {"content": {_JPEG: {"schema": {"type": "string", "format": "binary"}}}}}
+_ALWAYS_ASK = {"Cache-Control": "no-cache"}  # the picture may change while its address stays the same
+
+
+def _check_name(name: str) -> None:
+    if not _PICTURE_NAME.fullmatch(name):
+        raise AppError("NOT_FOUND", "Gambar sampul tidak ditemukan.", status=404)
+
+
+def _candidate_out(clip: Clip, candidate: cover_materials.Candidate) -> dict:
+    x, y = cover_position(candidate.base, *candidate.size, canvas_for(clip.aspect))
+    return {
+        "id": candidate.id, "base": candidate.base, "object_x": x, "object_y": y,
+        "url": f"/api/clips/{clip.id}/cover/candidates/{candidate.id}",
+    }
+
+
+def _materials_out(engine: Engine, settings: Settings, jobs: CoverJobs, clip_id: str) -> dict:
+    clip = clips.get_clip(engine, clip_id)
+
+    def part(kind: JobKind, file_name: str) -> dict:
+        status = jobs.status(kind, clip_id)
+        return {
+            "state": status.state, "message": status.message,
+            "updated_at": cover_materials.written_at(clip, settings, file_name),
+        }
+
+    # Every state is read before its files: "idle" ends the asking, so it must not come with what there was before.
+    text_part = part("texts", cover_texts.TEXTS_FILE)
+    texts = cover_texts.stored_texts(clip, settings)
+    return {
+        "frames": {
+            **part("frames", cover_materials.FRAMES_FILE),
+            "items": [_candidate_out(clip, candidate) for candidate in cover_materials.candidates(clip, settings)],
+        },
+        "texts": {**text_part, "main": texts.main, "small": texts.small, "note": texts.note},
+        "image_prompt": {
+            **part("image_prompt", cover_texts.SCENE_FILE), "text": cover_texts.stored_image_prompt(clip, settings),
+        },
+    }
+
+
+@router.get("", response_model=CoverMaterialsOut, summary="Bahan sampul klip dan keadaan pembuatannya")
+def get_materials(
+    clip_id: str,
+    engine: Engine = Depends(get_engine_dep),
+    settings: Settings = Depends(get_settings_dep),
+    jobs: CoverJobs = Depends(get_cover_jobs_dep),
+):
+    return _materials_out(engine, settings, jobs, clip_id)
+
+
+def _start(engine: Engine, settings: Settings, jobs: CoverJobs, clip_id: str, kind: JobKind) -> dict:
+    cover_jobs.start_job(jobs, engine, settings, clip_id, kind)
+    return _materials_out(engine, settings, jobs, clip_id)
+
+
+@router.post("/frames", status_code=202, response_model=CoverMaterialsOut, summary="Cari frame untuk sampul")
+def start_frames(
+    clip_id: str,
+    engine: Engine = Depends(get_engine_dep),
+    settings: Settings = Depends(get_settings_dep),
+    jobs: CoverJobs = Depends(get_cover_jobs_dep),
+):
+    return _start(engine, settings, jobs, clip_id, "frames")
+
+
+@router.post("/texts", status_code=202, response_model=CoverMaterialsOut, summary="Buat pilihan teks sampul")
+def start_texts(
+    clip_id: str,
+    engine: Engine = Depends(get_engine_dep),
+    settings: Settings = Depends(get_settings_dep),
+    jobs: CoverJobs = Depends(get_cover_jobs_dep),
+):
+    return _start(engine, settings, jobs, clip_id, "texts")
+
+
+@router.post(
+    "/image-prompt", status_code=202, response_model=CoverMaterialsOut, summary="Buat prompt gambar latar sampul")
+def start_image_prompt(
+    clip_id: str,
+    engine: Engine = Depends(get_engine_dep),
+    settings: Settings = Depends(get_settings_dep),
+    jobs: CoverJobs = Depends(get_cover_jobs_dep),
+):
+    return _start(engine, settings, jobs, clip_id, "image_prompt")
+
+
+@router.post("/frame", response_model=FrameBase, summary="Frame di posisi pemutar beserta wajahnya")
+def frame_at_playhead(
+    clip_id: str,
+    body: CoverMomentIn,
+    engine: Engine = Depends(get_engine_dep),
+    settings: Settings = Depends(get_settings_dep),
+):
+    return cover_materials.frame_at(engine, settings, clip_id, body.at)
+
+
+@router.post("/preview", response_model=CoverPreviewOut, summary="Pratinjau sampul tanpa menyimpannya")
+def make_preview(
+    clip_id: str,
+    body: CoverSpec,
+    engine: Engine = Depends(get_engine_dep),
+    settings: Settings = Depends(get_settings_dep),
+):
+    image = cover.preview_cover(engine, settings, clip_id, body)
+    return {
+        "url": f"/api/clips/{clip_id}/cover/preview/{image.key}", "text_covers_face": image.covers_face,
+        "x": image.x, "focus_y": image.focus_y, "can_move_x": image.can_move_x, "can_move_y": image.can_move_y,
+    }
+
+
+@router.get("/preview/{key}", response_class=FileResponse, responses=_JPEG_RESPONSE, summary="Gambar pratinjau sampul")
+def preview_picture(
+    clip_id: str,
+    key: str,
+    engine: Engine = Depends(get_engine_dep),
+    settings: Settings = Depends(get_settings_dep),
+):
+    _check_name(key)
+    folder = cover_dir(clips.get_clip(engine, clip_id), settings)
+    return file_or_404(folder / f"preview_{key}.jpg", "pratinjau sampul", media_type=_JPEG)
+
+
+@router.get(
+    "/candidates/{candidate_id}", response_class=FileResponse, responses=_JPEG_RESPONSE,
+    summary="Gambar kandidat frame sampul")
+def candidate_picture(
+    clip_id: str,
+    candidate_id: str,
+    engine: Engine = Depends(get_engine_dep),
+    settings: Settings = Depends(get_settings_dep),
+):
+    _check_name(candidate_id)
+    folder = cover_dir(clips.get_clip(engine, clip_id), settings)
+    path = cover_materials.candidate_picture(folder, candidate_id)
+    return file_or_404(path, "kandidat sampul", media_type=_JPEG, headers=_ALWAYS_ASK)
+
+
+@router.get("/image", response_class=FileResponse, responses=_JPEG_RESPONSE, summary="Unduh sampul ukuran penuh")
+def download_cover(
+    clip_id: str,
+    engine: Engine = Depends(get_engine_dep),
+    settings: Settings = Depends(get_settings_dep),
+):
+    image = cover.saved_cover(engine, settings, clip_id)
+    clip = clips.get_clip(engine, clip_id)
+    return file_or_404(
+        image.path, "sampul", media_type=_JPEG, filename=f"{clip.rank}_{clip.id}_sampul.jpg", headers=_ALWAYS_ASK)

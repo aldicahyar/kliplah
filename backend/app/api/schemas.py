@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, computed_field, fi
 
 from app.api.schemas_source import SourceInfoOut
 from app.domain.clip_audio import ClipAudio, normalize_audio
+from app.domain.cover import CoverSpec, CoverState, cover_state
 from app.domain.source_label import source_info
 from app.pipeline.ingest import resolution_class
 
@@ -389,6 +390,7 @@ class ClipOut(BaseModel):
     edited_fields: list[str] = Field(default_factory=list)
     source_label_on: bool
     source_credit_on: bool
+    cover: CoverSpec | None
     group: ClipGroupOut
     created_at: datetime
     updated_at: datetime
@@ -402,6 +404,11 @@ class ClipOut(BaseModel):
     @property
     def materials_stale(self) -> bool:
         return self.materials_pieces is not None and self.materials_pieces != self.pieces
+
+    @computed_field
+    @property
+    def cover_state(self) -> CoverState:
+        return cover_state(self.cover, self.pieces)
 
 
 class VoiceLoudnessOut(BaseModel):

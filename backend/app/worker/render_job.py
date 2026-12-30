@@ -11,14 +11,15 @@ from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.core.fs import atomic_write_text
 from app.db.tables import Clip, Job, Project, utcnow
+from app.domain.cover import cover_in_video, video_label_text
 from app.domain.fonts import FONTS_DIR
 from app.domain.render_spec import DiskSourceResolver, clip_output_dir, compose_render_spec
-from app.domain.source_label import clip_label_text
 from app.domain.style import deep_merge, default_style
 from app.pipeline.render import _probe
 from app.pipeline.render_v2 import render_clip_v2
 from app.services.clip_captions import clip_captions_text
 from app.services.clip_sound import resolve_audio_mix
+from app.services.cover import cover_for_render, publish_cover
 from app.services.styles import clip_base_style
 from app.worker import queue
 from app.worker.process import to_app_error
@@ -42,7 +43,7 @@ def _set_clip(session: Session, clip: Clip, **fields) -> None:
 def _stored_label_text(engine: Engine, clip: Clip) -> str:
     """Label text with the source name as it is in the database now, whatever the render session has cached."""
     with Session(engine) as s:
-        return clip_label_text(clip, s.get(Project, clip.project_id) if clip.project_id else None)
+        return video_label_text(clip, s.get(Project, clip.project_id) if clip.project_id else None)
 
 
 def _progress_writer(engine: Engine, job_id: str, duration: float) -> Callable[[float], None]:
@@ -114,7 +115,11 @@ def run_render_job(
                 ass_path=out_dir / "subs.ass",
             )
             spec = replace(spec, audio_mix=resolve_audio_mix(clip, spec, session, settings))
+            cover = cover_for_render(session, settings, clip)
+            if cover is not None and cover_in_video(clip.cover):
+                spec = replace(spec, cover_path=cover.path)
             out = render(spec, out_dir, on_progress=_progress_writer(engine, job_id, spec.duration))
+            publish_cover(cover, out_dir)
             atomic_write_text(out_dir / "captions.txt", clip_captions_text(engine, clip))
             _set_clip(session, clip, status="rendered", output_path=str(out), needs_rerender=False)
             if _stored_label_text(engine, clip) != label_text:  # renamed while rendering: the video has the old name

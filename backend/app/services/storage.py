@@ -40,6 +40,12 @@ def invalidate_cache() -> None:
         _cache.clear()
 
 
+def remove_project_folders(settings: Settings, project_id: str) -> None:
+    """Remove everything a deleted project had on disk; files that are in use stay."""
+    for root in ORPHAN_ROOTS:
+        shutil.rmtree(Path(settings.data_dir) / root / project_id, ignore_errors=True)
+
+
 # ---------- measuring ----------
 
 def _iter_files(root: Path, rel: tuple[str, ...] = ()):

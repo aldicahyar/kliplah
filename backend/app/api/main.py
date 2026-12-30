@@ -14,6 +14,7 @@ from app.api import (
     routes_assets,
     routes_clips,
     routes_compilations,
+    routes_cover,
     routes_projects,
     routes_style_presets,
     routes_styles,
@@ -23,6 +24,7 @@ from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.db.engine import get_engine, init_db
 from app.services._common import STATUS
+from app.services.cover_jobs import CoverJobs
 from app.services.materials import reset_running_materials
 from app.services.styles import ensure_default_template
 
@@ -121,6 +123,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Kliplah API", lifespan=lifespan)
     app.state.settings = settings
     app.state.engine = engine
+    app.state.cover_jobs = CoverJobs()
 
     app.add_middleware(_CatchUnexpected)  # added first = runs inside CORS
     app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"],
@@ -137,6 +140,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     for module in (
         routes_projects,
         routes_clips,
+        routes_cover,
         routes_styles,
         routes_style_presets,
         routes_system,

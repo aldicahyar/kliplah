@@ -7,6 +7,7 @@ from sqlmodel import Session
 
 from app.core.errors import AppError
 from app.db.tables import Clip, Project
+from app.domain.cover import normalize_cover
 from app.domain.source_label import source_info
 from app.domain.style import default_style
 from app.services.clip_duplicate import duplicate_clip
@@ -172,3 +173,42 @@ def test_look_of_a_label_that_is_not_drawn_needs_no_rerender(engine, settings, y
     assert patch_clip(engine, "own", {"style_override": look}, settings=settings).needs_rerender is flagged
     set_project_style(engine, youtube, look)
     assert get_clip(engine, "shared").needs_rerender is flagged
+
+
+def _label_cover(project_id: str, **values) -> dict:
+    base = {"kind": "frame", "project_id": project_id, "source_t": 1.0}
+    return normalize_cover({"base": base, "first_frame": True, "show_source_label": True, **values})
+
+
+@pytest.fixture
+def cover_clips(engine, youtube) -> dict[str, bool]:
+    """Rendered clips without a label over the footage, and whether their cover shows it in the video."""
+    piece = {"project_id": youtube, "start": 0.0, "end": 6.0}
+    layout = [{"start": 0.0, "end": 6.0, "layout": "fit_blur"}]
+    covers = {"in_video": {}, "no_label": {"show_source_label": False}, "not_in_video": {"first_frame": False}}
+    _add(engine, *(_clip(cid, youtube, source_label_on=False, pieces=[piece], layout_segments=layout,
+                         cover=_label_cover(youtube, **values)) for cid, values in covers.items()))
+    return {"in_video": True, "no_label": False, "not_in_video": False}
+
+
+def _flags(engine, clip_ids) -> dict[str, bool]:
+    return {cid: get_clip(engine, cid).needs_rerender for cid in clip_ids}
+
+
+@pytest.mark.parametrize("patch", [{"source_name": "Ani"}, {"source_platform": "lainnya"}])
+def test_rename_marks_covers_that_show_the_name_in_the_video(engine, youtube, cover_clips, patch):
+    update_project(engine, youtube, patch)
+    assert _flags(engine, cover_clips) == cover_clips
+
+
+def test_label_look_marks_covers_that_show_it_in_the_video(engine, settings, youtube, cover_clips):
+    look = {"source_label": {"color": "#FF0000"}}
+    set_project_style(engine, youtube, look)
+    assert _flags(engine, cover_clips) == cover_clips
+
+
+def test_own_label_look_marks_covers_that_show_it_in_the_video(engine, settings, cover_clips):
+    look = {"style_override": {"source_label": {"color": "#FF0000"}}}
+    for cid in cover_clips:
+        patch_clip(engine, cid, look, settings=settings)
+    assert _flags(engine, cover_clips) == cover_clips

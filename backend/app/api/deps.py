@@ -8,6 +8,7 @@ from sqlmodel import SQLModel
 
 from app.core.config import Settings
 from app.core.errors import AppError
+from app.services.cover_jobs import CoverJobs
 
 
 def get_engine_dep(request: Request) -> Engine:
@@ -16,6 +17,10 @@ def get_engine_dep(request: Request) -> Engine:
 
 def get_settings_dep(request: Request) -> Settings:
     return request.app.state.settings
+
+
+def get_cover_jobs_dep(request: Request) -> CoverJobs:
+    return request.app.state.cover_jobs
 
 
 def dump(row: SQLModel | None) -> dict | None:

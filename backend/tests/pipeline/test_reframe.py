@@ -144,3 +144,16 @@ def test_prepare_keeps_groups_except_for_podcasts():
 
     assert keep_face_group("variety") is True and keep_face_group("general") is True
     assert keep_face_group("podcast") is False
+
+def test_face_model_opens_in_any_folder(tmp_path, monkeypatch):
+    """MediaPipe cannot open a path with letters such as é itself, so it gets the bytes."""
+    from mediapipe.tasks.python import vision
+
+    from app.pipeline import reframe
+
+    monkeypatch.setattr(vision.FaceLandmarker, "create_from_options", lambda options: options)
+    model = tmp_path / "Zoë" / "face_landmarker.task"
+    model.parent.mkdir()
+    model.write_bytes(b"model")
+    _, options = reframe._create_landmarker(model)
+    assert (options.base_options.model_asset_buffer, options.base_options.model_asset_path) == (b"model", None)

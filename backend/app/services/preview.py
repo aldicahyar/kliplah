@@ -8,7 +8,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -23,6 +23,7 @@ from app.core.models import VideoMeta
 from app.db.engine import session_scope
 from app.db.tables import Asset, Clip, Project
 from app.domain.canvas import DEFAULT_ASPECT
+from app.domain.cover import cover_in_video
 from app.domain.ranges import RangeFile, SourceMap
 from app.domain.render_spec import (
     DiskSourceResolver,
@@ -37,6 +38,7 @@ from app.pipeline.render import RenderError, _probe, finalize_preview_output
 from app.pipeline.render_v2 import PreviewWindow, build_render_command_v2
 from app.services._common import domain_errors, fetch
 from app.services.clips import _ensure_sources
+from app.services.cover import cover_for_render, opening_cover_key
 from app.services.styles import clip_base_style
 
 PREVIEW_LEN = 8.0
@@ -228,6 +230,9 @@ def preview_key(clip: Clip, session: Session, settings: Settings, window: Previe
         payload["aspect"] = clip.aspect
     if label_text:
         payload["source_label"] = label_text
+    opening_cover = opening_cover_key(session, settings, clip) if window.start <= 0 else None
+    if opening_cover is not None:
+        payload["cover"] = opening_cover
     raw = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     return hashlib.sha1(raw).hexdigest()[:16]
 
@@ -410,13 +415,13 @@ class PreviewRunner:
             if duration <= 0:
                 raise _unavailable("Durasi klip tidak valid untuk pratinjau.")
 
+            window = preview_window(at, duration)
             try:
                 _ensure_sources(session, clip)
+                key = preview_key(clip, session, settings, window)
             except AppError as exc:
                 raise _unavailable(exc.message) from exc
 
-            window = preview_window(at, duration)
-            key = preview_key(clip, session, settings, window)
             pdir = preview_dir(clip, settings)
             final = pdir / f"{key}.mp4"
             if final.is_file():
@@ -446,6 +451,9 @@ class PreviewRunner:
                     session=session,
                     ass_path=pdir / f"{key}.ass",
                 )
+                if window.start <= 0 and cover_in_video(clip.cover):
+                    cover = cover_for_render(session, settings, clip)
+                    spec = replace(spec, cover_path=cover and cover.path)
                 partial = pdir / f"{key}.partial.mp4"
                 cmd = build_render_command_v2(spec, partial, window=window)
             except AppError as exc:

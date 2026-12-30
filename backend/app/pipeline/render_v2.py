@@ -11,6 +11,7 @@ from app.domain.color_filter import is_neutral, lutyuv_filter
 from app.domain.framing import preview_size
 from app.domain.video_effects import JoinTransition, frame_index
 from app.pipeline.audio_mix import AUDIO_RATE, AudioMix, audio_mix_filters
+from app.pipeline.cover_image import cover_overlay
 from app.pipeline.command_file import runnable_command
 from app.pipeline.layout_filters import SegmentGeometry, layout_filter
 from app.pipeline.render import (
@@ -140,6 +141,7 @@ class RenderSpec:
     video_fx: VideoFx | None = None
     audio_mix: AudioMix | None = None
     canvas: Canvas = DEFAULT_CANVAS
+    cover_path: Path | None = None  # finished cover for the first frames
 
     @property
     def duration(self) -> float:
@@ -459,6 +461,15 @@ def _overlay_filters(
     return parts, cur_v
 
 
+def _add_cover(spec: RenderSpec, cmd: list[str], parts: list[str], base: str) -> str:
+    """Lay the cover over ``[base]``. It is the last input, so no other input changes its number."""
+    if spec.cover_path is None:
+        return base
+    parts.extend(cover_overlay(cmd.count("-i"), base, "vcover", spec.canvas))
+    cmd.extend(["-i", str(spec.cover_path)])
+    return "vcover"
+
+
 def _build_preview_command_v2(
     spec: RenderSpec,
     out_partial: Path,
@@ -636,6 +647,8 @@ def _build_preview_command_v2(
     else:
         v_out = cur_v
 
+    if w_start <= 0:
+        v_out = _add_cover(spec, cmd, parts, v_out)
     preview_w, preview_h = preview_size(spec.canvas)
     parts.append(f"[{v_out}]setpts=PTS-STARTPTS,scale={preview_w}:{preview_h}[vp]")
 
@@ -767,6 +780,7 @@ def build_render_command_v2(
     else:
         parts.extend(audio_mix_filters(mix, next_idx, "ac", "ao"))
 
+    v_out = _add_cover(spec, cmd, parts, v_out)
     cmd.extend([
         "-filter_complex", ";".join(parts),
         "-map", f"[{v_out}]", "-map", "[ao]",

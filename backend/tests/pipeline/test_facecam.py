@@ -232,6 +232,7 @@ def test_face_box_sampler_resizes_to_1280_and_extracts_boxes(monkeypatch, tmp_pa
     monkeypatch.setattr(cv2, "resize", spy_resize)
     monkeypatch.setattr(vision.FaceLandmarker, "create_from_options", lambda opts: FakeLandmarker())
 
+    (tmp_path / "fake.task").write_bytes(b"model")
     sampler = FaceBoxSampler(tmp_path / "fake.task")
     boxes = sampler.boxes(np.zeros((360, 640, 3), dtype=np.uint8))
     sampler.close()
@@ -265,6 +266,7 @@ def test_face_box_sampler_clamps_landmarks_and_handles_empty_frame(monkeypatch, 
             pass
 
     monkeypatch.setattr(vision.FaceLandmarker, "create_from_options", lambda opts: FakeLandmarker())
+    (tmp_path / "fake.task").write_bytes(b"model")
     sampler = FaceBoxSampler(tmp_path / "fake.task")
     try:
         assert sampler.boxes(None) == []

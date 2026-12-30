@@ -65,6 +65,7 @@ from app.providers.llm import OllamaClient
 from app.services._common import domain_errors, err, fetch
 from app.services.project_source import SOURCE_KEYS, apply_source
 from app.services.settings_store import FRAME_MODES, MOMENT_SOURCES, get_app_settings
+from app.services.storage import remove_project_folders
 from app.worker import queue
 
 logger = logging.getLogger(__name__)
@@ -822,9 +823,7 @@ def delete_project(engine: Engine, project_id: str, *, settings: Settings | None
             s.delete(clip)
         s.flush()
         s.delete(s.get(Project, project_id))
-    root = Path(settings.data_dir)
-    for d in (root / "projects" / project_id, root / "uploads" / project_id):
-        shutil.rmtree(d, ignore_errors=True)
+    remove_project_folders(settings, project_id)
 
 
 def retry_project(engine: Engine, project_id: str) -> Project:

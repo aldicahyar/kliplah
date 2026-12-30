@@ -29,6 +29,7 @@ from app.domain.clip_doc import (
     remap_effects,
     validate_effects,
 )
+from app.domain.cover import changes_cover_in_video, normalize_cover, video_label_text
 from app.domain.layouts import (
     LayoutSegment,
     carry_transitions_by_time,
@@ -39,7 +40,7 @@ from app.domain.layouts import (
     validate_layout_params,
 )
 from app.domain.ranges import RangeFile, SourceMap
-from app.domain.source_label import clip_label_text, remap_label_window, source_info, without_source_label
+from app.domain.source_label import remap_label_window, source_info, without_source_label
 from app.domain.sticker_keyframe_remap import adjust_after_remap, shift_keyframes
 from app.domain.style import effective_style, style_diff
 from app.domain.subtitle_groups import keep_edited_flags, same_joined_lines
@@ -57,7 +58,7 @@ from app.worker import queue
 from app.worker.process import transcript_dir
 
 PATCHABLE = ("pieces", "layout_segments", "style_override", "overlays", "subtitles", "hook_text", "captions", "effects",
-             "audio", "aspect", "source_label_on", "source_credit_on")
+             "audio", "aspect", "source_label_on", "source_credit_on", "cover")
 RERENDER_FIELDS = ("pieces", "layout_segments", "style_override", "overlays", "subtitles", "hook_text", "effects",
                    "audio", "aspect", "source_label_on")
 PLATFORMS = ("tiktok", "reels", "shorts")
@@ -496,18 +497,30 @@ def _validate_overlay_refs_and_caps(session: Session, overlays: list[dict]) -> N
         if o.get("type") != "sticker":
             continue
         src = o.get("source") or {}
-        if src.get("kind") == "asset":
-            aid = src.get("asset_id")
-            asset = session.get(Asset, aid) if isinstance(aid, str) else None
-            if asset is None or asset.type != "image":
-                raise err("VALIDATION", "Gambar stiker tidak ditemukan; hapus atau ganti unsurnya")
+        if src.get("kind") == "asset" and not _is_uploaded_image(session, src.get("asset_id")):
+            raise err("VALIDATION", "Gambar stiker tidak ditemukan; hapus atau ganti unsurnya")
+
+
+def _is_uploaded_image(session: Session, asset_id: object) -> bool:
+    asset = session.get(Asset, asset_id) if isinstance(asset_id, str) else None
+    return asset is not None and asset.type == "image"
+
+
+def _validated_cover(session: Session, raw: object) -> dict | None:
+    with domain_errors("cover"):
+        cover = normalize_cover(raw)
+    if cover and cover["base"]["kind"] == "asset" and not _is_uploaded_image(session, cover["base"]["asset_id"]):
+        raise err("VALIDATION", "Gambar sampul tidak ditemukan; unggah ulang.")
+    return cover
 
 
 def _changes_video(session: Session, clip: Clip, before: dict, changed: list[str]) -> bool:
     """Whether the ``changed`` fields, already set on ``clip``, show in its video."""
     fields = [f for f in changed if f in RERENDER_FIELDS]
     project = session.get(Project, clip.project_id) if clip.project_id else None
-    if fields != ["style_override"] or clip_label_text(clip, project):
+    if changes_cover_in_video(before["cover"], clip.cover):
+        return True
+    if fields != ["style_override"] or video_label_text(clip, project):
         return bool(fields)
     return without_source_label(before["style_override"]) != without_source_label(clip.style_override)
 
@@ -565,6 +578,8 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
                 new[field] = _validated_list(patch, field, model)
         if "overlays" in patch:
             _validate_overlay_refs_and_caps(s, new["overlays"])
+        if "cover" in patch:
+            new["cover"] = _validated_cover(s, patch["cover"])
         if "pieces" in patch:
             new["pieces"] = _validated_pieces(patch, clip, s, settings)
 

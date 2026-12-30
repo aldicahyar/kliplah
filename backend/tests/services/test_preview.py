@@ -956,3 +956,21 @@ def test_key_follows_the_source_name_only_while_the_label_shows(engine, settings
     assert key("Ani", False) == key("Budi", False) == key("Ani", False, look)
     assert key("Ani", True) != key("Ani", True, look)
     assert len({key("Ani", False), key("Ani", True), key("Budi", True)}) == 3
+
+
+def test_preview_key_without_a_cover_is_unchanged(engine, settings, monkeypatch):
+    """Same key as before covers existed (V22), so previews rendered earlier stay valid."""
+    monkeypatch.setattr(preview_svc, "_file_stat", lambda path: ("source.mp4", 1000, 2000))
+    piece = {"project_id": "p1", "start": 0.0, "end": 25.0}
+    with Session(engine) as s:
+        s.add(Project(id="p1", status="ready", source_language="id", target_language="id", style={}))
+        s.commit()
+        clip = Clip(
+            id="c1", project_id="p1", origin="ai", rank=1, score=80, status="proposed", hook_text="Hook uji",
+            pieces=[piece],
+            layout_segments=[{"start": 0.0, "end": 25.0, "layout": "fit_blur", "piece_index": 0}],
+            subtitles=[{"id": 0, "start": 0.5, "end": 2.0, "text": "halo semua"}],
+        )
+        s.add(clip)
+        s.commit()
+        assert preview_key(clip, s, settings, PreviewWindow(0.0, 8.0)) == "217b9f769f17f913"

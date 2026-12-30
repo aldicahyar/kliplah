@@ -105,8 +105,9 @@ def run_ffmpeg(cmd: list[str], stall_timeout: float = 120.0,
 
 
 def _probe(path: Path) -> dict:
-    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height:format=duration",
-                          "-of", "json", str(path)], capture_output=True, text=True)
+    entries = "stream=codec_type,width,height,avg_frame_rate:format=duration"
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", entries, "-of", "json", str(path)],
+                         capture_output=True, text=True)
     return json.loads(out.stdout or "{}")
 
 

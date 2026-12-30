@@ -165,7 +165,8 @@ def _create_landmarker(model_path: Path, *, output_face_blendshapes: bool = True
     from mediapipe.tasks.python import BaseOptions, vision
 
     opts = vision.FaceLandmarkerOptions(
-        base_options=BaseOptions(model_asset_path=str(model_path)),
+        # MediaPipe itself cannot open a path with letters such as é.
+        base_options=BaseOptions(model_asset_buffer=model_path.read_bytes()),
         running_mode=vision.RunningMode.IMAGE,
         num_faces=4,
         output_face_blendshapes=output_face_blendshapes,

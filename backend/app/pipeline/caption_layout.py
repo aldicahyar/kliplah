@@ -97,6 +97,27 @@ def line_height(family: str, size: int | float) -> float:
     return float(size) * (span + gap) / span
 
 
+def _win_span(metrics: dict) -> float:
+    return float(metrics["win_ascent"]) + float(metrics["win_descent"])
+
+
+def cap_height(family: str, size: float) -> float:
+    """Height of a capital letter in canvas pixels at ASS ``size``."""
+    metrics = font_metrics(family)
+    return size * float(metrics["cap_height"]) / _win_span(metrics)
+
+
+def tail_height(family: str, size: float) -> float:
+    """How far letters such as "g" reach below the baseline."""
+    metrics = font_metrics(family)
+    return size * max(0.0, -float(metrics["descender"])) / _win_span(metrics)
+
+
+def baseline_offset(family: str, size: float) -> float:
+    """Distance from the vertical middle of a row, which ASS positions with ``an4`` to ``an6``, down to its baseline."""
+    return size * _baseline_offset(font_metrics(family))
+
+
 def break_lines(
     words: list[str],
     family: str,
@@ -195,10 +216,6 @@ class PlacedWord:
     width: float
     scale: float
     font: WordFont | None = None
-
-
-def _win_span(metrics: dict) -> float:
-    return float(metrics["win_ascent"]) + float(metrics["win_descent"])
 
 
 def _baseline_offset(metrics: dict) -> float:
