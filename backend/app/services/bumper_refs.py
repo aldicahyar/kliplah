@@ -2,8 +2,9 @@
 from sqlmodel import Session
 
 from app.db.tables import Asset
-from app.domain.bumper import Bumpers, CardBumper, TeaserBumper, VideoBumper
-from app.domain.cover import FrameBase
+from app.domain.bumper import Bumpers, BumperSound, CardBumper, TeaserBumper, VideoBumper
+from app.domain.bumper_saved import SavedCard
+from app.domain.cover import AssetBase, FrameBase
 from app.services._common import err, is_uploaded_image
 from app.services.clip_sound import check_audio_refs
 
@@ -12,15 +13,24 @@ NOT_FOR_COMPILATIONS = "Bumper hanya bisa dipasang di klip dari satu project."
 OTHER_PROJECT = "Gambar dan cuplikan bumper harus dari project klip ini."
 
 
+def _check_upload(session: Session, base: AssetBase) -> None:
+    if not is_uploaded_image(session, base.asset_id):
+        raise err("VALIDATION", "Gambar sampul tidak ditemukan; unggah ulang.")
+
+
+def check_card_sound(session: Session, sound: BumperSound | None) -> None:
+    if sound is not None:
+        check_audio_refs(session, {"music": None, "sfx": [sound.model_dump()]})
+
+
 def _check_card(session: Session, project_id: str, card: CardBumper) -> None:
     for base in card.pictures:
         if isinstance(base, FrameBase):
             if base.project_id != project_id:
                 raise err("VALIDATION", OTHER_PROJECT)
-        elif not is_uploaded_image(session, base.asset_id):
-            raise err("VALIDATION", "Gambar sampul tidak ditemukan; unggah ulang.")
-    if card.sound is not None:
-        check_audio_refs(session, {"music": None, "sfx": [card.sound.model_dump()]})
+        else:
+            _check_upload(session, base)
+    check_card_sound(session, card.sound)
 
 
 def _check_video(session: Session, video: VideoBumper) -> None:
@@ -43,3 +53,14 @@ def check_bumper_refs(session: Session, clip_project_id: str | None, bumpers: Bu
             _check_video(session, spec)
         elif isinstance(spec, TeaserBumper) and spec.project_id != clip_project_id:
             raise err("VALIDATION", OTHER_PROJECT)
+
+
+def check_saved_refs(session: Session, saved: SavedCard | VideoBumper) -> None:
+    """The same for the collection, which belongs to no project and has no moments of a clip."""
+    if isinstance(saved, VideoBumper):
+        _check_video(session, saved)
+        return
+    for base in saved.pictures:
+        if base is not None:
+            _check_upload(session, base)
+    check_card_sound(session, saved.sound)

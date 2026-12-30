@@ -2,7 +2,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Column, DateTime, TypeDecorator
+from sqlalchemy import JSON, Column, DateTime, TypeDecorator, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 
@@ -193,6 +193,21 @@ class UserStylePreset(SQLModel, table=True):
     name: str
     name_key: str = Field(unique=True)
     style: dict = Field(default_factory=dict, sa_column=_json(nullable=False))
+    created_at: datetime = _ts()
+    updated_at: datetime = _ts()
+
+
+class BumperPreset(SQLModel, table=True):
+    """V23b: an intro or outro in the user's collection; ``spec`` is a ``SavedBumper``."""
+
+    __tablename__ = "bumper_preset"
+    __table_args__ = (UniqueConstraint("position", "name_key"),)
+
+    id: str = Field(default_factory=_uuid, primary_key=True)
+    name: str
+    name_key: str
+    position: str  # intro|outro
+    spec: dict = Field(default_factory=dict, sa_column=_json(nullable=False))
     created_at: datetime = _ts()
     updated_at: datetime = _ts()
 

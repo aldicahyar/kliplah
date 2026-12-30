@@ -1,5 +1,6 @@
 """Words suggested for a clip's cover, and the prompt for a picture made elsewhere, kept in its cover folder."""
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -121,23 +122,41 @@ def write_texts(engine: Engine, settings: Settings, clip_id: str, *, llm: LLMCli
     })
 
 
-def write_image_prompt(engine: Engine, settings: Settings, clip_id: str, *, llm: LLMClient | None = None) -> None:
-    """Describe a background picture the user can have made elsewhere (background work)."""
+@dataclass(frozen=True)
+class SceneWork:
+    """A description the AI writes about a clip, and where it is kept."""
+
+    ask: Callable[[str, LLMClient], str | None]
+    path_of: Callable[[Clip], Path]
+    failure: str
+
+
+def write_scene_file(
+    engine: Engine, settings: Settings, clip_id: str, work: SceneWork, *, llm: LLMClient | None = None
+) -> None:
+    """Have a scene described and keep it (background work)."""
     with session_scope(engine) as session:
         clip = session.get(Clip, clip_id)
         if clip is None:
             return
-        words = _words_of(session, settings, clip)
+        words, path = _words_of(session, settings, clip), work.path_of(clip)
     if not words.text:
         raise AppError("INVALID_STATE", _NO_WORDS, status=409)
     try:
-        scene = write_scene(words.text, llm or _client_for(engine, settings, words.moment_source))
+        scene = work.ask(words.text, llm or _client_for(engine, settings, words.moment_source))
     except LLMUnavailable as exc:
-        log.warning("Prompt gambar klip %s gagal: %s", clip_id, exc)
+        log.warning("Prompt %s untuk klip %s gagal: %s", path.name, clip_id, exc)
         scene = None
     if scene is None:
-        raise AppError("OLLAMA_UNAVAILABLE", "Prompt gambar gagal dibuat. Coba lagi.", status=503)
+        raise AppError("OLLAMA_UNAVAILABLE", work.failure, status=503)
     with session_scope(engine) as session:
         if session.get(Clip, clip_id) is None:
             return
-    atomic_write_text(words.folder / SCENE_FILE, scene)
+    atomic_write_text(path, scene)
+
+
+def write_image_prompt(engine: Engine, settings: Settings, clip_id: str, *, llm: LLMClient | None = None) -> None:
+    """Describe a background picture the user can have made elsewhere (background work)."""
+    write_scene_file(engine, settings, clip_id, SceneWork(
+        ask=write_scene, path_of=lambda clip: cover_dir(clip, settings) / SCENE_FILE,
+        failure="Prompt gambar gagal dibuat. Coba lagi."), llm=llm)

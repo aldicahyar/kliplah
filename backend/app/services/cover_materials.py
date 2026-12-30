@@ -78,10 +78,10 @@ def candidate_picture(folder: Path, candidate_id: str) -> Path:
     return folder / f"cand_{candidate_id}.jpg"
 
 
-def written_at(clip: Clip, settings: Settings, file_name: str) -> datetime | None:
+def written_at(path: Path) -> datetime | None:
     """When a file with suggestions was last written; ``None`` before the first time."""
     try:
-        return datetime.fromtimestamp((cover_dir(clip, settings) / file_name).stat().st_mtime, UTC)
+        return datetime.fromtimestamp(path.stat().st_mtime, UTC)
     except FileNotFoundError:
         return None
 

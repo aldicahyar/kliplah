@@ -1001,3 +1001,23 @@ def test_migration_21_adds_bumpers(tmp_path):
     with session_scope(engine) as s:
         clip = s.get(Clip, "c1")
         assert (clip.hook_text, clip.bumpers) == ("Hook asli", None)
+
+
+def test_a_filled_version_21_gets_the_bumper_collection(tmp_path):
+    """The collection is a new table, so the version stays the same and nothing else changes."""
+    engine = get_engine(Settings(data_dir=tmp_path))
+    init_db(engine)
+    with session_scope(engine) as s:
+        s.add(Clip(id="c1", origin="ai", rank=1, score=80, hook_text="Hook asli"))
+    con = sqlite3.connect(tmp_path / DB_FILENAME)
+    try:
+        con.execute("DROP TABLE bumper_preset")
+        con.commit()
+    finally:
+        con.close()
+    clips = _all_rows(tmp_path, "clip")
+
+    init_db(engine)
+
+    assert _versions(engine) == [21] and _all_rows(tmp_path, "clip") == clips
+    assert _all_rows(tmp_path, "bumper_preset") == []

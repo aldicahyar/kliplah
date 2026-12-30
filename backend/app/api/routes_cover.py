@@ -1,5 +1,6 @@
 """Cover of a clip: suggestions made in the background, a preview of unsaved choices, and the finished picture."""
 import re
+from pathlib import Path
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
@@ -25,6 +26,12 @@ _JPEG_RESPONSE = {200: {"content": {_JPEG: {"schema": {"type": "string", "format
 _ALWAYS_ASK = {"Cache-Control": "no-cache"}  # the picture may change while its address stays the same
 
 
+def job_part(jobs: CoverJobs, kind: JobKind, clip_id: str, path: Path) -> dict:
+    """What a ``CoverPartOut`` says about work that writes ``path``."""
+    status = jobs.status(kind, clip_id)
+    return {"state": status.state, "message": status.message, "updated_at": cover_materials.written_at(path)}
+
+
 def _check_name(name: str) -> None:
     if not _PICTURE_NAME.fullmatch(name):
         raise AppError("NOT_FOUND", "Gambar sampul tidak ditemukan.", status=404)
@@ -42,11 +49,7 @@ def _materials_out(engine: Engine, settings: Settings, jobs: CoverJobs, clip_id:
     clip = clips.get_clip(engine, clip_id)
 
     def part(kind: JobKind, file_name: str) -> dict:
-        status = jobs.status(kind, clip_id)
-        return {
-            "state": status.state, "message": status.message,
-            "updated_at": cover_materials.written_at(clip, settings, file_name),
-        }
+        return job_part(jobs, kind, clip_id, cover_dir(clip, settings) / file_name)
 
     # Every state is read before its files: "idle" ends the asking, so it must not come with what there was before.
     text_part = part("texts", cover_texts.TEXTS_FILE)

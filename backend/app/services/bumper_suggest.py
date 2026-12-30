@@ -1,5 +1,7 @@
 """A complete card for a preset, made from the clip's own moments and words (V23). Nothing is saved to the clip."""
 import logging
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from threading import BoundedSemaphore
@@ -14,7 +16,8 @@ from app.core.fs import atomic_write_json, read_json
 from app.core.keyed_lock import KeyedLock
 from app.db.engine import session_scope
 from app.db.tables import Clip
-from app.domain.bumper import DEFAULTS, LIMITS, CardBumper, Position, Preset, at_position, presets
+from app.domain.bumper import DEFAULTS, LIMITS, SPOKEN_PRESETS, CardBumper, Position, Preset, checked_at, presets
+from app.domain.bumper_saved import SavedCard
 from app.domain.cover import AssetBase, FrameBase, cover_moment, output_moment, tidy_text
 from app.domain.render_spec import DiskSourceResolver, bumper_dir
 from app.domain.timeline import Piece, output_duration
@@ -22,7 +25,7 @@ from app.pipeline.cover_frames import FrameSample, face_finder, main_face, read_
 from app.pipeline.person_cutout import NoPersonFound
 from app.pipeline.render import _probe
 from app.pipeline.render_v2 import PieceInput
-from app.services._common import domain_errors, err, fetch
+from app.services._common import domain_errors, err, fetch, is_uploaded_image
 from app.services.bumper import SOURCE_GONE, bumper_inputs, load_card, make_sample
 from app.services.bumper_refs import NOT_FOR_COMPILATIONS
 from app.services.clip_sound import playback_piece
@@ -35,7 +38,6 @@ log = logging.getLogger(__name__)
 MOMENTS_FILE = "moments.json"
 MOMENTS = 8  # looked at when the cover has not suggested enough pictures yet
 MIN_GAP_S = 1.5  # between two pictures of one card, when the clip is long enough
-SPOKEN_PRESETS = ("kutipan", "kotak_pesan")  # they put words in somebody's mouth, so the words must be real
 SAMPLES_AT_ONCE = 2
 _SAMPLE_TURN = BoundedSemaphore(SAMPLES_AT_ONCE)
 _SEARCHES = KeyedLock()
@@ -194,7 +196,7 @@ def _card(
         same_word = text == current.text and (current.accent_word or 0) < len(text.split())
         kept["accent_word"] = current.accent_word if same_word else None
     with domain_errors("bumpers"):
-        return at_position(CardBumper.model_validate({
+        return checked_at(CardBumper.model_validate({
             "kind": "kartu", "duration": DEFAULTS["duration"][position], **kept, "preset": preset.id,
             "pictures": [base.model_dump() for base in pictures], "text": text}), position)
 
@@ -216,6 +218,18 @@ def _pictures_with_a_person(engine: Engine, settings: Settings, clip: _Clip, kep
     yield from _moments(engine, settings, clip)
 
 
+def _with_a_person(
+    engine: Engine, settings: Settings, clip_id: str, clip: _Clip, position: Position, kept: list[Base],
+    make_card: Callable[[Base], CardBumper],
+) -> CardBumper:
+    """The card with the first picture that shows somebody."""
+    for base in _pictures_with_a_person(engine, settings, clip, kept):
+        card = make_card(base)
+        if _shows_a_person(engine, settings, clip_id, position, card):
+            return card
+    raise NoPersonFound
+
+
 def _suggested(
     engine: Engine, settings: Settings, clip_id: str, clip: _Clip, position: Position, preset: Preset,
     current: CardBumper | None,
@@ -224,11 +238,20 @@ def _suggested(
     if not preset.needs_person:
         pictures = _choose_pictures(engine, settings, clip, preset, kept)
         return _card(clip, position, preset, pictures, current)
-    for base in _pictures_with_a_person(engine, settings, clip, kept):
-        card = _card(clip, position, preset, [base], current)
-        if _shows_a_person(engine, settings, clip_id, position, card):
-            return card
-    raise NoPersonFound
+    return _with_a_person(engine, settings, clip_id, clip, position, kept,
+                          lambda base: _card(clip, position, preset, [base], current))
+
+
+@contextmanager
+def _reading(engine: Engine, settings: Settings, clip_id: str) -> Iterator[_Clip]:
+    """The clip to make a card from; when it is deleted meanwhile, nothing made for it stays behind."""
+    with session_scope(engine) as session:
+        clip = _read_clip(session, settings, clip_id)
+        places = clip_places(fetch(session, Clip, clip_id, "Klip"), settings)
+    try:
+        yield clip
+    finally:
+        remove_what_was_deleted(engine, settings, places)
 
 
 def suggest_card(
@@ -238,30 +261,68 @@ def suggest_card(
     preset = presets().get(preset_id)
     if preset is None or position not in preset.positions:
         raise err("VALIDATION", "Preset ini tidak bisa dipakai di posisi ini.")
-    with session_scope(engine) as session:
-        clip = _read_clip(session, settings, clip_id)
-        places = clip_places(fetch(session, Clip, clip_id, "Klip"), settings)
-    try:
+    with _reading(engine, settings, clip_id) as clip:
         return _suggested(engine, settings, clip_id, clip, position, preset, current)
-    finally:
-        remove_what_was_deleted(engine, settings, places)
+
+
+def _sample(
+    engine: Engine, settings: Settings, clip_id: str, position: Position, name: str,
+    make_card: Callable[[_Clip], CardBumper],
+) -> Path:
+    """A small picture of the card, which always has words on it; also without a person to cut out."""
+    with _reading(engine, settings, clip_id) as clip, _SAMPLE_TURN:
+        card = make_card(clip)
+        card = card.model_copy(update={"text": card.text or presets()[card.preset].label})
+        with session_scope(engine) as session:
+            inputs = bumper_inputs(session, settings, fetch(session, Clip, clip_id, "Klip"), position, card)
+        return make_sample(inputs, name)
 
 
 def preset_sample(engine: Engine, settings: Settings, clip_id: str, preset_id: str) -> Path:
-    """A small picture of the preset with this clip's own pictures; also without a person to cut out."""
+    """A small picture of the preset with this clip's own pictures."""
     preset = presets().get(preset_id)
     if preset is None:
         raise err("VALIDATION", "Preset bumper tidak dikenal.")
     position = preset.positions[0]
+    return _sample(engine, settings, clip_id, position, preset_id, lambda clip: _card(
+        clip, position, preset, _choose_pictures(engine, settings, clip, preset, []), None))
+
+
+def _open_places(engine: Engine, saved: SavedCard) -> list[AssetBase | None]:
+    """The pictures the saved card brings; a picture that is gone leaves its place open."""
     with session_scope(engine) as session:
-        clip = _read_clip(session, settings, clip_id)
-        places = clip_places(fetch(session, Clip, clip_id, "Klip"), settings)
-    try:
-        with _SAMPLE_TURN:
-            card = _card(clip, position, preset, _choose_pictures(engine, settings, clip, preset, []), None)
-            card = card.model_copy(update={"text": card.text or preset.label})
-            with session_scope(engine) as session:
-                inputs = bumper_inputs(session, settings, fetch(session, Clip, clip_id, "Klip"), position, card)
-            return make_sample(inputs)
-    finally:
-        remove_what_was_deleted(engine, settings, places)
+        return [base if base is not None and is_uploaded_image(session, base.asset_id) else None
+                for base in saved.pictures]
+
+
+def _filled(engine: Engine, settings: Settings, clip: _Clip, saved: SavedCard) -> list[Base]:
+    places = _open_places(engine, saved)
+    kept = [base for base in places if base is not None]
+    chosen = _choose_pictures(engine, settings, clip, presets()[saved.preset], kept)
+    moments = iter(chosen[len(kept):])
+    return [base or next(moments) for base in places]
+
+
+def _from_saved(clip: _Clip, position: Position, saved: SavedCard, pictures: list[Base]) -> CardBumper:
+    """The saved look with this clip's pictures; an intro also gets this clip's words."""
+    text = saved.text if position == "outro" else _usual_text(clip, presets()[saved.preset], position, pictures)
+    return CardBumper.model_validate(
+        {**saved.model_dump(), "pictures": [base.model_dump() for base in pictures], "text": text})
+
+
+def card_from_saved(
+    engine: Engine, settings: Settings, clip_id: str, position: Position, saved: SavedCard
+) -> CardBumper:
+    """A card that is ready to use in this clip. Its own picture stays, also when nobody is seen on it."""
+    with _reading(engine, settings, clip_id) as clip:
+        if not presets()[saved.preset].needs_person or any(_open_places(engine, saved)):
+            return _from_saved(clip, position, saved, _filled(engine, settings, clip, saved))
+        return _with_a_person(engine, settings, clip_id, clip, position, [],
+                              lambda base: _from_saved(clip, position, saved, [base]))
+
+
+def saved_card_sample(
+    engine: Engine, settings: Settings, clip_id: str, position: Position, saved: SavedCard, name: str
+) -> Path:
+    return _sample(engine, settings, clip_id, position, name, lambda clip: _from_saved(
+        clip, position, saved, _filled(engine, settings, clip, saved)))

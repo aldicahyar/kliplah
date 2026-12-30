@@ -133,9 +133,12 @@ def fallback_text(hook: str, clip_text: str, forbidden: set[str], language: str 
     return next(iter(pick_texts(openings, MAIN_RULES, forbidden, language, 1)), None)
 
 
-def write_scene(clip_text: str, llm: LLMClient) -> str | None:
-    """A description of a background picture, or ``None`` when the AI gives no usable one."""
-    prompt = render_prompt("write_cover_image", clip_text_json=json.dumps(clip_text, ensure_ascii=False))
+def write_scene(
+    clip_text: str, llm: LLMClient, template: str = "write_cover_image", **values: str
+) -> str | None:
+    """A description of a background picture, or of what ``template`` asks for with ``values`` filled in; ``None``
+    when the AI gives no usable one."""
+    prompt = render_prompt(template, **values, clip_text_json=json.dumps(clip_text, ensure_ascii=False))
     answer = ask_json(llm, prompt, _SCENE_SCHEMA, _ATTEMPTS)
     scene = answer.get("scene") if answer is not None else None
     return " ".join(scene.split())[:MAX_SCENE_CHARS] or None if isinstance(scene, str) else None

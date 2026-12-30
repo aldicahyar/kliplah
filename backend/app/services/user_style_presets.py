@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy import Engine, text
-from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app.db.engine import session_scope
@@ -15,11 +14,12 @@ from app.domain.style_presets import (
     preset_style_from_clip,
     read_preset_style,
 )
-from app.services._common import domain_errors, err, fetch
+from app.services._common import domain_errors, fetch
+from app.services.preset_names import clean_name, flush_unique, name_clash
 
 log = logging.getLogger(__name__)
 
-NAME_MAX_CHARS = 40
+NOUN = "preset"
 
 
 @dataclass(frozen=True)
@@ -32,30 +32,15 @@ class UserPreset:
     updated_at: datetime
 
 
-def _clean_name(name: str) -> str:
-    if not isinstance(name, str):
-        raise err("VALIDATION", "Nama preset tidak boleh kosong.")
-    cleaned = " ".join(name.split())
-    if not cleaned:
-        raise err("VALIDATION", "Nama preset tidak boleh kosong.")
-    if len(cleaned) > NAME_MAX_CHARS:
-        raise err("VALIDATION", f"Nama preset paling banyak {NAME_MAX_CHARS} karakter.")
-    return cleaned
-
-
-def _clash_error(name: str):
-    return err("INVALID_STATE", f"Preset bernama '{name}' sudah ada.")
-
-
 def _check_name_free(session: Session, name: str, exclude: UserStylePreset | None = None) -> None:
     key = name.casefold()
     if exclude is not None and exclude.name_key == key:
         return
     existing = session.exec(select(UserStylePreset).where(UserStylePreset.name_key == key)).first()
     if existing is not None:
-        raise _clash_error(name)
+        raise name_clash(name, NOUN)
     if any(preset.name.casefold() == key for preset in load_presets()):
-        raise _clash_error(name)
+        raise name_clash(name, NOUN)
 
 
 def _to_out(row: UserStylePreset) -> UserPreset:
@@ -72,13 +57,6 @@ def _to_out(row: UserStylePreset) -> UserPreset:
     )
 
 
-def _flush_unique(session: Session, name: str) -> None:
-    try:
-        session.flush()
-    except IntegrityError as exc:
-        raise _clash_error(name) from exc
-
-
 def list_presets(engine: Engine) -> list[UserPreset]:
     with session_scope(engine) as s:
         stmt = select(UserStylePreset).order_by(UserStylePreset.created_at.desc(), text("rowid DESC"))
@@ -86,14 +64,14 @@ def list_presets(engine: Engine) -> list[UserPreset]:
 
 
 def create_preset(engine: Engine, name: str, style: dict) -> UserPreset:
-    cleaned = _clean_name(name)
+    cleaned = clean_name(name, NOUN)
     with domain_errors("style"):
         picked = preset_style_from_clip(style)
     with session_scope(engine) as s:
         _check_name_free(s, cleaned)
         row = UserStylePreset(name=cleaned, name_key=cleaned.casefold(), style=picked)
         s.add(row)
-        _flush_unique(s, cleaned)
+        flush_unique(s, cleaned, NOUN)
         return _to_out(row)
 
 
@@ -104,7 +82,7 @@ def update_preset(
     name: str | None = None,
     style: dict | None = None,
 ) -> UserPreset:
-    cleaned = _clean_name(name) if name is not None else None
+    cleaned = clean_name(name, NOUN) if name is not None else None
     picked: dict | None = None
     if style is not None:
         with domain_errors("style"):
@@ -119,7 +97,7 @@ def update_preset(
             row.style = picked
         row.updated_at = utcnow()
         s.add(row)
-        _flush_unique(s, cleaned or row.name)
+        flush_unique(s, cleaned or row.name, NOUN)
         return _to_out(row)
 
 

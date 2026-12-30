@@ -9,11 +9,13 @@ from app.api.main import create_app
 from app.core.config import Settings
 from app.db.engine import get_engine
 from app.pipeline.person_cutout import NoPersonFound
+from app.providers.llm import LLMUnavailable
 from app.services import bumper as bumper_svc
 from app.services import bumper_suggest
 from app.services.bumper_refs import NOT_FOR_COMPILATIONS
+from app.services.cover_jobs import CoverJobs
 from tests.bumper_world import CARD, PLAIN, TEASER, VIDEO, install, install_moments, read_clip
-from tests.cover_world import change_row
+from tests.cover_world import FakeLLM, add_words, change_row
 
 BASE = "/api/clips/c1/bumpers"
 
@@ -95,13 +97,13 @@ def test_at_most_two_samples_at_once(client, monkeypatch):
     in_pairs = threading.Barrier(2, timeout=30)
     make = bumper_suggest.make_sample
 
-    def counted(inputs):
+    def counted(inputs, name):
         with lock:
             running.append(1)
             most.append(len(running))
         try:
             in_pairs.wait()
-            return make(inputs)
+            return make(inputs, name)
         finally:
             with lock:
                 running.pop()
@@ -122,3 +124,85 @@ def test_a_sample_without_a_person_still_shows(client, monkeypatch):
     assert client.get(f"{BASE}/samples/stiker_orang").status_code == 200
     answer = client.post(f"{BASE}/intro/suggest", json={"preset": "stiker_orang"})
     assert "Tidak ada orang yang terlihat" in message(answer)
+
+
+def save(client, bumper=CARD, position="intro") -> str:
+    body = {"name": "Koleksi", "position": position, "bumper": bumper}
+    return client.post("/api/bumper-presets", json=body).json()["id"]
+
+
+def test_a_saved_card_can_be_used_and_seen(client, settings):
+    preset_id = save(client, {**CARD, "text": "Rahasia", "pictures": [{**CARD["pictures"][0], "project_id": "p_asal"}]})
+    used = client.post(f"{BASE}/intro/from-saved", json={"preset_id": preset_id})
+    assert used.status_code == 200 and used.json()["pictures"][0]["project_id"] == "p1"
+    assert "Rahasia" not in used.text and read_clip(get_engine(settings)).bumpers is None
+    picture = client.get(f"{BASE}/saved/{preset_id}/sample")
+    assert (picture.status_code, picture.headers["content-type"], picture.headers["cache-control"]) == (
+        200, "image/jpeg", "no-cache")
+    saved = client.patch("/api/clips/c1", json={"bumpers": {"intro": used.json(), "outro": None}})
+    assert saved.json()["bumpers"]["intro"] == used.json()
+
+
+def test_a_saved_video(client):
+    preset_id = save(client, VIDEO, "outro")
+    assert client.post(f"{BASE}/outro/from-saved", json={"preset_id": preset_id}).json()["volume"] == 100
+    assert client.get(f"{BASE}/saved/{preset_id}/sample").status_code == 404
+    assert client.post(f"{BASE}/intro/from-saved", json={"preset_id": preset_id}).status_code == 422
+
+
+def test_saved_bumpers_that_are_not_there(client):
+    preset_id = save(client)
+    assert client.post(f"{BASE}/intro/from-saved", json={"preset_id": "x"}).status_code == 404
+    assert client.get(f"{BASE}/saved/x/sample").status_code == 404
+    assert client.get(f"/api/clips/x/bumpers/saved/{preset_id}/sample").status_code == 404
+
+
+def test_a_random_card(client, settings):
+    current = client.post(f"{BASE}/outro/suggest", json={"preset": "tonton_lengkap"}).json()
+    made = client.post(f"{BASE}/outro/random", json={"current": current})
+    assert made.status_code == 200 and made.json()["preset"] != "tonton_lengkap"
+    assert client.post(f"{BASE}/intro/random", json={"current": None}).json()["kind"] == "kartu"
+    assert read_clip(get_engine(settings)).bumpers is None
+    assert client.post(f"{BASE}/intro/random", json={"current": {**PLAIN, "duration": 5.0}}).status_code == 422
+    assert client.post(f"{BASE}/tengah/random", json={"current": None}).status_code == 422
+
+
+NO_PROMPT = {"state": "idle", "message": None, "updated_at": None, "text": None}
+
+
+@pytest.fixture
+def waiting(client) -> list:
+    """Background work that has not run yet."""
+    works = []
+    client.app.state.cover_jobs = CoverJobs(runner=works.append)
+    return works
+
+
+def test_prompts_for_a_video(client, settings, waiting, monkeypatch):
+    add_words(get_engine(settings))
+    monkeypatch.setattr("app.services.cover_texts._client_for", lambda *_args: FakeLLM({"scene": "Rice pours"}))
+    assert client.get(f"{BASE}/video-prompts").json() == {"intro": NO_PROMPT, "outro": NO_PROMPT}
+    started = client.post(f"{BASE}/outro/video-prompt")
+    assert started.status_code == 202
+    assert started.json() == {"intro": NO_PROMPT, "outro": {**NO_PROMPT, "state": "running"}}
+    waiting.pop()()
+    prompts = client.get(f"{BASE}/video-prompts").json()
+    assert prompts["intro"] == NO_PROMPT and prompts["outro"]["updated_at"] is not None
+    assert (prompts["outro"]["state"], prompts["outro"]["text"][:12]) == ("idle", "Rice pours. ")
+
+
+@pytest.mark.parametrize("words, message", [
+    (True, "Prompt video gagal dibuat. Coba lagi."), (False, "Klip ini belum punya teks untuk diolah AI.")])
+def test_prompts_that_fail(client, settings, waiting, monkeypatch, words, message):
+    if words:
+        add_words(get_engine(settings))
+    monkeypatch.setattr("app.services.cover_texts._client_for", lambda *_args: FakeLLM(LLMUnavailable("mati")))
+    client.post(f"{BASE}/intro/video-prompt")
+    waiting.pop()()
+    assert client.get(f"{BASE}/video-prompts").json()["intro"] == {**NO_PROMPT, "state": "failed", "message": message}
+
+
+def test_prompts_of_an_unknown_clip(client):
+    assert client.get("/api/clips/x/bumpers/video-prompts").status_code == 404
+    assert client.post("/api/clips/x/bumpers/intro/video-prompt").status_code == 404
+    assert client.post(f"{BASE}/tengah/video-prompt").status_code == 422

@@ -1,9 +1,10 @@
-"""Background work for covers. States live in memory: after a restart nothing is running and results stay on disk."""
+"""Background work for covers and for the prompts of video bumpers. States live in memory: after a restart nothing is running and results stay on disk."""
 import logging
 import threading
 from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
@@ -15,6 +16,8 @@ from app.core.errors import AppError
 from app.db.engine import session_scope
 from app.db.tables import Clip, Project
 from app.domain.render_spec import clip_output_dir
+from app.services.bumper_prompts import FAILED as VIDEO_PROMPT_FAILED
+from app.services.bumper_prompts import write_video_prompt
 from app.services.clip_delete import remove_clip_folder
 from app.services.cover_materials import find_frames
 from app.services.cover_texts import write_image_prompt, write_texts
@@ -23,7 +26,7 @@ from app.services.storage import remove_project_folders
 
 log = logging.getLogger(__name__)
 
-JobKind = Literal["frames", "texts", "image_prompt"]
+JobKind = Literal["frames", "texts", "image_prompt", "intro_video_prompt", "outro_video_prompt"]
 Runner = Callable[[Callable[[], None]], None]
 
 
@@ -40,6 +43,8 @@ WORK: dict[JobKind, tuple[Callable[[Engine, Settings, str], None], str]] = {
     "frames": (find_frames, "Pencarian frame gagal. Coba lagi."),
     "texts": (write_texts, "Teks sampul gagal dibuat. Coba lagi."),
     "image_prompt": (write_image_prompt, "Prompt gambar gagal dibuat. Coba lagi."),
+    "intro_video_prompt": (partial(write_video_prompt, position="intro"), VIDEO_PROMPT_FAILED),
+    "outro_video_prompt": (partial(write_video_prompt, position="outro"), VIDEO_PROMPT_FAILED),
 }
 
 

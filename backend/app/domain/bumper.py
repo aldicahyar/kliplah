@@ -22,6 +22,7 @@ _TABLE = json.loads((REPO_DIR / "shared" / "bumper.json").read_text(encoding="ut
 LIMITS: dict = _TABLE["limits"]
 DEFAULTS: dict = _TABLE["defaults"]
 FRAME_RATE = 30
+SPOKEN_PRESETS = ("kutipan", "kotak_pesan")  # they put words in somebody's mouth, so the words must be real
 _MIN_S: float = min(LIMITS["intro"][0], LIMITS["outro"][0])
 _MAX_S: float = max(LIMITS["intro"][1], LIMITS["outro"][1])
 _FONTS = tuple(font.family for font in load_fonts())
@@ -170,6 +171,11 @@ class Bumpers(_BumperModel):
         self.intro = self.intro and at_position(self.intro, "intro")
         self.outro = self.outro and at_position(self.outro, "outro")
         return self
+
+
+def checked_at(spec: CardBumper | VideoBumper | TeaserBumper, position: Position) -> BumperSpec:
+    """Like ``at_position``, but a refusal is a ``ValidationError``, as for every other wrong value."""
+    return getattr(Bumpers(**{position: spec}), position)
 
 
 def read_bumpers(raw: dict | None) -> Bumpers:

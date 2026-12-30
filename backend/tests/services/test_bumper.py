@@ -160,7 +160,7 @@ def test_a_card_without_the_person_it_needs(inputs, monkeypatch):
     ready = inputs(card(preset="stiker_orang"))
     with pytest.raises(NoPersonFound):
         make_segment(ready, HALF)
-    assert make_sample(ready).is_file()
+    assert make_sample(ready, "contoh").is_file()
 
 
 def test_two_requests_for_the_same_card_run_ffmpeg_once(inputs, tools):

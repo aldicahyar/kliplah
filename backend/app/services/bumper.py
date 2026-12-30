@@ -328,12 +328,12 @@ def make_segment(
     return Segment(path, frames, key, known["covers_face"], tuple(PicturePlace(**place) for place in known["pictures"]))
 
 
-def make_sample(inputs: BumperInputs) -> Path:
-    """A small picture of the card once everything stands still; one is kept for each preset."""
+def make_sample(inputs: BumperInputs, name: str) -> Path:
+    """A small picture of the card once everything stands still; one is kept for each ``name``."""
     spec, canvas = inputs.spec, inputs.canvas
     shrink = SAMPLE_SHORT_SIDE / min(canvas.width, canvas.height)
     size = round(canvas.width * shrink), round(canvas.height * shrink)
-    path = inputs.folder / f"sample_{spec.preset}_{_key(inputs, size, DEFAULT_TAGS, None)}.jpg"
+    path = inputs.folder / f"sample_{name}_{_key(inputs, size, DEFAULT_TAGS, None)}.jpg"
     inputs.folder.mkdir(parents=True, exist_ok=True)
     with _LOCKS.hold(str(path)):
         if not still_there(path):
@@ -342,7 +342,7 @@ def make_sample(inputs: BumperInputs) -> Path:
                 files = write_scene(scene, Path(work))
                 _run_ffmpeg(lambda out: still_command(
                     files, canvas, spec.duration - 1 / FRAME_RATE, out, size), path)
-            prune(inputs.folder, f"sample_{spec.preset}_*.jpg", 0, (path.name,))
+            prune(inputs.folder, f"sample_{name}_*.jpg", 0, (path.name,))
     return path
 
 
