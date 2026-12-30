@@ -9,7 +9,7 @@ import {
   twinReason,
   type ClipGroupMember,
 } from "../lib/clipGroups";
-import { NO_SOURCE_LABEL } from "./clipFixtures";
+import { NO_COVER, NO_SOURCE_LABEL } from "./clipFixtures";
 
 function makeMember(id: string, aspect: string, status = "ready"): ClipGroupMember {
   return { id, aspect, status };
@@ -64,6 +64,7 @@ function makeItem(
     materials_status: "idle",
     materials_stale: false,
     ...NO_SOURCE_LABEL,
+    ...NO_COVER,
     group: { primary_id: primaryId, members },
   };
 }

@@ -55,6 +55,7 @@ function makeDoc(): EditDoc {
     audio: DEFAULT_AUDIO,
     source_label_on: false,
     source_credit_on: false,
+    cover: null,
     layout_segments: [{ piece_index: 0, start: 0, end: 10, layout: "fit_blur", user_override: false, params: {} }],
     style: {
       font_family: "Montserrat ExtraBold",

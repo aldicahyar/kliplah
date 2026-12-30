@@ -27,6 +27,7 @@ function makeDoc(): EditDoc {
     audio: DEFAULT_AUDIO,
     source_label_on: false,
     source_credit_on: false,
+    cover: null,
     layout_segments: [
       { start: 0, end: 60, layout: "fit_blur", params: { y: 0, scale: 1 }, piece_index: 0, user_override: true },
     ],

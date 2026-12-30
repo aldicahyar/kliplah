@@ -1,0 +1,247 @@
+/* V22: cover menu and cover on the stage. */
+
+.cover-panel {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.cover-panel .editor-lib-subheading {
+  margin-top: 8px;
+}
+
+.cover-panel:disabled .cover-upload {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.cover-panel input:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cover-status {
+  margin: 0;
+  line-height: 1.45;
+}
+
+/* Stays in the page while empty, for screen readers, but must not leave a gap between the controls. */
+.cover-status:empty {
+  position: absolute;
+}
+
+.cover-upload {
+  text-align: center;
+}
+
+.cover-upload:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.cover-own {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-left: 10px;
+  border-left: 1px solid var(--rule);
+}
+
+.cover-own[hidden] {
+  display: none;
+}
+
+.cover-own .key-footnote,
+.cover-panel > .key-footnote {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.cover-prompt {
+  width: 100%;
+  resize: vertical;
+  background: var(--surface-main);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  padding: 5px 8px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.cover-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 8px;
+}
+
+.cover-tiles.is-wide {
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+}
+
+.cover-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+  padding: 3px;
+  border: 1px solid var(--rule);
+  background: var(--surface-main);
+  color: var(--ink-soft);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.cover-tile img {
+  display: block;
+  width: 100%;
+  object-fit: cover;
+}
+
+.cover-tile.is-own img {
+  aspect-ratio: 1;
+  object-fit: contain;
+}
+
+.cover-tile:hover:not(:disabled) {
+  border-color: var(--rule-strong);
+}
+
+.cover-tile[aria-pressed="true"] {
+  border-color: var(--ink);
+  outline: 1px solid var(--ink);
+  color: var(--ink);
+}
+
+.cover-tile:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.cover-tile:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cover-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cover-words .editor-btn {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.cover-switch {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* Lines up with the text of the checkbox above it. */
+.cover-switch .key-footnote {
+  padding-left: 21px;
+}
+
+/* The cover lies over the stage; `isolation` keeps it below the drawers of narrow windows. */
+.editor-stage {
+  position: relative;
+  isolation: isolate;
+}
+
+.cover-underlay {
+  display: contents;
+}
+
+.cover-stage-switch {
+  position: relative;
+  z-index: 31;
+  display: flex;
+  flex-shrink: 0;
+  margin-bottom: 8px;
+}
+
+.cover-stage-switch .editor-btn + .editor-btn {
+  margin-left: -1px;
+}
+
+.cover-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 52px 12px 12px;
+  background: var(--surface-main);
+}
+
+.cover-stage-picture {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.cover-stage-picture img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.cover-stage-picture img.is-broken {
+  visibility: hidden;
+}
+
+.cover-stage-picture[aria-busy="true"] img {
+  opacity: 0.6;
+}
+
+.cover-stage-note,
+.cover-stage-error,
+.cover-stage-message {
+  margin: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--rule);
+  background: var(--surface-side);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.cover-stage-note,
+.cover-stage-error {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  max-width: calc(100% - 24px);
+  transform: translateX(-50%);
+}
+
+/* Stays in the page while empty, for screen readers. */
+.cover-stage-note:empty {
+  padding: 0;
+  border: 0;
+}
+
+.cover-stage-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  border-color: var(--rule-strong);
+}
+
+.cover-stage-error .editor-btn {
+  flex-shrink: 0;
+}

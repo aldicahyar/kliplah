@@ -9,7 +9,7 @@ import {
   type BoxStyleValues,
 } from "../editor/properties/BoxControls";
 import { useEditorDoc } from "../editor/useEditorDoc";
-import { NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
+import { NO_COVER, NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
 
 const DEFAULT_BOX: BoxStyleValues = {
   enabled: false,
@@ -150,6 +150,7 @@ describe("BoxControls", () => {
       },
       materials_stale: false,
       ...NO_SOURCE_LABEL,
+      ...NO_COVER,
       group: soloGroup("clip-1", "9:16", "ready"),
     };
 

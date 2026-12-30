@@ -38,7 +38,8 @@ async function buildApiError(response: Response): Promise<ApiError> {
   }
 }
 
-async function executeFetch<T>(path: string, init?: RequestInit): Promise<T> {
+/** The raw answer, for files; a failure is thrown as `ApiError`, as for JSON. */
+export async function apiBlob(path: string, init?: RequestInit): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(path, init);
@@ -49,6 +50,11 @@ async function executeFetch<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     throw await buildApiError(response);
   }
+  return response;
+}
+
+async function executeFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await apiBlob(path, init);
 
   if (response.status === 204) {
     return undefined as T;

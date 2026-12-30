@@ -23,7 +23,7 @@ describe("LibraryRail", () => {
     globalThis.ResizeObserver = originalResizeObserver;
   });
 
-  it("renders all 10 categories including Sumber, marks active, and calls onSelect", () => {
+  it("renders all 11 categories including Sumber and Sampul, marks active, and calls onSelect", () => {
     const onSelect = vi.fn();
     render(
       <LibraryRail
@@ -42,6 +42,7 @@ describe("LibraryRail", () => {
       "Subtitel",
       "Logo",
       "Sumber",
+      "Sampul",
       "Bingkai",
       "Filter",
       "Gaya",

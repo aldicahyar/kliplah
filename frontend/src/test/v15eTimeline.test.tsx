@@ -15,6 +15,7 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
     audio: DEFAULT_AUDIO,
     source_label_on: false,
     source_credit_on: false,
+    cover: null,
     overlays: [
       {
         id: "stk-1",

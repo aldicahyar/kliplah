@@ -904,6 +904,159 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/clips/{clip_id}/cover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Bahan sampul klip dan keadaan pembuatannya */
+        get: operations["get_materials_api_clips__clip_id__cover_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clips/{clip_id}/cover/frames": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cari frame untuk sampul */
+        post: operations["start_frames_api_clips__clip_id__cover_frames_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clips/{clip_id}/cover/texts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Buat pilihan teks sampul */
+        post: operations["start_texts_api_clips__clip_id__cover_texts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clips/{clip_id}/cover/image-prompt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Buat prompt gambar latar sampul */
+        post: operations["start_image_prompt_api_clips__clip_id__cover_image_prompt_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clips/{clip_id}/cover/frame": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Frame di posisi pemutar beserta wajahnya */
+        post: operations["frame_at_playhead_api_clips__clip_id__cover_frame_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clips/{clip_id}/cover/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pratinjau sampul tanpa menyimpannya */
+        post: operations["make_preview_api_clips__clip_id__cover_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clips/{clip_id}/cover/preview/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gambar pratinjau sampul */
+        get: operations["preview_picture_api_clips__clip_id__cover_preview__key__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clips/{clip_id}/cover/candidates/{candidate_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gambar kandidat frame sampul */
+        get: operations["candidate_picture_api_clips__clip_id__cover_candidates__candidate_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clips/{clip_id}/cover/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Unduh sampul ukuran penuh */
+        get: operations["download_cover_api_clips__clip_id__cover_image_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/style-templates": {
         parameters: {
             query?: never;
@@ -1590,6 +1743,25 @@ export interface components {
             /** Failed */
             failed: string[];
         };
+        /** AssetBase */
+        AssetBase: {
+            /** X */
+            x?: number | null;
+            /** Focus Y */
+            focus_y?: number | null;
+            /**
+             * Zoom
+             * @default 1
+             */
+            zoom: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "asset";
+            /** Asset Id */
+            asset_id: string;
+        };
         /** AssetListOut */
         AssetListOut: {
             /** Assets */
@@ -1842,6 +2014,7 @@ export interface components {
             source_label_on: boolean;
             /** Source Credit On */
             source_credit_on: boolean;
+            cover: components["schemas"]["CoverSpec"] | null;
             group: components["schemas"]["ClipGroupOut"];
             /**
              * Created At
@@ -1863,6 +2036,11 @@ export interface components {
             active_render_job?: components["schemas"]["ActiveRenderJobOut"] | null;
             /** Materials Stale */
             readonly materials_stale: boolean;
+            /**
+             * Cover State
+             * @enum {string}
+             */
+            readonly cover_state: "none" | "ok" | "needs_frame";
         };
         /** ClipCrossListOut */
         ClipCrossListOut: {
@@ -2017,6 +2195,7 @@ export interface components {
             source_label_on: boolean;
             /** Source Credit On */
             source_credit_on: boolean;
+            cover: components["schemas"]["CoverSpec"] | null;
             group: components["schemas"]["ClipGroupOut"];
             /**
              * Created At
@@ -2030,6 +2209,11 @@ export interface components {
             updated_at: string;
             /** Materials Stale */
             readonly materials_stale: boolean;
+            /**
+             * Cover State
+             * @enum {string}
+             */
+            readonly cover_state: "none" | "ok" | "needs_frame";
         };
         /** ClipPreviewOut */
         ClipPreviewOut: {
@@ -2183,6 +2367,7 @@ export interface components {
             source_label_on: boolean;
             /** Source Credit On */
             source_credit_on: boolean;
+            cover: components["schemas"]["CoverSpec"] | null;
             group: components["schemas"]["ClipGroupOut"];
             /**
              * Created At
@@ -2202,6 +2387,11 @@ export interface components {
             active_render_job?: components["schemas"]["ActiveRenderJobOut"] | null;
             /** Materials Stale */
             readonly materials_stale: boolean;
+            /**
+             * Cover State
+             * @enum {string}
+             */
+            readonly cover_state: "none" | "ok" | "needs_frame";
         };
         /** CompilationCreate */
         CompilationCreate: {
@@ -2211,6 +2401,169 @@ export interface components {
             }[];
             /** Style Template Id */
             style_template_id?: string | null;
+        };
+        /**
+         * CoverCandidateOut
+         * @description ``object_x`` and ``object_y`` place the whole-frame picture in the clip's shape, like CSS ``object-position``.
+         */
+        CoverCandidateOut: {
+            /** Id */
+            id: string;
+            base: components["schemas"]["FrameBase"];
+            /** Url */
+            url: string;
+            /** Object X */
+            object_x: number;
+            /** Object Y */
+            object_y: number;
+        };
+        /**
+         * CoverFace
+         * @description The main face, in shares of the source picture.
+         */
+        CoverFace: {
+            /** X0 */
+            x0: number;
+            /** Y0 */
+            y0: number;
+            /** X1 */
+            x1: number;
+            /** Y1 */
+            y1: number;
+        };
+        /** CoverFramesOut */
+        CoverFramesOut: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "idle" | "running" | "failed";
+            /** Message */
+            message: string | null;
+            /** Updated At */
+            updated_at: string | null;
+            /** Items */
+            items: components["schemas"]["CoverCandidateOut"][];
+        };
+        /** CoverImagePromptOut */
+        CoverImagePromptOut: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "idle" | "running" | "failed";
+            /** Message */
+            message: string | null;
+            /** Updated At */
+            updated_at: string | null;
+            /** Text */
+            text: string | null;
+        };
+        /** CoverMaterialsOut */
+        CoverMaterialsOut: {
+            frames: components["schemas"]["CoverFramesOut"];
+            texts: components["schemas"]["CoverTextsOut"];
+            image_prompt: components["schemas"]["CoverImagePromptOut"];
+        };
+        /**
+         * CoverMomentIn
+         * @description ``at`` is a time in the clip, as on the editor's timeline.
+         */
+        CoverMomentIn: {
+            /** At */
+            at: number;
+        };
+        /** CoverPreviewOut */
+        CoverPreviewOut: {
+            /** Url */
+            url: string;
+            /** Text Covers Face */
+            text_covers_face: boolean;
+            /** X */
+            x: number;
+            /** Focus Y */
+            focus_y: number;
+            /** Can Move X */
+            can_move_x: boolean;
+            /** Can Move Y */
+            can_move_y: boolean;
+        };
+        /**
+         * CoverSpec
+         * @description Everything the user chose for a cover; candidates and AI suggestions live in the clip's folder instead.
+         */
+        CoverSpec: {
+            /** Base */
+            base: components["schemas"]["FrameBase"] | components["schemas"]["AssetBase"];
+            /**
+             * Text
+             * @default
+             */
+            text: string;
+            /**
+             * Small Text
+             * @default
+             */
+            small_text: string;
+            /**
+             * Layout
+             * @default bawah
+             * @enum {string}
+             */
+            layout: "bawah" | "atas" | "bawah_kecil_atas";
+            /**
+             * Font Family
+             * @default Anton
+             * @enum {string}
+             */
+            font_family: "Anton" | "Bebas Neue" | "Montserrat ExtraBold" | "Poppins Black" | "Archivo Black" | "Rubik Bold";
+            /**
+             * Uppercase
+             * @default true
+             */
+            uppercase: boolean;
+            /** Accent Color */
+            accent_color?: string | null;
+            /** Accent Word */
+            accent_word?: number | null;
+            /**
+             * Dim
+             * @default 25
+             */
+            dim: number;
+            /**
+             * Show Source Label
+             * @default false
+             */
+            show_source_label: boolean;
+            /**
+             * Show Logo
+             * @default false
+             */
+            show_logo: boolean;
+            /**
+             * First Frame
+             * @default false
+             */
+            first_frame: boolean;
+        };
+        /** CoverTextsOut */
+        CoverTextsOut: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "idle" | "running" | "failed";
+            /** Message */
+            message: string | null;
+            /** Updated At */
+            updated_at: string | null;
+            /** Main */
+            main: string[];
+            /** Small */
+            small: string[];
+            /** Note */
+            note: string | null;
         };
         /** CurrentStepOut */
         CurrentStepOut: {
@@ -2306,6 +2659,28 @@ export interface components {
         FontsOut: {
             /** Fonts */
             fonts: components["schemas"]["FontItemOut"][];
+        };
+        /** FrameBase */
+        FrameBase: {
+            /** X */
+            x?: number | null;
+            /** Focus Y */
+            focus_y?: number | null;
+            /**
+             * Zoom
+             * @default 1
+             */
+            zoom: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "frame";
+            /** Project Id */
+            project_id: string;
+            /** Source T */
+            source_t: number;
+            face?: components["schemas"]["CoverFace"] | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -7462,6 +7837,619 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    get_materials_api_clips__clip_id__cover_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoverMaterialsOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    start_frames_api_clips__clip_id__cover_frames_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoverMaterialsOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    start_texts_api_clips__clip_id__cover_texts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoverMaterialsOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    start_image_prompt_api_clips__clip_id__cover_image_prompt_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoverMaterialsOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    frame_at_playhead_api_clips__clip_id__cover_frame_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoverMomentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FrameBase"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    make_preview_api_clips__clip_id__cover_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoverSpec"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoverPreviewOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    preview_picture_api_clips__clip_id__cover_preview__key__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clip_id: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    candidate_picture_api_clips__clip_id__cover_candidates__candidate_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clip_id: string;
+                candidate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    download_cover_api_clips__clip_id__cover_image_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
                 };
             };
             /** @description Bad Request */

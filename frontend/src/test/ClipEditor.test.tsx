@@ -7,7 +7,8 @@ import type { ClipWithStyleOut } from "../api/clips";
 import { ClipEditor } from "../editor/ClipEditor";
 import { VersionDeleteProvider } from "../components/clipGroup/VersionDeleteProvider";
 import { NoticeProvider } from "../components/notice/NoticeProvider";
-import { NO_SOURCE_LABEL, YOUTUBE_SOURCE, soloGroup } from "./clipFixtures";
+import { NO_COVER, NO_SOURCE_LABEL, YOUTUBE_SOURCE, soloGroup } from "./clipFixtures";
+import { COVER, FRAME_BASE, PREVIEW, materials } from "./coverHelpers";
 
 function LocationEcho() {
   const loc = useLocation();
@@ -60,6 +61,7 @@ function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
     },
     materials_stale: false,
     ...NO_SOURCE_LABEL,
+    ...NO_COVER,
     group: soloGroup("clip-1", "9:16", "ready"),
     ...overrides,
   };
@@ -1397,5 +1399,59 @@ describe("ClipEditor source label", () => {
     vi.useFakeTimers();
     await dwell(200);
     expect(previewRequests).toBe(2);
+  });
+});
+
+describe("cover menu in the editor", () => {
+  const cover = { ...COVER, base: { ...FRAME_BASE, project_id: "proj-1", source_t: 5 } };
+
+  beforeEach(() => {
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    vi.stubGlobal("fetch", (url: string) => {
+      if (url.endsWith("/cover/preview")) return jsonResponse(PREVIEW);
+      if (url.endsWith("/cover")) return jsonResponse(materials());
+      if (url.includes("/api/clips/clip-1")) return jsonResponse(makeClip({ cover, cover_state: "ok" }));
+      if (url.includes("/transcript")) return jsonResponse({ language: "id", duration: 60, sentences: [] });
+      if (url.includes("/api/projects/proj-1")) {
+        return jsonResponse({
+          project: { id: "proj-1", title: "Proyek Uji", source_language: "id", facecam_box: null, style: {} },
+          active_job: null,
+          ranges: [],
+        });
+      }
+      return jsonResponse({ fonts: [], sounds: [] });
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  it("lays the cover over the same video, gives way to playing, and leaves with the menu", async () => {
+    const { container } = renderAtEdit("/siap-render/clip-1/sunting?bagian=sampul");
+    expect(await screen.findByRole("img", { name: "Pratinjau sampul" })).toHaveAttribute("src", PREVIEW.url);
+    const video = container.querySelector(".editor-stage video");
+    expect(video).not.toBeNull();
+    expect(video?.closest("[inert]")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Teks" }).closest("[inert]")).toBeNull();
+    expect(container.querySelectorAll("[inert] .editor-timeline-track")).toHaveLength(0);
+    expect(container.querySelectorAll(".editor-timeline-track").length).toBeGreaterThan(0);
+
+    act(() => {
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true }));
+    });
+    expect(screen.queryByRole("img", { name: "Pratinjau sampul" })).toBeNull();
+    expect(video?.closest("[inert]")).toBeNull();
+
+    const stage = within(screen.getByRole("group", { name: "Tampilan panggung" }));
+    fireEvent.click(stage.getByRole("button", { name: "Sampul" }));
+    expect(video?.closest("[inert]")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Teks" }));
+    expect(screen.queryByRole("group", { name: "Tampilan panggung" })).toBeNull();
+    expect(video?.closest("[inert]")).toBeNull();
+    expect(container.querySelector(".editor-stage video")).toBe(video);
   });
 });

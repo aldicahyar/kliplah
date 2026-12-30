@@ -7,7 +7,7 @@ import { diffDocToPatch, docFromClip, reduceDoc, type DocContext } from "../edit
 import { keyframeState, readStickerKeyframes } from "../editor/stickerKeyframes";
 import { useEditorDoc } from "../editor/useEditorDoc";
 import { zoomCenter } from "../editor/videoEffects";
-import { NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
+import { NO_COVER, NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
 
 function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
   return {
@@ -45,6 +45,7 @@ function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
     effective_style: { font: { family: "Poppins" }, hook: { enabled: true }, subtitle: { size: 56 } },
     materials_stale: false,
     ...NO_SOURCE_LABEL,
+    ...NO_COVER,
     group: soloGroup("clip-1", "9:16", "ready"),
     ...overrides,
   };

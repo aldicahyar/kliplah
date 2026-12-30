@@ -10,7 +10,7 @@ import { emptyHistory, pushHistory, undoHistory } from "../editor/history";
 import { PropertiesPanel } from "../editor/properties/PropertiesPanel";
 import { SfxProps } from "../editor/properties/SfxProps";
 import type { Selection } from "../editor/selection";
-import { NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
+import { NO_COVER, NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
 
 function makeClip(): ClipWithStyleOut {
   return {
@@ -47,6 +47,7 @@ function makeClip(): ClipWithStyleOut {
     effective_style: {},
     materials_stale: false,
     ...NO_SOURCE_LABEL,
+    ...NO_COVER,
     group: soloGroup("clip-1", "9:16", "ready"),
   };
 }
@@ -56,6 +57,7 @@ function makeDoc(audio: ClipAudio): EditDoc {
     aspect: "9:16",
     source_label_on: false,
     source_credit_on: false,
+    cover: null,
     pieces: [{ project_id: "proj-1", start: 0, end: 20 }],
     hook_text: "Judul",
     subtitles: [],

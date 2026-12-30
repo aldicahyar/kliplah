@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_AUDIO } from "../editor/audio/clipAudio";
+import { withBase } from "../editor/cover/coverDoc";
 import type { DocContext, EditAction, EditDoc } from "../editor/doc";
 import { EditorLibrary, type EditorCategory } from "../editor/library/EditorLibrary";
 import { LOGO_ANCHOR_OPTIONS } from "../editor/logoAnchors";
@@ -10,6 +11,7 @@ import { TEXT_PRESETS } from "../editor/textPresets";
 import { NoticeProvider } from "../components/notice/NoticeProvider";
 import type { SourceInfo } from "../api/projectSource";
 import { YOUTUBE_SOURCE } from "./clipFixtures";
+import { FRAME_BASE, PREVIEW, coverServer } from "./coverHelpers";
 import { capsule } from "./noticeHarness";
 
 function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
@@ -21,6 +23,7 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
     audio: DEFAULT_AUDIO,
     source_label_on: false,
     source_credit_on: false,
+    cover: null,
     subtitles: [
       {
         id: 1,
@@ -421,7 +424,7 @@ describe("editor/EditorLibrary", () => {
   it("V15b: Filter category appears after Bingkai and renders FilterLibrary", () => {
     renderLibrary("bingkai");
     const buttons = screen.getAllByRole("button").filter((b) => b.classList.contains("editor-library-cat"));
-    expect(buttons.map((b) => b.textContent)).toEqual(["Teks", "Stiker", "Audio", "Efek", "Subtitel", "Logo", "Sumber", "Bingkai", "Filter", "Gaya"]);
+    expect(buttons.map((b) => b.textContent)).toEqual(["Teks", "Stiker", "Audio", "Efek", "Subtitel", "Logo", "Sumber", "Sampul", "Bingkai", "Filter", "Gaya"]);
 
     renderLibrary("filter" as EditorCategory);
     expect(screen.getByText("Diterapkan ke: Seluruh klip")).toBeInTheDocument();
@@ -468,4 +471,41 @@ it("Sumber category redraws when the source or a source switch changes", () => {
   expect(screen.getByRole("checkbox", { name: "Tulis di caption" })).toBeChecked();
   rerender(ui(YOUTUBE_SOURCE, doc, null));
   expect(screen.getByText(/^Klip gabungan berisi beberapa video/)).toBeInTheDocument();
+});
+
+it("Sampul category redraws when the cover, what it depends on or its preview changes", async () => {
+  coverServer();
+  const cover = withBase(null, { ...FRAME_BASE, project_id: "proj-1" });
+  const doc = makeDoc({ cover });
+  const link = {
+    sourceLabelText: "YT: Budi", updatedAt: "2026-12-29T10:00:00Z", coverPreview: PREVIEW, onShowCover: vi.fn(), flushNow: async () => true,
+  };
+  const fixed = {
+    onCategory: vi.fn(), clipId: "c1", projectId: null, source: null, ctx: defaultCtx, locked: false, playerTime: 0, selection: null,
+    onSelect: vi.fn(), seek: vi.fn(), dispatch: vi.fn(), preview: vi.fn(), commit: vi.fn(), projectStyle: {},
+  };
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const ui = (nextDoc: EditDoc, nextLink = link) => (
+    <QueryClientProvider client={client}>
+      <EditorLibrary {...fixed} category="sampul" doc={nextDoc} cover={nextLink} />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(ui(doc));
+  await screen.findByRole("button", { name: "Cari frame" });
+  const logo = () => screen.getByRole("checkbox", { name: "Logo" });
+
+  const written = { ...doc, cover: { ...cover, text: "PIKIR" } };
+  rerender(ui(written));
+  expect(screen.getByRole("textbox", { name: "Teks utama" })).toHaveValue("PIKIR");
+  expect(logo()).toBeDisabled();
+  const withLogo = { ...written, style: { ...doc.style, logo: { asset_id: "l1" } } };
+  rerender(ui(withLogo));
+  expect(logo()).toBeEnabled();
+  rerender(ui(withLogo, { ...link, sourceLabelText: "" }));
+  expect(screen.getByRole("checkbox", { name: "Label sumber" })).toBeDisabled();
+  rerender(ui(withLogo, { ...link, coverPreview: { ...PREVIEW, text_covers_face: true } }));
+  expect(screen.getByText(/Teks menutupi wajah/)).toBeInTheDocument();
+  rerender(ui({ ...withLogo, pieces: [{ project_id: "proj-1", start: 15, end: 20 }] }));
+  expect(screen.getByText(/Momen sampul sudah terpangkas/)).toBeInTheDocument();
+  vi.unstubAllGlobals();
 });

@@ -7,6 +7,7 @@ import type { Selection } from "../selection";
 import type { SoundCatalog } from "../audio/soundCatalog";
 import type { SoundAudition } from "../audio/useSoundAudition";
 import { AudioLibrary } from "./AudioLibrary";
+import { CoverLibrary, type CoverLink } from "./CoverLibrary";
 import { EffectLibrary } from "./EffectLibrary";
 import { FilterLibrary } from "./FilterLibrary";
 import { LayoutLibrary } from "./LayoutLibrary";
@@ -26,6 +27,7 @@ export type EditorCategory =
   | "subtitel"
   | "logo"
   | "sumber"
+  | "sampul"
   | "bingkai"
   | "filter"
   | "gaya";
@@ -38,6 +40,7 @@ export const EDITOR_CATEGORIES: ReadonlyArray<{ id: EditorCategory; label: strin
   { id: "subtitel", label: "Subtitel" },
   { id: "logo", label: "Logo" },
   { id: "sumber", label: "Sumber" },
+  { id: "sampul", label: "Sampul" },
   { id: "bingkai", label: "Bingkai" },
   { id: "filter", label: "Filter" },
   { id: "gaya", label: "Gaya" },
@@ -51,6 +54,7 @@ export function parseEditorCategory(raw: string | null): EditorCategory {
     raw === "subtitel" ||
     raw === "logo" ||
     raw === "sumber" ||
+    raw === "sampul" ||
     raw === "bingkai" ||
     raw === "filter" ||
     raw === "gaya"
@@ -83,6 +87,7 @@ export interface EditorLibraryProps {
   onShowOriginal?: (active: boolean) => void;
   sounds?: SoundCatalog;
   audition?: SoundAudition;
+  cover?: CoverLink;
 }
 
 function libraryPropsEqual(prev: EditorLibraryProps, next: EditorLibraryProps): boolean {
@@ -137,6 +142,14 @@ function libraryPropsEqual(prev: EditorLibraryProps, next: EditorLibraryProps): 
         prev.doc.source_label_on === next.doc.source_label_on &&
         prev.doc.source_credit_on === next.doc.source_credit_on
       );
+    case "sampul":
+      return (
+        prev.cover === next.cover &&
+        prev.doc.cover === next.doc.cover &&
+        prev.doc.pieces === next.doc.pieces &&
+        prev.doc.aspect === next.doc.aspect &&
+        prev.doc.style === next.doc.style
+      );
     case "bingkai":
       return prev.doc.layout_segments === next.doc.layout_segments;
     case "filter":
@@ -178,6 +191,7 @@ export const EditorLibrary = memo(function EditorLibrary({
   onShowOriginal = NOOP_BOOL,
   sounds,
   audition,
+  cover,
 }: EditorLibraryProps) {
   const sampleLine = sampleLineFor(doc, selection);
   return (
@@ -247,6 +261,19 @@ export const EditorLibrary = memo(function EditorLibrary({
             durationS={ctx.duration}
             locked={locked}
             dispatch={dispatch}
+          />
+        ) : category === "sampul" && cover ? (
+          <CoverLibrary
+            key={clipId}
+            {...cover}
+            clipId={clipId}
+            doc={doc}
+            projectStyle={projectStyle}
+            locked={locked}
+            playerTime={playerTime}
+            dispatch={dispatch}
+            preview={preview}
+            commit={commit}
           />
         ) : category === "bingkai" ? (
           <LayoutLibrary

@@ -35,6 +35,7 @@ function makeDoc(): EditDoc {
     audio: DEFAULT_AUDIO,
     source_label_on: false,
     source_credit_on: false,
+    cover: null,
     layout_segments: [
       {
         start: 0,

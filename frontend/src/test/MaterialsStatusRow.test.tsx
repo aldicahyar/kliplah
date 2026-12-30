@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { ClipCrossItem } from "../api/clips";
 import { MaterialsStatusRow } from "../components/MaterialsStatusRow";
-import { NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
+import { NO_COVER, NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
 
 function makeClip(overrides: Partial<ClipCrossItem> = {}): ClipCrossItem {
   return {
@@ -46,6 +46,7 @@ function makeClip(overrides: Partial<ClipCrossItem> = {}): ClipCrossItem {
     materials_status: "idle",
     materials_stale: false,
     ...NO_SOURCE_LABEL,
+    ...NO_COVER,
     group: soloGroup("clip-1", "9:16", "proposed"),
     ...overrides,
   };

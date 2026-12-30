@@ -10,7 +10,7 @@ import {
   type EditDoc,
   type TextPreset,
 } from "../editor/doc";
-import { NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
+import { NO_COVER, NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
 
 function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
   return {
@@ -91,6 +91,7 @@ function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
     },
     materials_stale: false,
     ...NO_SOURCE_LABEL,
+    ...NO_COVER,
     group: soloGroup("clip-1", "9:16", "ready"),
     ...overrides,
   };

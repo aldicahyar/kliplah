@@ -5,7 +5,7 @@ import type { ClipWithStyleOut } from "../api/clips";
 import { StyleLibrary } from "../editor/library/StyleLibrary";
 import { HookProps } from "../editor/properties/HookProps";
 import { useEditorDoc } from "../editor/useEditorDoc";
-import { NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
+import { NO_COVER, NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
 
 type StyleRecord = Record<string, unknown>;
 
@@ -48,6 +48,7 @@ function clipWithStyle(style: StyleRecord): ClipWithStyleOut {
     effective_style: style,
     materials_stale: false,
     ...NO_SOURCE_LABEL,
+    ...NO_COVER,
     group: soloGroup("clip-1", "9:16", "ready"),
   };
 }

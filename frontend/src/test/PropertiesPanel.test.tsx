@@ -6,7 +6,7 @@ import type { DocContext, EditAction, EditDoc } from "../editor/doc";
 import { PropertiesPanel } from "../editor/properties/PropertiesPanel";
 import type { Selection } from "../editor/selection";
 import { openPicker, renderWithClient } from "./animationPickerHelpers";
-import { NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
+import { NO_COVER, NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
 
 function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
   return {
@@ -42,6 +42,7 @@ function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
     effective_style: {},
     materials_stale: true,
     ...NO_SOURCE_LABEL,
+    ...NO_COVER,
     group: soloGroup("clip-1", "9:16", "ready"),
     ...overrides,
   };
@@ -56,6 +57,7 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
     audio: DEFAULT_AUDIO,
     source_label_on: false,
     source_credit_on: false,
+    cover: null,
     subtitles: [
       { id: 1, start: 1.0, end: 4.0, text: "Baris pertama" },
     ],

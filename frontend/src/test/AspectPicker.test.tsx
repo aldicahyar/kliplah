@@ -30,6 +30,7 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
     audio: DEFAULT_AUDIO,
     source_label_on: false,
     source_credit_on: false,
+    cover: null,
     style: {
       font: { family: "Poppins" },
       hook: { enabled: true, duration_sec: 3, size: 72, color: "#FFFFFF" },

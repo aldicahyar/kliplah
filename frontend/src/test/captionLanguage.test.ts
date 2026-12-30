@@ -53,6 +53,7 @@ describe("splitting and merging lines of a project spoken in Japanese", () => {
       audio: DEFAULT_AUDIO,
       source_label_on: false,
       source_credit_on: false,
+      cover: null,
       style: { subtitle: { language_mode: "original" } },
     };
   }

@@ -12,6 +12,7 @@ import { usePlatformLimits } from "../api/system";
 import { AppShell } from "../components/AppShell";
 import { ClipGroupList } from "../components/clipGroup/ClipGroupList";
 import { ClipRow } from "../components/clipGroup/ClipRow";
+import { CoverDownloadButton } from "../components/CoverDownloadButton";
 import { ElsewhereLinks } from "../components/clipGroup/ElsewhereLinks";
 import { VersionDeleteButton } from "../components/clipGroup/VersionDeleteButton";
 import { clipCredit } from "../lib/clipCredit";
@@ -407,6 +408,10 @@ export function RenderedPage() {
                       handleToggleUpload(clip.id, platform, uploaded)
                     }
                   />
+                ) : null}
+
+                {clip.cover_state === "ok" ? (
+                  <CoverDownloadButton clipId={clip.id} className="link-act is-sub" />
                 ) : null}
 
                 {isVersion(clip) ? (

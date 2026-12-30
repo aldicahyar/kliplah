@@ -1,6 +1,7 @@
 import { applyAudioAction, type AudioAction } from "./audio/audioEdit";
 import { audioFromClip, type ClipAudio } from "./audio/clipAudio";
 import { CANVASES, canvasFor } from "./canvas";
+import { applyCoverAction, type CoverAction, type CoverSpec } from "./cover/coverDoc";
 import {
   NEUTRAL,
   type ColorValues,
@@ -96,6 +97,7 @@ export interface EditDoc {
   audio: ClipAudio;
   source_label_on: boolean;
   source_credit_on: boolean;
+  cover: CoverSpec | null;
   style: Record<string, unknown>;
 }
 
@@ -168,6 +170,7 @@ export type EditAction =
   | { type: "setSourceOption"; key: "source_label_on" | "source_credit_on"; on: boolean }
   | { type: "setSourceLabel"; patch: Record<string, unknown> }
   | AudioAction
+  | CoverAction
   | { type: "replaceDoc"; doc: EditDoc };
 
 export function r3(n: number): number {
@@ -192,7 +195,7 @@ function deepClone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-function deepEqual(a: unknown, b: unknown): boolean {
+export function deepEqual(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (typeof a !== typeof b || a === null || b === null) return false;
   if (typeof a !== "object") return false;
@@ -450,6 +453,7 @@ export function docFromClip(clip: ClipWithStyleOut): EditDoc {
     audio: audioFromClip(clip.audio),
     source_label_on: clip.source_label_on,
     source_credit_on: clip.source_credit_on,
+    cover: clip.cover,
     style: deepClone(clip.effective_style ?? {}),
   };
 }
@@ -1113,6 +1117,13 @@ function applyAction(doc: EditDoc, action: EditAction, ctx: DocContext): EditDoc
       const nextAudio = applyAudioAction(doc.audio, action, ctx.duration);
       return nextAudio === doc.audio ? doc : { ...doc, audio: nextAudio };
     }
+    case "setCover":
+    case "setCoverBase":
+    case "patchCover":
+    case "patchCoverBase": {
+      const cover = applyCoverAction(doc.cover, action);
+      return deepEqual(doc.cover, cover) ? doc : { ...doc, cover };
+    }
     case "replaceDoc": {
       return action.doc;
     }
@@ -1170,6 +1181,11 @@ export function diffDocToPatch(base: EditDoc, doc: EditDoc): ClipPatch | null {
       patch[key] = doc[key];
       hasChanges = true;
     }
+  }
+
+  if (!deepEqual(base.cover, doc.cover)) {
+    patch.cover = doc.cover;
+    hasChanges = true;
   }
 
   if (base.hook_text !== doc.hook_text) {

@@ -43,6 +43,7 @@ function makeDoc(line: SubtitleLine, languageMode: LanguageMode, animation: "non
     audio: DEFAULT_AUDIO,
     source_label_on: false,
     source_credit_on: false,
+    cover: null,
     layout_segments: [],
     style: {
       font_family: "Montserrat ExtraBold",

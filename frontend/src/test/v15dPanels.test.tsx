@@ -17,7 +17,7 @@ import {
 import { PropertiesPanel } from "../editor/properties/PropertiesPanel";
 import type { Selection } from "../editor/selection";
 import type { ZoomEffect } from "../editor/videoEffects";
-import { NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
+import { NO_COVER, NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
 
 function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
   return {
@@ -56,6 +56,7 @@ function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
     effective_style: {},
     materials_stale: false,
     ...NO_SOURCE_LABEL,
+    ...NO_COVER,
     group: soloGroup("clip-1", "9:16", "ready"),
     ...overrides,
   };
@@ -72,6 +73,7 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
     audio: DEFAULT_AUDIO,
     source_label_on: false,
     source_credit_on: false,
+    cover: null,
     layout_segments: [
       { start: 0, end: 10, layout: "fit_blur", params: { y: 0, scale: 1 }, piece_index: 0, user_override: true },
       { start: 10, end: 20, layout: "face_crop", params: { x: 0.5, zoom: 1 }, piece_index: 0, user_override: true },
@@ -177,6 +179,7 @@ describe("V15d EffectLibrary, ZoomProps, and TransitionProps", () => {
       "subtitel",
       "logo",
       "sumber",
+      "sampul",
       "bingkai",
       "filter",
       "gaya",

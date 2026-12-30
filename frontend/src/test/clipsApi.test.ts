@@ -18,7 +18,7 @@ import {
   updateClipPieces,
 } from "../api/clips";
 import { ApiError } from "../api/client";
-import { NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
+import { NO_COVER, NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
 
 function makeClipItem(overrides: Partial<ClipCrossItem> = {}): ClipCrossItem {
   return {
@@ -60,6 +60,7 @@ function makeClipItem(overrides: Partial<ClipCrossItem> = {}): ClipCrossItem {
     materials_status: "idle",
     materials_stale: false,
     ...NO_SOURCE_LABEL,
+    ...NO_COVER,
     group: soloGroup("clip-1", "9:16", "proposed"),
     ...overrides,
   };

@@ -8,7 +8,7 @@ import { VersionDeleteProvider } from "../components/clipGroup/VersionDeleteProv
 import { NoticeProvider } from "../components/notice/NoticeProvider";
 import { capsule, queryCapsule } from "./noticeHarness";
 import type { ClipCrossItem, ClipCrossListResponse } from "../api/clips";
-import { NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
+import { NO_COVER, NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
 import { openVersions } from "./versionHarness";
 import type { RenderQueueStatus } from "../api/system";
 
@@ -78,6 +78,7 @@ function makeClip(overrides: Partial<ClipCrossItem> = {}): ClipCrossItem {
     materials_status: "idle",
     materials_stale: false,
     ...NO_SOURCE_LABEL,
+    ...NO_COVER,
     group: soloGroup(overrides.id ?? "clip-1", overrides.aspect ?? "9:16", overrides.status ?? "ready"),
     ...overrides,
   };

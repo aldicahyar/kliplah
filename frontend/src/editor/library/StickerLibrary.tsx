@@ -5,7 +5,6 @@ import {
   SYSTEM_KEYS,
   hideAsset,
   listImageAssets,
-  uploadAsset,
   useEmoji,
   type AssetOut,
   type EmojiItem,
@@ -29,6 +28,7 @@ import {
   svgPath,
   type ShapeKind,
 } from "../shapes";
+import { useImageUpload } from "./useImageUpload";
 
 export interface StickerLibraryProps {
   doc: EditDoc;
@@ -40,7 +40,6 @@ export interface StickerLibraryProps {
 
 type SubTab = "emoji" | "bentuk" | "unggahan";
 const EMOJI_GROUP_ORDER = ["Reaksi", "Tangan", "Simbol", "Benda"] as const;
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 function groupEmojiItems(items: EmojiItem[]): Array<{ group: string; items: EmojiItem[] }> {
   const byGroup = new Map<string, EmojiItem[]>();
@@ -78,8 +77,7 @@ export function StickerLibrary({
   onSelect,
 }: StickerLibraryProps) {
   const [subTab, setSubTab] = useState<SubTab>("emoji");
-  const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
+  const { uploading, error: uploadError, setError: setUploadError, upload } = useImageUpload();
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const queryClient = useQueryClient();
 
@@ -140,24 +138,10 @@ export function StickerLibrary({
     e.dataTransfer.setData("application/x-kliplah-sticker", JSON.stringify(payload));
   };
 
-  const handleUploadChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
-    if (!file || locked) return;
-    if (file.size > MAX_IMAGE_BYTES) {
-      setUploadError("Ukuran berkas maksimal 5 MB.");
-      return;
-    }
-    setUploadError(null);
-    setUploading(true);
-    try {
-      await uploadAsset(file, "image");
-      await queryClient.invalidateQueries({ queryKey: SYSTEM_KEYS.imageAssets });
-    } catch (err) {
-      setUploadError(err instanceof ApiError ? err.message : "Gagal mengunggah gambar.");
-    } finally {
-      setUploading(false);
-    }
+    if (file && !locked) void upload(file);
   };
 
   const handleConfirmDelete = async (assetId: string) => {
@@ -323,7 +307,7 @@ export function StickerLibrary({
                 className="sr-only"
                 accept="image/png,image/jpeg,image/webp"
                 disabled={locked || uploading}
-                onChange={(e) => void handleUploadChange(e)}
+                onChange={handleUploadChange}
               />
             </label>
           </div>

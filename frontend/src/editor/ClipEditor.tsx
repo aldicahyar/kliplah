@@ -49,12 +49,15 @@ import { CanvasProvider } from "./CanvasContext";
 import { AspectPicker } from "./aspect/AspectPicker";
 import { useAspectActions } from "./aspect/useAspectActions";
 import { useAspectCreatedNotice } from "./aspect/useAspectCreatedNotice";
+import { CoverStage } from "./cover/CoverStage";
+import { useCoverStage } from "./cover/useCoverStage";
 import { useOpenClipEditor } from "./useOpenClipEditor";
 
 export interface ClipEditorProps {
   clipId: string;
 }
 
+const WIDE_LIBRARIES: ReadonlySet<EditorCategory> = new Set(["audio", "gaya", "sampul"]);
 const MIN_TIMELINE_H = 140;
 const MAX_TIMELINE_H = 400;
 const DEFAULT_TIMELINE_H = 200;
@@ -174,6 +177,16 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
     prefs: playback.prefs,
     clipPlaying: playback.playing,
     pauseClip: playback.pause,
+  });
+  const coverStage = useCoverStage({
+    open: category === "sampul",
+    clip,
+    cover: doc?.cover ?? null,
+    pieces: doc?.pieces ?? [],
+    sourceLabelText,
+    playing: playback.playing,
+    pause: playback.pause,
+    flushNow,
   });
   const retryVoiceLoudness = useCallback(() => {
     void voiceLoudnessQuery.refetch();
@@ -648,7 +661,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
         </div>
       ) : null}
 
-      <div className={`editor-workspace${category === "audio" || category === "gaya" ? " is-library-wide" : ""}`}>
+      <div className={`editor-workspace${WIDE_LIBRARIES.has(category) ? " is-library-wide" : ""}`}>
         <aside
           className={`editor-library${isNarrow ? " is-drawer" : ""}${
             isNarrow && libraryDrawerOpen ? " is-open" : ""
@@ -677,55 +690,59 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             onShowOriginal={setShowOriginal}
             sounds={soundCatalog}
             audition={audition}
+            cover={coverStage.link}
           />
         </aside>
 
         <main className="editor-stage" aria-label="Pratinjau klip">
-          <CanvasProvider value={outputCanvas}>
-            <EditorStage
-              clipId={clip.id}
-              docRevision={`${editor.docRevision}:${sourceLabelText}`}
-              sourceLabelText={sourceLabelText}
-              flushNow={flushNow}
-              doc={doc}
-              ctx={editor.ctx}
-              playback={playback}
-              fonts={fontsQuery.data}
-              selection={selection}
-              onSelect={setSelection}
-              safeArea={safeArea}
-              onToggleSafeArea={handleToggleSafeArea}
-              stageActions={
-                <AspectPicker
-                  clipId={clip.id}
-                  members={clip.group.members}
-                  onOpenClip={openClipEditor}
-                  doc={doc}
-                  ctx={editor.ctx}
-                  playerTime={playback.outTime}
-                  effectiveStyle={doc.style}
-                  fonts={fontsQuery.data}
-                  getFrameSource={getFrameSource}
-                  sourceSize={playback.sourceSize}
-                  locked={locked}
-                  trimPending={trimPending}
-                  onChange={aspectActions.change}
-                  onDuplicate={aspectActions.duplicate}
-                  duplicating={aspectActions.duplicating}
-                  error={aspectActions.error}
-                  onClearError={aspectActions.clearError}
-                />
-              }
-              dispatch={editor.dispatch}
-              preview={editor.preview}
-              commit={editor.commit}
-              cancel={editor.cancel}
-              locked={locked}
-              trimPending={trimPending}
-              showOriginal={showOriginal}
-              projectStyle={projectStyle}
-            />
-          </CanvasProvider>
+          {coverStage.stage ? <CoverStage {...coverStage.stage} /> : null}
+          <div className="cover-underlay" inert={coverStage.covering}>
+            <CanvasProvider value={outputCanvas}>
+              <EditorStage
+                clipId={clip.id}
+                docRevision={`${editor.docRevision}:${sourceLabelText}`}
+                sourceLabelText={sourceLabelText}
+                flushNow={flushNow}
+                doc={doc}
+                ctx={editor.ctx}
+                playback={playback}
+                fonts={fontsQuery.data}
+                selection={selection}
+                onSelect={setSelection}
+                safeArea={safeArea}
+                onToggleSafeArea={handleToggleSafeArea}
+                stageActions={
+                  <AspectPicker
+                    clipId={clip.id}
+                    members={clip.group.members}
+                    onOpenClip={openClipEditor}
+                    doc={doc}
+                    ctx={editor.ctx}
+                    playerTime={playback.outTime}
+                    effectiveStyle={doc.style}
+                    fonts={fontsQuery.data}
+                    getFrameSource={getFrameSource}
+                    sourceSize={playback.sourceSize}
+                    locked={locked}
+                    trimPending={trimPending}
+                    onChange={aspectActions.change}
+                    onDuplicate={aspectActions.duplicate}
+                    duplicating={aspectActions.duplicating}
+                    error={aspectActions.error}
+                    onClearError={aspectActions.clearError}
+                  />
+                }
+                dispatch={editor.dispatch}
+                preview={editor.preview}
+                commit={editor.commit}
+                cancel={editor.cancel}
+                locked={locked}
+                trimPending={trimPending}
+                showOriginal={showOriginal}
+                projectStyle={projectStyle}
+              />
+            </CanvasProvider>
+          </div>
         </main>
 
         <aside
