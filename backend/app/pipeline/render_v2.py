@@ -31,6 +31,11 @@ PREVIEW_ZERO_LOCAL_FALLBACK_S = 0.05
 PREVIEW_LOOP_PAD_S = 0.5
 PREVIEW_GRID_EPS_S = 1e-6
 PREVIEW_END_TOL_S = 0.002
+# loudnorm reads blocks of 100 ms. An incomplete last block makes the timestamps jump 3 s before the end, so it is
+# filled with silence first. Numbering the samples again (asetpts=N/SR/TB) would also close gaps the source really has.
+_LOUDNORM_BLOCK_SAMPLES = AUDIO_RATE // 10
+_VOICE_LOUDNESS = (f"asetnsamples=n={_LOUDNORM_BLOCK_SAMPLES}:p=1,loudnorm=I=-14:TP=-1.5:LRA=11,"
+                   f"aresample={AUDIO_RATE}")
 
 
 PREVIEW_W, PREVIEW_H = preview_size(DEFAULT_CANVAS)
@@ -776,7 +781,7 @@ def build_render_command_v2(
         v_out = cur_v
 
     if mix is None:
-        parts.append(f"[ac]loudnorm=I=-14:TP=-1.5:LRA=11,aresample={AUDIO_RATE}[ao]")
+        parts.append(f"[ac]{_VOICE_LOUDNESS}[ao]")
     else:
         parts.extend(audio_mix_filters(mix, next_idx, "ac", "ao"))
 

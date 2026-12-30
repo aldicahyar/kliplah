@@ -606,7 +606,7 @@ def test_window_none_is_byte_identical():
         "[0:a]atrim=start=30:end=60,asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[a1];"
         "[v0][a0][v1][a1]concat=n=2:v=1:a=1[vc][ac];"
         "[vc]ass=filename=subs.ass:fontsdir=fonts[vo];"
-        "[ac]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[ao]",
+        "[ac]asetnsamples=n=4800:p=1,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[ao]",
         "-map", "[vo]", "-map", "[ao]",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart",
@@ -627,7 +627,7 @@ def test_window_none_is_byte_identical():
         "[2:v]trim=start=0:end=3,setpts=PTS-STARTPTS,fps=30,setsar=1[vin3];[vin3]scale=1080:-2,setsar=1[fgs3];color=c=#112233:s=1080x1920:r=30[bg3];[bg3][fgs3]overlay=(W-w)/2:(H-h)/2-288:shortest=1[vraw3];[vraw3]fps=30,setsar=1[v3];"
         "[2:a]atrim=start=0:end=3,asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,afade=t=in:st=0:d=0.03[a3];"
         "[v0][a0][v1][a1][v2][a2][v3][a3]concat=n=4:v=1:a=1[vc][ac];"
-        "[ac]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[ao]",
+        "[ac]asetnsamples=n=4800:p=1,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[ao]",
         "-map", "[vc]", "-map", "[ao]",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart",
@@ -650,7 +650,7 @@ def test_window_none_is_byte_identical():
         "[3:v]scale=120:-1,format=rgba,rotate=0.261799:c=none:ow='rotw(0.261799)':oh='roth(0.261799)',settb=1/30,loop=loop=-1:size=1,setpts=N,trim=duration=2.05,setpts=PTS+120[ov1];"
         "[vov0][ov1]overlay=x=216-w/2:y=1440-h/2:enable='between(t,4,6)':eof_action=pass[vov1];"
         "[vov1]ass=filename=subs.ass:fontsdir=fonts[vo];"
-        "[ac]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[ao]",
+        "[ac]asetnsamples=n=4800:p=1,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[ao]",
         "-map", "[vo]", "-map", "[ao]",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart",
@@ -1319,7 +1319,7 @@ def test_clip_without_images_byte_identical():
         "[1:v]scale=140:-1,format=rgba,colorchannelmixer=aa=0.8[logo];"
         "[vc][logo]overlay=W-w-48:48:enable='between(t,0,8)'[vl];"
         "[vl]ass=filename=subs.ass:fontsdir=fonts[vo];"
-        "[ac]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[ao]",
+        "[ac]asetnsamples=n=4800:p=1,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[ao]",
         "-map", "[vo]", "-map", "[ao]",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart",

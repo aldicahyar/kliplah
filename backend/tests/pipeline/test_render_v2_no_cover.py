@@ -1,4 +1,7 @@
-"""Clips without a cover must keep the exact ffmpeg command they had before covers existed (V22)."""
+"""Clips without a cover must keep the exact ffmpeg command they had before covers existed (V22).
+
+The two full-render hashes were renewed on 2026-12-30: the voice is now filled to whole blocks before loudnorm.
+"""
 import hashlib
 import json
 from pathlib import Path
@@ -39,8 +42,8 @@ def _wide_with_logo_and_sticker() -> RenderSpec:
 
 
 @pytest.mark.parametrize("spec, window, digest", [
-    (_portrait(), None, "7dbb5d54f8fa76006f92992899c5b194720c2360"),
-    (_wide_with_logo_and_sticker(), None, "4c6f3fb12e67d18a17d934d8ea3f96d76692bccc"),
+    (_portrait(), None, "e782b37ddd2d2c44c4f58a91ae3dbe61ced36366"),
+    (_wide_with_logo_and_sticker(), None, "f4b461a23816426411b96a3ec9271a95f5725e66"),
     (_portrait(), PreviewWindow(0.0, 8.0), "814569b5deff8b1e3aa625397a8d994625245a48"),
 ])
 def test_command_without_a_cover_is_unchanged(spec, window, digest):
