@@ -17,6 +17,7 @@ const DOC: EditDoc = {
   source_label_on: false,
   source_credit_on: false,
   cover: null,
+  bumpers: null,
   style: { font_family: "Anton", source_label: { color: "#FFFFFF", x: 0.2, y: 0.3, box: { radius: 12, padding: 18 } } },
 };
 

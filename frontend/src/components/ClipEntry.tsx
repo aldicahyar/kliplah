@@ -3,6 +3,7 @@ import type { ClipCrossItem, PlatformName } from "../api/clips";
 import { useProjectTranscript } from "../api/projects";
 import type { PlatformLimits } from "../api/system";
 import type { CaptionLanguages } from "../editor/captionLanguage";
+import { bumperLength } from "../editor/bumper/bumperDoc";
 import { canvasFor } from "../editor/canvas";
 import { formatModelLabel } from "../lib/aiReport";
 import {
@@ -129,6 +130,12 @@ export function formatDuration(seconds: number): string {
   return s > 0 ? `${m}m ${s}d` : `${m}m`;
 }
 
+/** The length of the finished video, only for clips with an intro or outro. */
+export function TotalWithBumpers({ clipS, bumpers }: { clipS: number; bumpers: ClipCrossItem["bumpers"] }) {
+  const added = bumperLength(bumpers);
+  return added > 0 ? <span className="tabular">{`${formatDuration(clipS + added)} dengan bumper`}</span> : null;
+}
+
 function extractTimecodeRange(pieces: ClipCrossItem["pieces"]): string | null {
   if (!Array.isArray(pieces) || pieces.length === 0) return null;
   const first = pieces[0] as Record<string, unknown>;
@@ -192,7 +199,7 @@ export function ClipEntry({
   const hookOptions = Array.isArray(clip.hook_options) ? clip.hook_options.filter(Boolean) : [];
   const modelLabel = formatModelLabel(clip.generated_by_model);
   const clipCanvas = canvasFor(clip.aspect);
-  const durationWarning = buildDurationWarning(effectiveDurationSec, platformLimits);
+  const durationWarning = buildDurationWarning(effectiveDurationSec + bumperLength(clip.bumpers), platformLimits);
   const hookStyle = resolveHookOverlayStyle(
     projectStyle,
     (clip.style_override as Record<string, unknown> | undefined) ?? null,
@@ -331,6 +338,7 @@ export function ClipEntry({
           {clip.category ? <span className="caps">{clip.category}</span> : null}
           <span className="caps tabular">{clipCanvas.id}</span>
           <span className="tabular">{durationLabel}</span>
+          <TotalWithBumpers clipS={effectiveDurationSec} bumpers={clip.bumpers} />
           {modelLabel ? (
             <span className="caps clip-model-tag">{modelLabel}</span>
           ) : null}

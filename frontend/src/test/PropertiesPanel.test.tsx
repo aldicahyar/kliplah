@@ -58,6 +58,7 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
     source_label_on: false,
     source_credit_on: false,
     cover: null,
+    bumpers: null,
     subtitles: [
       { id: 1, start: 1.0, end: 4.0, text: "Baris pertama" },
     ],

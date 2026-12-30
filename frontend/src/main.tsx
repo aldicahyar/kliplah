@@ -8,6 +8,7 @@ import "./styles/notice.css";
 import "./styles/clipGroup.css";
 import "./styles/sourceLabel.css";
 import "./styles/cover.css";
+import "./styles/bumper.css";
 import { App } from "./App";
 import {
   applyThemeClass,

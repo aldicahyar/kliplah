@@ -1,6 +1,7 @@
 import { applyAudioAction, type AudioAction } from "./audio/audioEdit";
 import { audioFromClip, type ClipAudio } from "./audio/clipAudio";
 import { CANVASES, canvasFor } from "./canvas";
+import { applyBumperAction, type BumperAction, type Bumpers } from "./bumper/bumperDoc";
 import { applyCoverAction, type CoverAction, type CoverSpec } from "./cover/coverDoc";
 import {
   NEUTRAL,
@@ -98,6 +99,7 @@ export interface EditDoc {
   source_label_on: boolean;
   source_credit_on: boolean;
   cover: CoverSpec | null;
+  bumpers: Bumpers | null;
   style: Record<string, unknown>;
 }
 
@@ -171,6 +173,7 @@ export type EditAction =
   | { type: "setSourceLabel"; patch: Record<string, unknown> }
   | AudioAction
   | CoverAction
+  | BumperAction
   | { type: "replaceDoc"; doc: EditDoc };
 
 export function r3(n: number): number {
@@ -454,6 +457,7 @@ export function docFromClip(clip: ClipWithStyleOut): EditDoc {
     source_label_on: clip.source_label_on,
     source_credit_on: clip.source_credit_on,
     cover: clip.cover,
+    bumpers: clip.bumpers,
     style: deepClone(clip.effective_style ?? {}),
   };
 }
@@ -1124,6 +1128,13 @@ function applyAction(doc: EditDoc, action: EditAction, ctx: DocContext): EditDoc
       const cover = applyCoverAction(doc.cover, action);
       return deepEqual(doc.cover, cover) ? doc : { ...doc, cover };
     }
+    case "setBumper":
+    case "patchBumper":
+    case "patchBumperPicture":
+    case "setBumperPicture": {
+      const bumpers = applyBumperAction(doc.bumpers, action);
+      return deepEqual(doc.bumpers, bumpers) ? doc : { ...doc, bumpers };
+    }
     case "replaceDoc": {
       return action.doc;
     }
@@ -1185,6 +1196,11 @@ export function diffDocToPatch(base: EditDoc, doc: EditDoc): ClipPatch | null {
 
   if (!deepEqual(base.cover, doc.cover)) {
     patch.cover = doc.cover;
+    hasChanges = true;
+  }
+
+  if (!deepEqual(base.bumpers, doc.bumpers)) {
+    patch.bumpers = doc.bumpers;
     hasChanges = true;
   }
 

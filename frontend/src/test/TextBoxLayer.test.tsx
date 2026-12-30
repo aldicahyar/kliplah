@@ -130,6 +130,7 @@ describe("TextBoxLayer and boxed stage preview", () => {
       source_label_on: false,
       source_credit_on: false,
       cover: null,
+      bumpers: null,
       layout_segments: [{ start: 0, end: 10, layout: "fit_blur", params: {}, piece_index: 0, user_override: false }],
       style: {
         font_family: "Montserrat ExtraBold",
@@ -261,6 +262,7 @@ describe("TextBoxLayer and boxed stage preview", () => {
       source_label_on: false,
       source_credit_on: false,
       cover: null,
+      bumpers: null,
       layout_segments: [{ start: 0, end: 10, layout: "fit_blur", params: {}, piece_index: 0, user_override: false }],
       style: { font_family: "Montserrat ExtraBold", subtitle: { enabled: false }, hook: { enabled: false } },
     };

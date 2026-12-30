@@ -2,29 +2,30 @@ import { useFrameAt, type CoverCandidate, type CoverMaterials } from "../../../a
 import type { ClipPiece } from "../../../api/clips";
 import { formatClock } from "../../../lib/format";
 import { canvasFor } from "../../canvas";
-import { frameTime, type CoverSpec } from "../../cover/coverDoc";
-import type { EditAction } from "../../doc";
+import { frameTime, type CoverBase } from "../../cover/coverDoc";
 import { CoverError, CoverStatus } from "./CoverNotes";
 import { useCoverTask } from "./useCoverTask";
 
 export interface CoverFramesProps {
   clipId: string;
-  cover: CoverSpec | null;
+  /** The picture in use now, if any. */
+  current: CoverBase | null;
   pieces: ClipPiece[];
   aspect: string;
   frames: CoverMaterials["frames"] | undefined;
   unreachable: boolean;
   playerTime: number;
-  dispatch: (action: EditAction) => void;
-  onShowCover: () => void;
+  onPick: (base: CoverBase) => void;
+  /** Also when the picture in use is picked again. */
+  onShow: () => void;
 }
 
-interface CandidatesProps extends Pick<CoverFramesProps, "cover" | "pieces" | "aspect" | "dispatch" | "onShowCover"> {
+interface CandidatesProps extends Pick<CoverFramesProps, "current" | "pieces" | "aspect" | "onPick" | "onShow"> {
   items: CoverCandidate[];
 }
 
 /** The frames found so far; one whose moment was trimmed away is left out. */
-function Candidates({ items, cover, pieces, aspect, dispatch, onShowCover }: CandidatesProps) {
+function Candidates({ items, current, pieces, aspect, onPick, onShow }: CandidatesProps) {
   const { width, height } = canvasFor(aspect);
   const shown = items.flatMap((item) => {
     const time = frameTime(item.base, pieces);
@@ -33,13 +34,13 @@ function Candidates({ items, cover, pieces, aspect, dispatch, onShowCover }: Can
   if (shown.length === 0) return null;
 
   const inUse = (item: CoverCandidate) =>
-    cover?.base.kind === "frame" &&
-    cover.base.project_id === item.base.project_id &&
-    cover.base.source_t === item.base.source_t;
+    current?.kind === "frame" &&
+    current.project_id === item.base.project_id &&
+    current.source_t === item.base.source_t;
   const pick = (item: CoverCandidate) => {
     // Picking the frame in use again would throw away how the user placed it.
-    if (!inUse(item)) dispatch({ type: "setCoverBase", base: item.base });
-    onShowCover();
+    if (!inUse(item)) onPick(item.base);
+    onShow();
   };
 
   return (
@@ -70,7 +71,7 @@ function Candidates({ items, cover, pieces, aspect, dispatch, onShowCover }: Can
 }
 
 export function CoverFrames({
-  clipId, cover, pieces, aspect, frames, unreachable, playerTime, dispatch, onShowCover,
+  clipId, current, pieces, aspect, frames, unreachable, playerTime, onPick, onShow,
 }: CoverFramesProps) {
   const search = useCoverTask({
     clipId, job: "frames", part: frames, unreachable, stoppedText: "Pencarian terhenti. Coba lagi.",
@@ -81,8 +82,8 @@ export function CoverFrames({
   const usePlayerFrame = () =>
     atPlayer.mutate(playerTime, {
       onSuccess: (base) => {
-        dispatch({ type: "setCoverBase", base });
-        onShowCover();
+        onPick(base);
+        onShow();
       },
     });
 
@@ -95,11 +96,11 @@ export function CoverFrames({
       <CoverError text={search.error} />
       <Candidates
         items={frames?.items ?? []}
-        cover={cover}
+        current={current}
         pieces={pieces}
         aspect={aspect}
-        dispatch={dispatch}
-        onShowCover={onShowCover}
+        onPick={onPick}
+        onShow={onShow}
       />
       <button type="button" className="editor-btn" disabled={atPlayer.isPending} onClick={usePlayerFrame}>
         Pakai frame di posisi pemutar

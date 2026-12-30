@@ -75,6 +75,7 @@ export type ClipPatch = Partial<{
   source_label_on: boolean;
   source_credit_on: boolean;
   cover: components["schemas"]["CoverSpec"] | null;
+  bumpers: components["schemas"]["Bumpers"] | null;
 }>;
 
 export type ClipCaptionsPatch = Partial<

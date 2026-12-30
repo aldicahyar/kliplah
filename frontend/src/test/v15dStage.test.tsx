@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithQuery as render } from "./renderWithQuery";
 import { DEFAULT_AUDIO } from "../editor/audio/clipAudio";
 import type { DocContext, EditAction, EditDoc } from "../editor/doc";
+import { computeStageVideoFx } from "../editor/stage/ZoomCenterOverlay";
 import { EditorStage } from "../editor/stage/EditorStage";
 import { videoEffectState } from "../editor/videoEffects";
 import type { UseClipPlaybackResult } from "../lib/useClipPlayback";
@@ -31,6 +32,7 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
     source_label_on: false,
     source_credit_on: false,
     cover: null,
+    bumpers: null,
     layout_segments: [
       {
         start: 0,
@@ -477,5 +479,262 @@ describe("V15d EditorStage video effects & zoom center", () => {
       />,
     );
     expect(screen.getByText(/Pratinjau kira-kira; susunan facecam terlihat setelah render/)).not.toBeNull();
+  });
+
+  it("renders blur filter during normal playback of blur_through at join", () => {
+    const doc = makeDoc({
+      layout_segments: [
+        { start: 0, end: 7.5, layout: "fit_blur", params: { y: 0, scale: 1 }, piece_index: 0, user_override: true },
+        {
+          start: 7.5,
+          end: 15,
+          layout: "fit_blur",
+          params: { y: 0, scale: 1 },
+          piece_index: 0,
+          user_override: true,
+          transition: { type: "blur_through", duration: 0.45 },
+        },
+      ],
+    });
+    const expected = videoEffectState(7.5, doc.effects, doc.layout_segments);
+
+    render(
+      <EditorStage
+        doc={doc}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 7.5 })}
+        selection={null}
+        onSelect={vi.fn()}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+      />,
+    );
+
+    const wrap = screen.getByTestId("stage-video-fx");
+    expect(expected.blur).toBeGreaterThan(0);
+    expect(wrap.style.filter).toContain(`blur(${expected.blur.toFixed(2)}px)`);
+  });
+
+  it("renders lightweight glitch visual state during normal playback of glitch at join", () => {
+    const doc = makeDoc({
+      layout_segments: [
+        { start: 0, end: 7.5, layout: "fit_blur", params: { y: 0, scale: 1 }, piece_index: 0, user_override: true },
+        {
+          start: 7.5,
+          end: 15,
+          layout: "fit_blur",
+          params: { y: 0, scale: 1 },
+          piece_index: 0,
+          user_override: true,
+          transition: { type: "glitch", duration: 0.3 },
+        },
+      ],
+    });
+
+    render(
+      <EditorStage
+        doc={doc}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 7.5 })}
+        selection={null}
+        onSelect={vi.fn()}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+      />,
+    );
+
+    const wrap = screen.getByTestId("stage-video-fx");
+    expect(wrap.style.filter).toMatch(/saturate\(/);
+    expect(wrap.style.filter).toMatch(/contrast\(/);
+    const glitchLayer = screen.getByTestId("stage-fx-glitch");
+    expect(parseFloat(glitchLayer.style.opacity)).toBeGreaterThan(0);
+  });
+
+  it("overrides stage with effectPreview without mutating doc and clears immediately when null", () => {
+    const doc = makeDoc();
+    const docSnapshot = structuredClone(doc);
+    const { rerender } = render(
+      <EditorStage
+        doc={doc}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 2.0 })}
+        selection={null}
+        onSelect={vi.fn()}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+        effectPreview={{ kind: "transition", type: "warm_flash" }}
+      />,
+    );
+
+    act(() => {
+      vi.advanceTimersByTime(820);
+    });
+
+    const badge = screen.getByTestId("stage-fx-preview-badge");
+    expect(badge.textContent).toContain("Pratinjau sementara · Kilat hangat");
+    expect(screen.getByTestId("stage-fx-preview-progress")).not.toBeNull();
+    const colorLayer = screen.getByTestId("stage-fx-color");
+    expect(colorLayer.style.backgroundColor.toLowerCase()).toBe("rgb(255, 232, 181)");
+    expect(parseFloat(colorLayer.style.opacity)).toBeGreaterThan(0);
+    expect(doc).toEqual(docSnapshot);
+
+    rerender(
+      <EditorStage
+        doc={doc}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 2.0 })}
+        selection={null}
+        onSelect={vi.fn()}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+        effectPreview={{ kind: "transition", type: "blur_through" }}
+      />,
+    );
+
+    act(() => {
+      vi.advanceTimersByTime(820);
+    });
+
+    expect(screen.getByTestId("stage-video-fx").style.filter).toContain("blur(");
+
+    rerender(
+      <EditorStage
+        doc={doc}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 2.0 })}
+        selection={null}
+        onSelect={vi.fn()}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+        effectPreview={null}
+      />,
+    );
+
+    expect(screen.queryByTestId("stage-fx-preview-badge")).toBeNull();
+    expect(screen.queryByTestId("stage-fx-preview-progress")).toBeNull();
+    expect(screen.queryByTestId("stage-fx-color")).toBeNull();
+    expect(screen.getByTestId("stage-video-fx").style.filter).toBe("");
+    expect(screen.getByTestId("stage-video-fx").style.transform).toBe("");
+  });
+
+  it("renders static representative effectPreview without scheduling rAF under reduced motion", () => {
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: vi.fn().mockImplementation((q: string) => ({
+        matches: q.includes("prefers-reduced-motion"),
+        media: q,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+    const rafSpy = vi.spyOn(window, "requestAnimationFrame");
+
+    try {
+      render(
+        <EditorStage
+          doc={makeDoc()}
+          ctx={defaultCtx}
+          playback={makePlayback({ outTime: 2.0 })}
+          selection={null}
+          onSelect={vi.fn()}
+          safeArea={false}
+          onToggleSafeArea={vi.fn()}
+          effectPreview={{ kind: "transition", type: "warm_flash" }}
+        />,
+      );
+
+      expect(rafSpy).not.toHaveBeenCalled();
+      expect(screen.getByTestId("stage-fx-preview-badge").textContent).toContain(
+        "Pratinjau sementara · Kilat hangat",
+      );
+      const colorLayer = screen.getByTestId("stage-fx-color");
+      expect(colorLayer.style.backgroundColor.toLowerCase()).toBe("rgb(255, 232, 181)");
+      expect(parseFloat(colorLayer.style.opacity)).toBeGreaterThan(0);
+    } finally {
+      rafSpy.mockRestore();
+    }
+  });
+
+  it("suppresses effectPreview override while dragging zoom center", () => {
+    const effects = [
+      { id: "z1", type: "zoom" as const, start: 1.0, end: 4.0, scale: 1.5, motion: "instant" as const, x: 0.5, y: 0.5 },
+    ];
+    const preview = vi.fn();
+    render(
+      <EditorStage
+        doc={makeDoc({ effects })}
+        ctx={defaultCtx}
+        playback={makePlayback({ outTime: 2.0 })}
+        selection={{ kind: "effect", id: "z1" }}
+        onSelect={vi.fn()}
+        safeArea={false}
+        onToggleSafeArea={vi.fn()}
+        preview={preview}
+        commit={vi.fn()}
+        cancel={vi.fn()}
+        effectPreview={{ kind: "transition", type: "warm_flash" }}
+      />,
+    );
+    const wrap = screen.getByTestId("stage-video-fx");
+    const canvas = wrap.parentElement;
+    if (!canvas) throw new Error("Missing stage canvas parent");
+    Object.defineProperty(canvas, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ left: 0, top: 0, width: 300, height: 500, right: 300, bottom: 500 }),
+    });
+
+    const marker = screen.getByTestId("zoom-center-marker");
+    fireEvent(marker, new MouseEvent("pointerdown", { bubbles: true, clientX: 150, clientY: 250, button: 0 }));
+    fireEvent(window, new MouseEvent("pointermove", { bubbles: true, clientX: 210, clientY: 300 }));
+    act(() => {
+      vi.advanceTimersByTime(820);
+    });
+
+    expect(screen.queryByTestId("stage-fx-preview-badge")).toBeNull();
+    expect(screen.queryByTestId("stage-fx-color")).toBeNull();
+    expect(wrap.style.transform).toBe("");
+    fireEvent(window, new MouseEvent("pointerup", { bubbles: true, clientX: 210, clientY: 300 }));
+  });
+
+  it("suppresses blur and glitch filters when unzoomed during zoom center drag", () => {
+    const blurSegs = [
+      { start: 0, end: 7.5, layout: "fit_blur" as const, params: { y: 0, scale: 1 }, piece_index: 0, user_override: true },
+      {
+        start: 7.5,
+        end: 15,
+        layout: "fit_blur" as const,
+        params: { y: 0, scale: 1 },
+        piece_index: 0,
+        user_override: true,
+        transition: { type: "blur_through" as const, duration: 0.45 },
+      },
+    ];
+    const fxNormal = computeStageVideoFx(7.5, [], blurSegs, false);
+    const fxDragging = computeStageVideoFx(7.5, [], blurSegs, true);
+    expect(fxNormal.filter).toContain("blur(");
+    expect(fxDragging.filter).toBeUndefined();
+    expect(fxDragging.wrapStyle).toBeUndefined();
+  });
+
+  it("adds overscan scale when glitch shiftPx is non-zero at base scale to prevent black edge seams", () => {
+    const glitchSegs = [
+      { start: 0, end: 7.5, layout: "fit_blur" as const, params: { y: 0, scale: 1 }, piece_index: 0, user_override: true },
+      {
+        start: 7.5,
+        end: 15,
+        layout: "fit_blur" as const,
+        params: { y: 0, scale: 1 },
+        piece_index: 0,
+        user_override: true,
+        transition: { type: "glitch" as const, duration: 0.3 },
+      },
+    ];
+    const fx = computeStageVideoFx(7.52, [], glitchSegs, false);
+    expect(fx.wrapStyle?.transform).toMatch(/translateX\(-?[1-9]\d*px\) scale\(1\.\d+\)/);
   });
 });

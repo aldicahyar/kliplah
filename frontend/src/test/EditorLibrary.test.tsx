@@ -24,6 +24,7 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
     source_label_on: false,
     source_credit_on: false,
     cover: null,
+    bumpers: null,
     subtitles: [
       {
         id: 1,
@@ -424,7 +425,7 @@ describe("editor/EditorLibrary", () => {
   it("V15b: Filter category appears after Bingkai and renders FilterLibrary", () => {
     renderLibrary("bingkai");
     const buttons = screen.getAllByRole("button").filter((b) => b.classList.contains("editor-library-cat"));
-    expect(buttons.map((b) => b.textContent)).toEqual(["Teks", "Stiker", "Audio", "Efek", "Subtitel", "Logo", "Sumber", "Sampul", "Bingkai", "Filter", "Gaya"]);
+    expect(buttons.map((b) => b.textContent)).toEqual(["Teks", "Stiker", "Audio", "Efek", "Subtitel", "Logo", "Sumber", "Sampul", "Bumper", "Bingkai", "Filter", "Gaya"]);
 
     renderLibrary("filter" as EditorCategory);
     expect(screen.getByText("Diterapkan ke: Seluruh klip")).toBeInTheDocument();

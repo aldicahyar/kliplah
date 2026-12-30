@@ -7,6 +7,7 @@ import type { ClipWithStyleOut } from "../api/clips";
 import { ClipEditor } from "../editor/ClipEditor";
 import { VersionDeleteProvider } from "../components/clipGroup/VersionDeleteProvider";
 import { NoticeProvider } from "../components/notice/NoticeProvider";
+import { CARD, PREVIEW as BUMPER_PREVIEW } from "./bumperHelpers";
 import { NO_COVER, NO_SOURCE_LABEL, YOUTUBE_SOURCE, soloGroup } from "./clipFixtures";
 import { COVER, FRAME_BASE, PREVIEW, materials } from "./coverHelpers";
 
@@ -1402,6 +1403,9 @@ describe("ClipEditor source label", () => {
   });
 });
 
+/** The preview is asked for after a pause of up to 600 ms, on top of drawing the whole editor. */
+const PREVIEW_WAIT = { timeout: 5000 };
+
 describe("cover menu in the editor", () => {
   const cover = { ...COVER, base: { ...FRAME_BASE, project_id: "proj-1", source_t: 5 } };
 
@@ -1432,7 +1436,7 @@ describe("cover menu in the editor", () => {
 
   it("lays the cover over the same video, gives way to playing, and leaves with the menu", async () => {
     const { container } = renderAtEdit("/siap-render/clip-1/sunting?bagian=sampul");
-    expect(await screen.findByRole("img", { name: "Pratinjau sampul" })).toHaveAttribute("src", PREVIEW.url);
+    expect(await screen.findByRole("img", { name: "Pratinjau sampul" }, PREVIEW_WAIT)).toHaveAttribute("src", PREVIEW.url);
     const video = container.querySelector(".editor-stage video");
     expect(video).not.toBeNull();
     expect(video?.closest("[inert]")).not.toBeNull();
@@ -1453,5 +1457,58 @@ describe("cover menu in the editor", () => {
     expect(screen.queryByRole("group", { name: "Tampilan panggung" })).toBeNull();
     expect(video?.closest("[inert]")).toBeNull();
     expect(container.querySelector(".editor-stage video")).toBe(video);
+  });
+});
+
+describe("bumper menu in the editor", () => {
+  const card = { ...CARD, pictures: [{ ...FRAME_BASE, project_id: "proj-1", source_t: 5 }] };
+  let clip: ClipWithStyleOut;
+
+  beforeEach(() => {
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    clip = makeClip({ bumpers: { intro: card, outro: null } });
+    vi.stubGlobal("fetch", (url: string) => {
+      if (url.includes("/bumpers/") && url.endsWith("/preview")) return jsonResponse(BUMPER_PREVIEW);
+      if (url.endsWith("/cover")) return jsonResponse(materials());
+      if (url.includes("/api/clips/clip-1")) return jsonResponse(clip);
+      if (url.includes("/transcript")) return jsonResponse({ language: "id", duration: 60, sentences: [] });
+      if (url.includes("/api/projects/proj-1")) {
+        const project = { id: "proj-1", title: "Proyek Uji", source_language: "id", facecam_box: null, style: {}, source: YOUTUBE_SOURCE };
+        return jsonResponse({ project, active_job: null, ranges: [] });
+      }
+      return jsonResponse({ fonts: [], sounds: [], assets: [] });
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  it("lays the bumper over the video, tells the total, and leaves with the menu", async () => {
+    const { container } = renderAtEdit("/siap-render/clip-1/sunting?bagian=bumper");
+    expect(await screen.findByLabelText("Pratinjau bumper", {}, PREVIEW_WAIT)).toHaveAttribute("src", BUMPER_PREVIEW.url);
+    expect(screen.getByText("Intro 2,0 dtk + klip 15,0 dtk = 17,0 dtk")).toBeInTheDocument();
+    const video = container.querySelector(".cover-underlay video");
+    expect(video?.closest("[inert]")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Teks" }));
+    expect(screen.queryByLabelText("Pratinjau bumper")).toBeNull();
+    expect(video?.closest("[inert]")).toBeNull();
+    expect(container.querySelector(".cover-underlay video")).toBe(video);
+  });
+
+  it("the source label leaves the clip for an outro card, and comes back without one", async () => {
+    const effective_style = { ...clip.effective_style, source_label: { timing: "outro" } };
+    const style_override = { source_label: { timing: "outro" } };
+    const outro = { ...card, preset: "part_dua" as const };
+    clip = { ...clip, effective_style, style_override, source_label_on: true, bumpers: { intro: null, outro } };
+    renderAtEdit("/siap-render/clip-1/sunting?bagian=bumper");
+    await screen.findByText(/Klip 15,0 dtk/);
+    fireEvent.click(screen.getByRole("button", { name: "Outro: Part 2" }));
+    expect(screen.queryByRole("button", { name: /^Label sumber, / })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Tidak ada" }));
+    expect(screen.getByRole("button", { name: /^Label sumber, 00:12/ })).toBeInTheDocument();
   });
 });

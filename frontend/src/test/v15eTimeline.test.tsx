@@ -16,6 +16,7 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
     source_label_on: false,
     source_credit_on: false,
     cover: null,
+    bumpers: null,
     overlays: [
       {
         id: "stk-1",

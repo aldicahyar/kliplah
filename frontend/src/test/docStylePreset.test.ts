@@ -23,6 +23,7 @@ function makeDoc(line: Partial<SubtitleLine> = {}, subtitle: Record<string, unkn
     source_label_on: false,
     source_credit_on: false,
     cover: null,
+    bumpers: null,
     subtitles: [{ id: 1, start: 0, end: 2, text: "Halo dunia", ...line }],
     overlays: [],
     layout_segments: [],

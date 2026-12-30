@@ -10,6 +10,7 @@ function makeDoc(audio: ClipAudio): EditDoc {
     source_label_on: false,
     source_credit_on: false,
     cover: null,
+    bumpers: null,
     pieces: [{ project_id: "p1", start: 0, end: 20 }],
     hook_text: "",
     subtitles: [],

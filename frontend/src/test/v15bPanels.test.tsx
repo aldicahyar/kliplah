@@ -31,6 +31,7 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
     source_label_on: false,
     source_credit_on: false,
     cover: null,
+    bumpers: null,
     layout_segments: [
       {
         piece_index: 0,
@@ -69,7 +70,7 @@ const ctx: DocContext = {
 describe("V15b FilterLibrary, ColorSliders, PartProps, EditorTimeline", () => {
   it("lists Filter category after Bingkai and parses ?bagian=filter", () => {
     const ids = EDITOR_CATEGORIES.map((c) => c.id);
-    expect(ids).toEqual(["teks", "stiker", "audio", "efek", "subtitel", "logo", "sumber", "sampul", "bingkai", "filter", "gaya"]);
+    expect(ids).toEqual(["teks", "stiker", "audio", "efek", "subtitel", "logo", "sumber", "sampul", "bumper", "bingkai", "filter", "gaya"]);
     expect(EDITOR_CATEGORIES.find((c) => c.id === "filter")?.label).toBe("Filter");
     expect(parseEditorCategory("filter")).toBe("filter");
   });

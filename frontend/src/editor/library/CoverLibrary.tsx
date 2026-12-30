@@ -1,8 +1,6 @@
-import { useEffect, useRef } from "react";
-import { useCoverMaterials, type CoverPreview } from "../../api/cover";
+import type { CoverPreview } from "../../api/cover";
 import { CoverDownloadButton } from "../../components/CoverDownloadButton";
-import { isRecord } from "../../lib/overlayEdit";
-import { coverState } from "../cover/coverDoc";
+import { coverState, type CoverBase } from "../cover/coverDoc";
 import type { EditAction, EditDoc } from "../doc";
 import { CoverFrames } from "./cover/CoverFrames";
 import { CoverFraming } from "./cover/CoverFraming";
@@ -10,6 +8,9 @@ import { CoverLook } from "./cover/CoverLook";
 import { CoverError } from "./cover/CoverNotes";
 import { CoverOwnImage } from "./cover/CoverOwnImage";
 import { CoverTextFields } from "./cover/CoverTextFields";
+import { useFreshMaterials } from "./cover/useFreshMaterials";
+import { hasLogo } from "./hasLogo";
+import { useSaveOnClose } from "./useSaveOnClose";
 
 /** What the editor around the panel knows about the cover. */
 export interface CoverLink {
@@ -32,38 +33,18 @@ export interface CoverLibraryProps extends CoverLink {
   commit: () => void;
 }
 
-function hasLogo(style: Record<string, unknown>, projectStyle: Record<string, unknown>): boolean {
-  const { logo } = { ...projectStyle, ...style };
-  return isRecord(logo) && Boolean(logo.asset_id);
-}
-
-/** Materials of the clip, asked for again after every save. */
-function useFreshMaterials(clipId: string, updatedAt: string) {
-  const query = useCoverMaterials(clipId, true);
-  const { refetch } = query;
-  const askedForRef = useRef(updatedAt);
-  useEffect(() => {
-    if (askedForRef.current === updatedAt) return;
-    askedForRef.current = updatedAt;
-    void refetch();
-  }, [updatedAt, refetch]);
-  return query;
-}
-
-/** What was typed is kept when the panel closes before the field was left. */
-function useSaveOnClose(save: () => void) {
-  const saveRef = useRef(save);
-  saveRef.current = save;
-  useEffect(() => () => saveRef.current(), []);
-}
-
 export function CoverLibrary({
   clipId, doc, projectStyle, sourceLabelText, updatedAt, locked, playerTime, coverPreview, onShowCover, flushNow,
   dispatch, preview, commit,
 }: CoverLibraryProps) {
   const { data, isPending, isError, error } = useFreshMaterials(clipId, updatedAt);
   const { cover, pieces, aspect } = doc;
-  const shared = { clipId, cover, unreachable: isError, dispatch };
+  const shared = { clipId, unreachable: isError };
+  const picking = {
+    current: cover?.base ?? null,
+    onPick: (base: CoverBase) => dispatch({ type: "setCoverBase", base }),
+    onShow: onShowCover,
+  };
   const typing = { preview, commit };
   const state = coverState(cover, pieces);
   const saveTyping = () => {
@@ -87,17 +68,24 @@ export function CoverLibrary({
       <h3 className="editor-lib-subheading caps">Gambar</h3>
       <CoverFrames
         {...shared}
+        {...picking}
         pieces={pieces}
         aspect={aspect}
         frames={data?.frames}
         playerTime={playerTime}
-        onShowCover={onShowCover}
       />
-      <CoverOwnImage {...shared} prompt={data?.image_prompt} onShowCover={onShowCover} />
-      {cover ? <CoverFraming base={cover.base} coverPreview={coverPreview} {...typing} /> : null}
+      <CoverOwnImage {...shared} {...picking} prompt={data?.image_prompt} />
+      {cover ? (
+        <CoverFraming
+          base={cover.base}
+          place={coverPreview}
+          onMove={(patch) => preview({ type: "patchCoverBase", patch })}
+          onCommit={commit}
+        />
+      ) : null}
 
       <h3 className="editor-lib-subheading caps">Teks</h3>
-      <CoverTextFields {...shared} {...typing} texts={data?.texts} />
+      <CoverTextFields {...shared} {...typing} cover={cover} dispatch={dispatch} texts={data?.texts} />
 
       {cover ? (
         <>

@@ -21,6 +21,7 @@ function makeDoc(label: string): EditDoc {
     source_label_on: false,
     source_credit_on: false,
     cover: null,
+    bumpers: null,
     layout_segments: [],
     style: {},
   };

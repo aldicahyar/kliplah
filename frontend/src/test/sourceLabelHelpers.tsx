@@ -19,6 +19,7 @@ export function makeSourceDoc(label: Record<string, unknown> = {}, overrides: Pa
     source_label_on: true,
     source_credit_on: true,
     cover: null,
+    bumpers: null,
     style: { source_label: label },
     ...overrides,
   };

@@ -19,8 +19,8 @@ import {
 import { buildSourceBlocks } from "../editor/timeline/sourceBlocks";
 
 function toTiming(value: string): SourceLabelTiming {
-  expect(["full", "start", "end", "custom"]).toContain(value);
-  if (value === "start" || value === "end" || value === "custom") return value;
+  expect(["full", "start", "end", "custom", "outro"]).toContain(value);
+  if (value === "start" || value === "end" || value === "custom" || value === "outro") return value;
   return "full";
 }
 

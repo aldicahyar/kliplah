@@ -1,9 +1,9 @@
 import { useState } from "react";
+import { StageNotes, StageSwitch } from "./StageParts";
 import type { CoverPreviewState } from "./useCoverPreview";
+import type { StageView } from "./useStageView";
 
-export type CoverView = "cover" | "video";
-
-const VIEWS: ReadonlyArray<{ id: CoverView; label: string }> = [
+const VIEWS: ReadonlyArray<{ id: StageView; label: string }> = [
   { id: "cover", label: "Sampul" },
   { id: "video", label: "Video" },
 ];
@@ -11,8 +11,8 @@ const VIEWS: ReadonlyArray<{ id: CoverView; label: string }> = [
 export interface CoverStageProps {
   state: CoverPreviewState;
   needsFrame: boolean;
-  view: CoverView;
-  onView: (view: CoverView) => void;
+  view: StageView;
+  onView: (view: StageView) => void;
 }
 
 /** The picture drawn by the server; the old one stays until the new one has arrived. */
@@ -44,17 +44,7 @@ function CoverPicture({ state }: { state: CoverPreviewState }) {
           onError={() => setBrokenUrl(url)}
         />
       ) : null}
-      <p className="cover-stage-note" role="status">
-        {busy ? "Menyusun sampul..." : null}
-      </p>
-      {error !== null ? (
-        <div className="cover-stage-error" role="alert">
-          <span>{error}</span>
-          <button type="button" className="editor-btn" onClick={retry}>
-            Coba lagi
-          </button>
-        </div>
-      ) : null}
+      <StageNotes busyText={busy ? "Menyusun sampul..." : null} error={error} onRetry={retry} />
     </div>
   );
 }
@@ -63,19 +53,7 @@ function CoverPicture({ state }: { state: CoverPreviewState }) {
 export function CoverStage({ state, needsFrame, view, onView }: CoverStageProps) {
   return (
     <>
-      <div className="cover-stage-switch" role="group" aria-label="Tampilan panggung">
-        {VIEWS.map(({ id, label }) => (
-          <button
-            key={id}
-            type="button"
-            className={`editor-btn${view === id ? " is-active" : ""}`}
-            aria-pressed={view === id}
-            onClick={() => onView(id)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <StageSwitch views={VIEWS} view={view} onView={onView} />
       {view === "cover" ? (
         <div className="cover-stage">
           {needsFrame ? (

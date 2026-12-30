@@ -904,6 +904,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/clips/{clip_id}/bumpers/{position}/suggest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Kartu intro atau outro yang siap dipakai */
+        post: operations["suggest_api_clips__clip_id__bumpers__position__suggest_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clips/{clip_id}/bumpers/{position}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pratinjau intro atau outro tanpa menyimpannya */
+        post: operations["make_preview_api_clips__clip_id__bumpers__position__preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clips/{clip_id}/bumpers/preview/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Video pratinjau intro atau outro */
+        get: operations["preview_video_api_clips__clip_id__bumpers_preview__key__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clips/{clip_id}/bumpers/samples/{preset}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Contoh preset dengan gambar dari klip ini */
+        get: operations["preset_sample_api_clips__clip_id__bumpers_samples__preset__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/clips/{clip_id}/cover": {
         parameters: {
             query?: never;
@@ -1553,7 +1621,8 @@ export interface paths {
         /**
          * Upload Asset
          * @description Upload a logo (raw), a sticker image (normalized to single-frame RGBA PNG, max 5 MB / 4096 px),
-         *     or music / a sound effect (levelled to 48 kHz stereo FLAC, max 100 MB).
+         *     music / a sound effect (levelled to 48 kHz stereo FLAC, max 100 MB), or a video for an intro or outro
+         *     (1 to 30 s, converted to H.264, max 100 MB).
          */
         post: operations["upload_asset_api_assets_post"];
         delete?: never;
@@ -1805,7 +1874,7 @@ export interface components {
              * @default logo
              * @enum {string}
              */
-            type: "logo" | "image" | "music" | "sfx";
+            type: "logo" | "image" | "music" | "sfx" | "video";
         };
         /** Body_upload_project_api_projects_upload_post */
         Body_upload_project_api_projects_upload_post: {
@@ -1831,6 +1900,75 @@ export interface components {
              */
             action: "ready" | "approve" | "reject" | "restore" | "render";
         };
+        /**
+         * BumperPictureOut
+         * @description Where a picture ended up, and in which directions it still has room to move.
+         */
+        BumperPictureOut: {
+            /** X */
+            x: number;
+            /** Focus Y */
+            focus_y: number;
+            /** Can Move X */
+            can_move_x: boolean;
+            /** Can Move Y */
+            can_move_y: boolean;
+        };
+        /** BumperPreviewOut */
+        BumperPreviewOut: {
+            /** Url */
+            url: string;
+            /** Duration */
+            duration: number;
+            /** Text Covers Face */
+            text_covers_face: boolean;
+            /** Pictures */
+            pictures: components["schemas"]["BumperPictureOut"][];
+        };
+        /** BumperSound */
+        BumperSound: {
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "builtin" | "asset";
+            /** Sound Id */
+            sound_id: string;
+            /**
+             * Volume
+             * @default 100
+             */
+            volume: number;
+        };
+        /** BumperStatesOut */
+        BumperStatesOut: {
+            /**
+             * Intro
+             * @enum {string}
+             */
+            intro: "none" | "ok" | "needs_moment";
+            /**
+             * Outro
+             * @enum {string}
+             */
+            outro: "none" | "ok" | "needs_moment";
+        };
+        /**
+         * BumperSuggestIn
+         * @description ``current`` is the card being changed to another preset; what the user chose in it stays.
+         */
+        BumperSuggestIn: {
+            /** Preset */
+            preset: string;
+            current?: components["schemas"]["CardBumper"] | null;
+        };
+        /** Bumpers */
+        Bumpers: {
+            /** Intro */
+            intro?: (components["schemas"]["CardBumper"] | components["schemas"]["VideoBumper"] | components["schemas"]["TeaserBumper"]) | null;
+            /** Outro */
+            outro?: (components["schemas"]["CardBumper"] | components["schemas"]["VideoBumper"] | components["schemas"]["TeaserBumper"]) | null;
+        };
         /** BurnedSubtitlesOut */
         BurnedSubtitlesOut: {
             /** Detected */
@@ -1854,6 +1992,56 @@ export interface components {
         CancelRenderOut: {
             /** Cancelled */
             cancelled: boolean;
+        };
+        /**
+         * CardBumper
+         * @description A picture card; ``None`` for a font or color means the preset's own.
+         */
+        CardBumper: {
+            /** Duration */
+            duration: number;
+            /**
+             * Transition
+             * @default fade
+             * @enum {string}
+             */
+            transition: "fade" | "potong";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "kartu";
+            /**
+             * Preset
+             * @enum {string}
+             */
+            preset: "foto_penuh" | "zoom_wajah" | "stiker_orang" | "teks_belakang" | "belah_dua" | "tiga_momen" | "polaroid" | "lingkar_sorot" | "dua_warna" | "majalah" | "kutipan" | "kotak_pesan" | "tonton_lengkap" | "part_dua" | "kumpulan_momen" | "polos_warna" | "polos_buram";
+            /** Pictures */
+            pictures: (components["schemas"]["FrameBase"] | components["schemas"]["AssetBase"])[];
+            /**
+             * Text
+             * @default
+             */
+            text: string;
+            /**
+             * Small Text
+             * @default
+             */
+            small_text: string;
+            /** Font Family */
+            font_family?: ("Montserrat ExtraBold" | "Poppins Black" | "Anton" | "Bebas Neue" | "Archivo Black" | "Rubik Bold" | "Bangers" | "Lilita One" | "DM Serif Display Italic" | "Caveat Brush" | "Noto Sans KR" | "Noto Sans JP" | "Noto Sans SC" | "Noto Sans Thai") | null;
+            /** Color */
+            color?: string | null;
+            /** Accent Color */
+            accent_color?: string | null;
+            /** Accent Word */
+            accent_word?: number | null;
+            /**
+             * Show Logo
+             * @default false
+             */
+            show_logo: boolean;
+            sound?: components["schemas"]["BumperSound"] | null;
         };
         /** CleanupFailureOut */
         CleanupFailureOut: {
@@ -2015,6 +2203,7 @@ export interface components {
             /** Source Credit On */
             source_credit_on: boolean;
             cover: components["schemas"]["CoverSpec"] | null;
+            bumpers: components["schemas"]["Bumpers"] | null;
             group: components["schemas"]["ClipGroupOut"];
             /**
              * Created At
@@ -2041,6 +2230,7 @@ export interface components {
              * @enum {string}
              */
             readonly cover_state: "none" | "ok" | "needs_frame";
+            readonly bumper_states: components["schemas"]["BumperStatesOut"];
         };
         /** ClipCrossListOut */
         ClipCrossListOut: {
@@ -2196,6 +2386,7 @@ export interface components {
             /** Source Credit On */
             source_credit_on: boolean;
             cover: components["schemas"]["CoverSpec"] | null;
+            bumpers: components["schemas"]["Bumpers"] | null;
             group: components["schemas"]["ClipGroupOut"];
             /**
              * Created At
@@ -2214,6 +2405,7 @@ export interface components {
              * @enum {string}
              */
             readonly cover_state: "none" | "ok" | "needs_frame";
+            readonly bumper_states: components["schemas"]["BumperStatesOut"];
         };
         /** ClipPreviewOut */
         ClipPreviewOut: {
@@ -2368,6 +2560,7 @@ export interface components {
             /** Source Credit On */
             source_credit_on: boolean;
             cover: components["schemas"]["CoverSpec"] | null;
+            bumpers: components["schemas"]["Bumpers"] | null;
             group: components["schemas"]["ClipGroupOut"];
             /**
              * Created At
@@ -2392,6 +2585,7 @@ export interface components {
              * @enum {string}
              */
             readonly cover_state: "none" | "ok" | "needs_frame";
+            readonly bumper_states: components["schemas"]["BumperStatesOut"];
         };
         /** CompilationCreate */
         CompilationCreate: {
@@ -3845,6 +4039,29 @@ export interface components {
             /** Translated */
             translated: boolean;
         };
+        /**
+         * TeaserBumper
+         * @description A piece of the finished clip itself, from ``source_t`` in the source video.
+         */
+        TeaserBumper: {
+            /** Duration */
+            duration: number;
+            /**
+             * Transition
+             * @default fade
+             * @enum {string}
+             */
+            transition: "fade" | "potong";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "cuplikan";
+            /** Project Id */
+            project_id: string;
+            /** Source T */
+            source_t: number;
+        };
         /** TemplateCreate */
         TemplateCreate: {
             /** Name */
@@ -3976,6 +4193,44 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /**
+         * VideoBumper
+         * @description An imported video; it always fills the canvas, and ``x``/``focus_y`` choose the part that stays visible.
+         */
+        VideoBumper: {
+            /** Duration */
+            duration: number;
+            /**
+             * Transition
+             * @default fade
+             * @enum {string}
+             */
+            transition: "fade" | "potong";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "video";
+            /** Asset Id */
+            asset_id: string;
+            /**
+             * Trim Start
+             * @default 0
+             */
+            trim_start: number;
+            /** Volume */
+            volume?: number | null;
+            /**
+             * X
+             * @default 0.5
+             */
+            x: number;
+            /**
+             * Focus Y
+             * @default 0.5
+             */
+            focus_y: number;
         };
         /** VoiceLoudnessOut */
         VoiceLoudnessOut: {
@@ -7886,6 +8141,286 @@ export interface operations {
             };
         };
     };
+    suggest_api_clips__clip_id__bumpers__position__suggest_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clip_id: string;
+                position: "intro" | "outro";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BumperSuggestIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardBumper"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    make_preview_api_clips__clip_id__bumpers__position__preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clip_id: string;
+                position: "intro" | "outro";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CardBumper"] | components["schemas"]["VideoBumper"] | components["schemas"]["TeaserBumper"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BumperPreviewOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    preview_video_api_clips__clip_id__bumpers_preview__key__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clip_id: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": string;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    preset_sample_api_clips__clip_id__bumpers_samples__preset__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clip_id: string;
+                preset: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
     get_materials_api_clips__clip_id__cover_get: {
         parameters: {
             query?: never;
@@ -10829,7 +11364,7 @@ export interface operations {
     list_assets_api_assets_get: {
         parameters: {
             query?: {
-                type?: "image" | "logo" | "music" | "sfx";
+                type?: "image" | "logo" | "music" | "sfx" | "video";
                 include_hidden?: boolean;
             };
             header?: never;

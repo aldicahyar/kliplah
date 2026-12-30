@@ -205,6 +205,18 @@ describe("own picture", () => {
     expect(log.steps).toBe(1);
   });
 
+  it("uses an upload that ends after the part was folded", async () => {
+    let answer: (response: Response) => void = () => {};
+    server.upload = () => new Promise<Response>((resolve) => { answer = resolve; });
+    const { log } = await openPanel({ cover: null });
+    await press("Pakai gambar sendiri");
+    await upload(new File(["x"], "baru.png", { type: "image/png" }));
+    await press("Pakai gambar sendiri");
+    answer(jsonResponse({ id: "new", type: "image", url: "/new.png", name: "baru.png", hidden: false }, 201));
+    await advance(0);
+    expect(log.cover?.base).toMatchObject({ kind: "asset", asset_id: "new" });
+  });
+
   it("refuses a file that is too large and shows why the server refused one", async () => {
     server.upload = () => errorResponse("Berkas bukan gambar.", 422);
     await openPanel({ cover: null });

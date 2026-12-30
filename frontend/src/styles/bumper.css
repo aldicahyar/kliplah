@@ -1,0 +1,124 @@
+/* V23: bumper menu, bumper on the stage, and the total above the timeline. Shares the controls of cover.css. */
+
+.bumper-positions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.bumper-positions .editor-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  height: auto;
+  min-width: 0;
+  padding-block: 6px;
+}
+
+.bumper-position-content {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 11px;
+  opacity: 0.75;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The arrow keys count on three columns; see COLUMNS in PresetGallery.tsx. */
+.bumper-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.bumper-preset-sample {
+  display: block;
+  overflow: hidden;
+  background: var(--surface-side);
+}
+
+.bumper-presets .cover-tile[aria-checked="true"] {
+  border-color: var(--ink);
+  outline: 1px solid var(--ink);
+  color: var(--ink);
+}
+
+.bumper-presets .cover-tile:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.bumper-colors {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.bumper-sounds {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.bumper-sounds[hidden] {
+  display: none;
+}
+
+.bumper-videos {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bumper-videos li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.bumper-video-name {
+  flex: 1 1 90px;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bumper-stage video {
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.bumper-stage video.is-broken {
+  visibility: hidden;
+}
+
+/* The controls of the player sit at the bottom. */
+.bumper-stage .cover-stage-note,
+.bumper-stage .cover-stage-error {
+  top: 12px;
+  bottom: auto;
+}
+
+.bumper-summary {
+  margin: 0;
+  padding: 4px 12px;
+  border-top: 1px solid var(--rule);
+  background: var(--surface-side);
+  color: var(--ink-soft);
+  font-family: var(--font-ui);
+  font-size: 12px;
+}
+
+.bumper-summary strong {
+  color: var(--ink);
+}

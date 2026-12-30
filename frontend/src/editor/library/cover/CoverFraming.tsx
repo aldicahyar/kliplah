@@ -1,22 +1,25 @@
 import { useId } from "react";
 import type { CoverPreview } from "../../../api/cover";
 import { COVER_TABLE, type CoverBase, type CoverFraming as Framing } from "../../cover/coverDoc";
-import type { EditAction } from "../../doc";
 import { GestureSliderInput } from "../../properties/SliderField";
 
 const [MIN_ZOOM, MAX_ZOOM] = COVER_TABLE.limits.zoom;
 const ZOOM_STEP = 0.05;
 
-interface MoveSliderProps {
+export interface MoveSliderProps {
   label: string;
   /** Share of the room to move, from 0 to 1; null until the first preview tells where it is. */
   place: number | null;
   canMove: boolean;
+  /** Why it cannot be moved. */
+  stuckText?: string;
   onMove: (place: number) => void;
   onCommit: () => void;
 }
 
-function MoveSlider({ label, place, canMove, onMove, onCommit }: MoveSliderProps) {
+export function MoveSlider({
+  label, place, canMove, stuckText = "Perbesar zoom untuk menggeser.", onMove, onCommit,
+}: MoveSliderProps) {
   const hintId = useId();
   const percent = Math.round((place ?? 0.5) * 100);
   const stuck = place !== null && !canMove;
@@ -36,7 +39,7 @@ function MoveSlider({ label, place, canMove, onMove, onCommit }: MoveSliderProps
       />
       {stuck ? (
         <span id={hintId} className="key-footnote">
-          Perbesar zoom untuk menggeser.
+          {stuckText}
         </span>
       ) : null}
     </div>
@@ -45,29 +48,29 @@ function MoveSlider({ label, place, canMove, onMove, onCommit }: MoveSliderProps
 
 export interface CoverFramingProps {
   base: CoverBase;
-  coverPreview: CoverPreview | null;
-  preview: (action: EditAction) => void;
-  commit: () => void;
+  /** Where the server drew the picture; null until the first preview. */
+  place: Pick<CoverPreview, "x" | "focus_y" | "can_move_x" | "can_move_y"> | null;
+  onMove: (patch: Framing) => void;
+  onCommit: () => void;
 }
 
 /** Moving one way leaves the other automatic, so only the direction that was slid is stored. */
-export function CoverFraming({ base, coverPreview, preview, commit }: CoverFramingProps) {
-  const place = (patch: Framing) => preview({ type: "patchCoverBase", patch });
+export function CoverFraming({ base, place, onMove, onCommit }: CoverFramingProps) {
   return (
     <>
       <MoveSlider
         label="Kiri-kanan"
-        place={coverPreview && (base.x ?? coverPreview.x)}
-        canMove={coverPreview?.can_move_x ?? false}
-        onMove={(x) => place({ x })}
-        onCommit={commit}
+        place={place && (base.x ?? place.x)}
+        canMove={place?.can_move_x ?? false}
+        onMove={(x) => onMove({ x })}
+        onCommit={onCommit}
       />
       <MoveSlider
         label="Atas-bawah"
-        place={coverPreview && (base.focus_y ?? coverPreview.focus_y)}
-        canMove={coverPreview?.can_move_y ?? false}
-        onMove={(focus_y) => place({ focus_y })}
-        onCommit={commit}
+        place={place && (base.focus_y ?? place.focus_y)}
+        canMove={place?.can_move_y ?? false}
+        onMove={(focus_y) => onMove({ focus_y })}
+        onCommit={onCommit}
       />
       <div className="editor-field">
         <span aria-hidden="true">{`Zoom (${base.zoom.toFixed(2).replace(".", ",")}x)`}</span>
@@ -77,8 +80,8 @@ export function CoverFraming({ base, coverPreview, preview, commit }: CoverFrami
           max={MAX_ZOOM}
           step={ZOOM_STEP}
           value={base.zoom}
-          onPreviewValue={(zoom) => place({ zoom })}
-          onCommit={commit}
+          onPreviewValue={(zoom) => onMove({ zoom })}
+          onCommit={onCommit}
         />
       </div>
     </>

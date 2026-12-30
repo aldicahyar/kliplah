@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { ClipWithStyleOut } from "../api/clips";
@@ -16,6 +16,7 @@ import {
 } from "../editor/library/EditorLibrary";
 import { PropertiesPanel } from "../editor/properties/PropertiesPanel";
 import type { Selection } from "../editor/selection";
+import { PREVIEW_SECOND_SHOT_TRANSFORM, type EffectPreviewTarget } from "../editor/effectPreview";
 import type { ZoomEffect } from "../editor/videoEffects";
 import { NO_COVER, NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
 
@@ -74,6 +75,7 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
     source_label_on: false,
     source_credit_on: false,
     cover: null,
+    bumpers: null,
     layout_segments: [
       { start: 0, end: 10, layout: "fit_blur", params: { y: 0, scale: 1 }, piece_index: 0, user_override: true },
       { start: 10, end: 20, layout: "face_crop", params: { x: 0.5, zoom: 1 }, piece_index: 0, user_override: true },
@@ -96,10 +98,13 @@ function renderLibrary(
   opts: {
     cat?: EditorCategory;
     playerTime?: number;
+    playerPlaying?: boolean;
     selection?: Selection;
     locked?: boolean;
     dispatch?: (a: EditAction) => void;
     onSelect?: (s: Selection) => void;
+    getFrameSource?: () => HTMLVideoElement | null;
+    onPreviewEffect?: (target: EffectPreviewTarget | null) => void;
   } = {},
 ) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -117,6 +122,7 @@ function renderLibrary(
         ctx={defaultCtx}
         locked={opts.locked ?? false}
         playerTime={opts.playerTime ?? 3.0}
+        playerPlaying={opts.playerPlaying}
         selection={opts.selection ?? null}
         onSelect={onSelect}
         seek={vi.fn()}
@@ -124,6 +130,8 @@ function renderLibrary(
         preview={vi.fn()}
         commit={vi.fn()}
         projectStyle={{}}
+        getFrameSource={opts.getFrameSource}
+        onPreviewEffect={opts.onPreviewEffect}
       />
     </QueryClientProvider>,
   );
@@ -180,6 +188,7 @@ describe("V15d EffectLibrary, ZoomProps, and TransitionProps", () => {
       "logo",
       "sumber",
       "sampul",
+      "bumper",
       "bingkai",
       "filter",
       "gaya",
@@ -820,5 +829,295 @@ describe("V15d EffectLibrary, ZoomProps, and TransitionProps", () => {
       const tile = screen.getByRole("button", { name: label });
       expect(tile.querySelector("svg")).not.toBeNull();
     }
+  });
+});
+
+describe("Effect preview cards and wide library", () => {
+  it("renders all 7 zoom and 10 transition buttons with exact accessible names and no brainstorm badges", () => {
+    renderLibrary(makeDoc());
+    const expectedZoomLabels = [
+      "Punch-in",
+      "Halus",
+      "Pelan",
+      "Tarik mundur",
+      "Bernapas",
+      "Hentak",
+      "Denyut",
+    ];
+    const expectedTransitionLabels = [
+      "Celup hitam",
+      "Celup putih",
+      "Kilat",
+      "Zoom tembus",
+      "Kilat zoom",
+      "Strobo",
+      "Kilat hangat",
+      "Tutup cepat",
+      "Blur tembus",
+      "Glitch RGB",
+    ];
+    for (const label of [...expectedZoomLabels, ...expectedTransitionLabels]) {
+      expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
+    }
+    for (const forbidden of ["Ada", "Baru", "A", "B"]) {
+      expect(screen.queryByText(forbidden)).toBeNull();
+    }
+  });
+
+  it("hovering a disabled transition tile previews it while keeping click blocked", () => {
+    const dispatch = vi.fn();
+    const onPreviewEffect = vi.fn();
+    const singleSegDoc = makeDoc({
+      layout_segments: [
+        { start: 0, end: 20, layout: "fit_blur", params: {}, piece_index: 0, user_override: false },
+      ],
+    });
+    renderLibrary(singleSegDoc, { dispatch, onPreviewEffect });
+
+    const btn = screen.getByRole("button", { name: "Kilat zoom" });
+    expect(btn).toBeDisabled();
+    const wrap = btn.closest(".editor-fx-tile-wrap");
+    expect(wrap).not.toBeNull();
+    if (!wrap) throw new Error("Missing .editor-fx-tile-wrap");
+
+    fireEvent.mouseEnter(wrap);
+    expect(onPreviewEffect).toHaveBeenCalledWith({ kind: "transition", type: "flash_zoom" });
+
+    fireEvent.click(btn);
+    expect(dispatch).not.toHaveBeenCalled();
+
+    fireEvent.mouseLeave(wrap);
+    expect(onPreviewEffect).toHaveBeenLastCalledWith(null);
+  });
+
+  it("unmounting EffectLibrary while previewing clears onPreviewEffect with null", () => {
+    const onPreviewEffect = vi.fn();
+    const view = renderLibrary(makeDoc(), { onPreviewEffect });
+    const btn = screen.getByRole("button", { name: "Blur tembus" });
+    const wrap = btn.closest(".editor-fx-tile-wrap");
+    if (!wrap) throw new Error("Missing .editor-fx-tile-wrap");
+
+    fireEvent.mouseEnter(wrap);
+    expect(onPreviewEffect).toHaveBeenCalledWith({ kind: "transition", type: "blur_through" });
+
+    view.unmount();
+    expect(onPreviewEffect).toHaveBeenLastCalledWith(null);
+  });
+
+  it("renders cleanly when getFrameSource returns null or readyState === 0", () => {
+    const r1 = renderLibrary(makeDoc(), { getFrameSource: () => null });
+    expect(screen.getByRole("button", { name: "Glitch RGB" })).toBeInTheDocument();
+    r1.unmount();
+
+    const fakeVideo = document.createElement("video");
+    Object.defineProperty(fakeVideo, "readyState", { value: 0, configurable: true });
+    renderLibrary(makeDoc(), { getFrameSource: () => fakeVideo });
+    expect(screen.getByRole("button", { name: "Tutup cepat" })).toBeInTheDocument();
+  });
+
+  it("respects prefers-reduced-motion: notifies onPreviewEffect without calling requestAnimationFrame", () => {
+    const originalMatchMedia = window.matchMedia;
+    const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 1);
+    const onPreviewEffect = vi.fn();
+
+    const matchMediaMock = (query: string): MediaQueryList => ({
+      matches: query === "(prefers-reduced-motion: reduce)",
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(() => false),
+    });
+    window.matchMedia = vi.fn(matchMediaMock);
+
+    try {
+      renderLibrary(makeDoc(), { onPreviewEffect });
+      const btn = screen.getByRole("button", { name: "Hentak" });
+      const wrap = btn.closest(".editor-fx-tile-wrap");
+      if (!wrap) throw new Error("Missing .editor-fx-tile-wrap");
+
+      fireEvent.mouseEnter(wrap);
+      expect(onPreviewEffect).toHaveBeenCalledWith({ kind: "zoom", motion: "crash" });
+      expect(rafSpy).not.toHaveBeenCalled();
+
+      fireEvent.mouseLeave(wrap);
+      expect(onPreviewEffect).toHaveBeenLastCalledWith(null);
+    } finally {
+      window.matchMedia = originalMatchMedia;
+      rafSpy.mockRestore();
+    }
+  });
+
+  it("switching EditorLibrary away from efek resets effectPreview", () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const onPreviewEffect = vi.fn();
+    const doc = makeDoc();
+    const commonProps = {
+      onCategory: vi.fn(),
+      projectId: "proj-1",
+      source: null,
+      clipId: "clip-1",
+      doc,
+      ctx: defaultCtx,
+      locked: false,
+      playerTime: 3.0,
+      selection: null,
+      onSelect: vi.fn(),
+      seek: vi.fn(),
+      dispatch: vi.fn(),
+      preview: vi.fn(),
+      commit: vi.fn(),
+      projectStyle: {},
+      onPreviewEffect,
+    };
+
+    const { rerender } = render(
+      <QueryClientProvider client={qc}>
+        <EditorLibrary {...commonProps} category="efek" />
+      </QueryClientProvider>,
+    );
+
+    const btn = screen.getByRole("button", { name: "Strobo" });
+    const wrap = btn.closest(".editor-fx-tile-wrap");
+    if (!wrap) throw new Error("Missing .editor-fx-tile-wrap");
+
+    fireEvent.mouseEnter(wrap);
+    expect(onPreviewEffect).toHaveBeenCalledWith({ kind: "transition", type: "double_flash" });
+
+    rerender(
+      <QueryClientProvider client={qc}>
+        <EditorLibrary {...commonProps} category="teks" />
+      </QueryClientProvider>,
+    );
+    expect(onPreviewEffect).toHaveBeenLastCalledWith(null);
+  });
+
+  it("renders RGB ghost canvases only on glitch tiles", () => {
+    const { container } = renderLibrary(makeDoc());
+    const glitchBtn = screen.getByRole("button", { name: "Glitch RGB" });
+    const flashBtn = screen.getByRole("button", { name: "Kilat" });
+    expect(glitchBtn.querySelectorAll("canvas.editor-fx-thumb-ghost")).toHaveLength(2);
+    expect(flashBtn.querySelectorAll("canvas.editor-fx-thumb-ghost")).toHaveLength(0);
+    expect(container.querySelectorAll("canvas.editor-fx-thumb-ghost")).toHaveLength(2);
+  });
+
+  it("keeps RGB ghost canvases aligned with PREVIEW_SECOND_SHOT_TRANSFORM during second half of hovered glitch", () => {
+    const rafCallbacks: FrameRequestCallback[] = [];
+    const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      rafCallbacks.push(cb);
+      return rafCallbacks.length;
+    });
+    const cafSpy = vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => undefined);
+
+    try {
+      renderLibrary(makeDoc());
+      const glitchBtn = screen.getByRole("button", { name: "Glitch RGB" });
+      const wrap = glitchBtn.closest(".editor-fx-tile-wrap");
+      if (!wrap) throw new Error("Missing .editor-fx-tile-wrap");
+
+      fireEvent.mouseEnter(wrap);
+      expect(rafCallbacks.length).toBeGreaterThan(0);
+
+      // First tick sets originMs = 0; second tick at 860ms lands inside glitch's secondShot window [0.8, 0.95).
+      act(() => {
+        rafCallbacks[0]?.(0);
+      });
+      act(() => {
+        rafCallbacks[1]?.(860);
+      });
+
+      const redGhost = glitchBtn.querySelector<HTMLCanvasElement>("canvas.editor-fx-thumb-ghost.is-red");
+      const cyanGhost = glitchBtn.querySelector<HTMLCanvasElement>("canvas.editor-fx-thumb-ghost.is-cyan");
+      const mainCanvas = glitchBtn.querySelector<HTMLCanvasElement>("canvas.editor-fx-thumb-canvas");
+      if (!redGhost || !cyanGhost || !mainCanvas) throw new Error("Missing glitch canvases");
+
+      expect(mainCanvas.style.transform).toContain(PREVIEW_SECOND_SHOT_TRANSFORM);
+      expect(redGhost.style.transform).toContain(PREVIEW_SECOND_SHOT_TRANSFORM);
+      expect(cyanGhost.style.transform).toContain(PREVIEW_SECOND_SHOT_TRANSFORM);
+      expect(redGhost.style.transform).toMatch(/^translateX\(-?\d+px\) /);
+      expect(cyanGhost.style.transform).toMatch(/^translateX\(-?\d+px\) /);
+      expect(redGhost.style.transform).not.toBe(cyanGhost.style.transform);
+    } finally {
+      rafSpy.mockRestore();
+      cafSpy.mockRestore();
+    }
+  });
+
+  it("keeps stage preview active when moving hover backward from a lower tile to an upper tile in the same batch", () => {
+    const onPreviewEffect = vi.fn();
+    renderLibrary(makeDoc(), { onPreviewEffect });
+
+    const glitchWrap = screen.getByRole("button", { name: "Glitch RGB" }).closest(".editor-fx-tile-wrap");
+    const punchWrap = screen.getByRole("button", { name: "Punch-in" }).closest(".editor-fx-tile-wrap");
+    if (!glitchWrap || !punchWrap) throw new Error("Missing .editor-fx-tile-wrap");
+
+    fireEvent.mouseEnter(glitchWrap);
+    expect(onPreviewEffect).toHaveBeenLastCalledWith({ kind: "transition", type: "glitch" });
+
+    // Moving hover backward in DOM order batches both state updates; Punch-in's effect flushes before Glitch's.
+    act(() => {
+      fireEvent.mouseLeave(glitchWrap);
+      fireEvent.mouseEnter(punchWrap);
+    });
+    expect(onPreviewEffect).toHaveBeenLastCalledWith({ kind: "zoom", motion: "instant" });
+  });
+
+  it("clears hover preview on dragEnd even if mouseLeave does not fire", () => {
+    const onPreviewEffect = vi.fn();
+    renderLibrary(makeDoc(), { onPreviewEffect });
+
+    const btn = screen.getByRole("button", { name: "Punch-in" });
+    const wrap = btn.closest(".editor-fx-tile-wrap");
+    if (!wrap) throw new Error("Missing .editor-fx-tile-wrap");
+
+    fireEvent.mouseEnter(wrap);
+    expect(onPreviewEffect).toHaveBeenLastCalledWith({ kind: "zoom", motion: "instant" });
+
+    fireEvent.dragEnd(btn);
+    expect(onPreviewEffect).toHaveBeenLastCalledWith(null);
+  });
+
+  it("remounts EffectLibrary and resets preview when clipId changes on the efek tab", () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const onPreviewEffect = vi.fn();
+    const doc = makeDoc();
+    const commonProps = {
+      category: "efek" as const,
+      onCategory: vi.fn(),
+      projectId: "proj-1",
+      source: null,
+      doc,
+      ctx: defaultCtx,
+      locked: false,
+      playerTime: 3.0,
+      selection: null,
+      onSelect: vi.fn(),
+      seek: vi.fn(),
+      dispatch: vi.fn(),
+      preview: vi.fn(),
+      commit: vi.fn(),
+      projectStyle: {},
+      onPreviewEffect,
+    };
+
+    const { rerender } = render(
+      <QueryClientProvider client={qc}>
+        <EditorLibrary {...commonProps} clipId="clip-1" />
+      </QueryClientProvider>,
+    );
+    const wrap = screen.getByRole("button", { name: "Strobo" }).closest(".editor-fx-tile-wrap");
+    if (!wrap) throw new Error("Missing .editor-fx-tile-wrap");
+
+    fireEvent.mouseEnter(wrap);
+    expect(onPreviewEffect).toHaveBeenLastCalledWith({ kind: "transition", type: "double_flash" });
+
+    rerender(
+      <QueryClientProvider client={qc}>
+        <EditorLibrary {...commonProps} clipId="clip-2" />
+      </QueryClientProvider>,
+    );
+    expect(onPreviewEffect).toHaveBeenLastCalledWith(null);
   });
 });

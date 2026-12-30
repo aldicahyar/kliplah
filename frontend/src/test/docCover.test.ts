@@ -20,6 +20,7 @@ const EMPTY: EditDoc = {
   source_label_on: false,
   source_credit_on: false,
   cover: null,
+  bumpers: null,
   style: {},
 };
 const DOC: EditDoc = { ...EMPTY, cover: COVER };

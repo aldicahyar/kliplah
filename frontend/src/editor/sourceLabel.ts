@@ -9,7 +9,7 @@ import { applyPresetToStyle } from "./stylePresets";
 import type { BoxRect } from "./textBox";
 
 export type SourcePlatform = NonNullable<components["schemas"]["SourceInfoOut"]["platform"]>;
-export type SourceLabelTiming = "full" | "start" | "end" | "custom";
+export type SourceLabelTiming = "full" | "start" | "end" | "custom" | "outro";
 
 export interface SourceLabelStyle {
   fontFamily: string;
@@ -60,7 +60,7 @@ function nullableNumber(value: unknown): number | null {
 }
 
 function readTiming(value: unknown): SourceLabelTiming {
-  return value === "start" || value === "end" || value === "custom" ? value : "full";
+  return value === "start" || value === "end" || value === "custom" || value === "outro" ? value : "full";
 }
 
 function textOr(value: unknown, fallback: string): string {
@@ -137,7 +137,8 @@ export function sourceLabelWindow(
   if (style.timing === "start") {
     return { start: 0, end: Math.min(duration, table.start_window_s) };
   }
-  if (style.timing === "end") {
+  // "outro" (V23) reaches the clip only while there is no outro card.
+  if (style.timing === "end" || style.timing === "outro") {
     return { start: Math.max(0, duration - table.end_window_s), end: duration };
   }
   if (style.timing === "custom") {

@@ -15,7 +15,10 @@ export function soloGroup(
 export const NO_SOURCE_LABEL = { source_label_on: false, source_credit_on: false, source: null };
 
 /** A clip as it was before covers. */
-export const NO_COVER = { cover: null, cover_state: "none" as const };
+export const NO_COVER = {
+  cover: null, cover_state: "none" as const,
+  bumpers: null, bumper_states: { intro: "none" as const, outro: "none" as const },
+};
 
 export const NO_SOURCE: components["schemas"]["SourceInfoOut"] = {
   platform: null,

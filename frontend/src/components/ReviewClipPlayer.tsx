@@ -1,5 +1,7 @@
 import { useMemo } from "react";
 import { useClip } from "../api/clips";
+import { isLabelOnOutroCard } from "../editor/bumper/bumperDoc";
+import { readSourceLabel } from "../editor/sourceLabel";
 import { parseOverlays } from "../lib/overlayEdit";
 import { ClipSourcePlayer, type ClipSourcePlayerProps } from "./ClipSourcePlayer";
 
@@ -16,6 +18,9 @@ export interface ReviewClipPlayerProps
 export function ReviewClipPlayer({ overlays, ...player }: ReviewClipPlayerProps) {
   const clipQuery = useClip(player.clipId);
   const effectiveStyle = clipQuery.data?.effective_style;
+  const labelShown =
+    clipQuery.data?.source_label_on &&
+    !isLabelOnOutroCard(readSourceLabel(effectiveStyle ?? {}).timing, clipQuery.data.bumpers);
   const parsedOverlays = useMemo(() => parseOverlays(overlays), [overlays]);
 
   return (
@@ -24,7 +29,7 @@ export function ReviewClipPlayer({ overlays, ...player }: ReviewClipPlayerProps)
         {...player}
         effectiveStyle={effectiveStyle}
         overlays={parsedOverlays}
-        sourceLabelText={clipQuery.data?.source_label_on ? clipQuery.data.source?.label_text : undefined}
+        sourceLabelText={labelShown ? clipQuery.data?.source?.label_text : undefined}
       />
       {clipQuery.isError ? (
         <p className="key-footnote" role="status">

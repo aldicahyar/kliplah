@@ -1,8 +1,9 @@
-import { useId } from "react";
 import { COVER_TABLE, coverWords, type CoverSpec } from "../../cover/coverDoc";
 import type { EditAction } from "../../doc";
 import { FontPickerButton, type FontPickerOption } from "../../picker/FontPicker";
 import { GestureSliderInput } from "../../properties/SliderField";
+import { AccentWords } from "./AccentWords";
+import { HintedSwitch } from "./HintedSwitch";
 
 const FONT_OPTIONS: FontPickerOption[] = COVER_TABLE.fonts.map((font) => ({
   value: font, label: font, previewFamily: font,
@@ -34,28 +35,11 @@ function Accent({ cover, set, preview, commit }: AccentProps) {
   return (
     <div className="editor-field">
       <span aria-hidden="true">Kata aksen</span>
-      <div className="cover-words" role="group" aria-label="Kata aksen">
-        <button
-          type="button"
-          className={`editor-btn${active === null ? " is-active" : ""}`}
-          aria-pressed={active === null}
-          onClick={() => set({ accent_word: null })}
-        >
-          Tanpa aksen
-        </button>
-        {words.map((word, index) => (
-          <button
-            // The same word may occur twice, and its place is what is stored.
-            key={index}
-            type="button"
-            className={`editor-btn${active === index ? " is-active" : ""}`}
-            aria-pressed={active === index}
-            onClick={() => set({ accent_word: index, accent_color: color })}
-          >
-            {word}
-          </button>
-        ))}
-      </div>
+      <AccentWords
+        words={words}
+        accent={active}
+        onPick={(index) => set(index === null ? { accent_word: null } : { accent_word: index, accent_color: color })}
+      />
       {active !== null ? (
         <label className="editor-field">
           <span>Warna aksen</span>
@@ -66,37 +50,6 @@ function Accent({ cover, set, preview, commit }: AccentProps) {
             onBlur={commit}
           />
         </label>
-      ) : null}
-    </div>
-  );
-}
-
-interface SwitchProps {
-  label: string;
-  checked: boolean;
-  disabled?: boolean;
-  hint?: string;
-  onChange: (on: boolean) => void;
-}
-
-function Switch({ label, checked, disabled = false, hint, onChange }: SwitchProps) {
-  const hintId = useId();
-  return (
-    <div className="cover-switch">
-      <label className="editor-check-row">
-        <input
-          type="checkbox"
-          checked={checked}
-          disabled={disabled}
-          aria-describedby={hint ? hintId : undefined}
-          onChange={(e) => onChange(e.target.checked)}
-        />
-        <span>{label}</span>
-      </label>
-      {hint ? (
-        <span id={hintId} className="key-footnote">
-          {hint}
-        </span>
       ) : null}
     </div>
   );
@@ -141,7 +94,7 @@ export function CoverLook({
           if (font) set({ font_family: font });
         }}
       />
-      <Switch label="Huruf kapital" checked={cover.uppercase} onChange={(uppercase) => set({ uppercase })} />
+      <HintedSwitch label="Huruf kapital" checked={cover.uppercase} onChange={(uppercase) => set({ uppercase })} />
       <Accent cover={cover} set={set} preview={preview} commit={commit} />
       <div className="editor-field">
         <span aria-hidden="true">{`Redupkan latar (${cover.dim}%)`}</span>
@@ -155,21 +108,21 @@ export function CoverLook({
           onCommit={commit}
         />
       </div>
-      <Switch
+      <HintedSwitch
         label="Label sumber"
         checked={cover.show_source_label}
         disabled={!hasSourceLabel}
         hint={hasSourceLabel ? undefined : "Isi nama sumber dulu di menu Sumber."}
         onChange={(show_source_label) => set({ show_source_label })}
       />
-      <Switch
+      <HintedSwitch
         label="Logo"
         checked={cover.show_logo}
         disabled={!hasLogo}
         hint={hasLogo ? undefined : "Pilih logo dulu di menu Logo."}
         onChange={(show_logo) => set({ show_logo })}
       />
-      <Switch
+      <HintedSwitch
         label="Tempel di awal video"
         checked={cover.first_frame}
         hint="Muncul sekejap di awal video."

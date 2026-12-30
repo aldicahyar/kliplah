@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import type { ClipCrossItem } from "../../api/clips";
 import { canvasFor } from "../../editor/canvas";
 import { clipDurationSec } from "../../lib/clipTrim";
-import { formatDuration } from "../ClipEntry";
+import { formatDuration, TotalWithBumpers } from "../ClipEntry";
 import type { NormalizedPiece } from "../../lib/clipPreview";
 
 export interface VersionRowProps {
@@ -43,7 +43,8 @@ export function VersionRow({
 }: VersionRowProps) {
   const [thumbFailed, setThumbFailed] = useState(false);
   const clipCanvas = canvasFor(clip.aspect);
-  const durationLabel = formatDuration(trimPieces ? clipDurationSec(trimPieces) : clip.duration_sec);
+  const durationSec = trimPieces ? clipDurationSec(trimPieces) : clip.duration_sec;
+  const durationLabel = formatDuration(durationSec);
   const hook = clip.hook_text?.trim() ?? "";
   const primaryHook = primary.hook_text?.trim() ?? "";
   const showDifferentHook = hook.length > 0 && hook !== primaryHook;
@@ -108,6 +109,7 @@ export function VersionRow({
         <div className="version-row-meta">
           <span className="caps tabular">{clipCanvas.id}</span>
           <span className="tabular">{durationLabel}</span>
+          <TotalWithBumpers clipS={durationSec} bumpers={clip.bumpers} />
           {metaExtra}
         </div>
         {showDifferentHook ? <p className="version-row-hook">{hook}</p> : null}

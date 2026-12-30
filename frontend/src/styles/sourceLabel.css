@@ -153,7 +153,8 @@
   animation: source-timing-pill-start 3s linear infinite;
 }
 
-.source-timing-sample.is-end .source-timing-pill {
+.source-timing-sample.is-end .source-timing-pill,
+.source-timing-sample.is-outro .source-timing-pill {
   animation: source-timing-pill-end 3s linear infinite;
 }
 
@@ -180,6 +181,16 @@
 .source-timing-sample.is-full .source-timing-bar {
   left: 0;
   width: 100%;
+}
+
+/* The card comes after the clip, so there is a gap between the two. */
+.source-timing-sample.is-outro .source-timing-track {
+  background: linear-gradient(90deg, #2a2c20 68%, transparent 68%);
+}
+
+.source-timing-sample.is-outro .source-timing-bar {
+  right: 0;
+  width: 28%;
 }
 
 .source-timing-sample.is-end .source-timing-bar {
@@ -258,7 +269,7 @@
   left: 50%;
 }
 
-.source-timing-grid.is-reduced-motion .source-timing-sample.is-end .source-timing-playhead {
+.source-timing-grid.is-reduced-motion .source-timing-sample:is(.is-end, .is-outro) .source-timing-playhead {
   left: 86%;
 }
 
@@ -280,7 +291,7 @@
     left: 50%;
   }
 
-  .source-timing-sample.is-end .source-timing-playhead {
+  .source-timing-sample:is(.is-end, .is-outro) .source-timing-playhead {
     left: 86%;
   }
 }

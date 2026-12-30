@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import table from "../../../../shared/source_label.json";
 import { formatClock } from "../../lib/subtitleEdit";
+import { LABEL_WITHOUT_CARD } from "../bumper/bumperDoc";
 import { PickerDialog } from "../picker/AnimationPickerModal";
 import { nextGridIndex } from "../picker/gridNavigation";
 import {
@@ -31,12 +32,14 @@ const TIMING_OPTIONS: ReadonlyArray<TimingOption> = [
   { id: "start", label: "Di awal klip", sub: `${table.start_window_s} detik pertama` },
   { id: "full", label: "Sepanjang klip", sub: "Dari awal sampai akhir" },
   { id: "end", label: "Di akhir klip", sub: `${table.end_window_s} detik terakhir` },
+  { id: "outro", label: "Di kartu outro", sub: "Pindah dari klip ke kartu outro" },
 ];
 
 const TIMING_LABELS: Record<PresetSourceLabelTiming, string> = {
   start: "Di awal klip",
   full: "Sepanjang klip",
   end: "Di akhir klip",
+  outro: "Di kartu outro",
 };
 
 function formatClockShort(sec: number): string {
@@ -125,6 +128,8 @@ export interface SourceTimingPickerProps {
   style: Pick<SourceLabelStyle, "timing" | "start" | "end">;
   labelText: string;
   durationS: number;
+  /** Whether the clip ends with a card that can carry the label. */
+  hasOutroCard: boolean;
   locked: boolean;
   onPick: (timing: PresetSourceLabelTiming) => void;
 }
@@ -134,6 +139,7 @@ export function SourceTimingPicker({
   style,
   labelText,
   durationS,
+  hasOutroCard,
   locked,
   onPick,
 }: SourceTimingPickerProps) {
@@ -145,6 +151,8 @@ export function SourceTimingPicker({
   if (locked && open) setOpen(false);
 
   const isHiddenCustom = style.timing === "custom" && isSourceLabelWindowHidden(style, durationS);
+  const cardNote = style.timing === "outro" && !hasOutroCard ? LABEL_WITHOUT_CARD : null;
+  const note = isHiddenCustom ? HIDDEN_WINDOW_NOTE : cardNote;
   const win = sourceLabelWindow(style, durationS);
   // Keep raw saved bounds visible after trimming shorter than custom start instead of showing 00:08 – 00:08.
   const shownStart = isHiddenCustom ? (style.start ?? 0) : win.start;
@@ -165,16 +173,16 @@ export function SourceTimingPicker({
         className="anim-picker-trigger"
         aria-haspopup="dialog"
         aria-label={`Kapan tampil: ${activeLabel}`}
-        aria-describedby={isHiddenCustom ? noteId : undefined}
+        aria-describedby={note ? noteId : undefined}
         disabled={locked}
         onClick={() => setOpen(true)}
       >
         <span className="source-timing-trigger-value">{activeLabel}</span>
         <span className="anim-picker-trigger-action">Ganti</span>
       </button>
-      {isHiddenCustom ? (
+      {note ? (
         <p id={noteId} className="source-timing-note">
-          {HIDDEN_WINDOW_NOTE}
+          {note}
         </p>
       ) : null}
       <PickerDialog

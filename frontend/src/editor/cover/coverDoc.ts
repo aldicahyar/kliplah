@@ -89,11 +89,16 @@ function followAccent(accent: number, before: string[], after: string[]): number
   });
 }
 
+/** Place of the accented word after the text changed; null when that word is gone. */
+export function followedAccent(before: string, accent: number | null, after: string): number | null {
+  return accent === null ? null : followAccent(accent, coverWords(before), coverWords(after));
+}
+
 /** The cover with other words; the accent stays on the word it was given to, or goes away with it. */
 export function withText(cover: CoverSpec, text: string): CoverSpec {
   const accent = cover.accent_word ?? null;
   if (accent === null) return { ...cover, text };
-  return { ...cover, text, accent_word: followAccent(accent, coverWords(cover.text), coverWords(text)) };
+  return { ...cover, text, accent_word: followedAccent(cover.text, accent, text) };
 }
 
 export function applyCoverAction(cover: CoverSpec | null, action: CoverAction): CoverSpec | null {

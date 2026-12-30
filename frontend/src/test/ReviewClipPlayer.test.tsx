@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ReviewClipPlayer } from "../components/ReviewClipPlayer";
+import { CARD } from "./bumperHelpers";
 import { YOUTUBE_SOURCE } from "./clipFixtures";
 import { resolveHookOverlayStyle, resolveSubtitleOverlayStyle } from "../lib/clipPreview";
 
@@ -25,21 +26,21 @@ function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
 }
 
-function renderPlayer() {
+function renderPlayer(lengthS = 10) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <ReviewClipPlayer
         clipId="clip-1"
         projectId="proj-a"
-        pieces={[{ project_id: "proj-a", start: 10, end: 20 }]}
+        pieces={[{ project_id: "proj-a", start: 10, end: 10 + lengthS }]}
         projectRanges={null}
         hookText="Hook uji"
         hookStyle={resolveHookOverlayStyle(null, null)}
         subtitles={[{ id: 1, start: 0, end: 5, text: "halo dunia" }]}
         subtitleStyle={resolveSubtitleOverlayStyle(null, null)}
         overlays={[LABEL]}
-        durationSec={10}
+        durationSec={lengthS}
       />
     </QueryClientProvider>,
   );
@@ -108,6 +109,16 @@ describe("ReviewClipPlayer", () => {
     expect(boxFills(container)).toContain("#00AA00");
     expect(container.querySelector('[data-stage-key="source"]')).toBeNull();
     expect(text.closest("[tabindex]")).toBeNull();
+  });
+
+  it("leaves the source label out when it is on the outro card", async () => {
+    const effective_style = { ...EFFECTIVE_STYLE, source_label: { timing: "outro" } };
+    const bumpers = { intro: null, outro: CARD };
+    detail = () => json({ id: "clip-1", effective_style, source_label_on: true, source: YOUTUBE_SOURCE, bumpers });
+    // So short that the last seconds, where the label goes without a card, are the whole clip.
+    const { container } = renderPlayer(3);
+    await waitFor(() => expect(boxFills(container)).toContain("#112233"));
+    expect(screen.queryByText("YT: Budi")).toBeNull();
   });
 
   it("leaves the source label out when the clip has it off", async () => {

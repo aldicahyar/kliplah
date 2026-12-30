@@ -122,6 +122,7 @@ describe("editor/properties/PartProps", () => {
       source_label_on: false,
       source_credit_on: false,
       cover: null,
+      bumpers: null,
       style: {},
     };
     const ctx: DocContext = {

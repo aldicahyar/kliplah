@@ -7,7 +7,7 @@ export type UploadedAsset = AssetOut;
 
 export function uploadAsset(
   file: File,
-  type: "logo" | "image" | "music" | "sfx" = "logo",
+  type: "logo" | "image" | "music" | "sfx" | "video" = "logo",
 ): Promise<AssetOut> {
   const formData = new FormData();
   formData.append("file", file);
@@ -33,6 +33,12 @@ export async function listImageAssets(
 ): Promise<AssetOut[]> {
   const qs = includeHidden ? "?type=image&include_hidden=1" : "?type=image";
   const res = await apiFetch<{ assets?: AssetOut[] }>(`/api/assets${qs}`, { signal });
+  return res.assets ?? [];
+}
+
+/** Videos for intros and outros, with the hidden ones: a clip may still use those. */
+async function listVideoAssets(signal?: AbortSignal): Promise<AssetOut[]> {
+  const res = await apiFetch<{ assets?: AssetOut[] }>("/api/assets?type=video&include_hidden=1", { signal });
   return res.assets ?? [];
 }
 
@@ -89,6 +95,7 @@ export const SYSTEM_KEYS = {
       : (["system", "assets", kind] as const),
   imageAssets: ["system", "assets", "image"] as const,
   imageAssetsAll: ["system", "assets", "image", "all"] as const,
+  videoAssets: ["system", "assets", "video"] as const,
   renderQueue: ["system", "render-queue"] as const,
   settings: ["system", "settings"] as const,
   aiProviders: ["system", "ai-providers"] as const,
@@ -324,6 +331,15 @@ export function useImageAssets(enabled = true, includeHidden = false) {
   return useQuery({
     queryKey: includeHidden ? SYSTEM_KEYS.imageAssetsAll : SYSTEM_KEYS.imageAssets,
     queryFn: ({ signal }) => listImageAssets(signal, includeHidden),
+    staleTime: 60_000,
+    enabled,
+  });
+}
+
+export function useVideoAssets(enabled = true) {
+  return useQuery({
+    queryKey: SYSTEM_KEYS.videoAssets,
+    queryFn: ({ signal }) => listVideoAssets(signal),
     staleTime: 60_000,
     enabled,
   });

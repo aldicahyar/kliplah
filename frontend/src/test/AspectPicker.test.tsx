@@ -31,6 +31,7 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
     source_label_on: false,
     source_credit_on: false,
     cover: null,
+    bumpers: null,
     style: {
       font: { family: "Poppins" },
       hook: { enabled: true, duration_sec: 3, size: 72, color: "#FFFFFF" },

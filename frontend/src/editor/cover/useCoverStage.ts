@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMemo } from "react";
 import type { ClipPiece, ClipWithStyleOut } from "../../api/clips";
 import type { CoverLink } from "../library/CoverLibrary";
-import type { CoverStageProps, CoverView } from "./CoverStage";
+import type { CoverStageProps } from "./CoverStage";
 import { coverState, type CoverSpec } from "./coverDoc";
 import { useCoverPreview } from "./useCoverPreview";
+import { useStageView } from "./useStageView";
 
-type SavedLook = Pick<ClipWithStyleOut, "aspect" | "effective_style" | "layout_segments" | "pieces">;
+export type SavedLook = Pick<ClipWithStyleOut, "aspect" | "effective_style" | "layout_segments" | "pieces">;
 
 export interface CoverStageArgs {
   /** Whether the cover menu is the open one. */
@@ -31,7 +32,7 @@ export interface CoverStageState {
  * What the server takes from the saved clip to draw a cover. Not `updated_at`: the cover is saved by itself soon
  * after every change, and asking again then would throw away the picture that is almost ready.
  */
-function lookRevision(clip: SavedLook | undefined, sourceLabelText: string): string {
+export function lookRevision(clip: SavedLook | undefined, sourceLabelText: string): string {
   if (!clip) return "";
   return JSON.stringify([clip.aspect, clip.effective_style, clip.layout_segments, clip.pieces, sourceLabelText]);
 }
@@ -40,7 +41,6 @@ function lookRevision(clip: SavedLook | undefined, sourceLabelText: string): str
 export function useCoverStage({
   open, clip, cover, pieces, sourceLabelText, playing, pause, flushNow,
 }: CoverStageArgs): CoverStageState {
-  const [view, setView] = useState<CoverView>("cover");
   const needsFrame = coverState(cover, pieces) === "needs_frame";
   const updatedAt = clip?.updated_at ?? "";
   const revision = useMemo(() => lookRevision(clip, sourceLabelText), [clip, sourceLabelText]);
@@ -52,26 +52,11 @@ export function useCoverStage({
   });
 
   const shown = open && cover !== null;
-  const covering = shown && view === "cover";
-  const coveringRef = useRef(covering);
-  coveringRef.current = covering;
-
-  useEffect(() => {
-    if (covering) pause();
-  }, [covering, pause]);
-  useEffect(() => {
-    // Wherever playing was started: sound must not run behind a still picture.
-    if (playing && coveringRef.current) setView("video");
-  }, [playing]);
-  useEffect(() => {
-    if (!open) setView("cover");
-  }, [open]);
-
-  const onShowCover = useCallback(() => setView("cover"), []);
+  const { view, setView, covering, showCover } = useStageView({ open, shown, playing, pause });
   const coverPreview = state.preview;
   const link = useMemo<CoverLink>(
-    () => ({ sourceLabelText, updatedAt, coverPreview, onShowCover, flushNow }),
-    [sourceLabelText, updatedAt, coverPreview, onShowCover, flushNow],
+    () => ({ sourceLabelText, updatedAt, coverPreview, onShowCover: showCover, flushNow }),
+    [sourceLabelText, updatedAt, coverPreview, showCover, flushNow],
   );
   return { covering, stage: shown ? { state, needsFrame, view, onView: setView } : null, link };
 }

@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import type { SourceInfo } from "../../api/projectSource";
+import { hasCardOutro } from "../bumper/bumperDoc";
 import type { EditAction, EditDoc } from "../doc";
 import { readSourceLabel } from "../sourceLabel";
 import { SourceLabelPresets } from "./SourceLabelPresets";
@@ -70,6 +71,7 @@ export function SourceLibrary({
             style={style}
             labelText={source.label_text}
             durationS={durationS}
+            hasOutroCard={hasCardOutro(doc.bumpers)}
             locked={locked}
             onPick={(timing) =>
               dispatch({ type: "setSourceLabel", patch: { timing, start: null, end: null } })

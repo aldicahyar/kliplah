@@ -7,6 +7,11 @@ export interface SoundAudition {
   toggle: (sound: SoundInfo) => void;
 }
 
+/** For who runs the audition; the lists only need to start and stop a sound of their own. */
+export interface SoundAuditionControl extends SoundAudition {
+  stop: () => void;
+}
+
 export interface UseSoundAuditionOptions {
   prefs: PlayerPrefs;
   clipPlaying: boolean;
@@ -15,13 +20,13 @@ export interface UseSoundAuditionOptions {
 
 /**
  * Single-instance HTMLAudio previewer for library/panel sound audition.
- * Return identity only changes when `playingKey` or `toggle` changes.
+ * Return identity only changes when `playingKey` changes; the functions stay the same.
  */
 export function useSoundAudition({
   prefs,
   clipPlaying,
   pauseClip,
-}: UseSoundAuditionOptions): SoundAudition {
+}: UseSoundAuditionOptions): SoundAuditionControl {
   const [playingKey, setPlayingKey] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const playingKeyRef = useRef<string | null>(null);
@@ -101,5 +106,5 @@ export function useSoundAudition({
     [stop],
   );
 
-  return useMemo<SoundAudition>(() => ({ playingKey, toggle }), [playingKey, toggle]);
+  return useMemo<SoundAuditionControl>(() => ({ playingKey, toggle, stop }), [playingKey, toggle, stop]);
 }

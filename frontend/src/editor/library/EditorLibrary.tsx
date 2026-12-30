@@ -6,7 +6,9 @@ import type { DocContext, EditAction, EditDoc } from "../doc";
 import type { Selection } from "../selection";
 import type { SoundCatalog } from "../audio/soundCatalog";
 import type { SoundAudition } from "../audio/useSoundAudition";
+import type { EffectPreviewTarget } from "../effectPreview";
 import { AudioLibrary } from "./AudioLibrary";
+import { BumperLibrary, type BumperLink } from "./BumperLibrary";
 import { CoverLibrary, type CoverLink } from "./CoverLibrary";
 import { EffectLibrary } from "./EffectLibrary";
 import { FilterLibrary } from "./FilterLibrary";
@@ -28,6 +30,7 @@ export type EditorCategory =
   | "logo"
   | "sumber"
   | "sampul"
+  | "bumper"
   | "bingkai"
   | "filter"
   | "gaya";
@@ -41,6 +44,7 @@ export const EDITOR_CATEGORIES: ReadonlyArray<{ id: EditorCategory; label: strin
   { id: "logo", label: "Logo" },
   { id: "sumber", label: "Sumber" },
   { id: "sampul", label: "Sampul" },
+  { id: "bumper", label: "Bumper" },
   { id: "bingkai", label: "Bingkai" },
   { id: "filter", label: "Filter" },
   { id: "gaya", label: "Gaya" },
@@ -55,6 +59,7 @@ export function parseEditorCategory(raw: string | null): EditorCategory {
     raw === "logo" ||
     raw === "sumber" ||
     raw === "sampul" ||
+    raw === "bumper" ||
     raw === "bingkai" ||
     raw === "filter" ||
     raw === "gaya"
@@ -85,9 +90,11 @@ export interface EditorLibraryProps {
   projectStyle: Record<string, unknown>;
   getFrameSource?: () => HTMLVideoElement | null;
   onShowOriginal?: (active: boolean) => void;
+  onPreviewEffect?: (target: EffectPreviewTarget | null) => void;
   sounds?: SoundCatalog;
   audition?: SoundAudition;
   cover?: CoverLink;
+  bumper?: BumperLink;
 }
 
 function libraryPropsEqual(prev: EditorLibraryProps, next: EditorLibraryProps): boolean {
@@ -110,6 +117,7 @@ function libraryPropsEqual(prev: EditorLibraryProps, next: EditorLibraryProps): 
     prev.ctx !== next.ctx ||
     prev.getFrameSource !== next.getFrameSource ||
     prev.onShowOriginal !== next.onShowOriginal ||
+    prev.onPreviewEffect !== next.onPreviewEffect ||
     prev.sounds !== next.sounds ||
     prev.audition !== next.audition
   ) {
@@ -140,7 +148,8 @@ function libraryPropsEqual(prev: EditorLibraryProps, next: EditorLibraryProps): 
       return (
         prev.doc.style === next.doc.style &&
         prev.doc.source_label_on === next.doc.source_label_on &&
-        prev.doc.source_credit_on === next.doc.source_credit_on
+        prev.doc.source_credit_on === next.doc.source_credit_on &&
+        prev.doc.bumpers === next.doc.bumpers
       );
     case "sampul":
       return (
@@ -149,6 +158,15 @@ function libraryPropsEqual(prev: EditorLibraryProps, next: EditorLibraryProps): 
         prev.doc.pieces === next.doc.pieces &&
         prev.doc.aspect === next.doc.aspect &&
         prev.doc.style === next.doc.style
+      );
+    case "bumper":
+      return (
+        prev.bumper === next.bumper &&
+        prev.doc.bumpers === next.doc.bumpers &&
+        prev.doc.pieces === next.doc.pieces &&
+        prev.doc.aspect === next.doc.aspect &&
+        prev.doc.style === next.doc.style &&
+        prev.doc.source_label_on === next.doc.source_label_on
       );
     case "bingkai":
       return prev.doc.layout_segments === next.doc.layout_segments;
@@ -189,9 +207,11 @@ export const EditorLibrary = memo(function EditorLibrary({
   projectStyle,
   getFrameSource,
   onShowOriginal = NOOP_BOOL,
+  onPreviewEffect,
   sounds,
   audition,
   cover,
+  bumper,
 }: EditorLibraryProps) {
   const sampleLine = sampleLineFor(doc, selection);
   return (
@@ -231,13 +251,17 @@ export const EditorLibrary = memo(function EditorLibrary({
           />
         ) : category === "efek" ? (
           <EffectLibrary
+            key={clipId}
             doc={doc}
             ctx={ctx}
             locked={locked}
             playerTime={playerTime}
+            playerPlaying={playerPlaying}
             selection={selection}
             onSelect={onSelect}
             dispatch={dispatch}
+            getFrameSource={getFrameSource}
+            onPreviewEffect={onPreviewEffect}
           />
         ) : category === "subtitel" ? (
           <SubtitleScript
@@ -271,6 +295,24 @@ export const EditorLibrary = memo(function EditorLibrary({
             projectStyle={projectStyle}
             locked={locked}
             playerTime={playerTime}
+            dispatch={dispatch}
+            preview={preview}
+            commit={commit}
+          />
+        ) : category === "bumper" && bumper && sounds && audition ? (
+          <BumperLibrary
+            key={clipId}
+            {...bumper}
+            clipId={clipId}
+            projectId={projectId}
+            doc={doc}
+            clipS={ctx.duration}
+            projectStyle={projectStyle}
+            locked={locked}
+            playerTime={playerTime}
+            playing={playerPlaying ?? false}
+            sounds={sounds}
+            audition={audition}
             dispatch={dispatch}
             preview={preview}
             commit={commit}

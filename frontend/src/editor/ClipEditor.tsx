@@ -29,6 +29,7 @@ import {
   isTypingTarget,
 } from "./shortcuts";
 import { EditorStage } from "./stage/EditorStage";
+import type { EffectPreviewTarget } from "./effectPreview";
 import {
   duplicateCommand,
   removeCommand,
@@ -49,15 +50,20 @@ import { CanvasProvider } from "./CanvasContext";
 import { AspectPicker } from "./aspect/AspectPicker";
 import { useAspectActions } from "./aspect/useAspectActions";
 import { useAspectCreatedNotice } from "./aspect/useAspectCreatedNotice";
+import { isLabelOnOutroCard } from "./bumper/bumperDoc";
+import { BumperStage } from "./bumper/BumperStage";
+import { BumperSummary } from "./bumper/BumperSummary";
+import { useBumperStage } from "./bumper/useBumperStage";
 import { CoverStage } from "./cover/CoverStage";
 import { useCoverStage } from "./cover/useCoverStage";
+import { readSourceLabel } from "./sourceLabel";
 import { useOpenClipEditor } from "./useOpenClipEditor";
 
 export interface ClipEditorProps {
   clipId: string;
 }
 
-const WIDE_LIBRARIES: ReadonlySet<EditorCategory> = new Set(["audio", "gaya", "sampul"]);
+const WIDE_LIBRARIES: ReadonlySet<EditorCategory> = new Set(["audio", "efek", "gaya", "sampul", "bumper"]);
 const MIN_TIMELINE_H = 140;
 const MAX_TIMELINE_H = 400;
 const DEFAULT_TIMELINE_H = 200;
@@ -139,10 +145,15 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
   const renderMutation = useRenderClip();
   const [safeArea, setSafeArea] = useState(false);
   const [showOriginal, setShowOriginal] = useState(false);
+  const [effectPreview, setEffectPreview] = useState<EffectPreviewTarget | null>(null);
 
   useEffect(() => {
     setShowOriginal(false);
   }, [clipId]);
+
+  useEffect(() => {
+    setEffectPreview(null);
+  }, [clipId, category]);
 
   const projectRanges = useMemo(
     () => projectQuery.data?.ranges?.map((r) => [r.start, r.end]),
@@ -186,6 +197,19 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
     sourceLabelText,
     playing: playback.playing,
     pause: playback.pause,
+    flushNow,
+  });
+  const bumperStage = useBumperStage({
+    open: category === "bumper",
+    clip,
+    bumpers: doc?.bumpers ?? null,
+    sourceLabelText,
+    prefs: playback.prefs,
+    auditioning: audition.playingKey !== null,
+    stopAudition: audition.stop,
+    playing: playback.playing,
+    pause: playback.pause,
+    seek: playback.seek,
     flushNow,
   });
   const retryVoiceLoudness = useCallback(() => {
@@ -522,6 +546,9 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
     );
   }
 
+  const labelTiming = readSourceLabel(doc?.style ?? {}, projectStyle).timing;
+  const clipLabelText = isLabelOnOutroCard(labelTiming, doc?.bumpers ?? null) ? "" : sourceLabelText;
+
   if (isError || !clip || !doc) {
     return (
       <div className="theme-dark editor-root editor-empty">
@@ -688,20 +715,23 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             projectStyle={projectStyle}
             getFrameSource={getFrameSource}
             onShowOriginal={setShowOriginal}
+            onPreviewEffect={setEffectPreview}
             sounds={soundCatalog}
             audition={audition}
             cover={coverStage.link}
+            bumper={bumperStage.link}
           />
         </aside>
 
         <main className="editor-stage" aria-label="Pratinjau klip">
           {coverStage.stage ? <CoverStage {...coverStage.stage} /> : null}
-          <div className="cover-underlay" inert={coverStage.covering}>
+          {bumperStage.stage ? <BumperStage {...bumperStage.stage} /> : null}
+          <div className="cover-underlay" inert={coverStage.covering || bumperStage.covering}>
             <CanvasProvider value={outputCanvas}>
               <EditorStage
                 clipId={clip.id}
-                docRevision={`${editor.docRevision}:${sourceLabelText}`}
-                sourceLabelText={sourceLabelText}
+                docRevision={`${editor.docRevision}:${clipLabelText}`}
+                sourceLabelText={clipLabelText}
                 flushNow={flushNow}
                 doc={doc}
                 ctx={editor.ctx}
@@ -740,6 +770,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
                 trimPending={trimPending}
                 showOriginal={showOriginal}
                 projectStyle={projectStyle}
+                effectPreview={effectPreview}
               />
             </CanvasProvider>
           </div>
@@ -787,6 +818,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
         </aside>
       </div>
 
+      <BumperSummary clipS={editor.ctx.duration} bumpers={doc.bumpers} />
       <div
         className="editor-timeline-wrap"
         style={{ height: `${timelineHeight}px` }}
@@ -808,7 +840,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
         />
         <section className="editor-timeline" aria-label="Lajur waktu">
           <EditorTimeline
-            sourceLabelText={sourceLabelText}
+            sourceLabelText={clipLabelText}
             doc={doc}
             ctx={editor.ctx}
             view={timelineView}

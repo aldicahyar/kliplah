@@ -281,7 +281,7 @@ describe("SourceLibrary", () => {
     ).toBeInTheDocument();
     const group = within(dialog).getByRole("radiogroup", { name: "Kapan label sumber tampil" });
     const tiles = within(group).getAllByRole("radio");
-    expect(tiles).toHaveLength(3);
+    expect(tiles).toHaveLength(4);
     expect(tiles[0]).toHaveTextContent("Di awal klip");
     expect(tiles[0]).toHaveTextContent("3 detik pertama");
     expect(tiles[1]).toHaveTextContent("Sepanjang klip");
@@ -402,7 +402,7 @@ describe("SourceLibrary", () => {
       fireEvent.keyDown(group, { key: "ArrowLeft" });
       expect(tiles[0]).toHaveFocus();
       fireEvent.keyDown(group, { key: "End" });
-      expect(tiles[2]).toHaveFocus();
+      expect(tiles[3]).toHaveFocus();
       fireEvent.keyDown(group, { key: "Home" });
       expect(tiles[0]).toHaveFocus();
 
