@@ -1,0 +1,16 @@
+{
+  "cases": [
+    {"name": "tanpa sampul", "cover": null, "pieces": [{"project_id": "p", "start": 10.0, "end": 20.0}, {"project_id": "p", "start": 40.0, "end": 45.0}], "state": "none"},
+    {"name": "di dalam bagian pertama", "cover": {"base": {"kind": "frame", "project_id": "p", "source_t": 12.0}}, "pieces": [{"project_id": "p", "start": 10.0, "end": 20.0}, {"project_id": "p", "start": 40.0, "end": 45.0}], "state": "ok"},
+    {"name": "tepat di awal", "cover": {"base": {"kind": "frame", "project_id": "p", "source_t": 10.0}}, "pieces": [{"project_id": "p", "start": 10.0, "end": 20.0}, {"project_id": "p", "start": 40.0, "end": 45.0}], "state": "ok"},
+    {"name": "tepat di akhir", "cover": {"base": {"kind": "frame", "project_id": "p", "source_t": 20.0}}, "pieces": [{"project_id": "p", "start": 10.0, "end": 20.0}, {"project_id": "p", "start": 40.0, "end": 45.0}], "state": "ok"},
+    {"name": "0,01 dtk sesudah akhir", "cover": {"base": {"kind": "frame", "project_id": "p", "source_t": 20.01}}, "pieces": [{"project_id": "p", "start": 10.0, "end": 20.0}, {"project_id": "p", "start": 40.0, "end": 45.0}], "state": "needs_frame"},
+    {"name": "0,01 dtk sebelum awal", "cover": {"base": {"kind": "frame", "project_id": "p", "source_t": 9.99}}, "pieces": [{"project_id": "p", "start": 10.0, "end": 20.0}, {"project_id": "p", "start": 40.0, "end": 45.0}], "state": "needs_frame"},
+    {"name": "di antara dua bagian", "cover": {"base": {"kind": "frame", "project_id": "p", "source_t": 30.0}}, "pieces": [{"project_id": "p", "start": 10.0, "end": 20.0}, {"project_id": "p", "start": 40.0, "end": 45.0}], "state": "needs_frame"},
+    {"name": "project lain dengan detik sama", "cover": {"base": {"kind": "frame", "project_id": "q", "source_t": 12.0}}, "pieces": [{"project_id": "p", "start": 10.0, "end": 20.0}, {"project_id": "p", "start": 40.0, "end": 45.0}], "state": "needs_frame"},
+    {"name": "di bagian kedua", "cover": {"base": {"kind": "frame", "project_id": "p", "source_t": 41.0}}, "pieces": [{"project_id": "p", "start": 10.0, "end": 20.0}, {"project_id": "p", "start": 40.0, "end": 45.0}], "state": "ok"},
+    {"name": "gambar sendiri", "cover": {"base": {"kind": "asset", "asset_id": "a"}}, "pieces": [{"project_id": "p", "start": 10.0, "end": 20.0}, {"project_id": "p", "start": 40.0, "end": 45.0}], "state": "ok"},
+    {"name": "gambar sendiri tanpa bagian", "cover": {"base": {"kind": "asset", "asset_id": "a"}}, "pieces": [], "state": "ok"},
+    {"name": "tanpa bagian", "cover": {"base": {"kind": "frame", "project_id": "p", "source_t": 12.0}}, "pieces": [], "state": "needs_frame"}
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "fonts": ["Anton", "Bebas Neue", "Montserrat ExtraBold", "Poppins Black", "Archivo Black", "Rubik Bold"],
+  "layouts": [
+    { "id": "bawah", "label": "Bawah" },
+    { "id": "atas", "label": "Atas" },
+    { "id": "bawah_kecil_atas", "label": "Bawah, teks kecil di atas" }
+  ],
+  "limits": { "text": 40, "small_text": 50, "dim": [0, 60], "zoom": [1, 3], "frames": 12, "texts": 9, "small_texts": 6 },
+  "defaults": {
+    "text": "",
+    "small_text": "",
+    "layout": "bawah",
+    "font_family": "Anton",
+    "uppercase": true,
+    "accent_color": null,
+    "accent_word": null,
+    "dim": 25,
+    "show_source_label": false,
+    "show_logo": false,
+    "first_frame": false
+  }
+}
