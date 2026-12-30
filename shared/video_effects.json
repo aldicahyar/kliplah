@@ -1,7 +1,7 @@
 {
   "fps": 30,
   "zoom": {
-    "motions": ["instant", "smooth", "slow"],
+    "motions": ["instant", "smooth", "slow", "zoom_out", "breathe", "crash", "pulse"],
     "scale_min": 1.1,
     "scale_max": 2.0,
     "scale_step": 0.05,
@@ -14,11 +14,38 @@
     "curves": {
       "smooth_in": "easeOutCubic",
       "smooth_out": "easeInCubic",
-      "slow": "easeInOutSine"
+      "slow": "easeInOutSine",
+      "zoom_out": "easeOutCubic",
+      "breathe": "easeInOutSine",
+      "pulse_in": "easeOutCubic",
+      "pulse_out": "easeInOutSine"
+    },
+    "crash": {
+      "ramp_in": 0.1,
+      "settle": 0.12,
+      "ramp_out": 0.18,
+      "overshoot": 1.27,
+      "curve_in": "easeOutCubic",
+      "curve_settle": "easeInOutSine",
+      "curve_out": "easeInCubic"
+    },
+    "pulse": {
+      "peak_at": 0.22
     }
   },
   "transition": {
-    "types": ["dip_black", "dip_white", "flash", "zoom_through"],
+    "types": [
+      "dip_black",
+      "dip_white",
+      "flash",
+      "zoom_through",
+      "flash_zoom",
+      "double_flash",
+      "warm_flash",
+      "dip_snap",
+      "blur_through",
+      "glitch"
+    ],
     "duration_min": 0.2,
     "duration_max": 1.0,
     "duration_step": 0.05,
@@ -26,7 +53,13 @@
       "dip_black": 0.4,
       "dip_white": 0.4,
       "flash": 0.2,
-      "zoom_through": 0.4
+      "zoom_through": 0.4,
+      "flash_zoom": 0.4,
+      "double_flash": 0.35,
+      "warm_flash": 0.35,
+      "dip_snap": 0.35,
+      "blur_through": 0.45,
+      "glitch": 0.3
     },
     "zoom_through_scale": 1.25,
     "zoom_through_curves": {
@@ -36,7 +69,40 @@
     "colors": {
       "dip_black": "#000000",
       "dip_white": "#FFFFFF",
-      "flash": "#FFFFFF"
+      "flash": "#FFFFFF",
+      "flash_zoom": "#FFFFFF",
+      "double_flash": "#FFFFFF",
+      "warm_flash": "#FFE8B5",
+      "dip_snap": "#000000",
+      "glitch": "#FFFFFF"
+    },
+    "flash_zoom_alpha_peak": 0.72,
+    "double_flash_peaks": [
+      {
+        "offset_frac": -0.48,
+        "half_frac": 0.37,
+        "amp": 1.0
+      },
+      {
+        "offset_frac": 0.43,
+        "half_frac": 0.40,
+        "amp": 0.92
+      }
+    ],
+    "warm_flash_alpha_peak": 0.88,
+    "dip_snap_cut_frac": 0.17,
+    "dip_snap_curve": "easeOutCubic",
+    "blur_through": {
+      "blur_max_px": 9,
+      "blur_max_sigma": 18,
+      "scale_max": 1.06,
+      "curve_in": "easeInCubic",
+      "curve_out": "easeOutCubic"
+    },
+    "glitch": {
+      "shift_px": 8,
+      "flash_threshold": 0.72,
+      "flash_alpha": 0.32
     }
   },
   "frame_rounding": "half_up_floor",

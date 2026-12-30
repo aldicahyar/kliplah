@@ -1,11 +1,13 @@
 """Tests for V15d ffmpeg video effects chain, zoom expressions, and exact frame grid (Task 3)."""
 import json
+import re
 from pathlib import Path
 
 import pytest
 
 from app.core.config import REPO_DIR
-from app.domain.video_effects import effective_transitions, video_effect_state
+from app.domain.canvas import DEFAULT_CANVAS
+from app.domain.video_effects import effective_transitions, video_effect_state, zoom_block_scale
 from app.pipeline.render_v2 import (
     LogoInput,
     PieceInput,
@@ -427,4 +429,224 @@ def test_zoom_through_on_pan_block_uses_locked_center():
         st = video_effect_state(t, eff, segs)
         assert eval_effect_expr(x_e, t) == pytest.approx(st.x0, abs=1e-6)
         assert eval_effect_expr(y_e, t) == pytest.approx(st.y0, abs=1e-6)
+
+
+def _extract_color_geq_exprs(parts: list[str]) -> dict[str, str]:
+    geq_part = next(p for p in parts if "color=c=" in p and "geq=" in p)
+    out: dict[str, str] = {}
+    for ch in ("r", "g", "b", "a"):
+        m = re.search(rf"(?:geq=|:){ch}='([^']+)'", geq_part)
+        assert m is not None, f"Channel {ch} not found in {geq_part}"
+        out[ch] = m.group(1)
+    return out
+
+
+@pytest.mark.parametrize(
+    ("motion", "start", "end", "scale"),
+    [
+        ("zoom_out", 1.0, 3.0, 1.35),
+        ("breathe", 0.5, 2.5, 1.4),
+        ("crash", 1.0, 3.0, 1.5),
+        ("crash", 1.0, 1.2, 2.0),
+        ("pulse", 0.8, 2.8, 1.45),
+    ],
+)
+def test_new_zoom_block_scale_expr_matches_domain(motion: str, start: float, end: float, scale: float):
+    eff = [
+        {
+            "id": f"z_{motion}",
+            "type": "zoom",
+            "start": start,
+            "end": end,
+            "scale": scale,
+            "x": 0.5,
+            "y": 0.5,
+            "motion": motion,
+        }
+    ]
+    fx = VideoFx(effects=tuple(eff), transitions=())
+    exprs = zoom_exprs(fx)
+    assert exprs is not None
+    s_expr, _, _ = exprs
+    length = end - start
+    samples = [start + (length * i) / 11.0 for i in range(11)] + [end - 0.001]
+    for t in samples:
+        expected = zoom_block_scale(eff[0], t)
+        assert eval_effect_expr(s_expr, t) == pytest.approx(expected, abs=1e-5), f"{motion} t={t}"
+
+
+def test_color_overlay_mixed_warm_flash_and_dip_black():
+    from app.domain.video_effects import JoinTransition
+    from app.pipeline.video_effects import _color_overlay_chain
+
+    tr_warm = JoinTransition(index=1, j=1.0, h=0.2, type="warm_flash", center=(0.5, 0.5))
+    tr_dip = JoinTransition(index=2, j=1.3, h=0.2, type="dip_black", center=(0.5, 0.5))
+    chain = _color_overlay_chain("fxov0", 24, 45, (tr_warm, tr_dip), DEFAULT_CANVAS)
+    exprs = _extract_color_geq_exprs([chain])
+
+    # Single active transition points
+    assert (
+        eval_effect_expr(exprs["r"], 1.0),
+        eval_effect_expr(exprs["g"], 1.0),
+        eval_effect_expr(exprs["b"], 1.0),
+    ) == pytest.approx((255.0, 232.0, 181.0), abs=1e-5)
+    assert (
+        eval_effect_expr(exprs["r"], 1.3),
+        eval_effect_expr(exprs["g"], 1.3),
+        eval_effect_expr(exprs["b"], 1.3),
+    ) == pytest.approx((0.0, 0.0, 0.0), abs=1e-5)
+
+    # Overlap at t=1.15: tr_warm alpha=0.22, tr_dip alpha=0.25 -> dip_black wins
+    assert (
+        eval_effect_expr(exprs["r"], 1.15),
+        eval_effect_expr(exprs["g"], 1.15),
+        eval_effect_expr(exprs["b"], 1.15),
+    ) == pytest.approx((0.0, 0.0, 0.0), abs=1e-5)
+    assert eval_effect_expr(exprs["a"], 1.15) / 255.0 == pytest.approx(0.25, abs=1e-5)
+
+    # Overlap at t=1.12: tr_warm alpha=0.352, tr_dip alpha=0.10 -> warm_flash wins
+    assert (
+        eval_effect_expr(exprs["r"], 1.12),
+        eval_effect_expr(exprs["g"], 1.12),
+        eval_effect_expr(exprs["b"], 1.12),
+    ) == pytest.approx((255.0, 232.0, 181.0), abs=1e-5)
+    assert eval_effect_expr(exprs["a"], 1.12) / 255.0 == pytest.approx(0.352, abs=1e-5)
+
+    # Glitch (#FFFFFF, alpha=0 when p<=0.72) overlapping warm_flash must not tint warm_flash white
+    tr_glitch = JoinTransition(index=1, j=1.0, h=0.2, type="glitch", center=(0.5, 0.5))
+    tr_warm_hi = JoinTransition(index=2, j=1.05, h=0.2, type="warm_flash", center=(0.5, 0.5))
+    g_chain = _color_overlay_chain("fxov1", 25, 36, (tr_glitch, tr_warm_hi), DEFAULT_CANVAS)
+    g_exprs = _extract_color_geq_exprs([g_chain])
+    # At t=0.90: glitch p=0.5 (alpha=0), warm_flash p=0.25 (alpha=0.22) -> warm_flash wins
+    assert (
+        eval_effect_expr(g_exprs["r"], 0.90),
+        eval_effect_expr(g_exprs["g"], 0.90),
+        eval_effect_expr(g_exprs["b"], 0.90),
+    ) == pytest.approx((255.0, 232.0, 181.0), abs=1e-5)
+
+    # Tie: identical active alpha (1.0 at t=1.0) -> later transition wins (matching domain >= rule)
+    tr_dip_tie = JoinTransition(index=1, j=1.0, h=0.2, type="dip_black", center=(0.5, 0.5))
+    tr_flash_tie = JoinTransition(index=2, j=1.0, h=0.2, type="flash", center=(0.5, 0.5))
+    tie_chain = _color_overlay_chain("fxov2", 24, 36, (tr_dip_tie, tr_flash_tie), DEFAULT_CANVAS)
+    tie_exprs = _extract_color_geq_exprs([tie_chain])
+    assert (
+        eval_effect_expr(tie_exprs["r"], 1.0),
+        eval_effect_expr(tie_exprs["g"], 1.0),
+        eval_effect_expr(tie_exprs["b"], 1.0),
+    ) == pytest.approx((255.0, 255.0, 255.0), abs=1e-5)
+
+    tie_rev_chain = _color_overlay_chain("fxov3", 24, 36, (tr_flash_tie, tr_dip_tie), DEFAULT_CANVAS)
+    tie_rev_exprs = _extract_color_geq_exprs([tie_rev_chain])
+    assert (
+        eval_effect_expr(tie_rev_exprs["r"], 1.0),
+        eval_effect_expr(tie_rev_exprs["g"], 1.0),
+        eval_effect_expr(tie_rev_exprs["b"], 1.0),
+    ) == pytest.approx((0.0, 0.0, 0.0), abs=1e-5)
+
+    # Also verify glitch peak (0.32) loses to warm_flash (0.88) even when glitch is later
+    tr_warm_dom = JoinTransition(index=1, j=1.0, h=0.2, type="warm_flash", center=(0.5, 0.5))
+    tr_glitch_late = JoinTransition(index=2, j=1.0, h=0.2, type="glitch", center=(0.5, 0.5))
+    gw_chain = _color_overlay_chain("fxov4", 24, 36, (tr_warm_dom, tr_glitch_late), DEFAULT_CANVAS)
+    gw_exprs = _extract_color_geq_exprs([gw_chain])
+    assert (
+        eval_effect_expr(gw_exprs["r"], 1.0),
+        eval_effect_expr(gw_exprs["g"], 1.0),
+        eval_effect_expr(gw_exprs["b"], 1.0),
+    ) == pytest.approx((255.0, 232.0, 181.0), abs=1e-5)
+
+
+def test_blur_through_and_glitch_slice_filters():
+    # Blur through on join 2.0 (h=0.225 -> [1.775, 2.225)); untouched spans stay bypassed
+    segs_blur = [
+        {"start": 0.0, "end": 2.0, "layout": "fit_blur"},
+        {"start": 2.0, "end": 4.0, "layout": "fit_blur", "transition": {"type": "blur_through", "duration": 0.45}},
+    ]
+    eff_blur = [{"id": "z1", "type": "zoom", "start": 1.0, "end": 3.0, "scale": 1.3, "x": 0.25, "y": 0.75, "motion": "instant"}]
+    trs_blur = effective_transitions(segs_blur, eff_blur)
+    fx_blur = VideoFx(effects=tuple(eff_blur), transitions=tuple(trs_blur))
+    parts_blur = video_fx_filters("vc", "vfx", fx_blur, total_frames=120)
+    joined_blur = ";".join(parts_blur)
+    assert "gblur=" in joined_blur
+    assert "alphamerge" in joined_blur
+    assert "overlay=0:0:shortest=1" in joined_blur
+    # Only the active blur slice (1 of 5 slices) should run gblur/alphamerge
+    assert joined_blur.count("gblur=") == 1
+    assert joined_blur.count("alphamerge") == 1
+    # Untouched head slice [0, 30) should just trim without gblur/eval=frame
+    head_slice = next(p for p in parts_blur if p.startswith("[fxsp0]"))
+    assert "gblur=" not in head_slice and "eval=frame" not in head_slice
+    # Blur through overlapping zoom block must preserve zoom block center
+    exprs_blur = zoom_exprs(fx_blur)
+    assert exprs_blur is not None
+    st_blur = video_effect_state(2.0, eff_blur, segs_blur)
+    assert eval_effect_expr(exprs_blur[0], 2.0) == pytest.approx(st_blur.scale, abs=1e-5)
+    assert eval_effect_expr(exprs_blur[1], 2.0) == pytest.approx(st_blur.x0, abs=1e-5)
+    assert eval_effect_expr(exprs_blur[2], 2.0) == pytest.approx(st_blur.y0, abs=1e-5)
+
+    # Glitch on custom canvas width 1080 -> shift = max(2, round(8 * 1080 / 360)) = 24
+    segs_glitch = [
+        {"start": 0.0, "end": 2.0, "layout": "fit_blur"},
+        {"start": 2.0, "end": 4.0, "layout": "fit_blur", "transition": {"type": "glitch", "duration": 0.3}},
+    ]
+    trs_glitch = effective_transitions(segs_glitch, [])
+    fx_glitch = VideoFx(effects=(), transitions=tuple(trs_glitch))
+    parts_glitch = video_fx_filters("vc", "vfx", fx_glitch, total_frames=120, canvas=DEFAULT_CANVAS)
+    joined_glitch = ";".join(parts_glitch)
+    rgbashifts = re.findall(r"rgbashift=rh=(-?\d+):bh=(-?\d+):edge=smear:enable='between\(t,[^)]+\)'", joined_glitch)
+    assert len(rgbashifts) == 4
+    rhs = [int(r) for r, _ in rgbashifts]
+    bhs = [int(b) for _, b in rgbashifts]
+    assert all(r == -b for r, b in zip(rhs, bhs))
+    assert max(abs(r) for r in rhs) == max(2, round(8 * 1080 / 360))
+    for r0, r1 in zip(rhs, rhs[1:]):
+        assert (r0 > 0) != (r1 > 0), f"Expected alternating signs, got {rhs}"
+    # Peak flash overlay must also be emitted for glitch
+    assert "color=c=0xFFFFFF" in joined_glitch
+
+
+def test_double_flash_and_dip_snap_alpha_exprs():
+    segs_df = [
+        {"start": 0.0, "end": 2.0, "layout": "fit_blur"},
+        {"start": 2.0, "end": 4.0, "layout": "fit_blur", "transition": {"type": "double_flash", "duration": 0.4}},
+    ]
+    trs_df = effective_transitions(segs_df, [])
+    fx_df = VideoFx(effects=(), transitions=tuple(trs_df))
+    parts_df = video_fx_filters("vc", "vfx", fx_df, total_frames=120)
+    a_df = _extract_color_geq_exprs(parts_df)["a"]
+    j, h = trs_df[0].j, trs_df[0].h
+    for t in (j - h, j - 0.48 * h, j, j + 0.43 * h, j + h - 0.001):
+        st = video_effect_state(t, [], segs_df)
+        assert eval_effect_expr(a_df, t) / 255.0 == pytest.approx(st.alpha, abs=1e-5), f"double_flash t={t}"
+
+    segs_ds = [
+        {"start": 0.0, "end": 2.0, "layout": "fit_blur"},
+        {"start": 2.0, "end": 4.0, "layout": "fit_blur", "transition": {"type": "dip_snap", "duration": 0.35}},
+    ]
+    trs_ds = effective_transitions(segs_ds, [])
+    fx_ds = VideoFx(effects=(), transitions=tuple(trs_ds))
+    parts_ds = video_fx_filters("vc", "vfx", fx_ds, total_frames=120)
+    a_ds = _extract_color_geq_exprs(parts_ds)["a"]
+    j2, h2 = trs_ds[0].j, trs_ds[0].h
+    for t in (j2 - h2, j2 - h2 * 0.17 - 0.002, j2 - 0.01, j2, j2 + h2 * 0.5, j2 + h2 - 0.001):
+        st = video_effect_state(t, [], segs_ds)
+        assert eval_effect_expr(a_ds, t) / 255.0 == pytest.approx(st.alpha, abs=1e-5), f"dip_snap t={t}"
+
+
+def test_flash_zoom_emits_scale_and_color_overlay():
+    segs_fz = [
+        {"start": 0.0, "end": 2.0, "layout": "fit_blur"},
+        {"start": 2.0, "end": 4.0, "layout": "fit_blur", "transition": {"type": "flash_zoom", "duration": 0.4}},
+    ]
+    trs_fz = effective_transitions(segs_fz, [])
+    fx_fz = VideoFx(effects=(), transitions=tuple(trs_fz))
+    exprs = zoom_exprs(fx_fz)
+    assert exprs is not None
+    st_mid = video_effect_state(2.0, [], segs_fz)
+    assert eval_effect_expr(exprs[0], 2.0) == pytest.approx(st_mid.scale, abs=1e-5)
+    parts = video_fx_filters("vc", "vfx", fx_fz, total_frames=120)
+    joined = ";".join(parts)
+    assert "eval=frame" in joined
+    assert "color=c=0xFFFFFF" in joined
+    a_fz = _extract_color_geq_exprs(parts)["a"]
+    assert eval_effect_expr(a_fz, 2.0) / 255.0 == pytest.approx(st_mid.alpha, abs=1e-5)
 

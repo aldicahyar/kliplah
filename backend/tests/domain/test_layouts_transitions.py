@@ -2,6 +2,7 @@
 import json
 
 from app.core.config import REPO_DIR
+from app.domain.clip_doc import ZoomEffect
 from app.domain.layouts import (
     LayoutSegment,
     SegmentTransition,
@@ -12,6 +13,7 @@ from app.domain.layouts import (
     strip_segment_effects,
 )
 from app.domain.timeline import Piece
+from app.domain.video_effects import TRANSITION_TYPES, ZOOM_MOTIONS
 
 SHARED_CASES = json.loads((REPO_DIR / "shared" / "transition_rule_cases.json").read_text(encoding="utf-8"))
 
@@ -355,3 +357,28 @@ def test_join_between_intra_piece_and_boundary_keeps_transition():
     intra_segs_plain = [_seg(0.0, 5.0, piece_index=0), _seg(5.0, 10.0, piece_index=0)]
     merge_out = remap_transitions(bound_segs_tr, split_p, intra_segs_plain, single_p)
     assert merge_out[1].get("transition") == tr
+
+
+def test_layouts_accepts_all_new_transitions():
+    assert len(TRANSITION_TYPES) == 10
+    assert len(ZOOM_MOTIONS) == 7
+    for tr_type in TRANSITION_TYPES:
+        seg = LayoutSegment(
+            start=2.0,
+            end=5.0,
+            layout="fit_blur",
+            transition=SegmentTransition(type=tr_type, duration=0.4),
+        )
+        assert seg.model_dump()["transition"] == {"type": tr_type, "duration": 0.4}
+    for motion in ZOOM_MOTIONS:
+        eff = ZoomEffect(
+            id=f"z_{motion}",
+            type="zoom",
+            start=0.5,
+            end=2.5,
+            scale=1.3,
+            x=0.5,
+            y=0.5,
+            motion=motion,
+        )
+        assert eff.model_dump()["motion"] == motion

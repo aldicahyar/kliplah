@@ -1021,3 +1021,218 @@ def test_zoom_through_in_pan_block_slow(tmp_path: Path):
         checked += 1
     assert checked >= 10
 
+
+def _make_vertical_bar_source(path: Path, dur_s: float) -> Path:
+    img = Image.new("RGB", (1080, 1920), (20, 20, 20))
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([500, 300, 580, 1600], fill=(245, 245, 245))
+    png = path.with_suffix(".png")
+    img.save(png)
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-loop",
+            "1",
+            "-r",
+            "30",
+            "-t",
+            f"{dur_s:.3f}",
+            "-i",
+            str(png),
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=frequency=440:sample_rate=48000:duration={dur_s:.3f}",
+            "-c:v",
+            "libx264",
+            "-crf",
+            "10",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            str(path),
+        ],
+        check=True,
+        timeout=60,
+    )
+    return path
+
+
+def test_new_zooms_and_transitions_render_cleanly(tmp_path: Path):
+    # 1) Four new zooms in a single timeline render (keeps FFmpeg test fast under pytest timeout)
+    dot_xy = (760, 620)
+    src_dot = _make_25fps_pattern_source(
+        tmp_path / "new_zoom_src.mp4",
+        6.5,
+        bg_rgb=(40, 64, 96),
+        dot_xy=dot_xy,
+        dot_radius=12,
+    )
+    zoom_specs = (
+        ("zoom_out", 0.5, 1.5, 0.55),
+        ("breathe", 2.0, 3.0, 2.5),
+        ("crash", 3.5, 4.5, 3.62),
+        ("pulse", 5.0, 6.0, 5.22),
+    )
+    zoom_effects = [
+        {
+            "id": f"z_{motion}",
+            "type": "zoom",
+            "start": z0,
+            "end": z1,
+            "scale": 1.4,
+            "x": 0.5,
+            "y": 0.5,
+            "motion": motion,
+        }
+        for motion, z0, z1, _ in zoom_specs
+    ]
+    out_zoom = render_clip_v2(
+        RenderSpec(
+            pieces=[PieceInput(src_dot, 0.0, 6.4, 1080, 1920, True)],
+            segments=[SegmentSpec(0.0, 6.4, 0, "face_crop", {"x": 0.5, "zoom": 1.0})],
+            video_fx=VideoFx(effects=tuple(zoom_effects), transitions=()),
+        ),
+        tmp_path / "zoom_all_new",
+    )
+    zoom_wanted = {frame_index(0.1): "base"}
+    for motion, _, _, sample_t in zoom_specs:
+        zoom_wanted[frame_index(sample_t)] = motion
+    zoom_frames = {
+        name: f.copy()
+        for idx, _pts, f in _iter_rgb_frames(out_zoom, 1080, 1920)
+        if (name := zoom_wanted.get(idx)) is not None
+    }
+    c_out = _dot_centroid(zoom_frames["base"], threshold=180)
+    for motion, _, _, _ in zoom_specs:
+        c_in = _dot_centroid(zoom_frames[motion], threshold=180)
+        assert math.hypot(c_in[0] - c_out[0], c_in[1] - c_out[1]) > 15.0, (
+            f"{motion}: dot did not move meaningfully ({c_out} -> {c_in})"
+        )
+
+    # 2) flash_zoom, double_flash, warm_flash, dip_snap on solid mid-blue background in one timeline
+    src_solid = _make_25fps_solid_source(tmp_path / "new_tr_solid.mp4", 1.2, "#406080")
+    segs_raw = [
+        {"start": 0.0, "end": 1.0, "piece_index": 0},
+        {"start": 1.0, "end": 2.0, "piece_index": 1, "transition": {"type": "flash_zoom", "duration": 0.4}},
+        {"start": 2.0, "end": 3.0, "piece_index": 2, "transition": {"type": "double_flash", "duration": 0.4}},
+        {"start": 3.0, "end": 4.0, "piece_index": 3, "transition": {"type": "warm_flash", "duration": 0.35}},
+        {"start": 4.0, "end": 5.0, "piece_index": 4, "transition": {"type": "dip_snap", "duration": 0.35}},
+    ]
+    trs = effective_transitions(segs_raw, [])
+    out_tr = render_clip_v2(
+        RenderSpec(
+            pieces=[PieceInput(src_solid, 0.0, 1.0, 1080, 1920, True) for _ in range(5)],
+            segments=[SegmentSpec(float(i), float(i + 1), i, "face_crop", {"x": 0.5, "zoom": 1.0}) for i in range(5)],
+            video_fx=VideoFx(effects=(), transitions=tuple(trs)),
+        ),
+        tmp_path / "tr_color_new",
+    )
+    h_df = trs[1].h
+    tr_wanted = {
+        frame_index(0.2): "base",
+        frame_index(1.0): "flash_zoom",
+        frame_index(2.0 - 0.48 * h_df): "df_p1",
+        frame_index(2.0): "df_mid",
+        frame_index(2.0 + 0.43 * h_df): "df_p2",
+        frame_index(3.0): "warm_flash",
+        frame_index(4.0) - 1: "ds_pre",
+        frame_index(4.0): "ds_cut",
+        frame_index(4.3): "ds_post",
+    }
+    tr_rgb = {
+        name: f[700:1200, 300:780].mean(axis=(0, 1))
+        for idx, _pts, f in _iter_rgb_frames(out_tr, 1080, 1920)
+        if (name := tr_wanted.get(idx)) is not None
+    }
+    base_rgb = tr_rgb["base"]
+    assert tr_rgb["flash_zoom"].mean() > base_rgb.mean() + 80.0
+    assert tr_rgb["df_p1"].mean() > tr_rgb["df_mid"].mean() + 40.0
+    assert tr_rgb["df_p2"].mean() > tr_rgb["df_mid"].mean() + 40.0
+    assert tr_rgb["warm_flash"][0] > tr_rgb["warm_flash"][2] + 30.0, f"warm_flash RGB={tr_rgb['warm_flash']}"
+    assert tr_rgb["warm_flash"].mean() > base_rgb.mean() + 80.0
+    # At default dur=0.35 (h=0.175), cut_start = j - 0.02975s falls inside (j - 1/30, j),
+    # so frame j-1 is still clear (matching video_effect_state) and frame j is pure black.
+    st_ds_pre = video_effect_state((frame_index(4.0) - 1) / FPS, [], segs_raw)
+    assert st_ds_pre.alpha == pytest.approx(0.0, abs=1e-6)
+    assert tr_rgb["ds_pre"].mean() > base_rgb.mean() - 5.0, f"dip_snap pre-cut RGB={tr_rgb['ds_pre']}"
+    assert tr_rgb["ds_cut"].mean() < 5.0, f"dip_snap cut RGB={tr_rgb['ds_cut']}"
+    assert tr_rgb["ds_post"].mean() > base_rgb.mean() - 10.0
+
+    # 3) blur_through reduces spatial gradient variance at j
+    src_grid = _make_25fps_pattern_source(
+        tmp_path / "blur_grid.mp4",
+        1.2,
+        bg_rgb=(35, 55, 80),
+        dot_xy=(700, 600),
+        dot_radius=20,
+        grid_step=40,
+    )
+    segs_blur = [
+        {"start": 0.0, "end": 1.0, "piece_index": 0},
+        {"start": 1.0, "end": 2.0, "piece_index": 1, "transition": {"type": "blur_through", "duration": 0.45}},
+    ]
+    trs_blur = effective_transitions(segs_blur, [])
+    out_blur = render_clip_v2(
+        RenderSpec(
+            pieces=[PieceInput(src_grid, 0.0, 1.0, 1080, 1920, True), PieceInput(src_grid, 0.0, 1.0, 1080, 1920, True)],
+            segments=[
+                SegmentSpec(0.0, 1.0, 0, "face_crop", {"x": 0.5, "zoom": 1.0}),
+                SegmentSpec(1.0, 2.0, 1, "face_crop", {"x": 0.5, "zoom": 1.0}),
+            ],
+            video_fx=VideoFx(effects=(), transitions=tuple(trs_blur)),
+        ),
+        tmp_path / "tr_blur_through",
+    )
+
+    def _grad_var(frame: np.ndarray) -> float:
+        gray = frame[200:1000, 480:1000].mean(axis=2)
+        dx = np.diff(gray, axis=1)
+        dy = np.diff(gray, axis=0)
+        return float(dx.var() + dy.var())
+
+    blur_frames = {
+        idx: f.copy()
+        for idx, _pts, f in _iter_rgb_frames(out_blur, 1080, 1920)
+        if idx in (frame_index(0.2), frame_index(1.0))
+    }
+    var_out = _grad_var(blur_frames[frame_index(0.2)])
+    var_in = _grad_var(blur_frames[frame_index(1.0)])
+    assert var_in < var_out * 0.4, f"blur_through gradient variance did not drop enough: {var_out:.1f} -> {var_in:.1f}"
+
+    # 4) glitch increases R-B channel delta at j
+    src_bar = _make_vertical_bar_source(tmp_path / "glitch_bar.mp4", 1.2)
+    segs_glitch = [
+        {"start": 0.0, "end": 1.0, "piece_index": 0},
+        {"start": 1.0, "end": 2.0, "piece_index": 1, "transition": {"type": "glitch", "duration": 0.3}},
+    ]
+    trs_glitch = effective_transitions(segs_glitch, [])
+    out_glitch = render_clip_v2(
+        RenderSpec(
+            pieces=[PieceInput(src_bar, 0.0, 1.0, 1080, 1920, True), PieceInput(src_bar, 0.0, 1.0, 1080, 1920, True)],
+            segments=[
+                SegmentSpec(0.0, 1.0, 0, "face_crop", {"x": 0.5, "zoom": 1.0}),
+                SegmentSpec(1.0, 2.0, 1, "face_crop", {"x": 0.5, "zoom": 1.0}),
+            ],
+            video_fx=VideoFx(effects=(), transitions=tuple(trs_glitch)),
+        ),
+        tmp_path / "tr_glitch",
+    )
+
+    def _rb_delta(frame: np.ndarray) -> float:
+        roi = frame[600:1300, 440:640].astype(np.float32)
+        return float(np.abs(roi[:, :, 0] - roi[:, :, 2]).mean())
+
+    glitch_frames = {
+        idx: f.copy()
+        for idx, _pts, f in _iter_rgb_frames(out_glitch, 1080, 1920)
+        if idx in (frame_index(0.2), frame_index(1.0))
+    }
+    rb_out = _rb_delta(glitch_frames[frame_index(0.2)])
+    rb_in = _rb_delta(glitch_frames[frame_index(1.0)])
+    assert rb_in > rb_out + 10.0, f"glitch R-B channel delta did not increase at j: {rb_out:.2f} -> {rb_in:.2f}"
+

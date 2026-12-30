@@ -32,7 +32,10 @@ import { nextOverlayId } from "../ids";
 import type { Selection } from "../selection";
 import { typedCharCount } from "../textAnimation";
 import { TEXT_PRESETS } from "../textPresets";
+import type { EffectPreviewTarget } from "../effectPreview";
 import { useReducedMotion } from "../useReducedMotion";
+import { EffectFxLayer } from "./EffectFxLayer";
+import { useEffectPreviewStage } from "./useEffectPreviewStage";
 import { computeStageVideoFx, ZoomCenterOverlay } from "./ZoomCenterOverlay";
 import {
   guideSnap,
@@ -160,6 +163,7 @@ export interface EditorStageProps {
   trimPending?: boolean;
   showOriginal?: boolean;
   projectStyle?: Record<string, unknown>;
+  effectPreview?: EffectPreviewTarget | null;
 }
 
 const DRAG_THRESHOLD_PX = 3;
@@ -268,6 +272,7 @@ export function EditorStage({
   trimPending = false,
   showOriginal = false,
   projectStyle,
+  effectPreview = null,
 }: EditorStageProps) {
   const {
     videoRef,
@@ -300,6 +305,15 @@ export function EditorStage({
     () => computeStageVideoFx(outTime, doc.effects, doc.layout_segments, draggingZoomCenter, outputCanvas),
     [outTime, doc.effects, doc.layout_segments, draggingZoomCenter, outputCanvas],
   );
+  const previewFx = useEffectPreviewStage(draggingZoomCenter ? null : effectPreview, outputCanvas);
+  const rawWrapStyle = previewFx ? previewFx.wrapStyle : fxVisual.wrapStyle;
+  const effectiveFilter = previewFx ? previewFx.filter : fxVisual.filter;
+  const effectiveWrapStyle = effectiveFilter
+    ? { ...rawWrapStyle, filter: effectiveFilter }
+    : rawWrapStyle;
+  const effectiveColorStyle = previewFx ? previewFx.colorStyle : fxVisual.colorStyle;
+  const baseGlitch = previewFx ? previewFx.glitch : fxVisual.glitch;
+  const activeGlitch = draggingZoomCenter ? 0 : baseGlitch;
   const selectedZoom =
     selection?.kind === "effect" ? (doc.effects.find((e) => e.id === selection.id) ?? null) : null;
   const selectedSticker =
@@ -1330,7 +1344,7 @@ export function EditorStage({
             onSelect({ kind: "overlay", id });
           }}
         >
-          <div data-testid="stage-video-fx" className="editor-stage-video-fx" style={fxVisual.wrapStyle}>
+          <div data-testid="stage-video-fx" className="editor-stage-video-fx" style={effectiveWrapStyle}>
             {!isCrop ? (
               <canvas
                 ref={blurCanvasRef}
@@ -1365,9 +1379,10 @@ export function EditorStage({
             ) : null}
           </div>
 
-          {fxVisual.colorStyle ? (
-            <div data-testid="stage-fx-color" className="editor-stage-fx-color" style={fxVisual.colorStyle} aria-hidden="true" />
+          {effectiveColorStyle ? (
+            <div data-testid="stage-fx-color" className="editor-stage-fx-color" style={effectiveColorStyle} aria-hidden="true" />
           ) : null}
+          <EffectFxLayer preview={previewFx} activeGlitch={activeGlitch} reducedMotion={reducedMotion} />
 
           {mediaError ? (
             <div className="editor-stage-media-error" role="status">

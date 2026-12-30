@@ -32,6 +32,8 @@ def test_state_matches_fixture(case):
     assert st.y0 == pytest.approx(exp["y0"], abs=TOL)
     assert st.color == exp["color"]
     assert st.alpha == pytest.approx(exp["alpha"], abs=TOL)
+    assert st.blur == pytest.approx(exp.get("blur", 0.0), abs=TOL)
+    assert st.glitch == pytest.approx(exp.get("glitch", 0.0), abs=TOL)
 
 
 def test_anchor_values():
@@ -98,8 +100,19 @@ def test_effective_h_shortened_by_neighbours():
 def test_zoom_window_never_leaves_canvas():
     assert CANVAS == (1080, 1920)
     assert FPS == 30
-    assert ZOOM_MOTIONS == ("instant", "smooth", "slow")
-    assert TRANSITION_TYPES == ("dip_black", "dip_white", "flash", "zoom_through")
+    assert ZOOM_MOTIONS == ("instant", "smooth", "slow", "zoom_out", "breathe", "crash", "pulse")
+    assert TRANSITION_TYPES == (
+        "dip_black",
+        "dip_white",
+        "flash",
+        "zoom_through",
+        "flash_zoom",
+        "double_flash",
+        "warm_flash",
+        "dip_snap",
+        "blur_through",
+        "glitch",
+    )
     for s in [1.1, 1.25, 1.5, 2.0, 2.5]:
         for c in [0.0, 0.05, 0.2, 0.5, 0.8, 0.95, 1.0]:
             x0, y0 = zoom_window(s, c, c)
@@ -159,6 +172,8 @@ def test_pan_cases_match_fixture():
         assert st.y0 == pytest.approx(exp["y0"], abs=TOL), case["name"]
         assert st.color == exp["color"], case["name"]
         assert st.alpha == pytest.approx(exp["alpha"], abs=TOL), case["name"]
+        assert st.blur == pytest.approx(exp.get("blur", 0.0), abs=TOL), case["name"]
+        assert st.glitch == pytest.approx(exp.get("glitch", 0.0), abs=TOL), case["name"]
 
 
 def test_zoom_without_pan_unchanged():
@@ -171,4 +186,116 @@ def test_zoom_without_pan_unchanged():
     cx, cy = zoom_center(pan_eff, 2.0)
     assert cx == pytest.approx(0.5, abs=1e-6)
     assert cy == pytest.approx(0.5, abs=1e-6)
+
+
+def test_new_zoom_motions_anchors_and_bounds():
+    base = {"id": "zn", "type": "zoom", "start": 1.0, "end": 3.0, "scale": 1.3, "x": 0.5, "y": 0.5}
+
+    zoom_out = {**base, "motion": "zoom_out"}
+    assert zoom_block_scale(zoom_out, 1.0) == pytest.approx(1.3, abs=1e-6)
+    assert zoom_block_scale(zoom_out, 2.0) == pytest.approx(1.0375, abs=1e-6)
+    assert zoom_block_scale(zoom_out, 3.0) == pytest.approx(1.0, abs=1e-6)
+
+    breathe = {**base, "motion": "breathe"}
+    assert zoom_block_scale(breathe, 1.0) == pytest.approx(1.0, abs=1e-6)
+    assert zoom_block_scale(breathe, 1.5) == pytest.approx(1.15, abs=1e-6)
+    assert zoom_block_scale(breathe, 2.0) == pytest.approx(1.3, abs=1e-6)
+    assert zoom_block_scale(breathe, 2.5) == pytest.approx(1.15, abs=1e-6)
+    assert zoom_block_scale(breathe, 2.9999) == pytest.approx(1.0, abs=1e-5)
+    assert zoom_block_scale(breathe, 3.0) == pytest.approx(1.0, abs=1e-6)
+
+    crash = {**base, "motion": "crash"}
+    assert zoom_block_scale(crash, 1.0) == pytest.approx(1.0, abs=1e-6)
+    assert zoom_block_scale(crash, 1.10) == pytest.approx(1.381, abs=1e-6)
+    assert zoom_block_scale(crash, 1.22) == pytest.approx(1.3, abs=1e-6)
+    assert zoom_block_scale(crash, 2.0) == pytest.approx(1.3, abs=1e-6)
+    assert zoom_block_scale(crash, 2.91) == pytest.approx(1.2625, abs=1e-6)
+    assert zoom_block_scale(crash, 3.0) == pytest.approx(1.0, abs=1e-6)
+
+    short_crash = {**base, "end": 1.2, "scale": 2.0, "motion": "crash"}
+    for step in range(21):
+        t = 1.0 + step * 0.01
+        val = zoom_block_scale(short_crash, t)
+        assert 1.0 - 1e-9 <= val <= 2.0 + 1e-9
+
+    pulse = {**base, "motion": "pulse"}
+    assert zoom_block_scale(pulse, 1.0) == pytest.approx(1.0, abs=1e-6)
+    assert zoom_block_scale(pulse, 1.0 + 0.22 * 2.0) == pytest.approx(1.3, abs=1e-6)
+    assert zoom_block_scale(pulse, 1.0 + 0.61 * 2.0) == pytest.approx(1.15, abs=1e-6)
+    assert zoom_block_scale(pulse, 3.0) == pytest.approx(1.0, abs=1e-6)
+
+
+def test_new_transitions_behavior_and_zoom_overlap():
+    def _segs(tr_type: str, duration: float) -> list[dict]:
+        return [
+            {"start": 0.0, "end": 3.0, "layout": "fit_blur"},
+            {"start": 3.0, "end": 6.0, "layout": "fit_blur", "transition": {"type": tr_type, "duration": duration}},
+        ]
+
+    # flash_zoom: fixed center + multiplies active zoom scale + white peak 0.72
+    fz_segs = _segs("flash_zoom", 0.4)
+    fz_eff = [
+        {"id": "zf", "type": "zoom", "start": 2.9, "end": 4.5, "scale": 1.3, "x": 0.2, "y": 0.8, "motion": "instant"}
+    ]
+    trs = effective_transitions(fz_segs, fz_eff)
+    assert len(trs) == 1
+    assert trs[0].center == (0.2, 0.8)
+    fz_peak = video_effect_state(3.0, fz_eff, fz_segs)
+    assert fz_peak.scale == pytest.approx(1.3 * 1.25, abs=1e-6)
+    assert fz_peak.color == "#FFFFFF"
+    assert fz_peak.alpha == pytest.approx(0.72, abs=1e-6)
+    fz_before = video_effect_state(2.85, fz_eff, fz_segs)
+    exp_x0, exp_y0 = zoom_window(fz_before.scale, 0.2, 0.8)
+    assert fz_before.x0 == pytest.approx(exp_x0, abs=1e-6)
+    assert fz_before.y0 == pytest.approx(exp_y0, abs=1e-6)
+
+    # double_flash: two distinct peaks and valley at join
+    df_segs = _segs("double_flash", 0.35)
+    h_df = 0.175
+    df_p1 = video_effect_state(3.0 - 0.48 * h_df, [], df_segs)
+    df_valley = video_effect_state(3.0, [], df_segs)
+    df_p2 = video_effect_state(3.0 + 0.43 * h_df, [], df_segs)
+    assert df_p1.color == "#FFFFFF" and df_p1.alpha == pytest.approx(1.0, abs=1e-6)
+    assert df_valley.color is None and df_valley.alpha == pytest.approx(0.0, abs=1e-6)
+    assert df_p2.color == "#FFFFFF" and df_p2.alpha == pytest.approx(0.92, abs=1e-6)
+
+    # warm_flash: #FFE8B5 with peak 0.88
+    wf_segs = _segs("warm_flash", 0.35)
+    wf_peak = video_effect_state(3.0, [], wf_segs)
+    assert wf_peak.color == "#FFE8B5"
+    assert wf_peak.alpha == pytest.approx(0.88, abs=1e-6)
+
+    # dip_snap: 0 before j - 0.17*h, 1.0 in [j - 0.17*h, j), easeOutCubic falloff after j
+    ds_segs = _segs("dip_snap", 0.35)
+    h_ds = 0.175
+    ds_pre = video_effect_state(3.0 - 0.25 * h_ds, [], ds_segs)
+    ds_hold = video_effect_state(3.0 - 0.1 * h_ds, [], ds_segs)
+    ds_mid_out = video_effect_state(3.0 + 0.5 * h_ds, [], ds_segs)
+    assert ds_pre.alpha == pytest.approx(0.0, abs=1e-6) and ds_pre.color is None
+    assert ds_hold.alpha == pytest.approx(1.0, abs=1e-6) and ds_hold.color == "#000000"
+    assert ds_mid_out.alpha == pytest.approx(0.125, abs=1e-6) and ds_mid_out.color == "#000000"
+
+    # blur_through: blur=9.0, scale=block_scale * 1.06, clamped (x0, y0)
+    bt_segs = _segs("blur_through", 0.45)
+    bt_eff = [
+        {"id": "zb", "type": "zoom", "start": 2.0, "end": 4.0, "scale": 1.3, "x": 0.95, "y": 0.05, "motion": "instant"}
+    ]
+    bt_peak = video_effect_state(3.0, bt_eff, bt_segs)
+    exp_bt_scale = 1.3 * 1.06
+    exp_bt_x0, exp_bt_y0 = zoom_window(exp_bt_scale, 0.95, 0.05)
+    assert bt_peak.blur == pytest.approx(9.0, abs=1e-6)
+    assert bt_peak.scale == pytest.approx(exp_bt_scale, abs=1e-6)
+    assert bt_peak.x0 == pytest.approx(exp_bt_x0, abs=1e-6)
+    assert bt_peak.y0 == pytest.approx(exp_bt_y0, abs=1e-6)
+    assert 0.0 <= bt_peak.x0 <= 1080.0 - 1080.0 / bt_peak.scale + 1e-9
+    assert 0.0 <= bt_peak.y0 <= 1920.0 - 1920.0 / bt_peak.scale + 1e-9
+
+    # glitch: peak flash at p > 0.72, no flash at p=0.5
+    gl_segs = _segs("glitch", 0.3)
+    gl_peak = video_effect_state(3.0, [], gl_segs)
+    gl_mid = video_effect_state(3.0 - 0.5 * 0.15, [], gl_segs)
+    assert gl_peak.glitch == pytest.approx(1.0, abs=1e-6)
+    assert gl_peak.color == "#FFFFFF" and gl_peak.alpha == pytest.approx(0.32, abs=1e-6)
+    assert gl_mid.glitch == pytest.approx(0.5, abs=1e-6)
+    assert gl_mid.color is None and gl_mid.alpha == pytest.approx(0.0, abs=1e-6)
 

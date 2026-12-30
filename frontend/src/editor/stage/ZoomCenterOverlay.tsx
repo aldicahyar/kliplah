@@ -2,6 +2,7 @@ import { useEffect, useRef, type CSSProperties, type KeyboardEvent, type Mutable
 import { useOutputCanvas } from "../CanvasContext";
 import { DEFAULT_CANVAS, type OutputCanvas } from "../canvas";
 import { clamp01, type EditAction } from "../doc";
+import { GLITCH_OVERSCAN_SCALE, composeVideoFxFilter, computeGlitchShiftPx } from "../effectPreview";
 import { COORD_SHIFT_STEP, COORD_STEP } from "../effectUi";
 import { hasZoomPan, videoEffectState, zoomWindow, type ZoomEffect } from "../videoEffects";
 import type { LayoutSegment } from "../../lib/layoutEdit";
@@ -10,8 +11,39 @@ export interface StageVideoFxVisual {
   scale: number;
   x0: number;
   y0: number;
+  blur: number;
+  glitch: number;
   wrapStyle: CSSProperties | undefined;
+  filter: string | undefined;
   colorStyle: CSSProperties | null;
+}
+
+function composeVideoFxWrapStyle(
+  scale: number,
+  x0: number,
+  y0: number,
+  shiftPx: number,
+  outputCanvas: OutputCanvas,
+): CSSProperties | undefined {
+  if (scale <= 1 && shiftPx === 0) {
+    return undefined;
+  }
+  if (scale > 1) {
+    const txPct = -((x0 * scale) / outputCanvas.width) * 100;
+    const tyPct = -((y0 * scale) / outputCanvas.height) * 100;
+    const base = `translate(${txPct.toFixed(4)}%, ${tyPct.toFixed(4)}%) scale(${Number(scale.toFixed(5))})`;
+    const transform = shiftPx !== 0 ? `translateX(${shiftPx}px) ${base}` : base;
+    return {
+      transformOrigin: "0 0",
+      transform,
+      willChange: "transform",
+    };
+  }
+  return {
+    transformOrigin: "50% 50%",
+    transform: `translateX(${shiftPx}px) scale(${GLITCH_OVERSCAN_SCALE})`,
+    willChange: "transform",
+  };
 }
 
 export function computeStageVideoFx(
@@ -24,29 +56,30 @@ export function computeStageVideoFx(
   const hasAny =
     effects.length > 0 || segments.some((s, i) => i > 0 && s.transition != null);
   if (!hasAny) {
-    return { scale: 1, x0: 0, y0: 0, wrapStyle: undefined, colorStyle: null };
+    return {
+      scale: 1,
+      x0: 0,
+      y0: 0,
+      blur: 0,
+      glitch: 0,
+      wrapStyle: undefined,
+      filter: undefined,
+      colorStyle: null,
+    };
   }
   const st = videoEffectState(outTime, effects, segments, outputCanvas);
   const scale = unzoomed ? 1 : st.scale;
   const x0 = unzoomed ? 0 : st.x0;
   const y0 = unzoomed ? 0 : st.y0;
-
-  let wrapStyle: CSSProperties | undefined;
-  if (scale > 1) {
-    const txPct = -((x0 * scale) / outputCanvas.width) * 100;
-    const tyPct = -((y0 * scale) / outputCanvas.height) * 100;
-    wrapStyle = {
-      transformOrigin: "0 0",
-      transform: `translate(${txPct.toFixed(4)}%, ${tyPct.toFixed(4)}%) scale(${Number(scale.toFixed(5))})`,
-      willChange: "transform",
-    };
-  }
+  const shiftPx = unzoomed ? 0 : computeGlitchShiftPx(st.glitch, outTime);
+  const wrapStyle = composeVideoFxWrapStyle(scale, x0, y0, shiftPx, outputCanvas);
+  const filter = unzoomed ? undefined : composeVideoFxFilter(st.blur, st.glitch);
   const colorStyle: CSSProperties | null =
     st.alpha > 0 && st.color
       ? { backgroundColor: st.color, opacity: st.alpha }
       : null;
 
-  return { scale, x0, y0, wrapStyle, colorStyle };
+  return { scale, x0, y0, blur: st.blur, glitch: st.glitch, wrapStyle, filter, colorStyle };
 }
 
 export interface ZoomCenterOverlayProps {
