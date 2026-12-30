@@ -22,9 +22,7 @@ function useVanished(part: CoverPart | undefined): boolean {
   return vanished;
 }
 
-export interface CoverTaskOptions {
-  clipId: string;
-  job: CoverJob;
+interface TaskSource {
   part: CoverPart | undefined;
   /** The server could not be asked, so a part that says "running" may be long done. */
   unreachable: boolean;
@@ -32,14 +30,30 @@ export interface CoverTaskOptions {
   stoppedText: string;
 }
 
-export function useCoverTask({ clipId, job, part, unreachable, stoppedText }: CoverTaskOptions): CoverTask {
-  const { mutate, isPending, error } = useStartCoverJob(clipId);
+export interface ServerTaskOptions extends TaskSource {
+  /** How asking the server to start it is going. */
+  starting: { isPending: boolean; error: Error | null };
+  start: () => void;
+}
+
+/** A job of the server, from the button that starts it to its result. */
+export function useServerTask({ part, unreachable, stoppedText, starting, start }: ServerTaskOptions): CoverTask {
   const vanished = useVanished(part);
   const failure = part?.state === "failed" ? part.message : null;
-  const running = isPending || (part?.state === "running" && !unreachable);
+  const running = starting.isPending || (part?.state === "running" && !unreachable);
   return {
     running,
-    error: running ? null : (error?.message ?? failure ?? (vanished ? stoppedText : null)),
-    start: () => mutate(job),
+    error: running ? null : (starting.error?.message ?? failure ?? (vanished ? stoppedText : null)),
+    start,
   };
+}
+
+export interface CoverTaskOptions extends TaskSource {
+  clipId: string;
+  job: CoverJob;
+}
+
+export function useCoverTask({ clipId, job, ...source }: CoverTaskOptions): CoverTask {
+  const starting = useStartCoverJob(clipId);
+  return useServerTask({ ...source, starting, start: () => starting.mutate(job) });
 }

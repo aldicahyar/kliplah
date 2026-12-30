@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { suggestCard } from "../../../api/bumper";
-import { tidiedBumper, type BumperPosition, type BumperSpec, type PresetId } from "../../bumper/bumperDoc";
+import { randomCard, savedBumperFor, suggestCard } from "../../../api/bumper";
+import {
+  tidiedBumper, type BumperPosition, type BumperSpec, type CardBumper, type PresetId,
+} from "../../bumper/bumperDoc";
 import { deepEqual, type EditAction } from "../../doc";
+
+/** Where the new intro or outro comes from. */
+export type SuggestionSource = { kind: "preset"; preset: PresetId } | { kind: "saved"; id: string } | { kind: "random" };
 
 export interface CardSuggestionArgs {
   clipId: string;
@@ -9,65 +14,93 @@ export interface CardSuggestionArgs {
   bumper: BumperSpec | null;
   locked: boolean;
   dispatch: (action: EditAction) => void;
-  /** The new card is in. */
+  /** The new one is in. */
   onDone: () => void;
-  /** There is no new card; the old one stays. */
-  onKept: () => void;
 }
 
-export interface CardSuggestion {
-  /** The design a card is being made for. */
-  pending: PresetId | null;
+interface SuggestionState {
+  /** What was asked for last, also after it has been answered. */
+  asked: SuggestionSource["kind"] | null;
+  pending: boolean;
   error: string | null;
-  suggest: (preset: PresetId) => Promise<void>;
-  /** Right now, also for a caller that was made before the question was asked. */
-  isPending: () => boolean;
+}
+
+export interface CardSuggestion extends SuggestionState {
+  /** How many were put in; a picture that was asked for before the last one is not for it. */
+  made: number;
+  suggest: (source: SuggestionSource) => Promise<void>;
+  /** Forgets the question; nothing changes. */
+  cancel: () => void;
+  /** For a picture: while a card is being made, it waits, and it is only used when that fails. */
+  putPicture: (action: EditAction) => void;
 }
 
 const CHANGED = "Kartu berubah saat preset disiapkan. Pilih presetnya lagi.";
 const LOCKED = "Klip sedang dikunci. Pilih presetnya lagi nanti.";
-const IDLE = { pending: null, error: null };
+const IDLE: SuggestionState = { asked: null, pending: false, error: null };
 
-/** Asks the server for a complete card; it is only used when nothing else happened in the meantime. */
+function ask(
+  clipId: string, position: BumperPosition, source: SuggestionSource, current: CardBumper | null, signal: AbortSignal,
+): Promise<BumperSpec> {
+  if (source.kind === "preset") return suggestCard(clipId, position, source.preset, current, signal);
+  if (source.kind === "random") return randomCard(clipId, position, current, signal);
+  return savedBumperFor(clipId, position, source.id, signal);
+}
+
+/** Asks the server for a complete bumper; it is only used when nothing else happened in the meantime. */
 export function useCardSuggestion({
-  clipId, position, bumper, locked, dispatch, onDone, onKept,
+  clipId, position, bumper, locked, dispatch, onDone,
 }: CardSuggestionArgs): CardSuggestion {
-  const [state, setState] = useState<Pick<CardSuggestion, "pending" | "error">>(IDLE);
-  const latestRef = useRef({ bumper, locked, dispatch, onDone, onKept });
-  latestRef.current = { bumper, locked, dispatch, onDone, onKept };
+  const [state, setState] = useState(IDLE);
+  const [made, setMade] = useState(0);
+  const latestRef = useRef({ bumper, locked, dispatch, onDone });
+  latestRef.current = { bumper, locked, dispatch, onDone };
   const newestRef = useRef<AbortController | null>(null);
   const pendingRef = useRef(false);
+  const waitingRef = useRef<EditAction | null>(null);
   useEffect(() => () => newestRef.current?.abort(), []);
 
-  const keep = useCallback((why: string) => {
+  const settle = useCallback((next: SuggestionState, isMade: boolean) => {
     pendingRef.current = false;
-    setState({ pending: null, error: why });
-    latestRef.current.onKept();
+    setState(next);
+    if (!isMade && waitingRef.current) latestRef.current.dispatch(waitingRef.current);
+    waitingRef.current = null;
   }, []);
 
-  const suggest = useCallback(async (preset: PresetId) => {
+  const suggest = useCallback(async (source: SuggestionSource) => {
     newestRef.current?.abort();
     const question = new AbortController();
     newestRef.current = question;
     const before = latestRef.current.bumper;
+    const keep = (error: string) => settle({ asked: source.kind, pending: false, error }, false);
     pendingRef.current = true;
-    setState({ pending: preset, error: null });
+    setState({ asked: source.kind, pending: true, error: null });
     try {
-      const card = await suggestCard(clipId, position, preset, before?.kind === "kartu" ? before : null, question.signal);
+      const next = await ask(clipId, position, source, before?.kind === "kartu" ? before : null, question.signal);
       if (question.signal.aborted) return;
       const latest = latestRef.current;
       if (latest.locked) return keep(LOCKED);
       // Undone or replaced while the server was busy.
       if (!deepEqual(tidiedBumper(before), tidiedBumper(latest.bumper))) return keep(CHANGED);
-      pendingRef.current = false;
-      setState(IDLE);
-      latest.dispatch({ type: "setBumper", position, bumper: card });
+      settle(IDLE, true);
+      setMade((n) => n + 1);
+      // A saved one may be in the clip already; Undo would then have a step that changes nothing.
+      if (!deepEqual(next, latest.bumper)) latest.dispatch({ type: "setBumper", position, bumper: next });
       latest.onDone();
     } catch (err) {
       if (question.signal.aborted) return;
       keep(err instanceof Error ? err.message : "Kartu gagal disiapkan.");
     }
-  }, [clipId, position, keep]);
-  const isPending = useCallback(() => pendingRef.current, []);
-  return { ...state, suggest, isPending };
+  }, [clipId, position, settle]);
+
+  const cancel = useCallback(() => {
+    newestRef.current?.abort();
+    waitingRef.current = null;
+    settle(IDLE, false);
+  }, [settle]);
+  const putPicture = useCallback((action: EditAction) => {
+    if (pendingRef.current) waitingRef.current = action;
+    else latestRef.current.dispatch(action);
+  }, []);
+  return { ...state, made, suggest, cancel, putPicture };
 }

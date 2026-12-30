@@ -8,7 +8,10 @@ import type { BumperEdit } from "./bumperEdit";
 import type { BumperLink } from "./bumperLink";
 import { BumperTiming } from "./BumperTiming";
 import { CardPanel } from "./CardPanel";
+import { SavedBumpers } from "./SavedBumpers";
+import { SuggestionNotes } from "./SuggestionNotes";
 import { TeaserPanel } from "./TeaserPanel";
+import { useCardSuggestion } from "./useCardSuggestion";
 import { VideoBumperPanel } from "./VideoBumperPanel";
 
 export type KnownBumpers = Partial<Record<BumperKind, BumperSpec>>;
@@ -93,7 +96,7 @@ function useKind({ position, dispatch }: BumperEdit, bumper: BumperSpec | null, 
     if (earlier) dispatch({ type: "setBumper", position, bumper: earlier });
     else setLooking({ kind: next, beside: bumper });
   };
-  return { kind, choose };
+  return { kind, choose, stopLooking: () => setLooking(null) };
 }
 
 /** Everything about the intro, or everything about the outro. */
@@ -102,7 +105,22 @@ export function BumperBody({
 }: BumperBodyProps) {
   const { position } = edit;
   const bumper = doc.bumpers?.[position] ?? null;
-  const { kind, choose } = useKind(edit, bumper, known);
+  const { kind, choose, stopLooking } = useKind(edit, bumper, known);
+  const suggestion = useCardSuggestion({
+    clipId, position, bumper, locked, dispatch: edit.dispatch,
+    onDone: () => {
+      stopLooking();
+      link.onShowBumper();
+    },
+  });
+  const bumperRef = useRef(bumper);
+  bumperRef.current = bumper;
+  /** Saving tidies the texts, so what goes to the collection is read after it; the clip tells its own save errors. */
+  const settled = async () => {
+    edit.commit();
+    await link.flushNow();
+    return bumperRef.current;
+  };
   const videos = useVideoAssets(kind === "video");
   const teaserFits = position === "outro" || clipS >= limits[position][0];
   const videoS =
@@ -127,8 +145,22 @@ export function BumperBody({
         kinds={position === "intro" ? KINDS : KINDS.filter(({ id }) => id !== "cuplikan")}
         shown={kind}
         teaserFits={teaserFits}
-        onChoose={choose}
+        onChoose={(next) => {
+          if (next !== kind) suggestion.cancel();
+          choose(next);
+        }}
       />
+      <SavedBumpers
+        clipId={clipId}
+        position={position}
+        aspect={doc.aspect}
+        sampleRevision={link.sampleRevision}
+        bumper={bumper?.kind === kind ? bumper : null}
+        settled={settled}
+        onUse={(id) => void suggestion.suggest({ kind: "saved", id })}
+      >
+        <SuggestionNotes of="saved" suggestion={suggestion} />
+      </SavedBumpers>
       {kind === "kartu" ? (
         <CardPanel
           {...edit}
@@ -141,6 +173,7 @@ export function BumperBody({
           sounds={sounds}
           audition={audition}
           link={link}
+          suggestion={suggestion}
         >
           {timing}
         </CardPanel>
@@ -148,6 +181,7 @@ export function BumperBody({
       {kind === "video" ? (
         <VideoBumperPanel
           {...edit}
+          clipId={clipId}
           video={bumper?.kind === "video" ? bumper : null}
           locked={locked}
           assets={videos.data}

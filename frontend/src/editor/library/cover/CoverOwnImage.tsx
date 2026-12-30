@@ -1,42 +1,15 @@
 import { useId, useState } from "react";
 import type { CoverMaterials } from "../../../api/cover";
-import { useNotice } from "../../../components/notice/NoticeProvider";
 import { AI_WRITING, WRITING_STOPPED } from "./coverTexts";
 import { CoverError, CoverStatus } from "./CoverNotes";
 import { ImageUploads, type ImageUploadsProps } from "./ImageUploads";
+import { PromptText } from "./PromptText";
 import { useCoverTask } from "./useCoverTask";
 
 export interface CoverOwnImageProps extends ImageUploadsProps {
   clipId: string;
   prompt: CoverMaterials["image_prompt"] | undefined;
   unreachable: boolean;
-}
-
-function PromptText({ text }: { text: string }) {
-  const { pushNotice } = useNotice();
-  const [error, setError] = useState<string | null>(null);
-  const copy = async () => {
-    setError(null);
-    try {
-      await navigator.clipboard.writeText(text);
-      pushNotice({ message: "Prompt disalin." });
-    } catch {
-      setError("Prompt gagal disalin. Pilih teksnya, lalu salin sendiri.");
-    }
-  };
-  return (
-    <>
-      <label className="editor-field">
-        <span>Prompt gambar</span>
-        <textarea className="cover-prompt" rows={5} readOnly value={text} />
-      </label>
-      <button type="button" className="editor-btn" onClick={() => void copy()}>
-        Salin
-      </button>
-      <CoverError text={error} />
-      <p className="key-footnote">Tempel di layanan gambar pilihan Anda, lalu unggah hasilnya di sini.</p>
-    </>
-  );
 }
 
 /** Pictures of the user, and a prompt for making one elsewhere; closed until it is asked for. */
@@ -64,7 +37,13 @@ export function CoverOwnImage({ clipId, prompt, unreachable, ...picking }: Cover
             </button>
             <CoverStatus text={writing.running ? AI_WRITING : null} />
             <CoverError text={writing.error} />
-            {prompt?.text ? <PromptText text={prompt.text} /> : null}
+            {prompt?.text ? (
+              <PromptText
+                label="Prompt gambar"
+                text={prompt.text}
+                hint="Tempel di layanan gambar pilihan Anda, lalu unggah hasilnya di sini."
+              />
+            ) : null}
           </>
         ) : null}
       </div>

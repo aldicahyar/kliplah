@@ -1,9 +1,8 @@
-import { useRef, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { SoundCatalog } from "../../audio/soundCatalog";
 import type { SoundAudition } from "../../audio/useSoundAudition";
 import type { BumperSpec } from "../../bumper/bumperDoc";
-import type { EditAction, EditDoc } from "../../doc";
-import { CoverError, CoverStatus } from "../cover/CoverNotes";
+import type { EditDoc } from "../../doc";
 import { hasLogo } from "../hasLogo";
 import type { BumperLink } from "./bumperLink";
 import type { BumperEdit } from "./bumperEdit";
@@ -12,7 +11,8 @@ import { CardPictures } from "./CardPictures";
 import { CardSound } from "./CardSound";
 import { CardTexts } from "./CardTexts";
 import { PresetGallery } from "./PresetGallery";
-import { useCardSuggestion } from "./useCardSuggestion";
+import { SuggestionNotes } from "./SuggestionNotes";
+import type { CardSuggestion } from "./useCardSuggestion";
 
 export interface CardPanelProps extends BumperEdit {
   clipId: string;
@@ -24,58 +24,43 @@ export interface CardPanelProps extends BumperEdit {
   sounds: SoundCatalog;
   audition: SoundAudition;
   link: BumperLink;
+  suggestion: CardSuggestion;
   /** What else can be set for a card. */
   children: ReactNode;
 }
 
 /** The designs, and what is on the card once one was picked. */
 export function CardPanel({
-  clipId, doc, projectStyle, bumper, locked, playerTime, sounds, audition, link, children, ...edit
+  clipId, doc, projectStyle, bumper, locked, playerTime, sounds, audition, link, suggestion, children, ...edit
 }: CardPanelProps) {
-  const { position, dispatch } = edit;
   const card = bumper?.kind === "kartu" ? bumper : null;
-  /** How many cards were put in; a picture that was asked for before the last one is not for it. */
-  const [made, setMade] = useState(0);
-  /** A picture that came while a card is being made; it is only used when that fails. */
-  const waitingRef = useRef<EditAction | null>(null);
-  const { pending, error, suggest, isPending } = useCardSuggestion({
-    clipId, position, bumper, locked, dispatch,
-    onDone: () => {
-      waitingRef.current = null;
-      setMade((n) => n + 1);
-      link.onShowBumper();
-    },
-    onKept: () => {
-      if (waitingRef.current) dispatch(waitingRef.current);
-      waitingRef.current = null;
-    },
-  });
+  const { pending, suggest } = suggestion;
   return (
     <>
+      <button type="button" className="editor-btn" onClick={() => void suggest({ kind: "random" })}>
+        Acak
+      </button>
+      <SuggestionNotes of="random" suggestion={suggestion} />
       <PresetGallery
         clipId={clipId}
-        position={position}
+        position={edit.position}
         aspect={doc.aspect}
         sampleRevision={link.sampleRevision}
         chosen={card?.preset ?? null}
         onPick={(preset) => {
-          if (preset === card?.preset && pending === null) link.onShowBumper();
-          else void suggest(preset);
+          if (preset === card?.preset && !pending) link.onShowBumper();
+          else void suggest({ kind: "preset", preset });
         }}
       />
-      <CoverStatus text={pending !== null ? "Menyiapkan kartu..." : null} />
-      <CoverError text={error} />
+      <SuggestionNotes of="preset" suggestion={suggestion} />
       {card ? (
         // What is changed here while a new card is on its way would be lost.
-        <fieldset className="cover-panel editor-lib-section" disabled={pending !== null}>
+        <fieldset className="cover-panel editor-lib-section" disabled={pending}>
           <CardPictures
             {...edit}
-            dispatch={(action) => {
-              if (isPending()) waitingRef.current = action;
-              else dispatch(action);
-            }}
+            dispatch={suggestion.putPicture}
             card={card}
-            made={made}
+            made={suggestion.made}
             clipId={clipId}
             pieces={doc.pieces}
             aspect={doc.aspect}

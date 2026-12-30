@@ -3,7 +3,8 @@ import { act } from "@testing-library/react";
 import { useRef, useState, type ReactElement } from "react";
 import { vi } from "vitest";
 import type { ClipPiece } from "../api/clips";
-import type { BumperPreview } from "../api/bumper";
+import type { BumperPreview, BumperVideoPrompts } from "../api/bumper";
+import type { SavedBumperPreset } from "../api/bumperPresets";
 import type { AssetOut } from "../api/system";
 import type { SoundCatalog, SoundInfo } from "../editor/audio/soundCatalog";
 import type { BumperPosition, Bumpers } from "../editor/bumper/bumperDoc";
@@ -26,6 +27,19 @@ const SONG: SoundInfo = { ...DING, key: "asset:song", source: "asset", id: "song
 
 type Reply = Response | Promise<Response>;
 
+export const NO_PROMPT = { state: "idle" as const, message: null, updated_at: null, text: null };
+export function videoPrompts(changes: Partial<BumperVideoPrompts> = {}): BumperVideoPrompts {
+  return { intro: NO_PROMPT, outro: NO_PROMPT, ...changes };
+}
+
+const { pictures: _pictures, ...LOOK } = CARD;
+export function saved(changes: Partial<SavedBumperPreset> = {}): SavedBumperPreset {
+  return {
+    id: "s1", name: "Kartu saya", position: "intro", bumper: { ...LOOK, text: "", pictures: [null] }, problem: null,
+    created_at: "2026-12-30T09:00:00Z", updated_at: "2026-12-30T09:00:00Z", ...changes,
+  };
+}
+
 /** What the server answers in a test; replace a field to change an answer. */
 export function bumperServer() {
   const server = {
@@ -38,6 +52,15 @@ export function bumperServer() {
     videos: [VIDEO_ASSET] as AssetOut[],
     images: [] as AssetOut[],
     upload: () => jsonResponse({ ...VIDEO_ASSET, id: "new", name: "baru" }, 201) as Reply,
+    collection: () => jsonResponse({ presets: [] }) as Reply,
+    /** Saving to the collection, and changing or deleting what is in it. */
+    store: (_call: string) => jsonResponse(saved({ name: "Baru" }), 201) as Reply,
+    use: () => jsonResponse(CARD) as Reply,
+    prompts: () => jsonResponse(videoPrompts()) as Reply,
+    startPrompt: (_path: string) => jsonResponse(videoPrompts({ intro: { ...NO_PROMPT, state: "running" } }), 202) as Reply,
+    /** How often the prompts were asked for. */
+    promptReads: 0,
+    random: () => jsonResponse({ ...CARD, preset: "majalah" }) as Reply,
     hide: () => new Response(null, { status: 204 }) as Reply,
   };
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -45,6 +68,14 @@ export function bumperServer() {
     const method = init?.method ?? "GET";
     if (method !== "GET") server.posts.push(`${method} ${path}`);
     if (typeof init?.body === "string") server.bodies.push(JSON.parse(init.body));
+    if (path.startsWith("/api/bumper-presets")) return method === "GET" ? server.collection() : server.store(`${method} ${path}`);
+    if (path.endsWith("/video-prompts")) {
+      server.promptReads += 1;
+      return server.prompts();
+    }
+    if (path.endsWith("/video-prompt")) return server.startPrompt(path);
+    if (path.endsWith("/from-saved")) return server.use();
+    if (path.endsWith("/random")) return server.random();
     if (method === "DELETE") return server.hide();
     if (path === "/api/assets") return server.upload();
     if (path.startsWith("/api/assets?type=video")) {

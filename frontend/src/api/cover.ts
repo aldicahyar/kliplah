@@ -8,9 +8,9 @@ export type CoverPreview = components["schemas"]["CoverPreviewOut"];
 export type CoverCandidate = CoverMaterials["frames"]["items"][number];
 export type CoverJob = "frames" | "texts" | "image-prompt";
 
-const POLL_MS = 1000;
+export const POLL_MS = 1000;
 /** After an error the last known answer may still say "running", so keep asking, only less often. */
-const RETRY_MS = 5000;
+export const RETRY_MS = 5000;
 const FALLBACK_NAME = "sampul.jpg";
 
 const coverPath = (clipId: string) => `/api/clips/${clipId}/cover`;

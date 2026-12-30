@@ -1,13 +1,12 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import { presetSampleUrl } from "../../../api/bumper";
-import { canvasFor } from "../../canvas";
 import { presetsFor, type BumperPosition, type PresetId } from "../../bumper/bumperDoc";
 import { nextGridIndex } from "../../picker/gridNavigation";
+import { SampleImage, SampleRetry } from "./SampleImage";
+import { useSampleQueue } from "./useSampleQueue";
 
 /** Must match `.bumper-presets` in bumper.css. */
 const COLUMNS = 3;
-/** The server draws two at a time; more questions would only hold up the browser's other ones. */
-const SAMPLES_AT_ONCE = 2;
 
 export interface PresetGalleryProps {
   clipId: string;
@@ -21,10 +20,7 @@ export interface PresetGalleryProps {
 /** The designs, each drawn with pictures of this clip. */
 export function PresetGallery({ clipId, position, aspect, sampleRevision, chosen, onPick }: PresetGalleryProps) {
   const presets = presetsFor(position);
-  const { width, height } = canvasFor(aspect);
   const [focusIndex, setFocusIndex] = useState(() => Math.max(0, presets.findIndex(({ id }) => id === chosen)));
-  /** Addresses that were answered, and whether with a picture. */
-  const [answers, setAnswers] = useState<ReadonlyMap<string, "ok" | "broken">>(new Map());
   const tileRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -36,10 +32,7 @@ export function PresetGallery({ clipId, position, aspect, sampleRevision, chosen
     tileRefs.current[next]?.focus();
   };
   const tiles = presets.map((preset) => ({ ...preset, url: presetSampleUrl(clipId, preset.id, sampleRevision) }));
-  const asked = tiles.filter(({ url }) => answers.has(url)).length + SAMPLES_AT_ONCE;
-  const answer = (url: string, how: "ok" | "broken") => setAnswers((prev) => new Map(prev).set(url, how));
-  const anyBroken = tiles.some(({ url }) => answers.get(url) === "broken");
-  const askAgain = () => setAnswers((prev) => new Map([...prev].filter(([, how]) => how === "ok")));
+  const samples = useSampleQueue(tiles.map(({ url }) => url));
 
   return (
     <>
@@ -58,28 +51,12 @@ export function PresetGallery({ clipId, position, aspect, sampleRevision, chosen
             onFocus={() => setFocusIndex(index)}
             onClick={() => onPick(id)}
           >
-            <span className="bumper-preset-sample" style={{ aspectRatio: `${width} / ${height}` }}>
-              {index < asked && answers.get(url) !== "broken" ? (
-                <img
-                  src={url}
-                  alt=""
-                  loading="lazy"
-                  draggable={false}
-                  style={{ aspectRatio: `${width} / ${height}` }}
-                  onLoad={() => answer(url, "ok")}
-                  onError={() => answer(url, "broken")}
-                />
-              ) : null}
-            </span>
+            <SampleImage url={url} aspect={aspect} samples={samples} />
             <span>{label}</span>
           </button>
         ))}
       </div>
-      {anyBroken ? (
-        <button type="button" className="editor-btn" onClick={askAgain}>
-          Muat ulang contoh
-        </button>
-      ) : null}
+      <SampleRetry samples={samples} />
     </>
   );
 }

@@ -53,6 +53,8 @@ import { useAspectCreatedNotice } from "./aspect/useAspectCreatedNotice";
 import { isLabelOnOutroCard } from "./bumper/bumperDoc";
 import { BumperStage } from "./bumper/BumperStage";
 import { BumperSummary } from "./bumper/BumperSummary";
+import { PlayAllStage } from "./bumper/PlayAllStage";
+import { usePlayAll } from "./bumper/usePlayAll";
 import { useBumperStage } from "./bumper/useBumperStage";
 import { CoverStage } from "./cover/CoverStage";
 import { useCoverStage } from "./cover/useCoverStage";
@@ -211,6 +213,23 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
     pause: playback.pause,
     seek: playback.seek,
     flushNow,
+  });
+  const playAll = usePlayAll({
+    clipId,
+    bumpers: doc?.bumpers ?? null,
+    pieces: doc?.pieces ?? [],
+    docRevision: String(editor.docRevision),
+    category,
+    locked,
+    interrupted: coverStage.covering || bumperStage.covering || audition.playingKey !== null,
+    playback,
+    flushNow,
+    onStart: () => {
+      // Out of the way, so that no other preview starts to play when this one is over.
+      coverStage.stage?.onView("video");
+      bumperStage.stage?.onView("video");
+      audition.stop();
+    },
   });
   const retryVoiceLoudness = useCallback(() => {
     void voiceLoudnessQuery.refetch();
@@ -726,7 +745,11 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
         <main className="editor-stage" aria-label="Pratinjau klip">
           {coverStage.stage ? <CoverStage {...coverStage.stage} /> : null}
           {bumperStage.stage ? <BumperStage {...bumperStage.stage} /> : null}
-          <div className="cover-underlay" inert={coverStage.covering || bumperStage.covering}>
+          {playAll.stage ? <PlayAllStage {...playAll.stage} /> : null}
+          <div
+            className="cover-underlay"
+            inert={coverStage.covering || bumperStage.covering || (playAll.stage?.showing ?? null) !== null}
+          >
             <CanvasProvider value={outputCanvas}>
               <EditorStage
                 clipId={clip.id}
@@ -818,7 +841,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
         </aside>
       </div>
 
-      <BumperSummary clipS={editor.ctx.duration} bumpers={doc.bumpers} />
+      <BumperSummary clipS={editor.ctx.duration} bumpers={doc.bumpers} playAll={playAll} />
       <div
         className="editor-timeline-wrap"
         style={{ height: `${timelineHeight}px` }}

@@ -1499,6 +1499,35 @@ describe("bumper menu in the editor", () => {
     expect(container.querySelector(".cover-underlay video")).toBe(video);
   });
 
+  it("plays everything: bumper, clip, bumper, without the menu's own preview in between", async () => {
+    clip = { ...clip, bumpers: { intro: card, outro: { ...card, preset: "part_dua" } } };
+    const { container } = renderAtEdit("/siap-render/clip-1/sunting?bagian=bumper");
+    await screen.findByLabelText("Pratinjau bumper", {}, PREVIEW_WAIT);
+    const video = container.querySelector(".cover-underlay video");
+    fireEvent.click(screen.getByRole("button", { name: "Putar semua" }));
+    const intro = await screen.findByLabelText("Intro");
+    expect(screen.queryByLabelText("Pratinjau bumper")).toBeNull();
+    expect(video?.closest("[inert]")).not.toBeNull();
+    fireEvent.ended(intro);
+    expect(video?.closest("[inert]")).toBeNull();
+    expect(container.querySelector(".play-all-stage")).toHaveAttribute("hidden");
+    fireEvent.click(screen.getByRole("button", { name: "Berhenti" }));
+    expect(container.querySelector(".play-all-stage")).toBeNull();
+    expect(screen.queryByLabelText("Pratinjau bumper")).toBeNull(); // it would play by itself
+  });
+
+  it("stops playing everything when the bumper is looked at", async () => {
+    renderAtEdit("/siap-render/clip-1/sunting?bagian=bumper");
+    await screen.findByLabelText("Pratinjau bumper", {}, PREVIEW_WAIT);
+    fireEvent.click(screen.getByRole("button", { name: "Putar semua" }));
+    await screen.findByLabelText("Intro");
+    const stage = within(screen.getByRole("group", { name: "Tampilan panggung" }));
+    fireEvent.click(stage.getByRole("button", { name: "Bumper" }));
+    expect(screen.queryByLabelText("Intro")).toBeNull();
+    expect(screen.getByRole("button", { name: "Putar semua" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Pratinjau bumper")).toBeInTheDocument();
+  });
+
   it("the source label leaves the clip for an outro card, and comes back without one", async () => {
     const effective_style = { ...clip.effective_style, source_label: { timing: "outro" } };
     const style_override = { source_label: { timing: "outro" } };

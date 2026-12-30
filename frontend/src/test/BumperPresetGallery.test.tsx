@@ -232,3 +232,73 @@ describe("picking a design", () => {
     expect(server.posts).toEqual([]);
   });
 });
+
+describe("a random card", () => {
+  const asked = "POST /api/clips/c1/bumpers/intro/random";
+
+  it("comes in as one step, made with what was chosen so far", async () => {
+    const waiting = later();
+    server.random = () => waiting.reply;
+    const { log, undoTo } = await openBumpers({ bumpers: { intro: CARD, outro: null } });
+    await press("Acak");
+    expect(screen.getByText("Menyiapkan kartu...")).toHaveAttribute("role", "status");
+    expect([server.posts, server.bodies]).toEqual([[asked], [{ current: CARD }]]);
+    await waiting.answer(jsonResponse({ ...CARD, preset: "majalah" }));
+    expect(log).toMatchObject({ bumpers: { intro: { preset: "majalah" } }, steps: 1 });
+    expect(tile("Majalah")).toBeChecked();
+    expect(log.onShowBumper).toHaveBeenCalled();
+    undoTo({ intro: CARD, outro: null });
+    expect(tile("Foto Penuh")).toBeChecked();
+  });
+
+  it("does not need a card to start from", async () => {
+    const { log } = await openBumpers({ bumpers: { intro: VIDEO, outro: null } });
+    await press("Kartu");
+    await press("Acak");
+    expect(server.bodies).toEqual([{ current: null }]);
+    expect(log.bumpers?.intro).toMatchObject({ preset: "majalah" });
+  });
+
+  it("comes once when the button is pressed twice", async () => {
+    const [first, second] = [later(), later()];
+    const replies = [first.reply, second.reply];
+    server.random = () => replies.shift() ?? card("tidak diminta");
+    const { log } = await openBumpers({ bumpers: { intro: CARD, outro: null } });
+    fireEvent.click(button("Acak"));
+    fireEvent.click(button("Acak"));
+    await second.answer(card("Kedua"));
+    await first.answer(card("Pertama"));
+    expect(log).toMatchObject({ bumpers: { intro: { text: "Kedua" } }, steps: 1 });
+  });
+
+  it("gives way to a design that is picked after it", async () => {
+    const waiting = later();
+    server.random = () => waiting.reply;
+    server.suggest = () => card("Dipilih");
+    const { log } = await openBumpers({ bumpers: { intro: CARD, outro: null } });
+    await press("Acak");
+    pick("Polaroid");
+    await advance(0);
+    await waiting.answer(card("Terlambat"));
+    expect(log).toMatchObject({ bumpers: { intro: { text: "Dipilih" } }, steps: 1 });
+  });
+
+  it("is dropped when another kind is looked at", async () => {
+    const waiting = later();
+    server.random = () => waiting.reply;
+    const { log } = await openBumpers({ bumpers: { intro: CARD, outro: null } });
+    await press("Acak");
+    await press("Video");
+    await waiting.answer(card("Terlambat"));
+    expect(log).toMatchObject({ bumpers: { intro: CARD }, steps: 0 });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says why there is none and keeps the card", async () => {
+    server.random = () => errorResponse("Tidak ada preset lain yang cocok.");
+    const { log } = await openBumpers({ bumpers: { intro: CARD, outro: null } });
+    await press("Acak");
+    expect(screen.getByRole("alert")).toHaveTextContent("Tidak ada preset lain yang cocok.");
+    expect(log).toMatchObject({ bumpers: { intro: CARD }, steps: 0 });
+  });
+});

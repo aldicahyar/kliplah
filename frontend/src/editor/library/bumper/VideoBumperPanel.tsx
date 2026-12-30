@@ -10,6 +10,7 @@ import { useOpenRef } from "../useOpenRef";
 import type { BumperEdit } from "./bumperEdit";
 import { useHideVideo } from "./useHideVideo";
 import { useVideoUpload } from "./useVideoUpload";
+import { VideoPrompt } from "./VideoPrompt";
 import { VolumeSlider } from "./VolumeSlider";
 
 const { limits, defaults } = BUMPER_TABLE;
@@ -18,6 +19,7 @@ const ACCEPTED = "video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm";
 const LOCKED = "Video sudah diunggah, tetapi klip sedang dikunci. Pilih videonya nanti.";
 
 export interface VideoBumperPanelProps extends BumperEdit {
+  clipId: string;
   video: VideoBumper | null;
   locked: boolean;
   /** All videos, hidden ones too; undefined until they are known. */
@@ -75,7 +77,7 @@ function VideoControls({
 }
 
 export function VideoBumperPanel(props: VideoBumperPanelProps) {
-  const { video, locked, assets, listError, position, dispatch, onShow } = props;
+  const { clipId, video, locked, assets, listError, position, dispatch, onShow } = props;
   const { uploading, error, upload } = useVideoUpload();
   const hiding = useHideVideo();
   const openRef = useOpenRef();
@@ -162,6 +164,7 @@ export function VideoBumperPanel(props: VideoBumperPanelProps) {
           })}
         </ul>
       ) : null}
+      <VideoPrompt clipId={clipId} position={position} />
       {video && length !== null ? <VideoControls {...props} video={video} length={length} /> : null}
     </>
   );
