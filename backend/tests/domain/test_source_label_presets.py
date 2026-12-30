@@ -23,7 +23,7 @@ def test_defaults_fill_old_and_partial_styles():
     assert (label["shadow"]["enabled"], label["shadow"]["distance"]) == (False, 2)
 
 
-@pytest.mark.parametrize("patch", [{"x": 1.2}, {"y": -0.1}, {"size": 10}, {"size": 201}, {"timing": "outro"}])
+@pytest.mark.parametrize("patch", [{"x": 1.2}, {"y": -0.1}, {"size": 10}, {"size": 201}, {"timing": "tengah"}])
 def test_bad_values_are_refused(patch):
     with pytest.raises(AppError):
         effective_style(default_style(), {"source_label": patch})

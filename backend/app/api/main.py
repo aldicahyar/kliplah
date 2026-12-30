@@ -14,6 +14,7 @@ from app.api import (
     routes_assets,
     routes_clips,
     routes_compilations,
+    routes_bumper,
     routes_cover,
     routes_projects,
     routes_style_presets,
@@ -140,6 +141,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     for module in (
         routes_projects,
         routes_clips,
+        routes_bumper,
         routes_cover,
         routes_styles,
         routes_style_presets,

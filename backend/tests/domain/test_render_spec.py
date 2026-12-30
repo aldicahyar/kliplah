@@ -10,6 +10,7 @@ from app.core.errors import AppError
 from app.core.models import SubtitleLine, VideoMeta, Word
 from app.db.engine import get_engine, init_db
 from app.db.tables import Asset, Clip, Project
+from app.domain.bumper import normalize_bumpers
 from app.domain.clip_doc import subtitles_from_m1, to_clip_plan
 from app.domain.fonts import FONTS_DIR
 from app.domain.render_spec import DiskSourceResolver, clip_output_dir, compose_render_spec
@@ -784,3 +785,21 @@ def test_source_label_is_drawn_only_when_on_and_named(engine, settings, tmp_path
     text = ass_path.read_text(encoding="utf-8")
     assert ("YT: Budi" in text) is shown
     assert ("SourceLabel" in text) is shown
+
+
+_CARD = {"kind": "kartu", "duration": 3.0, "preset": "polos_warna", "pictures": []}
+_VIDEO = {"kind": "video", "duration": 3.0, "asset_id": "v1"}
+
+
+@pytest.mark.parametrize("bumpers, on_footage", [
+    ({"outro": _CARD}, False), ({"outro": _VIDEO}, True), ({"intro": _CARD}, True), (None, True)])
+def test_label_moves_to_the_outro_card_and_comes_back(engine, settings, tmp_path, bumpers, on_footage):
+    """V23: the credit is in the video exactly once, whatever happens to the outro."""
+    ass_path = tmp_path / "subs.ass"
+    with Session(engine) as s:
+        s.add(Project(id="p1", channel="Budi", status="ready"))
+        s.commit()
+        clip = _make_clip(project_id="p1", source_label_on=True, bumpers=normalize_bumpers(bumpers),
+                          style_override={"source_label": {"timing": "outro"}})
+        compose_render_spec(clip, default_style(), FakeResolver(), settings, session=s, ass_path=ass_path)
+    assert ("YT: Budi" in ass_path.read_text(encoding="utf-8")) is on_footage

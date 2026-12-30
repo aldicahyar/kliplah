@@ -7,6 +7,7 @@ from sqlmodel import Session, select
 
 from app.core.errors import AppError
 from app.db.tables import Clip, Job, Project
+from app.domain.bumper import normalize_bumpers
 from app.domain.cover import normalize_cover
 from app.domain.render_spec import clip_output_dir, cover_dir
 from app.domain.style import default_style
@@ -17,7 +18,7 @@ from app.services.clips import get_clip, patch_clip
 COPIED = ("project_id", "kind", "origin", "score", "llm_score", "heatmap_bonus", "signal_bonus", "category", "reason",
           "pieces", "layout_segments", "auto_layout_segments", "style_override", "style", "overlays", "effects",
           "audio", "hook_text", "hook_options", "subtitles", "captions", "generated_by_model", "materials_pieces",
-          "edited_fields", "source_label_on", "source_credit_on", "cover")
+          "edited_fields", "source_label_on", "source_credit_on", "cover", "bumpers")
 
 
 @pytest.fixture
@@ -35,6 +36,7 @@ def rich_clip(make_clip) -> Clip:
         materials_status="failed", materials_error="gagal", output_path="lama/final.mp4", needs_rerender=True,
         platform_uploads={"tiktok": {"uploaded": True}}, source_label_on=True, source_credit_on=True,
         cover=normalize_cover({"base": {"kind": "frame", "project_id": "p1", "source_t": 13.0}, "text": "PIKIR"}),
+        bumpers=normalize_bumpers({"intro": {"kind": "kartu", "duration": 2.0, "preset": "polos_warna", "pictures": []}}),
     )
 
 

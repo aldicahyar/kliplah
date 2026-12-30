@@ -22,15 +22,15 @@ from app.core.fs import read_json
 from app.core.models import VideoMeta
 from app.db.engine import session_scope
 from app.db.tables import Asset, Clip, Project
+from app.domain.bumper import footage_label_text, opens_with_cover
 from app.domain.canvas import DEFAULT_ASPECT
-from app.domain.cover import cover_in_video
 from app.domain.ranges import RangeFile, SourceMap
 from app.domain.render_spec import (
     DiskSourceResolver,
     clip_output_dir,
     compose_render_spec,
 )
-from app.domain.source_label import clip_label_text, without_source_label
+from app.domain.source_label import without_source_label
 from app.domain.style import deep_merge, default_style, effective_style
 from app.domain.timeline import Piece, output_duration
 from app.pipeline.command_file import runnable_command
@@ -201,7 +201,7 @@ def preview_key(clip: Clip, session: Session, settings: Settings, window: Previe
     }
 
     clip_proj = get_proj(clip.project_id)
-    label_text = clip_label_text(clip, clip_proj)
+    label_text = footage_label_text(clip, clip_proj, eff_style["source_label"]["timing"])
     # A label that is not drawn must not change the key, so previews cached before V21 stay valid too.
 
     payload = {
@@ -451,7 +451,7 @@ class PreviewRunner:
                     session=session,
                     ass_path=pdir / f"{key}.ass",
                 )
-                if window.start <= 0 and cover_in_video(clip.cover):
+                if window.start <= 0 and opens_with_cover(clip):
                     cover = cover_for_render(session, settings, clip)
                     spec = replace(spec, cover_path=cover and cover.path)
                 partial = pdir / f"{key}.partial.mp4"

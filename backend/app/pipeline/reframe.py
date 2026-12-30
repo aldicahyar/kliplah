@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Literal
 
 from app.core.models import ReframeSegment
+from app.pipeline.model_files import ensure_model
 
 TINY_FACE = 0.10        # ignore faces narrower than 10% of the largest in the frame
 TRACK_JOIN = 0.08       # faces within this cx distance across frames are the same person
@@ -136,19 +137,7 @@ def crop_x_px(x: float, src_w: int, src_h: int) -> int:
 
 
 def ensure_face_model(models_dir: Path) -> Path:
-    path = models_dir / "face_landmarker.task"
-    if not path.exists():
-        import httpx
-
-        models_dir.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".part")
-        with httpx.stream("GET", FACE_MODEL_URL, timeout=120, follow_redirects=True) as r:
-            r.raise_for_status()
-            with open(tmp, "wb") as f:
-                for chunk in r.iter_bytes():
-                    f.write(chunk)
-        tmp.replace(path)
-    return path
+    return ensure_model(models_dir / "face_landmarker.task", FACE_MODEL_URL)
 
 
 def detect_scenes(video: Path, start: float, end: float) -> list[tuple[float, float]]:

@@ -195,7 +195,7 @@ def _make_v4_db(data_dir) -> None:
 
 
 def test_schema_version_constants():
-    assert SCHEMA_VERSION == 20
+    assert SCHEMA_VERSION == 21
     assert MIGRATIONS[2] == ["ALTER TABLE clip ADD COLUMN signal_bonus INTEGER NOT NULL DEFAULT 0"]
     assert MIGRATIONS[3] == ["ALTER TABLE clip ADD COLUMN platform_uploads TEXT NOT NULL DEFAULT '{}'"]
     assert MIGRATIONS[4] == ["ALTER TABLE clip ADD COLUMN generated_by_model TEXT"]
@@ -224,7 +224,7 @@ def test_schema_version_constants():
 def test_new_db_created_at_v5(tmp_path):
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [20]
+    assert _versions(engine) == [21]
     cols = _clip_columns(engine)
     assert "signal_bonus" in cols
     assert "platform_uploads" in cols
@@ -239,7 +239,7 @@ def test_v1_db_migrates_to_v5_keeping_rows(tmp_path):
     _make_v1_db(tmp_path)
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [20]
+    assert _versions(engine) == [21]
     with engine.connect() as conn:
         row = conn.execute(
             text("SELECT id, score, heatmap_bonus, signal_bonus, platform_uploads, generated_by_model FROM clip")
@@ -256,7 +256,7 @@ def test_v2_db_migrates_to_v5_keeping_rows(tmp_path):
     _make_v2_db(tmp_path)
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [20]
+    assert _versions(engine) == [21]
     with session_scope(engine) as s:
         clip = s.get(Clip, "c1")
         assert (clip.score, clip.heatmap_bonus, clip.signal_bonus, clip.platform_uploads, clip.generated_by_model) == (
@@ -268,7 +268,7 @@ def test_v3_db_migrates_to_v5_keeping_rows(tmp_path):
     _make_v3_db(tmp_path)
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [20]
+    assert _versions(engine) == [21]
     with session_scope(engine) as s:
         clip = s.get(Clip, "c1")
         assert (clip.score, clip.heatmap_bonus, clip.signal_bonus, clip.platform_uploads, clip.generated_by_model) == (
@@ -280,7 +280,7 @@ def test_v4_db_migrates_to_v5_keeping_rows(tmp_path):
     _make_v4_db(tmp_path)
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [20]
+    assert _versions(engine) == [21]
     assert "stage_timings" in _table_columns(engine, "project")
     assert {"stage_started_at", "last_progress_at", "progress_detail"} <= _table_columns(engine, "job")
     with session_scope(engine) as s:
@@ -299,7 +299,7 @@ def test_v4_db_migrates_to_v5_keeping_rows(tmp_path):
             80, 5, 0, {}, None
         )
     init_db(engine)
-    assert _versions(engine) == [20]
+    assert _versions(engine) == [21]
 
 
 def test_migration_is_idempotent(tmp_path):
@@ -307,7 +307,7 @@ def test_migration_is_idempotent(tmp_path):
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
     init_db(engine)
-    assert _versions(engine) == [20]
+    assert _versions(engine) == [21]
     cols = _clip_columns(engine)
     assert "signal_bonus" in cols
     assert "platform_uploads" in cols
@@ -366,7 +366,7 @@ def test_concurrent_init_db_on_v1_both_succeed(tmp_path):
         t.join(timeout=30)
     try:
         assert errors == []
-        assert _versions(engines[0]) == [20]
+        assert _versions(engines[0]) == [21]
         cols = []
         with engines[0].connect() as conn:
             cols = [r[1] for r in conn.execute(text("PRAGMA table_info(clip)"))]
@@ -391,10 +391,10 @@ def test_migration_v5_to_v6_adds_cancel_requested_at(tmp_path):
 
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [20]
+    assert _versions(engine) == [21]
     assert "cancel_requested_at" in _table_columns(engine, "job")
     init_db(engine)
-    assert _versions(engine) == [20]
+    assert _versions(engine) == [21]
 
 
 def test_migration_v6_to_v7_adds_archive_note_keeping_source_deleted_at(tmp_path):
@@ -414,11 +414,11 @@ def test_migration_v6_to_v7_adds_archive_note_keeping_source_deleted_at(tmp_path
 
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [20]
+    assert _versions(engine) == [21]
     cols = _table_columns(engine, "project")
     assert "archive_note" in cols and "source_deleted_at" in cols
     init_db(engine)
-    assert _versions(engine) == [20]
+    assert _versions(engine) == [21]
 
 
 def test_migration_v10_to_v11_adds_job_step_table_and_indexes(tmp_path):
@@ -440,7 +440,7 @@ def test_migration_v10_to_v11_adds_job_step_table_and_indexes(tmp_path):
 
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
-    assert _versions(engine) == [20]
+    assert _versions(engine) == [21]
     assert JobStep.__tablename__ == "job_step"
     assert _table_columns(engine, "job_step") == {
         "id",
@@ -492,7 +492,7 @@ def test_migration_v10_to_v11_adds_job_step_table_and_indexes(tmp_path):
         assert got.started_at.utcoffset() is not None
 
     init_db(engine)
-    assert _versions(engine) == [20]
+    assert _versions(engine) == [21]
 
 
 def test_migrate_v10_sql_statements_create_job_step_directly(tmp_path):
@@ -545,8 +545,8 @@ def test_migration_12_adds_materials_columns(tmp_path):
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
 
-    assert SCHEMA_VERSION == 20
-    assert _versions(engine) == [20]
+    assert SCHEMA_VERSION == 21
+    assert _versions(engine) == [21]
     assert {
         "materials_status",
         "materials_error",
@@ -581,8 +581,8 @@ def test_migration_adds_source_dimensions(tmp_path):
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
 
-    assert SCHEMA_VERSION == 20
-    assert _versions(engine) == [20]
+    assert SCHEMA_VERSION == 21
+    assert _versions(engine) == [21]
     assert {"source_width", "source_height"} <= _table_columns(engine, "project")
     with session_scope(engine) as s:
         p = s.get(Project, "p1")
@@ -620,8 +620,8 @@ def test_migration_adds_asset_columns(tmp_path):
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
 
-    assert SCHEMA_VERSION == 20
-    assert _versions(engine) == [20]
+    assert SCHEMA_VERSION == 21
+    assert _versions(engine) == [21]
     assert {"width", "height", "name", "hidden_at"} <= _table_columns(engine, "asset")
     with session_scope(engine) as s:
         a = s.get(Asset, "a1")
@@ -656,8 +656,8 @@ def test_migration_15_adds_effects(tmp_path):
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
 
-    assert SCHEMA_VERSION == 20
-    assert _versions(engine) == [20]
+    assert SCHEMA_VERSION == 21
+    assert _versions(engine) == [21]
     assert "effects" in _clip_columns(engine)
     with session_scope(engine) as s:
         clip = s.get(Clip, "c1")
@@ -694,7 +694,7 @@ def test_migration_16_adds_audio_and_duration(tmp_path):
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
 
-    assert _versions(engine) == [20]
+    assert _versions(engine) == [21]
     assert "audio" in _clip_columns(engine)
     with session_scope(engine) as s:
         clip, asset = s.get(Clip, "c1"), s.get(Asset, "a1")
@@ -732,9 +732,9 @@ def test_v17_adds_aspect_columns(tmp_path):
     engine = get_engine(Settings(data_dir=tmp_path))
     init_db(engine)
 
-    assert _versions(engine) == [20]
+    assert _versions(engine) == [21]
     assert _rows_by_column(tmp_path) == {
-        "clip": {**before["clip"], "aspect": "9:16", "version_of": None, "cover": None,
+        "clip": {**before["clip"], "aspect": "9:16", "version_of": None, "cover": None, "bumpers": None,
                  **dict.fromkeys(V19_CLIP_COLUMNS, 0)},
         "project": {**before["project"], "clip_aspect": "9:16", **dict.fromkeys(V19_PROJECT_COLUMNS)},
     }
@@ -776,7 +776,7 @@ def test_v16_db_without_user_presets_gets_the_table(tmp_path):
         con.close()
 
     init_db(engine)
-    assert _versions(engine) == [20]
+    assert _versions(engine) == [21]
     with engine.connect() as conn:
         tables = {
             r[0]
@@ -864,7 +864,7 @@ def test_v18_links_the_real_case(tmp_path):
     ])
     before = _all_clip_rows(tmp_path)
     init_db(engine)
-    assert _versions(engine) == [20]
+    assert _versions(engine) == [21]
     assert _links(tmp_path) == {"a": None, "b": None, "c": None, "d": "a", "e": "a"}
     assert _all_clip_rows(tmp_path) == before
 
@@ -951,7 +951,7 @@ def test_v19_adds_source_columns(tmp_path):
     init_db(engine)
     init_db(engine)
 
-    assert _versions(engine) == [20]
+    assert _versions(engine) == [21]
     assert _all_rows(tmp_path, "project") == [{**row, **dict.fromkeys(V19_PROJECT_COLUMNS)} for row in projects]
     assert _all_rows(tmp_path, "clip") == [{**row, **dict.fromkeys(V19_CLIP_COLUMNS, 0)} for row in clips]
 
@@ -972,8 +972,32 @@ def test_v20_adds_an_empty_cover(tmp_path):
     init_db(engine)
     init_db(engine)
 
-    assert _versions(engine) == [20]
+    assert _versions(engine) == [21]
     assert _clip_columns(engine) == fresh
     assert _all_rows(tmp_path, "clip") == [{**row, "cover": None} for row in clips]
     with Session(engine) as s:
         assert {clip.cover for clip in s.exec(select(Clip)).all()} == {None}
+
+
+def test_migration_21_adds_bumpers(tmp_path):
+    """A filled database of version 20 -> clips keep their content and have no intro or outro."""
+    engine = get_engine(Settings(data_dir=tmp_path))
+    init_db(engine)
+    fresh = _clip_columns(engine)
+    with session_scope(engine) as s:
+        s.add(Clip(id="c1", origin="ai", rank=1, score=80, hook_text="Hook asli"))
+    con = sqlite3.connect(tmp_path / DB_FILENAME)
+    try:
+        con.execute("ALTER TABLE clip DROP COLUMN bumpers")
+        con.execute("UPDATE schema_version SET version = 20")
+        con.commit()
+    finally:
+        con.close()
+
+    init_db(engine)
+
+    assert _versions(engine) == [21]
+    assert _clip_columns(engine) == fresh
+    with session_scope(engine) as s:
+        clip = s.get(Clip, "c1")
+        assert (clip.hook_text, clip.bumpers) == ("Hook asli", None)

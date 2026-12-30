@@ -1,4 +1,4 @@
-"""Asset routes: upload logo/image PNG/JPG/WEBP or music/sfx audio, list, hide, and serve the file."""
+"""Asset routes: upload logo/image PNG/JPG/WEBP, music/sfx audio or video, list, hide, and serve the file."""
 import shutil
 import struct
 import subprocess
@@ -18,6 +18,7 @@ from app.core.errors import AppError
 from app.db.engine import session_scope
 from app.db.tables import Asset, utcnow
 from app.services.audio_assets import save_audio_upload
+from app.services.video_assets import save_video_upload
 
 router = APIRouter(prefix="/assets", tags=["assets"], responses=ERROR_RESPONSES)
 
@@ -161,12 +162,17 @@ async def _save_sticker_image(
 @router.post("", status_code=201)
 async def upload_asset(
     file: UploadFile = File(...),
-    type: Literal["logo", "image", "music", "sfx"] = Form("logo"),
+    type: Literal["logo", "image", "music", "sfx", "video"] = Form("logo"),
     engine: Engine = Depends(get_engine_dep),
     settings: Settings = Depends(get_settings_dep),
 ) -> AssetOut:
     """Upload a logo (raw), a sticker image (normalized to single-frame RGBA PNG, max 5 MB / 4096 px),
-    or music / a sound effect (levelled to 48 kHz stereo FLAC, max 100 MB)."""
+    music / a sound effect (levelled to 48 kHz stereo FLAC, max 100 MB), or a video for an intro or outro
+    (1 to 30 s, converted to H.264, max 100 MB)."""
+    if type == "video":
+        return _asset_to_out(
+            await run_in_threadpool(save_video_upload, engine, settings, file.file, file.filename or "")
+        )
     if type in ("music", "sfx"):
         return _asset_to_out(
             await run_in_threadpool(save_audio_upload, engine, settings, file.file, file.filename or "", type)
@@ -190,7 +196,7 @@ async def upload_asset(
 
 @router.get("")
 def list_assets(
-    type: Literal["image", "logo", "music", "sfx"] = Query("image"),
+    type: Literal["image", "logo", "music", "sfx", "video"] = Query("image"),
     include_hidden: bool = Query(False),
     engine: Engine = Depends(get_engine_dep),
 ) -> AssetListOut:
@@ -230,7 +236,7 @@ def asset_file(
     path = Path(settings.data_dir) / asset.path
     ext = path.suffix.lower()
     mt = {"png": _MIME_PNG, "jpg": _MIME_JPEG, "jpeg": _MIME_JPEG, "webp": _MIME_WEBP,
-          "flac": "audio/flac"}.get(
+          "flac": "audio/flac", "mp4": "video/mp4"}.get(
         ext.lstrip("."), "application/octet-stream"
     )
     return file_or_404(path, "aset", media_type=mt)

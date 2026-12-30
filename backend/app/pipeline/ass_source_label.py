@@ -70,7 +70,7 @@ def source_label_window(
     duration = max(0.0, float(clip_duration))
     if timing == "start":
         return 0.0, min(duration, START_WINDOW_S)
-    if timing == "end":
+    if timing in ("end", "outro"):  # "outro" reaches the footage only while there is no outro card
         return max(0.0, duration - END_WINDOW_S), duration
     if timing == "custom":
         raw_start = 0.0 if start is None else float(start)

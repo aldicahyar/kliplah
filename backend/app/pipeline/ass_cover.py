@@ -1,6 +1,8 @@
 """Text of a cover: how large it is, where its rows break, where every block sits, and the ASS document."""
 import math
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
+from itertools import combinations, pairwise
 from typing import Literal
 
 from app.domain.canvas import DEFAULT_ASPECT, Canvas
@@ -66,6 +68,7 @@ class TextBlock:
     size: int
     family: str
     rect: BoxRect
+    pitch: float = ROW_PITCH
 
 
 @dataclass(frozen=True)
@@ -94,29 +97,37 @@ def cover_zone(canvas: Canvas) -> CoverZone:
     return CoverZone(x, y, w, h, w, canvas.height * _TALL_TEXT_HEIGHT, "center")
 
 
-def _block_height(rows: tuple[str, ...], family: str, size: float) -> float:
+def block_height(rows: tuple[str, ...], family: str, size: float, pitch: float = ROW_PITCH) -> float:
     tail = tail_height(family, size) if _TAILS.intersection(rows[-1]) else 0.0
-    return cap_height(family, size) * (1 + (len(rows) - 1) * ROW_PITCH) + tail
+    return cap_height(family, size) * (1 + (len(rows) - 1) * pitch) + tail
 
 
-def _largest_size(rows: tuple[str, ...], family: str, max_w: float, max_h: float) -> float:
+def largest_size(rows: tuple[str, ...], family: str, max_w: float, max_h: float, pitch: float) -> float:
     """Widths and heights both grow linearly with the size."""
-    return min(max_w / max(text_width(row, family, 1) for row in rows), max_h / _block_height(rows, family, 1))
+    return min(max_w / max(text_width(row, family, 1) for row in rows), max_h / block_height(rows, family, 1, pitch))
+
+
+def row_splits(words: list[str], max_rows: int) -> Iterator[tuple[str, ...]]:
+    """Every way to break ``words`` into rows, fewest rows first."""
+    for cuts in range(min(max_rows, len(words))):
+        for breaks in combinations(range(1, len(words)), cuts):
+            edges = (0, *breaks, len(words))
+            yield tuple(" ".join(words[a:b]) for a, b in pairwise(edges))
 
 
 def fit_rows(
-    text: str, family: str, max_w: float, max_h: float, max_size: int | None = None
+    text: str, family: str, max_w: float, max_h: float, max_size: int | None = None, max_rows: int = 2,
+    pitch: float = ROW_PITCH,
 ) -> tuple[tuple[str, ...], int]:
-    """The one- or two-row split that allows the largest letters; one row when it makes no difference."""
-    words = text.split()
-    splits = [(" ".join(words),), *((" ".join(words[:i]), " ".join(words[i:])) for i in range(1, len(words)))]
+    """The split into rows that allows the largest letters; fewer rows when it makes no difference."""
+    splits = list(row_splits(text.split(), max_rows))
     limit = math.inf if max_size is None else max_size
-    sizes = [max(1, math.floor(min(_largest_size(rows, family, max_w, max_h), limit))) for rows in splits]
+    sizes = [max(1, math.floor(min(largest_size(rows, family, max_w, max_h, pitch), limit))) for rows in splits]
     best = max(range(len(splits)), key=lambda i: (sizes[i], -i))
     return splits[best], sizes[best]
 
 
-def _text_block(text: str, family: str, zone: CoverZone, max_h: float, max_size: int | None = None) -> TextBlock | None:
+def text_block(text: str, family: str, zone: CoverZone, max_h: float, max_size: int | None = None) -> TextBlock | None:
     """A block of the right size at the top of ``zone``; it still has to be moved to its row."""
     clean = " ".join(sanitize_ass_text(text).split())
     if not clean:
@@ -124,7 +135,7 @@ def _text_block(text: str, family: str, zone: CoverZone, max_h: float, max_size:
     rows, size = fit_rows(clean, family, zone.text_w, max_h, max_size)
     width = max(text_width(row, family, size) for row in rows)
     x = zone.x if zone.align == "left" else zone.x + (zone.w - width) / 2
-    return TextBlock(rows, size, family, BoxRect(x, zone.y, width, _block_height(rows, family, size)))
+    return TextBlock(rows, size, family, BoxRect(x, zone.y, width, block_height(rows, family, size)))
 
 
 def still_label(style: dict) -> dict:
@@ -135,7 +146,7 @@ def still_label(style: dict) -> dict:
     }
 
 
-def _label_block(text: str, style: dict, zone: CoverZone, max_h: float, canvas: Canvas) -> LabelBlock | None:
+def label_block(text: str, style: dict, zone: CoverZone, max_h: float, canvas: Canvas) -> LabelBlock | None:
     """The label as the clip shows it, without its time and place, and smaller when it would not fit."""
     clean = sanitize_ass_text(text).strip()
     if not clean:
@@ -151,7 +162,7 @@ def _label_block(text: str, style: dict, zone: CoverZone, max_h: float, canvas: 
     return None
 
 
-def _logo_rect(size: tuple[int, int], zone: CoverZone, max_h: float) -> BoxRect | None:
+def logo_rect(size: tuple[int, int], zone: CoverZone, max_h: float) -> BoxRect | None:
     width, height = size
     scale = min(1.0, zone.w / width, max_h / height)
     if scale <= 0:
@@ -177,19 +188,19 @@ def cover_text(
     """Place everything that is written or drawn on the picture; what does not fit is made smaller."""
     zone = cover_zone(canvas)
     text = spec.text.upper() if spec.uppercase else spec.text
-    main = _text_block(text, spec.font_family, zone, zone.max_text_h)
-    small = _text_block(spec.small_text, SMALL_FAMILY, zone, canvas.height * SMALL_MAX_HEIGHT, SMALL_MAX_SIZE)
+    main = text_block(text, spec.font_family, zone, zone.max_text_h)
+    small = text_block(spec.small_text, SMALL_FAMILY, zone, canvas.height * SMALL_MAX_HEIGHT, SMALL_MAX_SIZE)
     free = zone.h - sum(block.rect.h + ROW_GAP_PX for block in (main, small) if block)
-    label_block = None
+    label_part = None
     if label is not None:
-        label_block = _label_block(*label, zone, free if logo_size is None else (free - ROW_GAP_PX) / 2, canvas)
-    if label_block is not None:
-        free -= label_block.rect.h + ROW_GAP_PX
+        label_part = label_block(*label, zone, free if logo_size is None else (free - ROW_GAP_PX) / 2, canvas)
+    if label_part is not None:
+        free -= label_part.rect.h + ROW_GAP_PX
     blocks = {
         "main": main and main.rect,
         "small": small and small.rect,
-        "label": label_block and label_block.rect,
-        "logo": logo_size and _logo_rect(logo_size, zone, free),
+        "label": label_part and label_part.rect,
+        "logo": logo_size and logo_rect(logo_size, zone, free),
     }
     rects = {name: rect for name, rect in blocks.items() if rect is not None}
     tops = _tops(spec.layout, {name: rect.h for name, rect in rects.items()}, zone)
@@ -197,7 +208,7 @@ def cover_text(
     return CoverText(
         main=main and replace(main, rect=placed["main"]),
         small=small and replace(small, rect=placed["small"]),
-        label=label_block and replace(label_block, rect=placed["label"]),
+        label=label_part and replace(label_part, rect=placed["label"]),
         logo_box=placed.get("logo"),
     )
 
@@ -256,17 +267,22 @@ def cover_ass(spec: CoverSpec, layout: CoverText, canvas: Canvas) -> str:
     return "\n".join([*header, *styles, *ass_events_header(), *events]) + "\n"
 
 
+def hides(text: BoxRect, face: BoxRect) -> bool:
+    """Whether ``text`` lies over a noticeable part of ``face``."""
+    shared_w = min(face.x + face.w, text.x + text.w) - max(face.x, text.x)
+    shared_h = min(face.y + face.h, text.y + text.h) - max(face.y, text.y)
+    if shared_w <= 0 or shared_h <= 0:
+        return False
+    return shared_w * shared_h > FACE_COVER_SHARE * face.w * face.h
+
+
 def covers_face(
     layout: CoverText, crop: PixelRect, face: CoverFace | None, src_size: tuple[int, int], canvas: Canvas
 ) -> bool:
     """Whether the main text hides a noticeable part of the main face."""
     if layout.main is None or face is None:
         return False
-    text, scale = layout.main.rect, canvas.width / crop.w
+    scale = canvas.width / crop.w
     left, right = ((share * src_size[0] - crop.x) * scale for share in (face.x0, face.x1))
     top, bottom = ((share * src_size[1] - crop.y) * scale for share in (face.y0, face.y1))
-    shared_w = min(right, text.x + text.w) - max(left, text.x)
-    shared_h = min(bottom, text.y + text.h) - max(top, text.y)
-    if shared_w <= 0 or shared_h <= 0:
-        return False
-    return shared_w * shared_h > FACE_COVER_SHARE * (right - left) * (bottom - top)
+    return hides(layout.main.rect, BoxRect(left, top, right - left, bottom - top))

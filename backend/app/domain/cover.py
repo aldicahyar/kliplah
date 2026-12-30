@@ -38,7 +38,7 @@ def _known_font(value: str) -> str:
     return value
 
 
-def _tidy(value: object) -> object:
+def tidy_text(value: object) -> object:
     return clean_name(value) if isinstance(value, str) else value
 
 
@@ -99,8 +99,8 @@ class CoverSpec(_CoverModel):
     """Everything the user chose for a cover; candidates and AI suggestions live in the clip's folder instead."""
 
     base: CoverBase
-    text: Annotated[str, BeforeValidator(_tidy), Field(max_length=COVER_LIMITS["text"])] = _DEFAULTS["text"]
-    small_text: Annotated[str, BeforeValidator(_tidy), Field(max_length=COVER_LIMITS["small_text"])] = (
+    text: Annotated[str, BeforeValidator(tidy_text), Field(max_length=COVER_LIMITS["text"])] = _DEFAULTS["text"]
+    small_text: Annotated[str, BeforeValidator(tidy_text), Field(max_length=COVER_LIMITS["small_text"])] = (
         _DEFAULTS["small_text"]
     )
     layout: CoverLayoutId = _DEFAULTS["layout"]
@@ -132,11 +132,11 @@ def normalize_cover(raw: object) -> dict | None:
     return None if raw is None else CoverSpec.model_validate(raw).model_dump(mode="json")
 
 
-def _pieces(pieces: list[dict]) -> list[Piece]:
+def parse_pieces(pieces: list[dict]) -> list[Piece]:
     return [Piece.model_validate(piece) for piece in pieces]
 
 
-def _piece_holding(source_t: float, project_id: str, pieces: list[Piece]) -> int | None:
+def piece_holding(source_t: float, project_id: str, pieces: list[Piece]) -> int | None:
     """Index of the piece showing ``source_t``; on a cut between two pieces the one that starts there."""
     holding = [
         i for i, piece in enumerate(pieces)
@@ -148,8 +148,8 @@ def _piece_holding(source_t: float, project_id: str, pieces: list[Piece]) -> int
 
 def cover_moment(base: FrameBase, pieces: list[dict]) -> CoverMoment | None:
     """The moment ``base`` points at, or ``None`` when it has been trimmed away."""
-    parsed = _pieces(pieces)
-    index = _piece_holding(base.source_t, base.project_id, parsed)
+    parsed = parse_pieces(pieces)
+    index = piece_holding(base.source_t, base.project_id, parsed)
     if index is None:
         return None
     piece = parsed[index]
@@ -168,7 +168,7 @@ def cover_state(cover: CoverSpec | dict | None, pieces: list[dict]) -> CoverStat
 
 def output_moment(at: float, pieces: list[dict]) -> tuple[str, float]:
     """``(project_id, source_t)`` shown at output second ``at``; past the end it is the end of the clip."""
-    parsed = _pieces(pieces)
+    parsed = parse_pieces(pieces)
     if not parsed:
         raise AppError("VALIDATION", "Klip ini tidak punya bagian video.")
     index, source_t = output_to_source(parsed, at) or (len(parsed) - 1, parsed[-1].end)

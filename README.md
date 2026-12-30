@@ -39,6 +39,7 @@ link YouTube / file video (+ opsional: --range, --focus, --source-language, --ta
    uv run python scripts/check_setup.py
    ```
    Saat pertama kali dijalankan, model deteksi wajah MediaPipe (sekitar 3,6 MB) diunduh otomatis ke `DATA_DIR/models`.
+   Model pemotong orang (`selfie_segmenter`, sekitar 0,25 MB) diunduh ke folder yang sama saat preset bumper yang memotong orang pertama kali dipakai.
 
 ## Menjalankan API dan worker
 
@@ -144,7 +145,7 @@ CLI menulis ke database yang sama dengan API, dan tanpa opsi tambahan menjalanka
 - **Saat `scripts/dev.py` sedang berjalan**, tambahkan `--queue-only` (untuk `run`, `export-transcript`, `analyze`, `import-moments`) supaya CLI hanya mengantrekan job dan worker yang memprosesnya.
 - **`recover` hanya untuk saat tidak ada worker yang berjalan.** Perintah ini mengembalikan job `running` dan klip `rendering` yang tertinggal (misalnya karena laptop mati) ke antrean. Jika dijalankan saat `dev.py` aktif, job yang sedang dikerjakan worker ikut dianggap tertinggal. Worker sendiri melakukan pemulihan ini otomatis setiap kali menyala.
 
-Hasil render ada di `DATA_DIR/projects/<id>/clips/<clip_id>/`: `final.mp4`, `captions.txt` (judul, caption, dan hashtag per platform), dan `cover.jpg` bila klip punya sampul (sampul saat render terakhir; tombol "Unduh sampul" selalu memberi yang terbaru). Semua tahap menyimpan checkpoint, jadi proses yang terhenti (laptop mati, Ollama tertutup) dilanjutkan dari tahap terakhir. Error sementara diulang otomatis sampai 3 kali.
+Hasil render ada di `DATA_DIR/projects/<id>/clips/<clip_id>/`: `final.mp4`, `captions.txt` (judul, caption, dan hashtag per platform), dan `cover.jpg` bila klip punya sampul (sampul saat render terakhir; tombol "Unduh sampul" selalu memberi yang terbaru). Klip dengan bumper disusun berurutan: sampul (3 frame pertama, menutupi awal intro), intro, klip, outro; gambar klip utama tidak di-encode ulang. Bahan dan pratinjau bumper ada di subfolder `bumper/`. Semua tahap menyimpan checkpoint, jadi proses yang terhenti (laptop mati, Ollama tertutup) dilanjutkan dari tahap terakhir. Error sementara diulang otomatis sampai 3 kali.
 
 ## Rasio keluaran
 

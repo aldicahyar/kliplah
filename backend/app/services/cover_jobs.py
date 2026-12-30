@@ -85,7 +85,7 @@ class CoverJobs:
 
 
 @dataclass(frozen=True)
-class _Places:
+class ClipPlaces:
     """Where the work for a clip writes, and the projects whose videos it reads."""
 
     clip_id: str
@@ -93,12 +93,12 @@ class _Places:
     project_ids: frozenset[str]
 
 
-def _places(clip: Clip, settings: Settings) -> _Places:
+def clip_places(clip: Clip, settings: Settings) -> ClipPlaces:
     ids = {clip.project_id, *(piece["project_id"] for piece in clip.pieces)}
-    return _Places(clip.id, clip_output_dir(clip, settings), frozenset(ids - {None}))
+    return ClipPlaces(clip.id, clip_output_dir(clip, settings), frozenset(ids - {None}))
 
 
-def _remove_what_was_deleted(engine: Engine, settings: Settings, places: _Places) -> None:
+def remove_what_was_deleted(engine: Engine, settings: Settings, places: ClipPlaces) -> None:
     """Deleting does not wait for this work, which may make a folder again or keep a video that is being read."""
     with session_scope(engine) as session:
         clip_is_there = session.get(Clip, places.clip_id) is not None
@@ -112,13 +112,13 @@ def _remove_what_was_deleted(engine: Engine, settings: Settings, places: _Places
 def start_job(jobs: CoverJobs, engine: Engine, settings: Settings, clip_id: str, kind: JobKind) -> None:
     """Start making suggestions of ``kind``; refused while the clip is being rendered."""
     with session_scope(engine) as session:
-        places = _places(_fetch_editable_clip(session, clip_id), settings)
+        places = clip_places(_fetch_editable_clip(session, clip_id), settings)
     work, failure = WORK[kind]
 
     def work_and_clean_up() -> None:
         try:
             work(engine, settings, clip_id)
         finally:
-            _remove_what_was_deleted(engine, settings, places)
+            remove_what_was_deleted(engine, settings, places)
 
     jobs.start(kind, clip_id, work_and_clean_up, failure)

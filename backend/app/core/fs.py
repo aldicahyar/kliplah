@@ -1,10 +1,17 @@
 from collections.abc import Callable
 import json
+import logging
 import os
+import shutil
+import time
 from pathlib import Path
 from typing import Any, TextIO
 
 from app.core.config import Settings
+
+log = logging.getLogger(__name__)
+
+_LEFTOVER_AFTER_S = 3600  # longer than any step that writes a temporary file
 
 
 def _atomic_write(path: Path, write: Callable[[TextIO], None]) -> None:
@@ -30,6 +37,21 @@ def atomic_write_text(path: Path, text: str) -> None:
     """Write UTF-8 text so readers never see a half-written file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     _atomic_write(path, lambda f: f.write(text))
+
+
+def remove_leftovers(folder: Path, pattern: str) -> None:
+    """Delete temporary files and folders that a crash left behind; younger ones may still be in use."""
+    oldest = time.time() - _LEFTOVER_AFTER_S
+    for path in folder.glob(pattern):
+        try:
+            if path.stat().st_mtime > oldest:
+                continue
+            if path.is_dir():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
+        except OSError as exc:  # gone already, or open in another program; the next call tries again
+            log.debug("Sisa %s belum bisa dihapus: %s", path, exc)
 
 
 def read_json(path: Path) -> Any | None:

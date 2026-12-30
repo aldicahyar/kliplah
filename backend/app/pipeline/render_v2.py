@@ -34,6 +34,8 @@ PREVIEW_END_TOL_S = 0.002
 # loudnorm reads blocks of 100 ms. An incomplete last block makes the timestamps jump 3 s before the end, so it is
 # filled with silence first. Numbering the samples again (asetpts=N/SR/TB) would also close gaps the source really has.
 _LOUDNORM_BLOCK_SAMPLES = AUDIO_RATE // 10
+# Also used for intros and outros: only video with the same settings can be joined without encoding it again.
+FINAL_VIDEO_ARGS = ("-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p")
 _VOICE_LOUDNESS = (f"asetnsamples=n={_LOUDNORM_BLOCK_SAMPLES}:p=1,loudnorm=I=-14:TP=-1.5:LRA=11,"
                    f"aresample={AUDIO_RATE}")
 
@@ -788,8 +790,7 @@ def build_render_command_v2(
     v_out = _add_cover(spec, cmd, parts, v_out)
     cmd.extend([
         "-filter_complex", ";".join(parts),
-        "-map", f"[{v_out}]", "-map", "[ao]",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+        "-map", f"[{v_out}]", "-map", "[ao]", *FINAL_VIDEO_ARGS,
         "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart",
         "-progress", "pipe:1", "-nostats", str(out_partial),
     ])

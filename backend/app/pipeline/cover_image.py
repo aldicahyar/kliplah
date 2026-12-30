@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 IMAGE_TIMEOUT_S = 60
+COVER_FAILED = "Sampul gagal dibuat. Coba lagi."
 HD_MIN_HEIGHT = 720  # from here on video without a color tag is bt709, below it bt601
 JPEG_QUALITY = 2  # ffmpeg scale: 2 is the best useful one
 SHADE_STEPS = 256
@@ -133,7 +134,7 @@ def compose_command(inp: ComposeInput, out: Path) -> list[str]:
     ]
 
 
-def write_image(command: Callable[[Path], list[str]], target: Path) -> bool:
+def write_image(command: Callable[[Path], list[str]], target: Path, failure: str = COVER_FAILED) -> bool:
     """Run ``command(path)`` and put its picture at ``target``; ``False`` when ffmpeg ended without one.
 
     A picture that another request made meanwhile is kept: Windows cannot replace a file that is being sent.
@@ -150,8 +151,8 @@ def write_image(command: Callable[[Path], list[str]], target: Path) -> bool:
             os.replace(temporary, target)
         return True
     except (OSError, subprocess.SubprocessError) as exc:
-        log.exception("Gambar sampul %s gagal dibuat: %s", target.name, getattr(exc, "stderr", None) or exc)
-        raise AppError("UNKNOWN", "Sampul gagal dibuat. Coba lagi.", status=500) from exc
+        log.exception("Gambar %s gagal dibuat: %s", target.name, getattr(exc, "stderr", None) or exc)
+        raise AppError("UNKNOWN", failure, status=500) from exc
     finally:
         temporary.unlink(missing_ok=True)
 

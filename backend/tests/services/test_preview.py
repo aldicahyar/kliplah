@@ -974,3 +974,19 @@ def test_preview_key_without_a_cover_is_unchanged(engine, settings, monkeypatch)
         s.add(clip)
         s.commit()
         assert preview_key(clip, s, settings, PreviewWindow(0.0, 8.0)) == "217b9f769f17f913"
+
+
+@pytest.mark.parametrize("outro, moved", [
+    ({"kind": "kartu", "duration": 3.0, "preset": "polos_warna", "pictures": []}, True),
+    ({"kind": "video", "duration": 3.0, "asset_id": "v1"}, False),
+])
+def test_key_follows_a_label_that_moves_to_the_outro_card(engine, settings, outro, moved):
+    pid, cid = _seed(engine, settings)
+    with Session(engine) as s:
+        project, clip = s.get(Project, pid), s.get(Clip, cid)
+        project.source_name, clip.source_label_on = "Budi", True
+        clip.style_override = {"source_label": {"timing": "outro"}}
+        window = PreviewWindow(0.0, 8.0)
+        before = preview_key(clip, s, settings, window)
+        clip.bumpers = {"intro": None, "outro": outro}
+        assert (preview_key(clip, s, settings, window) != before) is moved

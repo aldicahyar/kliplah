@@ -601,7 +601,8 @@
             "full",
             "start",
             "end",
-            "custom"
+            "custom",
+            "outro"
           ],
           "title": "Timing",
           "type": "string"

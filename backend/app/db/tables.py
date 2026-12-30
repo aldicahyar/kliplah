@@ -103,6 +103,7 @@ class Clip(SQLModel, table=True):
     source_label_on: bool = False  # V21: draw the source label on the video
     source_credit_on: bool = False  # V21: add the credit line to captions
     cover: dict | None = Field(default=None, sa_column=_json())  # V22: ``CoverSpec``; None = no cover
+    bumpers: dict | None = Field(default=None, sa_column=_json())  # V23: ``Bumpers``; None = no intro and no outro
     origin: str  # ai|manual|fallback|m1
     rank: int
     score: int

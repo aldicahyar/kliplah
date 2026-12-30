@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
@@ -35,11 +36,23 @@ SFX_MAX_LIMIT_DB = 10.0  # how far a sharp peak may be pressed down so that shor
 MEASURE_PAD_S = 1.0  # ebur128 needs at least 0.4 s of input
 LENGTH_TOLERANCE_S = 0.05  # MP3 and AAC add some silence at the end of a file of exactly the maximum length
 TIMEOUT_S = 120
-_SAVE_STEP = "simpan"
-_FORMATS = ("-format_whitelist", "mp3,wav,mov,aac,ogg,flac")
+SAVE_STEP = "simpan"
+_FORMATS = "mp3,wav,mov,aac,ogg,flac"
 # The limiter only sees samples; at 192 kHz they are close to the true peak. -1.2 dB leaves room for the resampler.
 _SFX_LIMITER = (f"aresample=192000,alimiter=limit=0.8710:attack=1:release=60:level=disabled:latency=1,"
                 f"aresample={SAMPLE_RATE}")
+
+
+@dataclass(frozen=True)
+class StepMessages:
+    """What the user reads when a step of an import fails."""
+
+    unsupported: str
+    too_slow: str
+    not_saved: str
+
+
+_MESSAGES = StepMessages(UNSUPPORTED, TOO_SLOW, NOT_SAVED)
 
 
 def _invalid(message: str) -> AppError:
@@ -50,7 +63,7 @@ def save_failed() -> AppError:
     return AppError("UNKNOWN", NOT_SAVED, status=500)
 
 
-def _run(cmd: list[str], step: str) -> subprocess.CompletedProcess[str]:
+def run_step(cmd: list[str], step: str, messages: StepMessages = _MESSAGES) -> subprocess.CompletedProcess[str]:
     """Run one step. The caller's file is only blamed for a failure while reading it, not while writing the result."""
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
@@ -59,39 +72,41 @@ def _run(cmd: list[str], step: str) -> subprocess.CompletedProcess[str]:
         raise AppError("FFMPEG_MISSING", "ffmpeg tidak ditemukan. Jalankan scripts/check_setup.py.",
                        status=503) from exc
     except subprocess.TimeoutExpired as exc:
-        log.warning("Impor audio berhenti di langkah %s: melewati %s detik", step, TIMEOUT_S)
-        raise AppError("UNKNOWN", TOO_SLOW, status=500) from exc
+        log.warning("Impor berkas berhenti di langkah %s: melewati %s detik", step, TIMEOUT_S)
+        raise AppError("UNKNOWN", messages.too_slow, status=500) from exc
     if proc.returncode != 0:
-        log.warning("Impor audio gagal di langkah %s: %s", step, proc.stderr[-500:])
-        raise save_failed() if step == _SAVE_STEP else _invalid(UNSUPPORTED)
+        log.warning("Impor berkas gagal di langkah %s: %s", step, proc.stderr[-500:])
+        if step == SAVE_STEP:
+            raise AppError("UNKNOWN", messages.not_saved, status=500)
+        raise _invalid(messages.unsupported)
     return proc
 
 
-def _channel_count(raw: Path) -> int:
-    """Channels of the first audio stream. Its duration is not used: ffprobe only guesses it for raw AAC."""
-    out = _run(["ffprobe", "-v", "error", *_FORMATS, "-select_streams", "a:0", "-show_entries", "stream=channels",
-                "-of", "csv=p=0", str(raw)], "periksa").stdout.strip()
-    if not out:
-        raise _invalid(NO_SOUND)
-    return int(out.splitlines()[0].rstrip(","))
+def channel_count(raw: Path, formats: str = _FORMATS, messages: StepMessages = _MESSAGES) -> int | None:
+    """Channels of the first audio stream, ``None`` without one. Its duration is not used: ffprobe only guesses it for raw AAC."""
+    out = run_step(["ffprobe", "-v", "error", "-format_whitelist", formats, "-select_streams", "a:0", "-show_entries",
+                    "stream=channels", "-of", "csv=p=0", str(raw)], "periksa", messages).stdout.strip()
+    return int(out.splitlines()[0].rstrip(",")) if out else None
 
 
-def _read_args(raw: Path, kind: AudioKind) -> list[str]:
+def _read_args(raw: Path, kind: AudioKind, formats: str = _FORMATS) -> list[str]:
     # One second above the limit is enough to know that a file is too long.
-    return ["ffmpeg", "-hide_banner", "-nostats", "-y", *_FORMATS, "-t", str(MAX_S[kind] + 1), "-i", str(raw),
-            "-map", "0:a:0", "-vn", "-sn", "-dn"]
+    return ["ffmpeg", "-hide_banner", "-nostats", "-y", "-format_whitelist", formats, "-t", str(MAX_S[kind] + 1),
+            "-i", str(raw), "-map", "0:a:0", "-vn", "-sn", "-dn"]
 
 
-def _measure(raw: Path, kind: AudioKind, to_stereo: str) -> tuple[Loudness | None, float]:
+def measure_loudness(
+    raw: Path, kind: AudioKind, to_stereo: str, formats: str = _FORMATS, messages: StepMessages = _MESSAGES,
+) -> tuple[Loudness | None, float]:
     """Loudness and decoded length."""
-    proc = _run([*_read_args(raw, kind), "-af", f"{to_stereo},apad=pad_dur={MEASURE_PAD_S},ebur128=peak=true",
-                 "-progress", "pipe:1", "-f", "null", "-"], "ukur")
+    proc = run_step([*_read_args(raw, kind, formats), "-af", f"{to_stereo},apad=pad_dur={MEASURE_PAD_S},ebur128=peak=true",
+                 "-progress", "pipe:1", "-f", "null", "-"], "ukur", messages)
     times = [line.partition("=")[2] for line in proc.stdout.splitlines() if line.startswith("out_time_us=")]
     decoded_s = int(times[-1]) / 1_000_000 - MEASURE_PAD_S if times and times[-1].isdigit() else 0.0
     return parse_loudness(proc.stderr), decoded_s
 
 
-def _level_filter(kind: AudioKind, loudness: Loudness) -> str:
+def level_filter(kind: AudioKind, loudness: Loudness) -> str:
     peak_db = 0.0 if loudness.peak_db is None else loudness.peak_db
     to_target, to_peak = TARGET_LUFS[kind] - loudness.lufs, PEAK_DBTP - peak_db
     if kind == "music":
@@ -101,17 +116,20 @@ def _level_filter(kind: AudioKind, loudness: Loudness) -> str:
 
 def import_audio(raw: Path, out_flac: Path, kind: AudioKind) -> float:
     """Write ``out_flac`` and return its length in seconds. Raises ``AppError`` with a message for the user."""
+    channels = channel_count(raw)
+    if channels is None:
+        raise _invalid(NO_SOUND)
     # ffmpeg's own mono to stereo conversion lowers the level by 3 dB; copying the channel does not.
-    to_stereo = "pan=stereo|c0=c0|c1=c0" if _channel_count(raw) == 1 else "aformat=channel_layouts=stereo"
+    to_stereo = "pan=stereo|c0=c0|c1=c0" if channels == 1 else "aformat=channel_layouts=stereo"
     # asetpts closes gaps in the timestamps (cut live streams), so the measured length is the stored length.
     to_stereo += f",aresample={SAMPLE_RATE},asetpts=N/SR/TB"
-    loudness, length = _measure(raw, kind, to_stereo)
+    loudness, length = measure_loudness(raw, kind, to_stereo)
     if length > MAX_S[kind] + LENGTH_TOLERANCE_S:
         raise _invalid(TOO_LONG[kind])
     if length < MIN_S[kind]:
         raise _invalid(TOO_SHORT[kind])
     if loudness is None:
         raise _invalid(NO_SOUND)
-    _run([*_read_args(raw, kind), "-af", f"{to_stereo},{_level_filter(kind, loudness)}", "-map_metadata", "-1",
-          "-c:a", "flac", "-sample_fmt", "s16", "-f", "flac", str(out_flac)], _SAVE_STEP)
+    run_step([*_read_args(raw, kind), "-af", f"{to_stereo},{level_filter(kind, loudness)}", "-map_metadata", "-1",
+          "-c:a", "flac", "-sample_fmt", "s16", "-f", "flac", str(out_flac)], SAVE_STEP)
     return round(length, 3)

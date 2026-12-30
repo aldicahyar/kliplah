@@ -184,7 +184,8 @@ class SourceLabelStyle(_StyleModel):
     # Top left corner as a fraction of the canvas; None = the automatic place inside the safe area.
     x: Annotated[float, Field(ge=0, le=1)] | None = None
     y: Annotated[float, Field(ge=0, le=1)] | None = None
-    timing: Literal["full", "start", "end", "custom"] = "full"
+    timing: Literal["full", "start", "end", "custom", "outro"] = "full"
+    # "outro" (V23): on the outro card, or at the end of the clip while there is no such card.
     # Only for "custom"; a built-in window follows from the clip's length.
     start: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None
     end: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None

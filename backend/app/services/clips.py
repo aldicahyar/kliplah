@@ -17,7 +17,8 @@ from app.core.errors import AppError
 from app.core.fs import project_dir, read_json
 from app.core.models import PlatformCaption, Transcript, VideoMeta
 from app.db.engine import begin_immediate, session_scope
-from app.db.tables import Asset, Clip, Job, Project, utcnow
+from app.db.tables import Clip, Job, Project, utcnow
+from app.domain.bumper import normalize_bumpers, read_bumpers
 from app.domain.canvas import canvas_for
 from app.domain.caption_language import CaptionLanguages, text_language
 from app.domain.clip_audio import next_clip_audio, normalize_audio
@@ -48,7 +49,8 @@ from app.domain.subtitle_words import sync_line_words
 from app.domain.timeline import Piece, newly_covered_output_spans, output_duration, remap_output_items
 from app.domain.translation import Translation, load_translation
 from app.pipeline.subtitle_lines import clip_subtitle_lines, resolve_subtitle_source
-from app.services._common import domain_errors, err, fetch
+from app.services._common import domain_errors, err, fetch, is_uploaded_image
+from app.services.bumper_refs import check_bumper_refs
 from app.services.clip_delete import cancel_queued_renders
 from app.services.clip_sound import check_audio_refs
 from app.services.clip_versions import check_aspect_free, check_rejectable, groups_for, in_version_group, paginate_clip_rows
@@ -58,9 +60,9 @@ from app.worker import queue
 from app.worker.process import transcript_dir
 
 PATCHABLE = ("pieces", "layout_segments", "style_override", "overlays", "subtitles", "hook_text", "captions", "effects",
-             "audio", "aspect", "source_label_on", "source_credit_on", "cover")
+             "audio", "aspect", "source_label_on", "source_credit_on", "cover", "bumpers")
 RERENDER_FIELDS = ("pieces", "layout_segments", "style_override", "overlays", "subtitles", "hook_text", "effects",
-                   "audio", "aspect", "source_label_on")
+                   "audio", "aspect", "source_label_on", "bumpers")
 PLATFORMS = ("tiktok", "reels", "shorts")
 CAPTION_FIELDS = ("title", "caption", "hashtags")
 VALID_CLIP_STATUSES = ("proposed", "ready", "approved", "rejected", "rendering", "rendered", "render_failed")
@@ -497,21 +499,23 @@ def _validate_overlay_refs_and_caps(session: Session, overlays: list[dict]) -> N
         if o.get("type") != "sticker":
             continue
         src = o.get("source") or {}
-        if src.get("kind") == "asset" and not _is_uploaded_image(session, src.get("asset_id")):
+        if src.get("kind") == "asset" and not is_uploaded_image(session, src.get("asset_id")):
             raise err("VALIDATION", "Gambar stiker tidak ditemukan; hapus atau ganti unsurnya")
-
-
-def _is_uploaded_image(session: Session, asset_id: object) -> bool:
-    asset = session.get(Asset, asset_id) if isinstance(asset_id, str) else None
-    return asset is not None and asset.type == "image"
 
 
 def _validated_cover(session: Session, raw: object) -> dict | None:
     with domain_errors("cover"):
         cover = normalize_cover(raw)
-    if cover and cover["base"]["kind"] == "asset" and not _is_uploaded_image(session, cover["base"]["asset_id"]):
+    if cover and cover["base"]["kind"] == "asset" and not is_uploaded_image(session, cover["base"]["asset_id"]):
         raise err("VALIDATION", "Gambar sampul tidak ditemukan; unggah ulang.")
     return cover
+
+
+def _validated_bumpers(session: Session, clip: Clip, raw: object) -> dict | None:
+    with domain_errors("bumpers"):
+        bumpers = normalize_bumpers(raw)
+    check_bumper_refs(session, clip.project_id, read_bumpers(bumpers))
+    return bumpers
 
 
 def _changes_video(session: Session, clip: Clip, before: dict, changed: list[str]) -> bool:
@@ -580,6 +584,8 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
             _validate_overlay_refs_and_caps(s, new["overlays"])
         if "cover" in patch:
             new["cover"] = _validated_cover(s, patch["cover"])
+        if "bumpers" in patch:
+            new["bumpers"] = _validated_bumpers(s, clip, patch["bumpers"])
         if "pieces" in patch:
             new["pieces"] = _validated_pieces(patch, clip, s, settings)
 

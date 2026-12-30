@@ -16,6 +16,7 @@ from app.core.config import Settings
 from app.core.errors import AppError
 from app.db.engine import session_scope
 from app.db.tables import Asset, Clip, Project
+from app.domain.bumper import opens_with_cover
 from app.domain.canvas import Canvas, canvas_for
 from app.domain.color_filter import resolve_filter
 from app.domain.cover import (
@@ -24,7 +25,6 @@ from app.domain.cover import (
     CoverSpec,
     FrameBase,
     cover_crop,
-    cover_in_video,
     cover_moment,
     cover_position,
     cover_state,
@@ -35,6 +35,7 @@ from app.domain.source_label import source_info
 from app.domain.style import effective_style
 from app.pipeline.ass_cover import cover_ass, cover_text, covers_face, still_label
 from app.pipeline.cover_image import (
+    COVER_FAILED,
     ComposeInput,
     compose_command,
     frame_command,
@@ -73,6 +74,17 @@ class FrameSource:
 
 
 @dataclass(frozen=True)
+class BasePicture:
+    """An uncropped picture kept as ``name`` in ``folder``. Pictures in ``spared`` are never pruned to make room."""
+
+    folder: Path
+    name: str
+    source: FrameSource | Path | None  # None: the picture is already there
+    spared: tuple[str | None, ...]
+    failure: str = COVER_FAILED
+
+
+@dataclass(frozen=True)
 class CoverInputs:
     """Everything a cover needs besides its ``CoverSpec``, so no database session is open while ffmpeg runs."""
 
@@ -103,7 +115,7 @@ def digest(value: object) -> str:
     return hashlib.sha1(json.dumps(value, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
 
 
-def _color_at(clip: Clip, style: dict, output_t: float) -> dict | None:
+def color_at(clip: Clip, style: dict, output_t: float) -> dict | None:
     """Color filter the video has at ``output_t``."""
     started = [segment for segment in clip.layout_segments if segment["start"] <= output_t + _EPS]
     segment = max(started, key=lambda s: s["start"], default={})
@@ -117,13 +129,20 @@ def _moment(clip: Clip, base: FrameBase) -> CoverMoment:
     return moment
 
 
+def asset_name(base: AssetBase) -> str:
+    return f"base_{digest(['asset', base.asset_id])}.png"
+
+
+def frame_name(project_id: str, source_t: float, color: dict | None) -> str:
+    return f"base_{digest(['frame', project_id, source_t, color])}.png"
+
+
 def _base_name(clip: Clip, style: dict, base: FrameBase | AssetBase) -> str:
     """Name without anything about the source file, so the picture is still found after that file is deleted."""
     if isinstance(base, AssetBase):
-        return f"base_{digest(['asset', base.asset_id])}.png"
+        return asset_name(base)
     moment = _moment(clip, base)
-    color = _color_at(clip, style, moment.output_t)
-    return f"base_{digest(['frame', base.project_id, moment.source_t, color])}.png"
+    return frame_name(base.project_id, moment.source_t, color_at(clip, style, moment.output_t))
 
 
 def _saved_base_name(clip: Clip, style: dict) -> str | None:
@@ -135,7 +154,7 @@ def _saved_base_name(clip: Clip, style: dict) -> str | None:
         return None
 
 
-def _picture_source(session: Session, settings: Settings, base: AssetBase) -> Path:
+def picture_source(session: Session, settings: Settings, base: AssetBase) -> Path:
     asset = session.get(Asset, base.asset_id)
     path = Path(settings.data_dir) / asset.path if asset is not None and asset.type == "image" else None
     if path is None or not path.is_file():
@@ -143,13 +162,14 @@ def _picture_source(session: Session, settings: Settings, base: AssetBase) -> Pa
     return path
 
 
-def _frame_source(session: Session, settings: Settings, clip: Clip, style: dict, base: FrameBase) -> FrameSource:
-    moment = _moment(clip, base)
-    piece = clip.pieces[moment.piece_index]
+def frame_source(
+    session: Session, settings: Settings, piece: dict, source_t: float, color: dict | None
+) -> FrameSource:
+    """The frame at ``source_t``, which lies inside ``piece``."""
     probe = cache(_probe)  # the resolver keeps no frame rate, and asking ffprobe twice takes time
     video = DiskSourceResolver(session, settings, probe=probe).piece(piece["project_id"], piece["start"], piece["end"])
-    seek_t = shown_frame_seek(video.start + (moment.source_t - piece["start"]), video.start, probe(video.path))
-    return FrameSource(video.path, seek_t, video.height, _color_at(clip, style, moment.output_t))
+    seek_t = shown_frame_seek(video.start + (source_t - piece["start"]), video.start, probe(video.path))
+    return FrameSource(video.path, seek_t, video.height, color)
 
 
 def _label(session: Session, clip: Clip, style: dict) -> tuple[str, dict] | None:
@@ -158,15 +178,15 @@ def _label(session: Session, clip: Clip, style: dict) -> tuple[str, dict] | None
     return (text, still_label(style["source_label"])) if text else None
 
 
-def _logo(session: Session, settings: Settings, clip: Clip, style: dict) -> LogoInput | None:
-    """The clip's logo, also when the video does not show it."""
+def clip_logo(session: Session, settings: Settings, clip: Clip, style: dict) -> LogoInput | None:
+    """The clip's logo, also when the video does not show it. ``None``, and a warning, when it is not usable."""
     look = style["logo"] or {}
     if not look.get("asset_id"):
         return None
     try:
         return resolve_logo(session, {"logo": {**look, "enabled": True}}, settings)
     except AppError as exc:
-        log.warning("Sampul klip %s dibuat tanpa logo: %s", clip.id, exc.message)
+        log.warning("Gambar untuk klip %s dibuat tanpa logo: %s", clip.id, exc.message)
         return None
 
 
@@ -176,9 +196,11 @@ def cover_inputs(session: Session, settings: Settings, clip: Clip, spec: CoverSp
     source: FrameSource | Path | None = None
     if not (folder / base_name).is_file():
         if isinstance(spec.base, AssetBase):
-            source = _picture_source(session, settings, spec.base)
+            source = picture_source(session, settings, spec.base)
         else:
-            source = _frame_source(session, settings, clip, style, spec.base)
+            moment = _moment(clip, spec.base)
+            source = frame_source(session, settings, clip.pieces[moment.piece_index], moment.source_t,
+                                  color_at(clip, style, moment.output_t))
     return CoverInputs(
         folder=folder,
         canvas=canvas_for(clip.aspect),
@@ -186,7 +208,7 @@ def cover_inputs(session: Session, settings: Settings, clip: Clip, spec: CoverSp
         source=source,
         saved_base=_saved_base_name(clip, style),
         label=_label(session, clip, style) if spec.show_source_label else None,
-        logo=_logo(session, settings, clip, style) if spec.show_logo else None,
+        logo=clip_logo(session, settings, clip, style) if spec.show_logo else None,
     )
 
 
@@ -206,16 +228,16 @@ def _modified(path: Path) -> int:
         return 0
 
 
-def _prune(folder: Path, pattern: str, keep: int, spare: tuple[str | None, ...] = ()) -> None:
+def prune(folder: Path, pattern: str, keep: int, spare: tuple[str | None, ...] = ()) -> None:
     files = sorted((path for path in folder.glob(pattern) if path.name not in spare), key=_modified, reverse=True)
     for path in files[keep:]:
         try:
             path.unlink(missing_ok=True)
         except OSError:  # still being sent to the browser; the next call removes it
-            log.debug("Berkas sampul %s masih dipakai", path.name)
+            log.debug("Berkas %s masih dipakai", path.name)
 
 
-def _still_there(path: Path) -> bool:
+def still_there(path: Path) -> bool:
     """Whether ``path`` can be used again; it then counts as new, because pictures in use are pruned last."""
     try:
         os.utime(path)
@@ -224,25 +246,29 @@ def _still_there(path: Path) -> bool:
     return True
 
 
-def ensure_base(inputs: CoverInputs) -> Path:
-    """The uncropped picture behind the text, taken only once."""
-    path = inputs.folder / inputs.base_name
-    if _still_there(path):
+def ensure_picture(picture: BasePicture) -> Path:
+    """The uncropped picture, taken only once."""
+    path, source = picture.folder / picture.name, picture.source
+    if still_there(path):
         return path
-    if inputs.source is None:
-        raise AppError("UNKNOWN", "Sampul gagal dibuat. Coba lagi.", status=500)
-    inputs.folder.mkdir(parents=True, exist_ok=True)
-    if isinstance(inputs.source, Path):
-        written = write_image(partial(picture_command, inputs.source), path)
+    if source is None:
+        raise AppError("UNKNOWN", picture.failure, status=500)
+    picture.folder.mkdir(parents=True, exist_ok=True)
+    if isinstance(source, Path):
+        written = write_image(partial(picture_command, source), path, picture.failure)
     else:
-        source = inputs.source
         times = dict.fromkeys(max(0.0, source.seek_t - back) for back in STEPS_BACK_S)
-        written = any(
-            write_image(partial(frame_command, source.path, t, source.height, source.color), path) for t in times)
+        written = any(write_image(partial(frame_command, source.path, t, source.height, source.color), path,
+                                  picture.failure) for t in times)
     if not written:
         raise CoverUnavailable("Momen ini tidak punya gambar. Pilih frame lain.")
-    _prune(inputs.folder, "base_*.png", KEEP_BASES, (inputs.base_name, inputs.saved_base))
+    prune(picture.folder, "base_*.png", KEEP_BASES, (picture.name, *picture.spared))
     return path
+
+
+def ensure_base(inputs: CoverInputs) -> Path:
+    """The uncropped picture behind the text."""
+    return ensure_picture(BasePicture(inputs.folder, inputs.base_name, inputs.source, (inputs.saved_base,)))
 
 
 def make_cover(inputs: CoverInputs, spec: CoverSpec, *, preview: bool) -> CoverImage:
@@ -254,7 +280,7 @@ def make_cover(inputs: CoverInputs, spec: CoverSpec, *, preview: bool) -> CoverI
     key = cover_key(inputs, spec, preview=preview)
     kind, keep = ("preview", KEEP_PREVIEWS) if preview else ("final", KEEP_FINALS)
     path = inputs.folder / f"{kind}_{key}.jpg"
-    if not _still_there(path):
+    if not still_there(path):
         ass_path = inputs.folder / f"tmp_{uuid4().hex}.ass"
         try:
             ass_path.write_text(cover_ass(spec, layout, canvas), encoding="utf-8")
@@ -266,7 +292,7 @@ def make_cover(inputs: CoverInputs, spec: CoverSpec, *, preview: bool) -> CoverI
             write_image(partial(compose_command, composed), path)
         finally:
             ass_path.unlink(missing_ok=True)
-        _prune(inputs.folder, f"{kind}_*.jpg", keep - 1, (path.name,))
+        prune(inputs.folder, f"{kind}_*.jpg", keep - 1, (path.name,))
     x, focus_y = cover_position(spec.base, *size, canvas)
     face = spec.base.face if isinstance(spec.base, FrameBase) else None
     return CoverImage(
@@ -317,8 +343,8 @@ def cover_for_render(session: Session, settings: Settings, clip: Clip) -> CoverI
 
 
 def opening_cover_key(session: Session, settings: Settings, clip: Clip) -> str | None:
-    """Key of the cover the video starts with; ``None`` when it starts with the footage."""
-    if not cover_in_video(clip.cover) or cover_state(clip.cover, clip.pieces) != "ok":
+    """Key of the cover the clip itself starts with; ``None`` when it starts with the footage."""
+    if not opens_with_cover(clip) or cover_state(clip.cover, clip.pieces) != "ok":
         return None
     spec = CoverSpec.model_validate(clip.cover)
     return cover_key(cover_inputs(session, settings, clip, spec), spec, preview=False)

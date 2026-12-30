@@ -212,3 +212,13 @@ def test_own_label_look_marks_covers_that_show_it_in_the_video(engine, settings,
     for cid in cover_clips:
         patch_clip(engine, cid, look, settings=settings)
     assert _flags(engine, cover_clips) == cover_clips
+
+
+@pytest.mark.parametrize("label_on", [True, False])
+def test_new_name_reaches_a_label_on_the_outro_card(engine, settings, youtube, label_on):
+    outro = {"kind": "kartu", "duration": 3.0, "preset": "polos_warna", "pictures": []}
+    _add(engine, Clip(id="c1", project_id=youtube, origin="ai", rank=1, score=80, status="rendered",
+                      pieces=[{"project_id": youtube, "start": 0.0, "end": 9.0}], source_label_on=label_on,
+                      style_override={"source_label": {"timing": "outro"}}, bumpers={"intro": None, "outro": outro}))
+    update_project(engine, youtube, {"source_name": "Nama Baru"})
+    assert get_clip(engine, "c1").needs_rerender is label_on

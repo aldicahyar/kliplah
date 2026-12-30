@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from sqlmodel import Session, SQLModel
 
 from app.core.errors import AppError
+from app.db.tables import Asset
 
 STATUS = {
     "NOT_FOUND": 404,
@@ -45,3 +46,8 @@ def fetch(session: Session, model: type[T], row_id: str, label: str) -> T:
     if row is None:
         raise err("NOT_FOUND", f"{label} {row_id} tidak ditemukan.")
     return row
+
+
+def is_uploaded_image(session: Session, asset_id: object) -> bool:
+    asset = session.get(Asset, asset_id) if isinstance(asset_id, str) else None
+    return asset is not None and asset.type == "image"

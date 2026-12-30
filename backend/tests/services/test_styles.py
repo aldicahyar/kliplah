@@ -143,7 +143,7 @@ def test_save_clip_as_template_strips_custom_source_timing(engine, make_clip):
     assert label["color"] == "#FFD21F"
 
 
-@pytest.mark.parametrize("timing", ["start", "end"])
+@pytest.mark.parametrize("timing", ["start", "end", "outro"])
 def test_save_clip_as_template_keeps_relative_source_timing(engine, make_clip, timing):
     clip = make_clip(style_override={"source_label": {"timing": timing}})
     tpl = styles.save_clip_as_template(engine, clip.id, f"Label {timing}")
@@ -191,6 +191,7 @@ def test_templates_and_project_style_reject_custom_source_timing(engine, ready_p
     [
         {"source_label": {"animation": {"in": "pop"}}},
         {"source_label": {"timing": "start"}},
+        {"source_label": {"timing": "outro"}},
     ],
 )
 def test_apply_project_style_source_label_change_flags_only_clips_with_label_on(

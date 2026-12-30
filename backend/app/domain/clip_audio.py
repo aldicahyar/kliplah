@@ -21,8 +21,8 @@ SFX_END_MARGIN_S = float(_LIMITS["sfx_end_margin"])
 MUSIC_MIN_LEN_S = float(_LIMITS["music_min_len"])
 SAME_TIME_S = 0.0005  # two times closer than this are the same time
 
-_Id = Annotated[StrictStr, AfterValidator(check_non_empty_str)]
-_Volume = Annotated[int, Field(strict=True, ge=0, le=VOLUME_MAX)]
+SoundId = Annotated[StrictStr, AfterValidator(check_non_empty_str)]
+Volume = Annotated[int, Field(strict=True, ge=0, le=VOLUME_MAX)]
 _Seconds = Annotated[float, BeforeValidator(strict_num), Field(ge=0.0), AfterValidator(round_ms)]
 _Fade = Annotated[float, BeforeValidator(strict_num), Field(ge=0.0, le=float(_LIMITS["fade_max"])),
                   AfterValidator(round_ms)]
@@ -31,7 +31,7 @@ _Fade = Annotated[float, BeforeValidator(strict_num), Field(ge=0.0, le=float(_LI
 class ClipMusic(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    asset_id: _Id
+    asset_id: SoundId
     start: _Seconds = 0.0
     end: _Seconds | None = None  # None = until the end of the clip
     offset: _Seconds = 0.0  # second of the song where the music starts
@@ -42,20 +42,20 @@ class ClipMusic(BaseModel):
 class ClipSfx(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    id: _Id
+    id: SoundId
     source: Literal["builtin", "asset"]
-    sound_id: _Id
+    sound_id: SoundId
     start: _Seconds
-    volume: _Volume = int(_DEFAULTS["sfx_item_volume"])
+    volume: Volume = int(_DEFAULTS["sfx_item_volume"])
     auto: StrictBool = False
 
 
 class ClipAudio(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    voice_volume: _Volume = int(_DEFAULTS["voice_volume"])
-    music_volume: _Volume = int(_DEFAULTS["music_volume"])
-    sfx_volume: _Volume = int(_DEFAULTS["sfx_volume"])
+    voice_volume: Volume = int(_DEFAULTS["voice_volume"])
+    music_volume: Volume = int(_DEFAULTS["music_volume"])
+    sfx_volume: Volume = int(_DEFAULTS["sfx_volume"])
     music: ClipMusic | None = None
     sfx: list[ClipSfx] = Field(default_factory=list)
 

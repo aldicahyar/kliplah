@@ -16,6 +16,7 @@ from app.core.fs import atomic_write_text, read_json
 from app.core.models import VideoMeta
 from app.db.engine import get_engine, session_scope
 from app.db.tables import Clip, Project
+from app.domain.bumper import footage_label_text
 from app.domain.canvas import canvas_for, style_for_canvas
 from app.domain.caption_language import CaptionLanguages
 from app.domain.clip_doc import Overlay, _m1_lines, validate_effects
@@ -29,7 +30,6 @@ from app.domain.layouts import (
 )
 from app.domain.ranges import RangeFile, SourceMap
 from app.domain.color_filter import resolve_filter
-from app.domain.source_label import clip_label_text
 from app.domain.style import effective_style
 from app.domain.timeline import Piece, output_duration
 from app.domain.video_effects import effective_transitions
@@ -85,6 +85,11 @@ def clip_thumbnail_path(clip: Clip, settings: Settings) -> Path:
 def cover_dir(clip: Clip, settings: Settings) -> Path:
     """Pictures and suggestions for the clip's cover; what the user chose is in ``clip.cover``."""
     return clip_output_dir(clip, settings) / "cover"
+
+
+def bumper_dir(clip: Clip, settings: Settings) -> Path:
+    """Folder with the pictures and videos of the clip's intro and outro."""
+    return clip_output_dir(clip, settings) / "bumper"
 
 
 class DiskSourceResolver:
@@ -398,7 +403,8 @@ def compose_render_spec(
         overlays,
         clip_dur,
         canvas=canvas,
-        source_label_text=clip_label_text(clip, _get_project(db, clip.project_id) if clip.project_id else None),
+        source_label_text=footage_label_text(
+            clip, _get_project(db, clip.project_id) if clip.project_id else None, style["source_label"]["timing"]),
     )
     png_overlays = overlay_pngs(
         overlays,

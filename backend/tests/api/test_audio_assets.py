@@ -166,7 +166,7 @@ def test_timeout_is_not_blamed_on_the_format(tmp_path, monkeypatch):
 def test_full_disk_while_copying_has_a_clear_message(engine, settings, monkeypatch):
     def full(*args):
         raise OSError(28, "No space left on device")
-    monkeypatch.setattr(audio_assets, "_copy_limited", full)
+    monkeypatch.setattr(audio_assets, "copy_limited", full)
     with pytest.raises(AppError, match="Audio tidak bisa disimpan. Periksa ruang disk lalu coba lagi."):
         audio_assets.save_audio_upload(engine, settings, io.BytesIO(b"x"), "a.mp3", "music")
     assert list((settings.data_dir / "assets").iterdir()) == []

@@ -1,0 +1,23 @@
+{
+  "presets": [
+    {"id": "foto_penuh", "label": "Foto Penuh", "positions": ["intro"], "pictures": 1, "needs_person": false, "font_family": "Anton", "small_font": "Rubik Bold", "uppercase": true, "color": "#FFFFFF", "accent_color": "#FFD21F", "default_text": ""},
+    {"id": "zoom_wajah", "label": "Zoom Wajah", "positions": ["intro"], "pictures": 1, "needs_person": false, "font_family": "Anton", "small_font": "Rubik Bold", "uppercase": true, "color": "#FFD21F", "accent_color": "#D3121B", "default_text": ""},
+    {"id": "stiker_orang", "label": "Stiker Orang", "positions": ["intro"], "pictures": 1, "needs_person": true, "font_family": "Archivo Black", "small_font": "Rubik Bold", "uppercase": true, "color": "#FFC91F", "accent_color": "#D3121B", "default_text": ""},
+    {"id": "teks_belakang", "label": "Teks di Belakang", "positions": ["intro"], "pictures": 1, "needs_person": true, "font_family": "Anton", "small_font": "Rubik Bold", "uppercase": true, "color": "#B3131B", "accent_color": "#FFD21F", "default_text": ""},
+    {"id": "belah_dua", "label": "Belah Dua", "positions": ["intro"], "pictures": 2, "needs_person": false, "font_family": "Anton", "small_font": "Rubik Bold", "uppercase": true, "color": "#111111", "accent_color": "#FFD21F", "default_text": ""},
+    {"id": "tiga_momen", "label": "Tiga Momen", "positions": ["intro"], "pictures": 3, "needs_person": false, "font_family": "Anton", "small_font": "Rubik Bold", "uppercase": true, "color": "#111111", "accent_color": "#FFD21F", "default_text": ""},
+    {"id": "polaroid", "label": "Polaroid", "positions": ["intro"], "pictures": 1, "needs_person": false, "font_family": "Lilita One", "small_font": "Caveat Brush", "uppercase": true, "color": "#FFFFFF", "accent_color": "#FFD21F", "default_text": ""},
+    {"id": "lingkar_sorot", "label": "Lingkar Sorot", "positions": ["intro"], "pictures": 1, "needs_person": false, "font_family": "Anton", "small_font": "Rubik Bold", "uppercase": true, "color": "#FF2D2D", "accent_color": "#FFD21F", "default_text": ""},
+    {"id": "dua_warna", "label": "Dua Warna", "positions": ["intro"], "pictures": 1, "needs_person": false, "font_family": "Bebas Neue", "small_font": "Rubik Bold", "uppercase": true, "color": "#EC1C6E", "accent_color": "#FFE23F", "default_text": ""},
+    {"id": "majalah", "label": "Majalah", "positions": ["intro"], "pictures": 1, "needs_person": false, "font_family": "DM Serif Display Italic", "small_font": "Montserrat ExtraBold", "uppercase": false, "color": "#FFFFFF", "accent_color": "#FFD9A0", "default_text": ""},
+    {"id": "kutipan", "label": "Kutipan", "positions": ["intro"], "pictures": 1, "needs_person": false, "font_family": "Montserrat ExtraBold", "small_font": "Rubik Bold", "uppercase": false, "color": "#0E3B43", "accent_color": "#FFB627", "default_text": ""},
+    {"id": "kotak_pesan", "label": "Kotak Pesan", "positions": ["intro"], "pictures": 1, "needs_person": false, "font_family": "Rubik Bold", "small_font": "Rubik Bold", "uppercase": false, "color": "#FFFFFF", "accent_color": "#1473E6", "default_text": ""},
+    {"id": "tonton_lengkap", "label": "Tonton Lengkapnya", "positions": ["outro"], "pictures": 1, "needs_person": false, "font_family": "Anton", "small_font": "Rubik Bold", "uppercase": true, "color": "#FFFFFF", "accent_color": "#FFD21F", "default_text": "Tonton lengkapnya"},
+    {"id": "part_dua", "label": "Part 2", "positions": ["outro"], "pictures": 1, "needs_person": true, "font_family": "Archivo Black", "small_font": "Rubik Bold", "uppercase": true, "color": "#17324D", "accent_color": "#FFD21F", "default_text": "Part 2 besok"},
+    {"id": "kumpulan_momen", "label": "Kumpulan Momen", "positions": ["outro"], "pictures": 4, "needs_person": false, "font_family": "Anton", "small_font": "Rubik Bold", "uppercase": true, "color": "#111111", "accent_color": "#FFD21F", "default_text": "Masih banyak lagi"},
+    {"id": "polos_warna", "label": "Polos", "positions": ["intro", "outro"], "pictures": 0, "needs_person": false, "font_family": "Montserrat ExtraBold", "small_font": "Rubik Bold", "uppercase": false, "color": "#17324D", "accent_color": "#FFD21F", "default_text": ""},
+    {"id": "polos_buram", "label": "Latar buram", "positions": ["intro", "outro"], "pictures": 1, "needs_person": false, "font_family": "Montserrat ExtraBold", "small_font": "Rubik Bold", "uppercase": false, "color": "#FFFFFF", "accent_color": "#FFD21F", "default_text": ""}
+  ],
+  "limits": { "text": 40, "small_text": 50, "intro": [1, 3], "outro": [1, 5], "step": 0.1, "fade_s": 0.3, "cut_fade_s": 0.03, "warn_total_s": 60 },
+  "defaults": { "duration": { "intro": 2, "outro": 3 }, "transition": "fade", "video_volume": { "intro": 0, "outro": 100 } }
+}

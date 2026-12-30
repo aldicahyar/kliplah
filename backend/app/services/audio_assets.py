@@ -14,23 +14,13 @@ from app.db.tables import Asset
 from app.domain.audio_mix import TABLE
 from app.pipeline.audio_import import UNSUPPORTED, AudioKind, import_audio, save_failed
 from app.services._common import err
+from app.services.uploads import copy_limited
 
 log = logging.getLogger(__name__)
 
 AUDIO_EXTS = frozenset(f".{ext}" for ext in TABLE["upload"]["extensions"])
 MAX_UPLOAD_MB = int(TABLE["upload"]["max_mb"])
 MAX_NAME_CHARS = 120
-_CHUNK_BYTES = 1024 * 1024
-
-
-def _copy_limited(source: BinaryIO, target: Path, max_mb: int) -> None:
-    written = 0
-    with target.open("wb") as out:
-        while chunk := source.read(_CHUNK_BYTES):
-            written += len(chunk)
-            if written > max_mb * _CHUNK_BYTES:
-                raise err("VALIDATION", f"Ukuran berkas maksimal {max_mb} MB.")
-            out.write(chunk)
 
 
 def save_audio_upload(
@@ -47,7 +37,7 @@ def save_audio_upload(
     raw, partial = assets_dir / f"{asset_id}.upload{ext}", assets_dir / f"{asset_id}.tmp.flac"
     final = assets_dir / f"{asset_id}.flac"
     try:
-        _copy_limited(source, raw, max_mb)
+        copy_limited(source, raw, max_mb)
         duration = import_audio(raw, partial, kind)
         partial.replace(final)
     except OSError as exc:

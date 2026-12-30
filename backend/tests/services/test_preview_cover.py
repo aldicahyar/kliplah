@@ -9,6 +9,7 @@ from app.core.config import Settings
 from app.core.errors import AppError
 from app.db.engine import get_engine, init_db
 from app.db.tables import Asset, Clip, Project
+from app.domain.bumper import normalize_bumpers
 from app.domain.cover import normalize_cover
 from app.pipeline.render_v2 import PreviewWindow
 from app.services import preview as preview_svc
@@ -90,3 +91,15 @@ def test_cover_that_cannot_be_made(engine, settings, change):
     with pytest.raises(AppError) as error:
         PreviewRunner()._build_spec_and_cmd(engine, settings, "c1", 0.0)
     assert (error.value.status, error.value.message) == (409, "Gambar sampul tidak ditemukan; unggah ulang.")
+
+
+def test_an_intro_takes_the_cover_over(key, change):
+    """V23: the preview of the clip has no intro, so it has no cover either."""
+    intro = {"kind": "kartu", "duration": 1.0, "preset": "polos_warna", "pictures": []}
+    change(bumpers=None)
+    without_cover = key()
+    with_cover = key(first_frame=True)
+    change(bumpers=normalize_bumpers({"intro": intro}))
+    assert key(first_frame=True) == without_cover != with_cover
+    change(bumpers=normalize_bumpers({"outro": intro}))
+    assert key(first_frame=True) == with_cover

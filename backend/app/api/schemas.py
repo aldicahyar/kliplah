@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, computed_field, fi
 
 from app.api.schemas_source import SourceInfoOut
 from app.domain.clip_audio import ClipAudio, normalize_audio
+from app.domain.bumper import Bumpers, BumperState, bumper_state
 from app.domain.cover import CoverSpec, CoverState, cover_state
 from app.domain.source_label import source_info
 from app.pipeline.ingest import resolution_class
@@ -352,6 +353,11 @@ class ClipGroupOut(BaseModel):
     members: list[ClipGroupMemberOut]
 
 
+class BumperStatesOut(BaseModel):
+    intro: BumperState
+    outro: BumperState
+
+
 class ClipOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -391,6 +397,7 @@ class ClipOut(BaseModel):
     source_label_on: bool
     source_credit_on: bool
     cover: CoverSpec | None
+    bumpers: Bumpers | None
     group: ClipGroupOut
     created_at: datetime
     updated_at: datetime
@@ -409,6 +416,13 @@ class ClipOut(BaseModel):
     @property
     def cover_state(self) -> CoverState:
         return cover_state(self.cover, self.pieces)
+
+    @computed_field
+    @property
+    def bumper_states(self) -> BumperStatesOut:
+        bumpers = self.bumpers or Bumpers()
+        return BumperStatesOut(
+            intro=bumper_state(bumpers.intro, self.pieces), outro=bumper_state(bumpers.outro, self.pieces))
 
 
 class VoiceLoudnessOut(BaseModel):
