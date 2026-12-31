@@ -409,6 +409,28 @@ def test_keeps_three_latest(engine, settings, monkeypatch):
     assert asses == sorted(keys[-3:])
 
 
+def test_ready_comes_after_the_old_files_are_removed(engine, settings, monkeypatch):
+    """Otherwise whoever sees ``ready`` can still find a file that is about to disappear."""
+    _, cid = _seed(engine, settings)
+    monkeypatch.setattr(preview_svc, "_probe", _fake_probe)
+    monkeypatch.setattr("app.pipeline.render._probe", _fake_probe)
+    monkeypatch.setattr(preview_svc, "_run", lambda cmd, on_progress, stop_event: Path(cmd[-1]).write_bytes(b"mp4"))
+    runner = PreviewRunner()
+    prune, states = runner._prune_dir, []
+
+    def watched_prune(clip_id: str, pdir: Path, keep_key: str) -> None:
+        states.append(runner.status(clip_id, keep_key).state)
+        prune(clip_id, pdir, keep_key)
+
+    monkeypatch.setattr(runner, "_prune_dir", watched_prune)
+    key = runner.request(engine, settings, cid, 0.0).key
+    deadline = time.monotonic() + 3.0
+    while time.monotonic() < deadline and not (states and runner.status(cid, key).state == "ready"):
+        time.sleep(0.005)
+    assert runner.status(cid, key).state == "ready"
+    assert states == ["running"]
+
+
 def test_proposed_clip_allowed(engine, settings, monkeypatch):
     _, cid = _seed(engine, settings, clip_status="proposed")
     monkeypatch.setattr(preview_svc, "_probe", _fake_probe)

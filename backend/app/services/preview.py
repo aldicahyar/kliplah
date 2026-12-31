@@ -2,6 +2,7 @@
 import copy
 import hashlib
 import json
+import logging
 import shutil
 import subprocess
 import threading
@@ -40,6 +41,8 @@ from app.services._common import domain_errors, fetch
 from app.services.clips import _ensure_sources
 from app.services.cover import cover_for_render, opening_cover_key
 from app.services.styles import clip_base_style
+
+log = logging.getLogger(__name__)
 
 PREVIEW_LEN = 8.0
 PREVIEW_FORMAT_VERSION = 3
@@ -523,6 +526,14 @@ class PreviewRunner:
         with self._state_lock:
             self._completion_seq += 1
             self._completed_order[(clip_id, key)] = self._completion_seq
+
+        if not handle.stop_event.is_set():
+            try:
+                self._prune_dir(clip_id, pdir, key)  # before "ready": what is on disk is then final
+            except OSError as exc:  # leftovers must not keep a finished preview from being shown
+                log.warning("Pratinjau lama klip %s tidak bisa dibersihkan: %s", clip_id, exc)
+
+        with self._state_lock:
             if handle.stop_event.is_set():
                 handle.status.state = "cancelled"
                 handle.status.message = None
@@ -534,9 +545,6 @@ class PreviewRunner:
             if self._active is handle:
                 self._active = None
             handle.done_event.set()
-
-        if not handle.stop_event.is_set():
-            self._prune_dir(clip_id, pdir, key)
 
     def request(self, engine: Engine, settings: Settings, clip_id: str, at: float) -> PreviewStatus:
         """Return cached ``ready`` status, join matching ``running``, or cancel older and start new preview."""
