@@ -1,7 +1,14 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SavedBumperPreset } from "../api/bumperPresets";
+import type { CoverPreview } from "../api/cover";
+import type { CardBumper } from "../editor/bumper/bumperDoc";
+import { cardBumperToCover } from "../editor/cover/coverCard";
+import { isCardCover, type CardCoverSpec } from "../editor/cover/coverDoc";
+import { later } from "./bumperPanel";
 import {
-  COVER, FRAME_BASE, PIECES, advance, button, candidate, coverServer, errorResponse, jsonResponse, materials, openPanel, press, queryButton,
+  COVER, FRAME_BASE, PIECES, PREVIEW, advance, button, candidate, coverBase, coverServer, errorResponse, jsonResponse,
+  materials, openPanel, press, queryButton,
 } from "./coverHelpers";
 import { capsule, queryCapsule } from "./noticeHarness";
 
@@ -187,7 +194,7 @@ describe("own picture", () => {
     await press("Pakai gambar sendiri");
     expect(button("Pakai gambar sendiri")).toHaveAttribute("aria-expanded", "true");
     await press("kota.png");
-    expect(log.cover?.base).toEqual({ kind: "asset", asset_id: "a1", x: null, focus_y: null, zoom: 1 });
+    expect(coverBase(log.cover)).toEqual({ kind: "asset", asset_id: "a1", x: null, focus_y: null, zoom: 1 });
     expect(button("kota.png")).toHaveAttribute("aria-pressed", "true");
     expect(log.onShowCover).toHaveBeenCalledTimes(1);
   });
@@ -201,7 +208,7 @@ describe("own picture", () => {
     const { log } = await openPanel({ cover: null });
     await press("Pakai gambar sendiri");
     await upload(new File(["x"], "baru.png", { type: "image/png" }));
-    expect(log.cover?.base).toEqual({ kind: "asset", asset_id: "new", x: null, focus_y: null, zoom: 1 });
+    expect(coverBase(log.cover)).toEqual({ kind: "asset", asset_id: "new", x: null, focus_y: null, zoom: 1 });
     expect(log.steps).toBe(1);
   });
 
@@ -214,7 +221,7 @@ describe("own picture", () => {
     await press("Pakai gambar sendiri");
     answer(jsonResponse({ id: "new", type: "image", url: "/new.png", name: "baru.png", hidden: false }, 201));
     await advance(0);
-    expect(log.cover?.base).toMatchObject({ kind: "asset", asset_id: "new" });
+    expect(coverBase(log.cover)).toMatchObject({ kind: "asset", asset_id: "new" });
   });
 
   it("refuses a file that is too large and shows why the server refused one", async () => {
@@ -344,5 +351,352 @@ describe("the cover as a whole", () => {
     const controls = [...screen.getAllByRole("button"), ...screen.getAllByRole("textbox"), ...screen.getAllByRole("slider"), ...screen.getAllByRole("checkbox")];
     expect(controls.length).toBeGreaterThan(15);
     for (const control of controls) expect(control).toBeDisabled();
+  });
+});
+
+const CARD_BASE = { kind: "frame", project_id: "p1", source_t: 12, face: null, x: null, focus_y: null, zoom: 1 } as const;
+const CARD_BUMPER: CardBumper = {
+  kind: "kartu",
+  preset: "foto_penuh",
+  pictures: [CARD_BASE],
+  text: "PIKIR TIGA KALI",
+  small_text: "Kata Budi",
+  font_family: null,
+  color: null,
+  accent_color: null,
+  accent_word: null,
+  show_logo: false,
+  duration: 2,
+  transition: "fade",
+  sound: null,
+};
+const CARD_COVER: CardCoverSpec = cardBumperToCover(CARD_BUMPER, false);
+const TWO_PIC_COVER: CardCoverSpec = {
+  ...CARD_COVER,
+  preset: "belah_dua",
+  pictures: [CARD_BASE, { ...CARD_BASE, source_t: 20 }],
+};
+const CARD_PREVIEW: CoverPreview = {
+  ...PREVIEW,
+  pictures: [
+    { x: 0.25, focus_y: 0.5, can_move_x: true, can_move_y: true },
+    { x: 0.75, focus_y: 0.2, can_move_x: true, can_move_y: true },
+  ],
+};
+
+function savedCard(overrides: Partial<SavedBumperPreset> = {}): SavedBumperPreset {
+  const { pictures: _pictures, ...look } = CARD_BUMPER;
+  return {
+    id: "s-card",
+    name: "Kartu Koleksi",
+    position: "intro",
+    bumper: { ...look, text: "", pictures: [null] },
+    problem: null,
+    created_at: "2026-12-30T09:00:00Z",
+    updated_at: "2026-12-30T09:00:00Z",
+    ...overrides,
+  };
+}
+
+function savedVideo(overrides: Partial<SavedBumperPreset> = {}): SavedBumperPreset {
+  return {
+    id: "s-video",
+    name: "Video Koleksi",
+    position: "intro",
+    bumper: {
+      kind: "video", asset_id: "v1", trim_start: 0, volume: 0, x: 0.5, focus_y: 0.5, duration: 2, transition: "fade",
+    },
+    problem: null,
+    created_at: "2026-12-30T09:00:00Z",
+    updated_at: "2026-12-30T09:00:00Z",
+    ...overrides,
+  };
+}
+
+type CardReply = Response | Promise<Response>;
+
+interface CardServerState {
+  materials: ReturnType<typeof materials>;
+  presets: SavedBumperPreset[];
+  suggest: () => CardReply;
+  random: () => CardReply;
+  fromSaved: () => CardReply;
+  createPreset: () => CardReply;
+  frame: () => CardReply;
+}
+
+function cardServer() {
+  const calls: Array<{ method: string; path: string; body: unknown }> = [];
+  const state: CardServerState = {
+    materials: materials(),
+    presets: [savedCard(), savedVideo()],
+    suggest: () => jsonResponse(CARD_BUMPER),
+    random: () => jsonResponse({ ...CARD_BUMPER, preset: "majalah" }),
+    fromSaved: () => jsonResponse(CARD_BUMPER),
+    createPreset: () => jsonResponse(savedCard({ id: "s-new", name: "Baru" }), 201),
+    frame: () => jsonResponse({ ...CARD_BASE, source_t: 18 }),
+  };
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const path = String(input);
+    const method = init?.method ?? "GET";
+    const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+    calls.push({ method, path, body });
+    if (path === "/api/bumper-presets") {
+      return method === "POST" ? state.createPreset() : jsonResponse({ presets: state.presets });
+    }
+    if (path.endsWith("/bumpers/intro/suggest")) return state.suggest();
+    if (path.endsWith("/bumpers/intro/random")) return state.random();
+    if (path.endsWith("/bumpers/intro/from-saved")) return state.fromSaved();
+    if (path.endsWith("/cover/frame")) return state.frame();
+    if (path.endsWith("/cover")) return jsonResponse(state.materials);
+    if (path.startsWith("/api/assets")) return jsonResponse({ assets: [] });
+    return jsonResponse({ fonts: [] });
+  });
+  return { calls, state };
+}
+
+const toggle = (name: string) => screen.getByRole("checkbox", { name });
+const modeButton = (name: string) => within(screen.getByRole("group", { name: "Mode sampul" })).getByRole("button", { name });
+const expectNoBumperTiming = (cover: unknown) => {
+  expect(cover).not.toHaveProperty("duration");
+  expect(cover).not.toHaveProperty("transition");
+  expect(cover).not.toHaveProperty("sound");
+};
+
+describe("card cover mode", () => {
+  it("switches from Klasik to Kartu without dispatching and explains the active classic cover", async () => {
+    cardServer();
+    const { log } = await openPanel({ cover: COVER });
+    expect(modeButton("Klasik")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getAllByRole("checkbox", { name: "Tempel di awal video" })).toHaveLength(1);
+
+    fireEvent.click(modeButton("Kartu"));
+    await advance(0);
+    expect(modeButton("Kartu")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Sampul aktif saat ini masih memakai mode Klasik. Pilih preset untuk mengganti.")).toBeInTheDocument();
+    expect(log).toMatchObject({ steps: 0, cover: COVER });
+
+    fireEvent.click(modeButton("Klasik"));
+    await advance(0);
+    expect(log).toMatchObject({ steps: 0, cover: COVER });
+  });
+
+  it("switches from Kartu to Klasik without dispatching and keeps classic fields disabled", async () => {
+    cardServer();
+    const { log } = await openPanel({ cover: CARD_COVER });
+    expect(modeButton("Kartu")).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(modeButton("Klasik"));
+    await advance(0);
+    expect(screen.getByText("Sampul aktif saat ini masih memakai mode Kartu. Pilih frame atau unggah gambar untuk mengganti.")).toBeInTheDocument();
+    expect(log).toMatchObject({ steps: 0, cover: CARD_COVER });
+    expect(field("Teks utama")).toBeDisabled();
+    expect(field("Teks utama")).toHaveValue("");
+  });
+
+  it("replaces an active card cover with a classic cover when picking a frame in Klasik mode", async () => {
+    const api = cardServer();
+    api.state.materials = materials({
+      frames: { ...IDLE.frames, updated_at: "2026-12-29T10:00:00Z", items: [candidate(15.5)] },
+    });
+    const { log } = await openPanel({ cover: { ...CARD_COVER, first_frame: true } });
+    fireEvent.click(modeButton("Klasik"));
+    await advance(0);
+
+    await press("Frame 00:05");
+    expect(isCardCover(log.cover)).toBe(false);
+    expect(log.cover).toMatchObject({
+      base: { ...FRAME_BASE, source_t: 15.5 },
+      first_frame: true,
+    });
+    expect(log.steps).toBe(1);
+    expect(log.onShowCover).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves latest first_frame when replacing an active card cover with an async playhead frame", async () => {
+    const api = cardServer();
+    const reply = later();
+    api.state.frame = () => reply.reply;
+    const { log } = await openPanel({ cover: { ...CARD_COVER, first_frame: false } });
+    fireEvent.click(modeButton("Klasik"));
+    await advance(0);
+
+    await press("Pakai frame di posisi pemutar");
+    fireEvent.click(toggle("Tempel di awal video"));
+    expect(log.cover).toMatchObject({ kind: "kartu", first_frame: true });
+
+    await reply.answer(jsonResponse({ ...FRAME_BASE, source_t: 18 }));
+    await advance(0);
+    expect(isCardCover(log.cover)).toBe(false);
+    expect(log.cover).toMatchObject({
+      base: { ...FRAME_BASE, source_t: 18 },
+      first_frame: true,
+    });
+  });
+
+  it("picks preset, random, and saved card via intro endpoints with in_clip_only and omits outro/video items", async () => {
+    const api = cardServer();
+    const { log } = await openPanel({ cover: null });
+    fireEvent.click(modeButton("Kartu"));
+    await advance(0);
+
+    const gallery = screen.getByRole("radiogroup", { name: "Preset kartu" });
+    expect(within(gallery).getByRole("radio", { name: "Foto Penuh" })).toBeInTheDocument();
+    for (const outro of ["Tonton Lengkapnya", "Part 2", "Kumpulan Momen"]) {
+      expect(within(gallery).queryByRole("radio", { name: outro })).toBeNull();
+    }
+
+    const savedList = screen.getByRole("list", { name: "Bumper tersimpan" });
+    expect(within(savedList).getByText("Kartu Koleksi")).toBeInTheDocument();
+    expect(within(savedList).queryByText("Video Koleksi")).toBeNull();
+
+    fireEvent.click(within(gallery).getByRole("radio", { name: "Foto Penuh" }));
+    await advance(0);
+    const suggestCall = api.calls.find((call) => call.path.endsWith("/bumpers/intro/suggest"));
+    expect(suggestCall?.body).toEqual({ preset: "foto_penuh", current: null, in_clip_only: true });
+    expect(isCardCover(log.cover)).toBe(true);
+    expectNoBumperTiming(log.cover);
+    expect(log.onShowCover).toHaveBeenCalledTimes(1);
+
+    await press("Acak");
+    const randomCall = api.calls.find((call) => call.path.endsWith("/bumpers/intro/random"));
+    expect(randomCall?.body).toMatchObject({ in_clip_only: true });
+    expect(log.cover).toMatchObject({ kind: "kartu", preset: "majalah" });
+    expectNoBumperTiming(log.cover);
+
+    api.state.fromSaved = () => jsonResponse({ ...CARD_BUMPER, preset: "polaroid" });
+    await press("Pakai Kartu Koleksi");
+    const savedCall = api.calls.find((call) => call.path.endsWith("/bumpers/intro/from-saved"));
+    expect(savedCall?.body).toEqual({ preset_id: "s-card" });
+    expect(log.cover).toMatchObject({ kind: "kartu", preset: "polaroid" });
+    expectNoBumperTiming(log.cover);
+  });
+
+  it("ignores an unexpected video payload returned from from-saved", async () => {
+    const api = cardServer();
+    api.state.fromSaved = () => jsonResponse({
+      kind: "video", asset_id: "v1", trim_start: 0, volume: 0, x: 0.5, focus_y: 0.5, duration: 2, transition: "fade",
+    });
+    const { log } = await openPanel({ cover: null });
+    fireEvent.click(modeButton("Kartu"));
+    await advance(0);
+    await press("Pakai Kartu Koleksi");
+    expect(log.cover).toBeNull();
+    expect(log.steps).toBe(0);
+  });
+
+  it("preserves first_frame toggled while a card suggestion request is pending", async () => {
+    const api = cardServer();
+    const reply = later();
+    api.state.suggest = () => reply.reply;
+    const { log } = await openPanel({ cover: { ...CARD_COVER, first_frame: false } });
+
+    const gallery = screen.getByRole("radiogroup", { name: "Preset kartu" });
+    fireEvent.click(within(gallery).getByRole("radio", { name: "Majalah" }));
+    await advance(0);
+
+    fireEvent.click(toggle("Tempel di awal video"));
+    expect(log.cover).toMatchObject({ kind: "kartu", first_frame: true });
+
+    await reply.answer(jsonResponse({ ...CARD_BUMPER, preset: "majalah" }));
+    await advance(0);
+    expect(log.cover).toMatchObject({ kind: "kartu", preset: "majalah", first_frame: true });
+    expectNoBumperTiming(log.cover);
+  });
+
+  it("shows compilation fallback in Kartu mode while Klasik stays usable", async () => {
+    cardServer();
+    await openPanel({ projectId: null, cover: COVER });
+    expect(button("Cari frame")).toBeEnabled();
+    fireEvent.click(modeButton("Kartu"));
+    await advance(0);
+    expect(screen.getByText("Sampul kartu hanya bisa dipakai di klip dari satu project.")).toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup", { name: "Preset kartu" })).toBeNull();
+    expect(queryButton("Acak")).toBeNull();
+  });
+
+  it("shows shared output controls for active card covers", async () => {
+    cardServer();
+    const ok = await openPanel({ cover: CARD_COVER });
+    expect(button("Unduh sampul")).toBeInTheDocument();
+    expect(button("Hapus sampul")).toBeInTheDocument();
+    fireEvent.click(toggle("Tempel di awal video"));
+    expect(ok.log.cover).toMatchObject({ kind: "kartu", first_frame: true });
+  });
+
+  it("hides download and shows status banner on needs_frame for card covers", async () => {
+    cardServer();
+    await openPanel({
+      cover: CARD_COVER,
+      pieces: [{ ...PIECES[0], start: 13 }],
+      coverPreview: null,
+    });
+    expect(screen.getByText("Momen sampul sudah terpangkas dari klip. Pilih frame lagi.")).toBeInTheDocument();
+    expect(queryButton("Unduh sampul")).toBeNull();
+    expect(toggle("Tempel di awal video")).toBeInTheDocument();
+    expect(button("Hapus sampul")).toBeInTheDocument();
+  });
+
+  it("edits card text, accent word, colors, font, logo, and framing via the card cover adapter", async () => {
+    const api = cardServer();
+    api.state.materials = materials({
+      frames: { ...IDLE.frames, updated_at: "2026-12-29T10:00:00Z", items: [candidate(15.5)] },
+    });
+    const { log } = await openPanel({
+      cover: TWO_PIC_COVER,
+      coverPreview: CARD_PREVIEW,
+      style: { logo: { asset_id: "l1", size: 160, enabled: false } },
+    });
+
+    const sliders = () => ({
+      x: screen.getByRole("slider", { name: "Kiri-kanan" }),
+      y: screen.getByRole("slider", { name: "Atas-bawah" }),
+    });
+    await press("Gambar 2");
+    expect(sliders().x).toHaveValue("75");
+    expect(sliders().y).toHaveValue("20");
+    fireEvent.change(sliders().x, { target: { value: "60" } });
+    fireEvent.blur(sliders().x);
+    await press("Frame 00:05");
+    expect(log.cover).toMatchObject({
+      kind: "kartu",
+      pictures: [CARD_BASE, { ...FRAME_BASE, source_t: 15.5 }],
+    });
+
+    type("Teks utama", "JUDUL BARU KEREN");
+    fireEvent.blur(field("Teks utama"));
+    type("Teks kecil", "Subjudul");
+    fireEvent.blur(field("Teks kecil"));
+    await press("BARU");
+    fireEvent.change(screen.getByLabelText("Warna utama"), { target: { value: "#112233" } });
+    fireEvent.blur(screen.getByLabelText("Warna utama"));
+    await press("Jenis huruf: Anton");
+    fireEvent.click(screen.getByRole("radio", { name: "Poppins Black" }));
+    fireEvent.click(toggle("Logo"));
+
+    expect(log.cover).toMatchObject({
+      kind: "kartu",
+      text: "JUDUL BARU KEREN",
+      small_text: "Subjudul",
+      accent_word: 1,
+      color: "#112233",
+      font_family: "Poppins Black",
+      show_logo: true,
+    });
+    expectNoBumperTiming(log.cover);
+  });
+
+  it("flushes typing and converts the active card cover when saving to Koleksi saya", async () => {
+    const api = cardServer();
+    const { log } = await openPanel({ cover: CARD_COVER });
+    await press("Simpan ke koleksi");
+    fireEvent.change(screen.getByRole("textbox", { name: "Nama preset" }), { target: { value: "Favorit" } });
+    await press("Simpan");
+    expect(log.flushNow).toHaveBeenCalledTimes(1);
+    const saveCall = api.calls.find((call) => call.method === "POST" && call.path === "/api/bumper-presets");
+    expect(saveCall?.body).toMatchObject({
+      name: "Favorit",
+      position: "intro",
+      bumper: { kind: "kartu", preset: "foto_penuh", duration: 2, transition: "fade", sound: null },
+    });
   });
 });

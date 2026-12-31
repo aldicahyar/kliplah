@@ -2,21 +2,29 @@ import table from "../../../../shared/cover.json";
 import type { ClipPiece } from "../../api/clips";
 import type { components } from "../../api/schema";
 
-export type CoverSpec = components["schemas"]["CoverSpec"];
-export type CoverBase = CoverSpec["base"];
-export type CoverLayout = CoverSpec["layout"];
-export type CoverFont = CoverSpec["font_family"];
+export type ClassicCoverSpec = components["schemas"]["ClassicCoverSpec"];
+export type CardCoverSpec = components["schemas"]["CardCoverSpec"];
+export type CoverSpec = ClassicCoverSpec | CardCoverSpec;
+export type CoverBase = ClassicCoverSpec["base"];
+export type CoverLayout = ClassicCoverSpec["layout"];
+export type CoverFont = ClassicCoverSpec["font_family"];
 export type CoverState = components["schemas"]["ClipWithStyleOut"]["cover_state"];
 /** Where the picture sits in the cover; what is left out stays as it was. */
 export type CoverFraming = Partial<Pick<CoverBase, "x" | "focus_y" | "zoom">>;
 
 export type FrameMoment = Pick<Extract<CoverBase, { kind: "frame" }>, "project_id" | "source_t">;
 
+export type CardCoverAction =
+  | { type: "patchCardCover"; patch: Partial<Omit<CardCoverSpec, "kind">> }
+  | { type: "patchCardCoverPicture"; index: number; patch: CoverFraming }
+  | { type: "setCardCoverPicture"; index: number; base: CoverBase };
+
 export type CoverAction =
   | { type: "setCover"; cover: CoverSpec | null }
   | { type: "setCoverBase"; base: CoverBase }
-  | { type: "patchCover"; patch: Partial<CoverSpec> }
-  | { type: "patchCoverBase"; patch: CoverFraming };
+  | { type: "patchCover"; patch: Partial<ClassicCoverSpec> }
+  | { type: "patchCoverBase"; patch: CoverFraming }
+  | CardCoverAction;
 
 const EPS_S = 0.0005; // Same as _EPS in backend/app/domain/cover.py.
 
@@ -60,15 +68,24 @@ export function frameTime(frame: FrameMoment, pieces: readonly ClipPiece[]): num
   return onLaterCut;
 }
 
-/** Same rule as cover_state in the backend: a frame needs its moment to be in the clip. */
+/** Defined here (re-exported by coverCard.ts) to keep coverCard -> bumperDoc -> coverDoc acyclic. */
+export function isCardCover(cover: CoverSpec | null): cover is CardCoverSpec {
+  return cover !== null && "kind" in cover && cover.kind === "kartu";
+}
+
+/** Same rule as cover_state in the backend: every frame needs its moment to be in the clip. */
 export function coverState(cover: CoverSpec | null, pieces: readonly ClipPiece[]): CoverState {
   if (cover === null) return "none";
-  if (cover.base.kind === "asset" || frameTime(cover.base, pieces) !== null) return "ok";
-  return "needs_frame";
+  if (isCardCover(cover)) {
+    return cover.pictures.every((base) => base.kind === "asset" || frameTime(base, pieces) !== null)
+      ? "ok"
+      : "needs_frame";
+  }
+  return cover.base.kind === "asset" || frameTime(cover.base, pieces) !== null ? "ok" : "needs_frame";
 }
 
 /** The cover with another picture; without a cover it is a new one with the default look. */
-export function withBase(cover: CoverSpec | null, base: CoverBase): CoverSpec {
+export function withBase(cover: ClassicCoverSpec | null, base: CoverBase): ClassicCoverSpec {
   return { ...COVER_TABLE.defaults, ...cover, base };
 }
 
@@ -95,14 +112,42 @@ export function followedAccent(before: string, accent: number | null, after: str
 }
 
 /** The cover with other words; the accent stays on the word it was given to, or goes away with it. */
-export function withText(cover: CoverSpec, text: string): CoverSpec {
+export function withText(cover: ClassicCoverSpec, text: string): ClassicCoverSpec {
   const accent = cover.accent_word ?? null;
   if (accent === null) return { ...cover, text };
   return { ...cover, text, accent_word: followedAccent(cover.text, accent, text) };
 }
 
+/** Applies a patch or picture update to a card cover; out-of-range indices are ignored. */
+export function applyCardCoverAction(cover: CardCoverSpec, action: CardCoverAction): CardCoverSpec {
+  if (action.type === "patchCardCover") {
+    const accent = cover.accent_word ?? null;
+    if (action.patch.text === undefined || accent === null) return { ...cover, ...action.patch };
+    return { ...cover, accent_word: followedAccent(cover.text, accent, action.patch.text), ...action.patch };
+  }
+  if (!Number.isInteger(action.index) || action.index < 0 || action.index >= cover.pictures.length) {
+    return cover;
+  }
+  const update =
+    action.type === "setCardCoverPicture"
+      ? () => action.base
+      : (base: CoverBase) => ({ ...base, ...action.patch });
+  return {
+    ...cover,
+    pictures: cover.pictures.map((base, i) => (i === action.index ? update(base) : base)),
+  };
+}
+
 export function applyCoverAction(cover: CoverSpec | null, action: CoverAction): CoverSpec | null {
   if (action.type === "setCover") return action.cover;
+  if (
+    action.type === "patchCardCover" ||
+    action.type === "patchCardCoverPicture" ||
+    action.type === "setCardCoverPicture"
+  ) {
+    return isCardCover(cover) ? applyCardCoverAction(cover, action) : cover;
+  }
+  if (isCardCover(cover)) return cover;
   if (action.type === "setCoverBase") return withBase(cover, action.base);
   if (cover === null) return null;
   if (action.type === "patchCoverBase") return { ...cover, base: { ...cover.base, ...action.patch } };

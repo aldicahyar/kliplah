@@ -291,6 +291,7 @@ export const EditorLibrary = memo(function EditorLibrary({
             key={clipId}
             {...cover}
             clipId={clipId}
+            projectId={projectId}
             doc={doc}
             projectStyle={projectStyle}
             locked={locked}

@@ -7,7 +7,7 @@ from sqlmodel import Session
 
 from app.core.errors import AppError
 from app.db.tables import Clip
-from app.domain.cover import FrameBase, normalize_cover
+from app.domain.cover import FrameBase, cover_moment, normalize_cover
 from app.domain.render_spec import bumper_dir, cover_dir
 from app.pipeline.person_cutout import NoPersonFound
 from app.services import bumper as bumper_svc
@@ -29,8 +29,8 @@ def moments(monkeypatch, engine, settings):
 
 @pytest.fixture
 def suggest(engine, settings, moments):
-    def run(preset, position="intro", current=None):
-        return suggest_card(engine, settings, "c1", position, preset, current)
+    def run(preset, position="intro", current=None, *, in_clip_only=False):
+        return suggest_card(engine, settings, "c1", position, preset, current, in_clip_only=in_clip_only)
 
     return run
 
@@ -97,6 +97,43 @@ def test_where_the_text_comes_from(suggest, engine):
     assert suggest("foto_penuh").text == "Pikir tiga kali"
     change_row(engine, cover=None, hook_text="")
     assert suggest("foto_penuh").text == ""
+
+
+def test_card_cover_text_not_used_as_cover_text_seed(suggest, engine):
+    subtitle = "Kutipan subtitle"
+    change_row(
+        engine,
+        hook_text="Hook asli",
+        subtitles=[{"start": 0.0, "end": 3.0, "text": subtitle, "words": [], "source": "transcript"}],
+        cover=normalize_cover({"kind": "kartu", "preset": "kutipan", "pictures": [FRAME], "text": subtitle}),
+    )
+    assert suggest("foto_penuh").text == "Hook asli"
+    current = card(preset="kutipan", pictures=[FRAME], text=subtitle)
+    assert suggest("foto_penuh", current=current).text == "Hook asli"
+
+
+def test_classic_cover_text_still_seeds_suggestions(suggest, engine):
+    change_row(engine, hook_text="Hook asli", cover=normalize_cover({"base": FRAME, "text": "Judul klasik"}))
+    assert suggest("foto_penuh").text == "Judul klasik"
+
+
+def test_in_clip_only_replaces_only_trimmed_pictures_and_keeps_look(suggest, add_candidates, engine):
+    add_candidates(17.0)
+    outside = FrameBase.model_validate({**FRAME, "source_t": 30.0})
+    current = card(preset="belah_dua", pictures=[FRAME, outside.model_dump()], color="#123456")
+    new = suggest("belah_dua", current=current, in_clip_only=True)
+    pieces = read_clip(engine).pieces
+    assert new.pictures[0] == current.pictures[0]
+    assert new.color == "#123456"
+    assert isinstance(new.pictures[1], FrameBase) and cover_moment(new.pictures[1], pieces) is not None
+    assert new.pictures[1] != outside
+
+
+def test_default_keeps_out_of_clip_picture_for_bumper(suggest):
+    outside = FrameBase.model_validate({**FRAME, "source_t": 30.0})
+    current = card(preset="belah_dua", pictures=[FRAME, outside.model_dump()], color="#123456")
+    new = suggest("belah_dua", current=current)
+    assert new.pictures == current.pictures
 
 
 def test_quotes_are_what_was_said_at_that_moment(suggest, add_candidates):

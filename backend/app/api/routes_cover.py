@@ -131,8 +131,16 @@ def make_preview(
 ):
     image = cover.preview_cover(engine, settings, clip_id, body)
     return {
-        "url": f"/api/clips/{clip_id}/cover/preview/{image.key}", "text_covers_face": image.covers_face,
-        "x": image.x, "focus_y": image.focus_y, "can_move_x": image.can_move_x, "can_move_y": image.can_move_y,
+        "url": f"/api/clips/{clip_id}/cover/preview/{image.key}",
+        "text_covers_face": image.covers_face,
+        "x": image.x,
+        "focus_y": image.focus_y,
+        "can_move_x": image.can_move_x,
+        "can_move_y": image.can_move_y,
+        "pictures": [
+            {"x": place.x, "focus_y": place.focus_y, "can_move_x": place.can_move_x, "can_move_y": place.can_move_y}
+            for place in image.pictures
+        ],
     }
 
 

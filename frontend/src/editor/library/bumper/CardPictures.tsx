@@ -20,7 +20,7 @@ export interface CardPicturesProps extends BumperEdit {
   aspect: string;
   updatedAt: string;
   playerTime: number;
-  bumperPreview: BumperPreview | null;
+  bumperPreview: Pick<BumperPreview, "text_covers_face" | "pictures"> | null;
   onShow: () => void;
 }
 

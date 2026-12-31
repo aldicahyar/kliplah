@@ -16,6 +16,10 @@ export interface CardSuggestionArgs {
   dispatch: (action: EditAction) => void;
   /** The new one is in. */
   onDone: () => void;
+  /** Restricts suggested and random cards to frames from this clip. */
+  inClipOnly?: boolean;
+  /** Replaces the default `setBumper` dispatch for suggested cards when supplied. */
+  onApply?: (card: CardBumper) => void;
 }
 
 interface SuggestionState {
@@ -40,21 +44,26 @@ const LOCKED = "Klip sedang dikunci. Pilih presetnya lagi nanti.";
 const IDLE: SuggestionState = { asked: null, pending: false, error: null };
 
 function ask(
-  clipId: string, position: BumperPosition, source: SuggestionSource, current: CardBumper | null, signal: AbortSignal,
+  clipId: string,
+  position: BumperPosition,
+  source: SuggestionSource,
+  current: CardBumper | null,
+  signal: AbortSignal,
+  inClipOnly?: boolean,
 ): Promise<BumperSpec> {
-  if (source.kind === "preset") return suggestCard(clipId, position, source.preset, current, signal);
-  if (source.kind === "random") return randomCard(clipId, position, current, signal);
+  if (source.kind === "preset") return suggestCard(clipId, position, source.preset, current, signal, inClipOnly);
+  if (source.kind === "random") return randomCard(clipId, position, current, signal, inClipOnly);
   return savedBumperFor(clipId, position, source.id, signal);
 }
 
 /** Asks the server for a complete bumper; it is only used when nothing else happened in the meantime. */
 export function useCardSuggestion({
-  clipId, position, bumper, locked, dispatch, onDone,
+  clipId, position, bumper, locked, dispatch, onDone, inClipOnly, onApply,
 }: CardSuggestionArgs): CardSuggestion {
   const [state, setState] = useState(IDLE);
   const [made, setMade] = useState(0);
-  const latestRef = useRef({ bumper, locked, dispatch, onDone });
-  latestRef.current = { bumper, locked, dispatch, onDone };
+  const latestRef = useRef({ bumper, locked, dispatch, onDone, onApply });
+  latestRef.current = { bumper, locked, dispatch, onDone, onApply };
   const newestRef = useRef<AbortController | null>(null);
   const pendingRef = useRef(false);
   const waitingRef = useRef<EditAction | null>(null);
@@ -76,7 +85,9 @@ export function useCardSuggestion({
     pendingRef.current = true;
     setState({ asked: source.kind, pending: true, error: null });
     try {
-      const next = await ask(clipId, position, source, before?.kind === "kartu" ? before : null, question.signal);
+      const next = await ask(
+        clipId, position, source, before?.kind === "kartu" ? before : null, question.signal, inClipOnly,
+      );
       if (question.signal.aborted) return;
       const latest = latestRef.current;
       if (latest.locked) return keep(LOCKED);
@@ -85,13 +96,16 @@ export function useCardSuggestion({
       settle(IDLE, true);
       setMade((n) => n + 1);
       // A saved one may be in the clip already; Undo would then have a step that changes nothing.
-      if (!deepEqual(next, latest.bumper)) latest.dispatch({ type: "setBumper", position, bumper: next });
+      if (!deepEqual(next, latest.bumper)) {
+        if (next.kind === "kartu" && latest.onApply) latest.onApply(next);
+        else latest.dispatch({ type: "setBumper", position, bumper: next });
+      }
       latest.onDone();
     } catch (err) {
       if (question.signal.aborted) return;
       keep(err instanceof Error ? err.message : "Kartu gagal disiapkan.");
     }
-  }, [clipId, position, settle]);
+  }, [clipId, position, inClipOnly, settle]);
 
   const cancel = useCallback(() => {
     newestRef.current?.abort();

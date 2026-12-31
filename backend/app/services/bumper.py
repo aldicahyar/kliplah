@@ -3,12 +3,14 @@ import logging
 import os
 import subprocess
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 import numpy as np
+from pydantic import ValidationError
 from sqlalchemy import Engine
 from sqlmodel import Session
 
@@ -35,7 +37,7 @@ from app.domain.bumper import (
 )
 from app.domain.canvas import Canvas, canvas_for
 from app.domain.color_filter import resolve_filter
-from app.domain.cover import AssetBase, FrameBase, cover_moment
+from app.domain.cover import AssetBase, CardCoverSpec, FrameBase, cover_moment, parse_cover
 from app.domain.framing import preview_size
 from app.domain.render_spec import bumper_dir
 from app.domain.sfx_set import sfx_path
@@ -80,6 +82,11 @@ SOURCE_GONE = "Video sumber sudah dihapus. Pilih gambar lain untuk bumper."
 MOMENT_GONE = "Momen cuplikan intro sudah terpangkas dari klip. Pilih lagi di menu Bumper."
 _NEAR_S = 0.1  # length of video looked at around a moment outside the clip
 _LOCKS = KeyedLock()
+
+
+def hold_lock(name: str) -> AbstractContextManager[None]:
+    """Serialize work touching ``name`` with bumper generation and pruning."""
+    return _LOCKS.hold(name)
 
 
 @dataclass(frozen=True)
@@ -127,11 +134,25 @@ def _picture_name(clip: Clip, style: dict, base: FrameBase | AssetBase) -> str:
     return frame_name(base.project_id, source_t, color)
 
 
+def _saved_card_cover_pictures(clip: Clip) -> list[FrameBase | AssetBase]:
+    if clip.cover is None:
+        return []
+    try:
+        parsed = parse_cover(clip.cover)
+    except ValidationError:
+        log.warning("Sampul tersimpan klip %s tidak valid saat menjaga cache gambar bumper.", clip.id)
+        return []
+    return list(parsed.pictures) if isinstance(parsed, CardCoverSpec) else []
+
+
 def _saved_names(clip: Clip, style: dict) -> tuple[str, ...]:
-    """Pictures of the stored intro and outro: their videos may be deleted by now."""
+    """Pictures of the stored intro, outro, and card cover: their videos may be deleted by now."""
     bumpers = read_bumpers(clip.bumpers)
-    return tuple(_picture_name(clip, style, base) for spec in (bumpers.intro, bumpers.outro)
-                 if isinstance(spec, CardBumper) for base in spec.pictures)
+    bases: list[FrameBase | AssetBase] = [
+        base for spec in (bumpers.intro, bumpers.outro) if isinstance(spec, CardBumper) for base in spec.pictures
+    ]
+    bases.extend(_saved_card_cover_pictures(clip))
+    return tuple(_picture_name(clip, style, base) for base in bases)
 
 
 def _frame(session: Session, settings: Settings, clip: Clip, style: dict, base: FrameBase) -> FrameSource:

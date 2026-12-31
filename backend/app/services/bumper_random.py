@@ -49,7 +49,7 @@ def shuffled_presets(position: Position, avoid: set[str], current: str | None, r
 
 def random_card(
     engine: Engine, settings: Settings, clip_id: str, position: Position, current: CardBumper | None,
-    *, rng: random.Random | None = None,
+    *, rng: random.Random | None = None, in_clip_only: bool = False,
 ) -> CardBumper:
     """A ready card of another preset. A preset this clip has no picture for is skipped."""
     with session_scope(engine) as session:
@@ -57,7 +57,9 @@ def random_card(
     problem = err("INVALID_STATE", "Tidak ada preset lain untuk posisi ini.")
     for preset_id in shuffled_presets(position, avoid, current and current.preset, rng or random.Random()):
         try:
-            return suggest_card(engine, settings, clip_id, position, preset_id, current)
+            return suggest_card(
+                engine, settings, clip_id, position, preset_id, current, in_clip_only=in_clip_only
+            )
         except AppError as exc:
             if not isinstance(exc, NoPersonFound) and exc.code != "INVALID_STATE":
                 raise

@@ -1125,7 +1125,10 @@ function applyAction(doc: EditDoc, action: EditAction, ctx: DocContext): EditDoc
     case "setCover":
     case "setCoverBase":
     case "patchCover":
-    case "patchCoverBase": {
+    case "patchCoverBase":
+    case "patchCardCover":
+    case "patchCardCoverPicture":
+    case "setCardCoverPicture": {
       const cover = applyCoverAction(doc.cover, action);
       return deepEqual(doc.cover, cover) ? doc : { ...doc, cover };
     }

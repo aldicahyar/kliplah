@@ -24,6 +24,8 @@ export interface SavedBumpersProps {
   bumper: BumperSpec | null;
   settled: () => Promise<BumperSpec | null>;
   onUse: (id: string) => void;
+  /** Hides saved videos while keeping broken entries visible for deletion. */
+  cardsOnly?: boolean;
   /** How the use of a saved one is going. */
   children: ReactNode;
 }
@@ -107,7 +109,7 @@ function ChangeDialog({ question, position, bumper, settled, onClose }: ChangeDi
 
 /** Intros or outros the user saved, for use in any clip. */
 export function SavedBumpers(props: SavedBumpersProps) {
-  const { clipId, position, aspect, sampleRevision, bumper, settled, onUse, children } = props;
+  const { clipId, position, aspect, sampleRevision, bumper, settled, onUse, cardsOnly, children } = props;
   const { pushNotice } = useNotice();
   const { data, isPending, isError, refetch } = useSavedBumpers();
   const { mutateAsync: update } = useUpdateSavedBumper();
@@ -115,7 +117,9 @@ export function SavedBumpers(props: SavedBumpersProps) {
   const [gone, setGone] = useState<string | null>(null);
   const [naming, setNaming] = useState(false);
   const sectionRef = useRef<HTMLElement | null>(null);
-  const presets = (data ?? NOTHING).filter((preset) => preset.position === position);
+  const presets = (data ?? NOTHING).filter(
+    (preset) => preset.position === position && (!cardsOnly || preset.bumper?.kind !== "video"),
+  );
   const urls = new Map(presets.map((preset) => [preset.id, sampleOf(clipId, preset, sampleRevision)]));
   const samples = useSampleQueue(
     presets.filter((preset) => preset.bumper?.kind === "kartu").map((preset) => urls.get(preset.id) ?? ""),
@@ -145,7 +149,13 @@ export function SavedBumpers(props: SavedBumpersProps) {
   return (
     <section ref={sectionRef} className="bumper-saved" aria-label="Koleksi saya">
       <h3 className="editor-lib-subheading caps">Koleksi saya</h3>
-      <SaveBumper position={position} bumper={bumper} settled={settled} onForm={setNaming} />
+      <SaveBumper
+        position={position}
+        bumper={bumper}
+        settled={settled}
+        onForm={setNaming}
+        refusalText={cardsOnly ? "Pilih kartu dulu untuk disimpan ke koleksi." : undefined}
+      />
       {isPending ? <p className="key-footnote">Memuat koleksi...</p> : null}
       {isError ? (
         <div className="preset-error-row">
@@ -156,7 +166,7 @@ export function SavedBumpers(props: SavedBumpersProps) {
         </div>
       ) : null}
       {data && presets.length === 0 ? (
-        <p className="key-footnote">{`Belum ada bumper tersimpan untuk ${position}.`}</p>
+        <p className="key-footnote">{`Belum ada ${cardsOnly ? "kartu" : "bumper"} tersimpan untuk ${position}.`}</p>
       ) : null}
       {presets.length > 0 ? (
         <ul className="bumper-presets bumper-saved-list" aria-label="Bumper tersimpan">

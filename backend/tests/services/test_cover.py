@@ -8,12 +8,17 @@ from sqlmodel import Session
 
 from app.core.errors import AppError
 from app.db.tables import Clip, Project
-from app.domain.cover import CoverSpec, normalize_cover
+from app.domain.cover import CardCoverSpec, ClassicCoverSpec, normalize_cover, parse_cover
 from app.domain.render_spec import cover_dir
 from app.domain.style import default_style, effective_style
-from app.pipeline import cover_image
+from app.pipeline import bumper_card, bumper_scenes, cover_image
+from app.pipeline.bumper_scenes.types import CardScene, Layer, PicturePlace
+from app.pipeline.person_cutout import NoPersonFound
+from app.pipeline.text_box import BoxRect
+from app.services import bumper as bumper_svc
 from app.services import cover as cover_svc
-from app.services.cover import CoverUnavailable, cover_for_render, cover_inputs, cover_key, make_cover, saved_cover
+from app.services.cover import CoverUnavailable, cover_for_render, cover_inputs, cover_key, make_cover, preview_cover, saved_cover
+from app.api.schemas_cover import CoverPreviewOut
 from tests.cover_world import FRAME, LAYOUT, FakeFfmpeg, add_cover_clip, change_row, install_ffmpeg, probe
 
 
@@ -40,7 +45,7 @@ def make(engine, settings, world):
         with Session(engine) as s:
             clip = s.get(Clip, "c1")
             stored = clip.cover or normalize_cover({"base": FRAME})
-            spec = CoverSpec.model_validate({**stored, **values, "base": {**stored["base"], **(base or {})}})
+            spec = ClassicCoverSpec.model_validate({**stored, **values, "base": {**stored["base"], **(base or {})}})
             inputs = cover_inputs(s, settings, clip, spec)
         return make_cover(inputs, spec, preview=preview)
 
@@ -338,7 +343,7 @@ def test_failed_compose_leaves_no_files(make, ffmpeg, folder, monkeypatch):
 def test_key_can_be_read_without_making_anything(engine, settings, world, ffmpeg):
     with Session(engine) as s:
         clip = s.get(Clip, "c1")
-        spec = CoverSpec.model_validate(clip.cover)
+        spec = parse_cover(clip.cover)
         inputs = cover_inputs(s, settings, clip, spec)
     assert ffmpeg.commands == []
     assert cover_key(inputs, spec, preview=False) == saved_cover(engine, settings, "c1").key
@@ -351,3 +356,136 @@ def test_effective_style_is_used(make, change):
     after = make(show_source_label=True).key
     change(style_override={"source_label": {"color": "#0000FF"}})
     assert len({before, after, make(show_source_label=True).key}) == 3
+
+
+def _mock_card_pipeline(monkeypatch, *, place: PicturePlace | None = None, covers_face: bool = False):
+    calls: dict[str, list] = {"load": [], "build": [], "write": [], "still": []}
+    layers = ()
+    if place is not None:
+        import numpy as np
+
+        layers = (Layer(picture=np.zeros((10, 10, 3), np.uint8), x=0.0, y=0.0, source=place),)
+    text_rect = BoxRect(0, 0, 100, 100) if covers_face else None
+    faces = (BoxRect(0, 0, 100, 100),) if covers_face else ()
+    scene = CardScene(layers=layers, text_ass=None, text_rect=text_rect, faces=faces)
+
+    def fake_load(inputs, *, need_person=True):
+        calls["load"].append((inputs, need_person))
+        return object()
+
+    def fake_build(card_input):
+        calls["build"].append(card_input)
+        return scene
+
+    def fake_write(built, work):
+        calls["write"].append((built, work))
+        return object()
+
+    def fake_still(files, canvas, at, out, out_size):
+        calls["still"].append((files, canvas, at, out, out_size))
+        return ["ffmpeg", "-y", str(out)]
+
+    monkeypatch.setattr(bumper_svc, "load_card", fake_load)
+    monkeypatch.setattr(bumper_scenes, "build_scene", fake_build)
+    monkeypatch.setattr(bumper_card, "write_scene", fake_write)
+    monkeypatch.setattr(bumper_card, "still_command", fake_still)
+    return calls
+
+
+def test_preview_card_cover_returns_pictures_and_caches_facts(engine, settings, world, ffmpeg, folder, monkeypatch):
+    place = PicturePlace(index=0, x=0.25, focus_y=0.75, can_move_x=True, can_move_y=False)
+    calls = _mock_card_pipeline(monkeypatch, place=place, covers_face=True)
+    spec = CardCoverSpec.model_validate({"kind": "kartu", "preset": "foto_penuh", "pictures": [FRAME], "text": "HALO"})
+
+    first = preview_cover(engine, settings, "c1", spec)
+    assert (first.path.parent, first.path.name) == (folder, f"preview_{first.key}.jpg")
+    assert first.path.is_file() and first.path.with_suffix(".json").is_file()
+    assert (first.covers_face, first.pictures) == (True, (place,))
+    assert (first.x, first.focus_y, first.can_move_x, first.can_move_y) == (0.25, 0.75, True, False)
+    assert len(calls["load"]) == 1 and calls["load"][0][1] is True
+    assert len(ffmpeg.commands) == 1
+
+    second = preview_cover(engine, settings, "c1", spec)
+    assert second == first
+    assert len(calls["load"]) == 1 and len(calls["build"]) == 1 and len(calls["write"]) == 1
+    assert len(calls["still"]) == 1 and len(ffmpeg.commands) == 1
+
+
+def test_preview_card_cover_without_pictures_uses_centered_legacy_coords(engine, settings, world, ffmpeg, monkeypatch):
+    _mock_card_pipeline(monkeypatch, place=None, covers_face=False)
+    spec = CardCoverSpec.model_validate({"kind": "kartu", "preset": "polos_warna", "pictures": [], "text": "HALO"})
+
+    image = preview_cover(engine, settings, "c1", spec)
+    assert image.pictures == ()
+    assert (image.x, image.focus_y, image.can_move_x, image.can_move_y) == (0.5, 0.5, False, False)
+
+
+def test_preview_classic_cover_returns_empty_pictures(engine, settings, world, ffmpeg):
+    spec = ClassicCoverSpec.model_validate({"base": FRAME, "text": "PIKIR TIGA KALI"})
+    image = preview_cover(engine, settings, "c1", spec)
+    assert image.pictures == ()
+    assert (image.x, image.focus_y, image.can_move_x, image.can_move_y) == (0.5, 0.5, True, False)
+    out = CoverPreviewOut(
+        url=f"/api/clips/c1/cover/preview/{image.key}",
+        text_covers_face=image.covers_face,
+        x=image.x,
+        focus_y=image.focus_y,
+        can_move_x=image.can_move_x,
+        can_move_y=image.can_move_y,
+    )
+    assert out.pictures == []
+
+
+def test_card_cover_key_ignores_first_frame(engine, settings, world):
+    from app.services.cover_card import card_cover_inputs, card_cover_key
+
+    off = CardCoverSpec.model_validate({"kind": "kartu", "preset": "polos_warna", "pictures": [], "first_frame": False})
+    on = off.model_copy(update={"first_frame": True})
+    with Session(engine) as s:
+        clip = s.get(Clip, "c1")
+        key_off = card_cover_key(card_cover_inputs(s, settings, clip, off), off, preview=True)
+        key_on = card_cover_key(card_cover_inputs(s, settings, clip, on), on, preview=True)
+    assert key_off == key_on and len(key_off) == 16
+
+
+@pytest.mark.parametrize("first_frame", [False, True])
+def test_card_cover_for_render_respects_first_frame_on_no_person(
+    engine, settings, change, caplog, monkeypatch, first_frame
+):
+    card = normalize_cover(
+        {"kind": "kartu", "preset": "stiker_orang", "pictures": [FRAME], "text": "HALO", "first_frame": first_frame}
+    )
+    change(cover=card)
+
+    def missing_person(_inputs, *, need_person=True):
+        raise NoPersonFound()
+
+    monkeypatch.setattr(bumper_svc, "load_card", missing_person)
+    with Session(engine) as s:
+        clip = s.get(Clip, "c1")
+        if first_frame:
+            with pytest.raises(NoPersonFound):
+                cover_for_render(s, settings, clip)
+        else:
+            assert cover_for_render(s, settings, clip) is None
+            assert "dirender tanpa sampul" in caplog.text
+
+
+def test_saved_cover_uses_full_canvas_size(engine, settings, change, ffmpeg, monkeypatch):
+    place = PicturePlace(index=0, x=0.4, focus_y=0.6, can_move_x=True, can_move_y=True)
+    calls = _mock_card_pipeline(monkeypatch, place=place)
+    change(cover=normalize_cover({"kind": "kartu", "preset": "foto_penuh", "pictures": [FRAME], "text": "HALO"}))
+
+    image = saved_cover(engine, settings, "c1")
+    assert image.path.name == f"final_{image.key}.jpg"
+    assert image.path.with_suffix(".json").is_file()
+    assert calls["still"][0][4] == (1080, 1920)
+
+
+def test_card_cover_prunes_jpg_and_json(engine, settings, world, ffmpeg, folder, monkeypatch):
+    _mock_card_pipeline(monkeypatch, place=None)
+    for i in range(6):
+        spec = CardCoverSpec.model_validate({"kind": "kartu", "preset": "polos_warna", "pictures": [], "text": f"T{i}"})
+        preview_cover(engine, settings, "c1", spec)
+    assert len(list(folder.glob("preview_*.jpg"))) == 4
+    assert len(list(folder.glob("preview_*.json"))) == 4

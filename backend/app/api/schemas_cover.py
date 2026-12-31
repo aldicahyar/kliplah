@@ -53,6 +53,15 @@ class CoverMomentIn(BaseModel):
     at: Seconds
 
 
+class CoverPicturePlaceOut(BaseModel):
+    """Where a card cover picture ended up, and in which directions it still has room to move."""
+
+    x: float
+    focus_y: float
+    can_move_x: bool
+    can_move_y: bool
+
+
 class CoverPreviewOut(BaseModel):
     url: str
     text_covers_face: bool
@@ -60,3 +69,4 @@ class CoverPreviewOut(BaseModel):
     focus_y: float
     can_move_x: bool
     can_move_y: bool
+    pictures: list[CoverPicturePlaceOut] = []

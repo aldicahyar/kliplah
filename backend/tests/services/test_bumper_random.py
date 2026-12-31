@@ -8,11 +8,12 @@ from sqlmodel import Session
 
 from app.core.errors import AppError
 from app.db.tables import Clip
+from app.domain.cover import FrameBase, cover_moment
 from app.pipeline.person_cutout import NoPersonFound
 from app.services import bumper as bumper_svc
 from app.services import bumper_random
 from app.services.bumper_random import neighbour_presets, random_card, shuffled_presets
-from tests.bumper_world import card, install, install_moments, plain
+from tests.bumper_world import card, install, install_moments, plain, read_clip
 from tests.cover_world import FRAME, change_row
 
 OUTROS = {"tonton_lengkap", "part_dua", "kumpulan_momen", "polos_warna", "polos_buram"}
@@ -141,3 +142,17 @@ def test_a_clip_that_is_not_there(engine, settings):
     with pytest.raises(AppError) as exc:
         random_card(engine, settings, "x", "intro", None)
     assert exc.value.code == "NOT_FOUND"
+
+
+def test_random_card_forwards_in_clip_only(engine, settings):
+    outside = FrameBase.model_validate({**FRAME, "source_t": 30.0})
+    current = card(preset="belah_dua", pictures=[outside.model_dump(), outside.model_dump()], color="#123456")
+    pieces = read_clip(engine).pieces
+    made = random_card(engine, settings, "c1", "intro", current, rng=random.Random(1), in_clip_only=True)
+    assert made.pictures
+    assert all(
+        cover_moment(base, pieces) is not None
+        for base in made.pictures
+        if isinstance(base, FrameBase)
+    )
+    assert made.color == "#123456"

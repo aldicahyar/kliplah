@@ -1,7 +1,9 @@
 import { fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CoverPreview } from "../api/cover";
-import { COVER, FRAME_BASE, PREVIEW, advance, button, coverServer, openPanel, press, queryButton } from "./coverHelpers";
+import {
+  COVER, FRAME_BASE, PREVIEW, advance, button, coverBase, coverServer, openPanel, press, queryButton,
+} from "./coverHelpers";
 
 const slider = (name: string) => screen.getByRole("slider", { name });
 const toggle = (name: string) => screen.getByRole("checkbox", { name });
@@ -29,7 +31,7 @@ describe("placing the picture", () => {
     expect(slider("Atas-bawah")).toHaveValue("70");
     slide("Kiri-kanan", 45, 50, 55);
     expect(log).toMatchObject({ steps: 1, cover: { base: { ...FRAME_BASE, x: 0.55 } } });
-    expect(log.cover?.base.focus_y ?? null).toBeNull();
+    expect(coverBase(log.cover)?.focus_y ?? null).toBeNull();
     expect(slider("Kiri-kanan")).toHaveValue("55");
     slide("Atas-bawah", 10);
     expect(log).toMatchObject({ steps: 2, cover: { base: { x: 0.55, focus_y: 0.1 } } });

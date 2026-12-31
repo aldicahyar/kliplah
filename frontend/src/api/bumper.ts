@@ -13,22 +13,33 @@ const bumperPath = (clipId: string) => `/api/clips/${clipId}/bumpers`;
 
 /** A complete card for the preset; what the user chose in `current` stays. Nothing is saved. */
 export function suggestCard(
-  clipId: string, position: BumperPosition, preset: PresetId, current: CardBumper | null, signal: AbortSignal,
+  clipId: string,
+  position: BumperPosition,
+  preset: PresetId,
+  current: CardBumper | null,
+  signal: AbortSignal,
+  inClipOnly?: boolean,
 ): Promise<CardBumper> {
+  const body = inClipOnly ? { preset, current, in_clip_only: true } : { preset, current };
   return apiFetch<CardBumper>(`${bumperPath(clipId)}/${position}/suggest`, {
     method: "POST",
-    body: JSON.stringify({ preset, current }),
+    body: JSON.stringify(body),
     signal,
   });
 }
 
 /** A card with a design that the neighbouring clips do not use, when there is one. Nothing is saved. */
 export function randomCard(
-  clipId: string, position: BumperPosition, current: CardBumper | null, signal: AbortSignal,
+  clipId: string,
+  position: BumperPosition,
+  current: CardBumper | null,
+  signal: AbortSignal,
+  inClipOnly?: boolean,
 ): Promise<CardBumper> {
+  const body = inClipOnly ? { current, in_clip_only: true } : { current };
   return apiFetch<CardBumper>(`${bumperPath(clipId)}/${position}/random`, {
     method: "POST",
-    body: JSON.stringify({ current }),
+    body: JSON.stringify(body),
     signal,
   });
 }

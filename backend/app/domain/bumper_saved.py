@@ -5,7 +5,7 @@ from typing import Annotated
 from pydantic import Field, TypeAdapter, ValidationError
 
 from app.core.errors import AppError
-from app.domain.bumper import BumperSpec, CardBumper, Position, TeaserBumper, VideoBumper, checked_at
+from app.domain.bumper import DEFAULTS, BumperSpec, CardBumper, Position, TeaserBumper, VideoBumper, checked_at
 from app.domain.cover import AssetBase
 
 log = logging.getLogger(__name__)
@@ -23,11 +23,16 @@ SavedBumper = Annotated[SavedCard | VideoBumper, Field(discriminator="kind")]
 _SAVED = TypeAdapter(SavedBumper)
 
 
-def _own_words(position: Position) -> dict:
-    """The words of an intro are about one clip; its small text may name who spoke, whatever the preset is by now."""
-    if position == "outro":
-        return {}
-    return {"text": "", "accent_word": None, "small_text": ""}
+def _intro_defaults() -> dict[str, object]:
+    """Intro cards keep only their look in the collection; words and playback timing stay per clip."""
+    return {
+        "text": "",
+        "accent_word": None,
+        "small_text": "",
+        "sound": None,
+        "duration": float(DEFAULTS["duration"]["intro"]),
+        "transition": DEFAULTS["transition"],
+    }
 
 
 def to_saved(spec: BumperSpec, position: Position) -> SavedCard | VideoBumper:
@@ -37,15 +42,23 @@ def to_saved(spec: BumperSpec, position: Position) -> SavedCard | VideoBumper:
     if isinstance(checked, VideoBumper):
         return checked
     pictures = [base if isinstance(base, AssetBase) else None for base in checked.pictures]
+    overrides = _intro_defaults() if position == "intro" else {}
     return SavedCard.model_validate({
-        **checked.model_dump(exclude={"pictures"}), **_own_words(position),
+        **checked.model_dump(exclude={"pictures"}), **overrides,
         "pictures": [base and base.model_dump() for base in pictures]})
 
 
 def read_saved(raw: dict, position: Position) -> SavedCard | VideoBumper | None:
     """``None`` when it can no longer be used, for example because its preset is gone."""
     try:
-        return checked_at(_SAVED.validate_python(raw), position)
+        parsed = checked_at(_SAVED.validate_python(raw), position)
     except ValidationError as exc:
         log.warning("Isi koleksi bumper tidak bisa dibaca: %s", exc.errors()[0]["msg"])
         return None
+    if position == "intro" and isinstance(parsed, SavedCard):
+        return parsed.model_copy(update={
+            "sound": None,
+            "duration": float(DEFAULTS["duration"]["intro"]),
+            "transition": DEFAULTS["transition"],
+        })
+    return parsed

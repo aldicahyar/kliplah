@@ -1,12 +1,17 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, renderHook, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CoverPreview } from "../api/cover";
+import type { CardPicturesProps } from "../editor/library/bumper/CardPictures";
+import { SavedBumpers, type SavedBumpersProps } from "../editor/library/bumper/SavedBumpers";
+import { useCardSuggestion } from "../editor/library/bumper/useCardSuggestion";
 import { CARD, TEASER, VIDEO } from "./bumperHelpers";
 import { bumperServer, errorResponse, jsonResponse, later, openBumpers, saved } from "./bumperPanel";
 import { advance, button, press, queryButton } from "./coverHelpers";
-import { capsule } from "./noticeHarness";
+import { capsule, renderWithNotices } from "./noticeHarness";
 
 const WITH_CARD = { bumpers: { intro: CARD, outro: null } };
-const FROM_CLIP = "Gambar dan teks intro akan diambil dari klip yang memakainya.";
+const FROM_CLIP = "Gambar, teks, durasi, transisi, dan suara intro diatur per klip.";
 let server: ReturnType<typeof bumperServer>;
 const have = (...presets: ReturnType<typeof saved>[]) => {
   server.collection = () => jsonResponse({ presets });
@@ -125,7 +130,7 @@ describe("saving", () => {
   it("tells that only the words stay behind when no picture is of the clip", async () => {
     await openBumpers({ bumpers: { intro: { ...CARD, preset: "polos_warna", pictures: [] }, outro: null } });
     await press("Simpan ke koleksi");
-    expect(screen.getByText("Teks intro akan diambil dari klip yang memakainya.")).toBeInTheDocument();
+    expect(screen.getByText("Teks, durasi, transisi, dan suara intro diatur per klip.")).toBeInTheDocument();
   });
 
   it("happens once, and cannot be called off while the clip is still being saved", async () => {
@@ -316,5 +321,132 @@ describe("changing what was saved", () => {
     await nameIt("Lain");
     await advance(0);
     expect(screen.getByRole("alert")).toHaveTextContent("Bumper tidak ditemukan.");
+  });
+});
+
+async function openSavedBumpers(overrides: Partial<SavedBumpersProps> = {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const props: SavedBumpersProps = {
+    clipId: "c1",
+    position: "intro",
+    aspect: "9:16",
+    sampleRevision: "r1",
+    bumper: null,
+    settled: async () => overrides.bumper ?? null,
+    onUse: vi.fn(),
+    children: null,
+    ...overrides,
+  };
+  renderWithNotices(
+    <QueryClientProvider client={client}>
+      <SavedBumpers {...props} />
+    </QueryClientProvider>,
+  );
+  await advance(0);
+  return props;
+}
+
+describe("cards-only collection reuse", () => {
+  it("hides saved video items while keeping cards and unreadable entries visible", async () => {
+    have(
+      saved({ id: "s-card", name: "Kartu pagi" }),
+      saved({ id: "s-video", name: "Logo pembuka", bumper: VIDEO }),
+      saved({ id: "s-broken", name: "Entri rusak", bumper: null, problem: "Bumper ini tidak bisa dibaca lagi." }),
+    );
+    await openSavedBumpers({ cardsOnly: true });
+    expect(button("Pakai Kartu pagi")).toBeInTheDocument();
+    expect(queryButton("Pakai Logo pembuka")).toBeNull();
+    expect(screen.getByText("Bumper ini tidak bisa dibaca lagi.")).toBeInTheDocument();
+  });
+
+  it("shows card-specific empty and save-refusal copy when only videos are saved", async () => {
+    have(saved({ id: "s-video", name: "Logo pembuka", bumper: VIDEO }));
+    await openSavedBumpers({ cardsOnly: true, position: "intro", bumper: null });
+    expect(screen.getByText("Belum ada kartu tersimpan untuk intro.")).toBeInTheDocument();
+    expect(button("Simpan ke koleksi")).toBeDisabled();
+    expect(button("Simpan ke koleksi")).toHaveAccessibleDescription("Pilih kartu dulu untuk disimpan ke koleksi.");
+  });
+
+  it("shows card-specific empty copy when nothing is saved", async () => {
+    have();
+    await openSavedBumpers({ cardsOnly: true, position: "intro" });
+    expect(screen.getByText("Belum ada kartu tersimpan untuk intro.")).toBeInTheDocument();
+  });
+
+  it("forwards inClipOnly and calls onApply instead of dispatch for card suggestions", async () => {
+    const dispatch = vi.fn();
+    const onApply = vi.fn();
+    const onDone = vi.fn();
+    const { result } = renderHook(() =>
+      useCardSuggestion({
+        clipId: "c1",
+        position: "intro",
+        bumper: null,
+        locked: false,
+        dispatch,
+        onDone,
+        inClipOnly: true,
+        onApply,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.suggest({ kind: "preset", preset: "polaroid" });
+    });
+    expect(server.posts).toEqual(["POST /api/clips/c1/bumpers/intro/suggest"]);
+    expect(server.bodies).toEqual([{ preset: "polaroid", current: null, in_clip_only: true }]);
+    expect(onApply).toHaveBeenCalledWith(CARD);
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(onDone).toHaveBeenCalledTimes(1);
+
+    server.posts = [];
+    server.bodies = [];
+    await act(async () => {
+      await result.current.suggest({ kind: "random" });
+    });
+    expect(server.posts).toEqual(["POST /api/clips/c1/bumpers/intro/random"]);
+    expect(server.bodies).toEqual([{ current: null, in_clip_only: true }]);
+    expect(onApply).toHaveBeenLastCalledWith({ ...CARD, preset: "majalah" });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(onDone).toHaveBeenCalledTimes(2);
+  });
+
+  it("falls back to dispatch when a saved suggestion returns a video even if onApply is provided", async () => {
+    server.use = () => jsonResponse(VIDEO);
+    const dispatch = vi.fn();
+    const onApply = vi.fn();
+    const onDone = vi.fn();
+    const { result } = renderHook(() =>
+      useCardSuggestion({
+        clipId: "c1",
+        position: "intro",
+        bumper: null,
+        locked: false,
+        dispatch,
+        onDone,
+        onApply,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.suggest({ kind: "saved", id: "s-video" });
+    });
+    expect(onApply).not.toHaveBeenCalled();
+    expect(dispatch).toHaveBeenCalledWith({ type: "setBumper", position: "intro", bumper: VIDEO });
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it("accepts CoverPreview directly for CardPictures bumperPreview without casting", () => {
+    const sampleCoverPreview: CoverPreview = {
+      url: "/preview.jpg",
+      text_covers_face: false,
+      x: 0.5,
+      focus_y: 0.5,
+      can_move_x: true,
+      can_move_y: false,
+      pictures: [{ x: 0.5, focus_y: 0.4, can_move_x: true, can_move_y: true }],
+    };
+    const preview: CardPicturesProps["bumperPreview"] = sampleCoverPreview;
+    expect(preview?.pictures).toHaveLength(1);
   });
 });

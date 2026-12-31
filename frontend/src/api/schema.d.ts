@@ -2113,6 +2113,11 @@ export interface components {
          */
         BumperRandomIn: {
             current?: components["schemas"]["CardBumper"] | null;
+            /**
+             * In Clip Only
+             * @default false
+             */
+            in_clip_only: boolean;
         };
         /** BumperSound */
         BumperSound: {
@@ -2150,6 +2155,11 @@ export interface components {
             /** Preset */
             preset: string;
             current?: components["schemas"]["CardBumper"] | null;
+            /**
+             * In Clip Only
+             * @default false
+             */
+            in_clip_only: boolean;
         };
         /** BumperVideoPromptOut */
         BumperVideoPromptOut: {
@@ -2250,6 +2260,111 @@ export interface components {
              */
             show_logo: boolean;
             sound?: components["schemas"]["BumperSound"] | null;
+        };
+        /**
+         * CardCoverSpec
+         * @description A cover drawn from one of the intro card presets in ``shared/bumper.json``.
+         */
+        CardCoverSpec: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "kartu";
+            /**
+             * Preset
+             * @enum {string}
+             */
+            preset: "foto_penuh" | "zoom_wajah" | "stiker_orang" | "teks_belakang" | "belah_dua" | "tiga_momen" | "polaroid" | "lingkar_sorot" | "dua_warna" | "majalah" | "kutipan" | "kotak_pesan" | "polos_warna" | "polos_buram";
+            /** Pictures */
+            pictures: (components["schemas"]["FrameBase"] | components["schemas"]["AssetBase"])[];
+            /**
+             * Text
+             * @default
+             */
+            text: string;
+            /**
+             * Small Text
+             * @default
+             */
+            small_text: string;
+            /** Font Family */
+            font_family?: ("Montserrat ExtraBold" | "Poppins Black" | "Anton" | "Bebas Neue" | "Archivo Black" | "Rubik Bold" | "Bangers" | "Lilita One" | "DM Serif Display Italic" | "Caveat Brush" | "Noto Sans KR" | "Noto Sans JP" | "Noto Sans SC" | "Noto Sans Thai") | null;
+            /** Color */
+            color?: string | null;
+            /** Accent Color */
+            accent_color?: string | null;
+            /** Accent Word */
+            accent_word?: number | null;
+            /**
+             * Show Logo
+             * @default false
+             */
+            show_logo: boolean;
+            /**
+             * First Frame
+             * @default false
+             */
+            first_frame: boolean;
+        };
+        /**
+         * ClassicCoverSpec
+         * @description Everything the user chose for a classic cover; candidates and AI suggestions live in the clip's folder.
+         */
+        ClassicCoverSpec: {
+            /** Base */
+            base: components["schemas"]["FrameBase"] | components["schemas"]["AssetBase"];
+            /**
+             * Text
+             * @default
+             */
+            text: string;
+            /**
+             * Small Text
+             * @default
+             */
+            small_text: string;
+            /**
+             * Layout
+             * @default bawah
+             * @enum {string}
+             */
+            layout: "bawah" | "atas" | "bawah_kecil_atas";
+            /**
+             * Font Family
+             * @default Anton
+             * @enum {string}
+             */
+            font_family: "Anton" | "Bebas Neue" | "Montserrat ExtraBold" | "Poppins Black" | "Archivo Black" | "Rubik Bold";
+            /**
+             * Uppercase
+             * @default true
+             */
+            uppercase: boolean;
+            /** Accent Color */
+            accent_color?: string | null;
+            /** Accent Word */
+            accent_word?: number | null;
+            /**
+             * Dim
+             * @default 25
+             */
+            dim: number;
+            /**
+             * Show Source Label
+             * @default false
+             */
+            show_source_label: boolean;
+            /**
+             * Show Logo
+             * @default false
+             */
+            show_logo: boolean;
+            /**
+             * First Frame
+             * @default false
+             */
+            first_frame: boolean;
         };
         /** CleanupFailureOut */
         CleanupFailureOut: {
@@ -2410,7 +2525,8 @@ export interface components {
             source_label_on: boolean;
             /** Source Credit On */
             source_credit_on: boolean;
-            cover: components["schemas"]["CoverSpec"] | null;
+            /** Cover */
+            cover: (components["schemas"]["ClassicCoverSpec"] | components["schemas"]["CardCoverSpec"]) | null;
             bumpers: components["schemas"]["Bumpers"] | null;
             group: components["schemas"]["ClipGroupOut"];
             /**
@@ -2598,7 +2714,8 @@ export interface components {
             source_label_on: boolean;
             /** Source Credit On */
             source_credit_on: boolean;
-            cover: components["schemas"]["CoverSpec"] | null;
+            /** Cover */
+            cover: (components["schemas"]["ClassicCoverSpec"] | components["schemas"]["CardCoverSpec"]) | null;
             bumpers: components["schemas"]["Bumpers"] | null;
             group: components["schemas"]["ClipGroupOut"];
             /**
@@ -2772,7 +2889,8 @@ export interface components {
             source_label_on: boolean;
             /** Source Credit On */
             source_credit_on: boolean;
-            cover: components["schemas"]["CoverSpec"] | null;
+            /** Cover */
+            cover: (components["schemas"]["ClassicCoverSpec"] | components["schemas"]["CardCoverSpec"]) | null;
             bumpers: components["schemas"]["Bumpers"] | null;
             group: components["schemas"]["ClipGroupOut"];
             /**
@@ -2880,6 +2998,20 @@ export interface components {
             /** At */
             at: number;
         };
+        /**
+         * CoverPicturePlaceOut
+         * @description Where a card cover picture ended up, and in which directions it still has room to move.
+         */
+        CoverPicturePlaceOut: {
+            /** X */
+            x: number;
+            /** Focus Y */
+            focus_y: number;
+            /** Can Move X */
+            can_move_x: boolean;
+            /** Can Move Y */
+            can_move_y: boolean;
+        };
         /** CoverPreviewOut */
         CoverPreviewOut: {
             /** Url */
@@ -2894,65 +3026,11 @@ export interface components {
             can_move_x: boolean;
             /** Can Move Y */
             can_move_y: boolean;
-        };
-        /**
-         * CoverSpec
-         * @description Everything the user chose for a cover; candidates and AI suggestions live in the clip's folder instead.
-         */
-        CoverSpec: {
-            /** Base */
-            base: components["schemas"]["FrameBase"] | components["schemas"]["AssetBase"];
             /**
-             * Text
-             * @default
+             * Pictures
+             * @default []
              */
-            text: string;
-            /**
-             * Small Text
-             * @default
-             */
-            small_text: string;
-            /**
-             * Layout
-             * @default bawah
-             * @enum {string}
-             */
-            layout: "bawah" | "atas" | "bawah_kecil_atas";
-            /**
-             * Font Family
-             * @default Anton
-             * @enum {string}
-             */
-            font_family: "Anton" | "Bebas Neue" | "Montserrat ExtraBold" | "Poppins Black" | "Archivo Black" | "Rubik Bold";
-            /**
-             * Uppercase
-             * @default true
-             */
-            uppercase: boolean;
-            /** Accent Color */
-            accent_color?: string | null;
-            /** Accent Word */
-            accent_word?: number | null;
-            /**
-             * Dim
-             * @default 25
-             */
-            dim: number;
-            /**
-             * Show Source Label
-             * @default false
-             */
-            show_source_label: boolean;
-            /**
-             * Show Logo
-             * @default false
-             */
-            show_logo: boolean;
-            /**
-             * First Frame
-             * @default false
-             */
-            first_frame: boolean;
+            pictures: components["schemas"]["CoverPicturePlaceOut"][];
         };
         /** CoverTextsOut */
         CoverTextsOut: {
@@ -9660,7 +9738,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CoverSpec"];
+                "application/json": components["schemas"]["ClassicCoverSpec"] | components["schemas"]["CardCoverSpec"];
             };
         };
         responses: {

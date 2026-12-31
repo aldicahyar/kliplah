@@ -5,7 +5,7 @@ import re
 import pytest
 
 from app.domain.canvas import CANVASES
-from app.domain.cover import CoverFace, CoverSpec, cover_crop
+from app.domain.cover import ClassicCoverSpec, CoverFace, cover_crop
 from app.domain.style import default_style, effective_style
 from app.pipeline.ass_cover import CoverZone, cover_ass, cover_text, cover_zone, covers_face, fit_rows
 from app.pipeline.caption_layout import text_width
@@ -16,8 +16,8 @@ LAYOUTS = ("bawah", "atas", "bawah_kecil_atas")
 FRAME = {"kind": "frame", "project_id": "p", "source_t": 1.0}
 
 
-def cover(text: str = "PIKIR TIGA KALI", **values) -> CoverSpec:
-    return CoverSpec.model_validate({"base": FRAME, "text": text, **values})
+def cover(text: str = "PIKIR TIGA KALI", **values) -> ClassicCoverSpec:
+    return ClassicCoverSpec.model_validate({"base": FRAME, "text": text, **values})
 
 
 def look(**patch) -> dict:
@@ -204,7 +204,7 @@ def test_label_is_whole_and_still(changes):
     ("atas", {}, (0.32, 0.60), False),  # only touches it: less than a tenth of the face
 ])
 def test_face_warning(layout, crop, face_y, expected):
-    spec = CoverSpec.model_validate({"base": {**FRAME, **crop}, "text": "PIKIR TIGA KALI", "layout": layout})
+    spec = ClassicCoverSpec.model_validate({"base": {**FRAME, **crop}, "text": "PIKIR TIGA KALI", "layout": layout})
     placed = cover_text(spec, PORTRAIT, None, None)
     window = cover_crop(spec.base, 1080, 1920, PORTRAIT)
     face = CoverFace(x0=0.35, y0=face_y[0], x1=0.65, y1=face_y[1])

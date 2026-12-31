@@ -12,6 +12,7 @@ from app.db.tables import Asset, Clip, Project
 from app.domain.bumper import normalize_bumpers
 from app.domain.cover import normalize_cover
 from app.pipeline.render_v2 import PreviewWindow
+from app.services import cover as cover_svc
 from app.services import preview as preview_svc
 from app.services.preview import PreviewRunner, preview_key
 from tests.cover_world import FRAME, add_cover_clip, change_row, install_ffmpeg, probe
@@ -103,3 +104,20 @@ def test_an_intro_takes_the_cover_over(key, change):
     assert key(first_frame=True) == without_cover != with_cover
     change(bumpers=normalize_bumpers({"outro": intro}))
     assert key(first_frame=True) == with_cover
+
+
+def test_opening_cover_key_works_for_card_cover(engine, settings, change):
+    intro = {"kind": "kartu", "duration": 1.0, "preset": "polos_warna", "pictures": []}
+    card = normalize_cover({"kind": "kartu", "preset": "polos_warna", "pictures": [], "first_frame": True})
+    change(cover=card, bumpers=None)
+    with Session(engine) as s:
+        opened = cover_svc.opening_cover_key(s, settings, s.get(Clip, "c1"))
+    assert opened is not None and len(opened) == 16
+
+    change(bumpers=normalize_bumpers({"intro": intro}))
+    with Session(engine) as s:
+        assert cover_svc.opening_cover_key(s, settings, s.get(Clip, "c1")) is None
+
+    change(bumpers=normalize_bumpers({"outro": intro}))
+    with Session(engine) as s:
+        assert cover_svc.opening_cover_key(s, settings, s.get(Clip, "c1")) == opened

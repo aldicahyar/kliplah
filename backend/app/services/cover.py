@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import shutil
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache, partial
 from pathlib import Path
@@ -21,6 +22,8 @@ from app.domain.canvas import Canvas, canvas_for
 from app.domain.color_filter import resolve_filter
 from app.domain.cover import (
     AssetBase,
+    CardCoverSpec,
+    ClassicCoverSpec,
     CoverMoment,
     CoverSpec,
     FrameBase,
@@ -28,12 +31,14 @@ from app.domain.cover import (
     cover_moment,
     cover_position,
     cover_state,
+    parse_cover,
 )
 from app.domain.framing import preview_size
 from app.domain.render_spec import DiskSourceResolver, cover_dir
 from app.domain.source_label import source_info
 from app.domain.style import effective_style
 from app.pipeline.ass_cover import cover_ass, cover_text, covers_face, still_label
+from app.pipeline.bumper_scenes.types import PicturePlace
 from app.pipeline.cover_image import (
     COVER_FAILED,
     ComposeInput,
@@ -109,6 +114,7 @@ class CoverImage:
     focus_y: float
     can_move_x: bool
     can_move_y: bool
+    pictures: tuple[PicturePlace, ...] = ()
 
 
 def digest(value: object) -> str:
@@ -149,8 +155,11 @@ def _base_name(clip: Clip, style: dict, base: FrameBase | AssetBase) -> str:
 def _saved_base_name(clip: Clip, style: dict) -> str | None:
     if clip.cover is None:
         return None
+    spec = parse_cover(clip.cover)
+    if isinstance(spec, CardCoverSpec):
+        return None
     try:
-        return _base_name(clip, style, CoverSpec.model_validate(clip.cover).base)
+        return _base_name(clip, style, spec.base)
     except CoverUnavailable:
         return None
 
@@ -191,7 +200,7 @@ def clip_logo(session: Session, settings: Settings, clip: Clip, style: dict) -> 
         return None
 
 
-def cover_inputs(session: Session, settings: Settings, clip: Clip, spec: CoverSpec) -> CoverInputs:
+def cover_inputs(session: Session, settings: Settings, clip: Clip, spec: ClassicCoverSpec) -> CoverInputs:
     style = effective_style(clip_base_style(session, clip), clip.style_override)
     folder, base_name = cover_dir(clip, settings), _base_name(clip, style, spec.base)
     source: FrameSource | Path | None = None
@@ -213,7 +222,7 @@ def cover_inputs(session: Session, settings: Settings, clip: Clip, spec: CoverSp
     )
 
 
-def cover_key(inputs: CoverInputs, spec: CoverSpec, *, preview: bool) -> str:
+def cover_key(inputs: CoverInputs, spec: ClassicCoverSpec, *, preview: bool) -> str:
     """Same key, same picture. Known without making anything, so ``base`` counts with the user's own numbers."""
     drawn = spec.model_dump(mode="json", exclude={"first_frame", "show_source_label", "show_logo"})
     logo = inputs.logo and [inputs.logo.path.name, inputs.logo.size, inputs.logo.opacity]
@@ -272,7 +281,7 @@ def ensure_base(inputs: CoverInputs) -> Path:
     return ensure_picture(BasePicture(inputs.folder, inputs.base_name, inputs.source, (inputs.saved_base,)))
 
 
-def make_cover(inputs: CoverInputs, spec: CoverSpec, *, preview: bool) -> CoverImage:
+def make_cover(inputs: CoverInputs, spec: ClassicCoverSpec, *, preview: bool) -> CoverImage:
     """The one place where covers are composed: previews, downloads and renders all come from here."""
     base = ensure_base(inputs)
     size, canvas = picture_size(base), inputs.canvas
@@ -310,32 +319,45 @@ def _logo_size(logo: LogoInput | None) -> tuple[int, int] | None:
     return logo.size, max(1, round(logo.size * height / width))
 
 
+def _prepare_cover(
+    session: Session, settings: Settings, clip: Clip, spec: ClassicCoverSpec | CardCoverSpec, *, preview: bool
+) -> Callable[[], CoverImage]:
+    if isinstance(spec, CardCoverSpec):
+        # Imported lazily because ``cover_card`` imports shared cache helpers from this module via ``bumper``.
+        from app.services import cover_card
+
+        card_inputs = cover_card.card_cover_inputs(session, settings, clip, spec)
+        return lambda: cover_card.make_card_cover(card_inputs, spec, preview=preview)
+    classic_inputs = cover_inputs(session, settings, clip, spec)
+    return lambda: make_cover(classic_inputs, spec, preview=preview)
+
+
 def saved_cover(engine: Engine, settings: Settings, clip_id: str) -> CoverImage:
     """The stored cover at full size, as it would be right now."""
     with session_scope(engine) as session:
         clip = fetch(session, Clip, clip_id, "Klip")
         if clip.cover is None:
             raise CoverUnavailable("Klip ini belum punya sampul.")
-        spec = CoverSpec.model_validate(clip.cover)
-        inputs = cover_inputs(session, settings, clip, spec)
-    return make_cover(inputs, spec, preview=False)
+        spec = parse_cover(clip.cover)
+        build = _prepare_cover(session, settings, clip, spec, preview=False)
+    return build()
 
 
 def preview_cover(engine: Engine, settings: Settings, clip_id: str, spec: CoverSpec) -> CoverImage:
     """``spec`` on the clip at half size; nothing is saved to the clip."""
     with session_scope(engine) as session:
         clip = fetch(session, Clip, clip_id, "Klip")
-        inputs = cover_inputs(session, settings, clip, spec)
-    return make_cover(inputs, spec, preview=True)
+        build = _prepare_cover(session, settings, clip, spec, preview=True)
+    return build()
 
 
 def cover_for_render(session: Session, settings: Settings, clip: Clip) -> CoverImage | None:
     """The cover for a finished video; ``None`` without a usable one. Only a cover in the video may stop its render."""
     if cover_state(clip.cover, clip.pieces) != "ok":
         return None
-    spec = CoverSpec.model_validate(clip.cover)
+    spec = parse_cover(clip.cover)
     try:
-        return make_cover(cover_inputs(session, settings, clip, spec), spec, preview=False)
+        return _prepare_cover(session, settings, clip, spec, preview=False)()
     except (AppError, OSError) as exc:
         if spec.first_frame:
             raise
@@ -347,7 +369,11 @@ def opening_cover_key(session: Session, settings: Settings, clip: Clip) -> str |
     """Key of the cover the clip itself starts with; ``None`` when it starts with the footage."""
     if not opens_with_cover(clip) or cover_state(clip.cover, clip.pieces) != "ok":
         return None
-    spec = CoverSpec.model_validate(clip.cover)
+    spec = parse_cover(clip.cover)
+    if isinstance(spec, CardCoverSpec):
+        from app.services import cover_card
+
+        return cover_card.card_cover_key(cover_card.card_cover_inputs(session, settings, clip, spec), spec, preview=False)
     return cover_key(cover_inputs(session, settings, clip, spec), spec, preview=False)
 
 

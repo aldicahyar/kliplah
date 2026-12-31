@@ -41,7 +41,9 @@ def suggest(
     engine: Engine = Depends(get_engine_dep),
     settings: Settings = Depends(get_settings_dep),
 ):
-    return bumper_suggest.suggest_card(engine, settings, clip_id, position, body.preset, body.current)
+    return bumper_suggest.suggest_card(
+        engine, settings, clip_id, position, body.preset, body.current, in_clip_only=body.in_clip_only
+    )
 
 
 @router.post(
@@ -122,7 +124,9 @@ def random_card(
     engine: Engine = Depends(get_engine_dep),
     settings: Settings = Depends(get_settings_dep),
 ):
-    return bumper_random.random_card(engine, settings, clip_id, position, body.current)
+    return bumper_random.random_card(
+        engine, settings, clip_id, position, body.current, in_clip_only=body.in_clip_only
+    )
 
 
 def _prompts_out(engine: Engine, settings: Settings, jobs: CoverJobs, clip_id: str) -> dict:

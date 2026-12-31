@@ -79,10 +79,17 @@ def test_two_at_the_same_moment(engine, monkeypatch):
 
 
 def test_everything_it_points_at_must_exist(engine):
-    for spec in (card(pictures=[{**UPLOAD, "asset_id": "x"}]), video(asset_id="x"),
-                 plain(sound={"source": "builtin", "sound_id": "tidak_ada"})):
+    for spec in (card(pictures=[{**UPLOAD, "asset_id": "x"}]), video(asset_id="x")):
         assert "tidak ditemukan" in refused(lambda spec=spec: create_saved(engine, "A", "intro", spec))
     assert list_saved(engine) == []
+
+
+def test_intro_strips_unknown_sound_while_outro_refuses_it(engine):
+    bad_sound = plain(sound={"source": "builtin", "sound_id": "tidak_ada"})
+    saved = create_saved(engine, "Intro visual", "intro", bad_sound)
+    assert saved.bumper is not None and saved.bumper.sound is None
+    assert "tidak ditemukan" in refused(lambda: create_saved(engine, "Outro bersuara", "outro", bad_sound))
+    assert [item.id for item in list_saved(engine)] == [saved.id]
 
 
 def test_a_teaser_and_another_position_are_refused(engine):

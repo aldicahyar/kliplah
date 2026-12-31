@@ -11,6 +11,7 @@ from sqlmodel import Session
 from app.core.errors import AppError
 from app.db.tables import Clip, Project
 from app.domain.bumper import normalize_bumpers
+from app.domain.cover import normalize_cover
 from app.domain.render_spec import bumper_dir
 from app.domain.sfx_set import load_sfx_set
 from app.pipeline.bumper_segment import DEFAULT_TAGS
@@ -101,6 +102,16 @@ def test_few_files_are_kept(inputs, folder, engine):
     assert len(list(folder.glob("final_*.mp4"))) == 2
     assert len(list(folder.glob("base_*.png"))) <= 8 and (folder / kept).is_file()
     assert not list(folder.glob("tmp_*"))
+
+
+def test_saved_card_cover_picture_survives_bumper_pruning(inputs, folder, engine):
+    change_row(engine, bumpers=None, cover=normalize_cover({"kind": "kartu", "preset": "foto_penuh", "pictures": [FRAME]}))
+    kept = inputs(card()).pictures[0].name
+    make_segment(inputs(card()), HALF)
+    for second in range(9):
+        spec = card(pictures=[{**FRAME, "source_t": 13.0 + second / 2}])
+        make_segment(inputs(spec), HALF)
+    assert len(list(folder.glob("base_*.png"))) <= 8 and (folder / kept).is_file()
 
 
 def test_a_duplicate_gets_the_pictures(inputs, engine, settings, folder):

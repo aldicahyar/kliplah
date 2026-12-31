@@ -5,18 +5,24 @@ import { vi } from "vitest";
 import type { ClipPiece } from "../api/clips";
 import type { CoverCandidate, CoverMaterials, CoverPreview } from "../api/cover";
 import type { AssetOut } from "../api/system";
-import { withBase, type CoverBase, type CoverSpec } from "../editor/cover/coverDoc";
+import { isCardCover, withBase, type ClassicCoverSpec, type CoverBase, type CoverSpec } from "../editor/cover/coverDoc";
 import { reduceDoc, type DocContext, type EditAction } from "../editor/doc";
 import { CoverLibrary } from "../editor/library/CoverLibrary";
 import { renderWithNotices } from "./noticeHarness";
 import { makeSourceDoc } from "./sourceLabelHelpers";
 
 export const FRAME_BASE = { kind: "frame", project_id: "p1", source_t: 12, zoom: 1 } satisfies CoverBase;
-export const COVER: CoverSpec = withBase(null, FRAME_BASE);
+export const COVER: ClassicCoverSpec = withBase(null, FRAME_BASE);
 export const PIECES: ClipPiece[] = [{ project_id: "p1", start: 10, end: 40 }];
 export const PREVIEW: CoverPreview = {
-  url: "/api/clips/c1/cover/preview/0123456789abcdef", text_covers_face: false, x: 0.4, focus_y: 0.7, can_move_x: true, can_move_y: true,
+  url: "/api/clips/c1/cover/preview/0123456789abcdef", text_covers_face: false, x: 0.4, focus_y: 0.7, can_move_x: true,
+  can_move_y: true, pictures: [],
 };
+
+/** Narrows a logged cover to its classic picture base for strict test assertions. */
+export function coverBase(cover: CoverSpec | null): CoverBase | null {
+  return cover === null || isCardCover(cover) ? null : cover.base;
+}
 
 const IDLE = { state: "idle" as const, message: null, updated_at: null };
 
@@ -77,6 +83,7 @@ export function coverServer() {
 export interface PanelOptions {
   open?: boolean;
   clipId?: string;
+  projectId?: string | null;
   cover?: CoverSpec | null;
   pieces?: ClipPiece[];
   aspect?: string;
@@ -86,6 +93,7 @@ export interface PanelOptions {
   playerTime?: number;
   sourceLabelText?: string;
   updatedAt?: string;
+  sampleRevision?: string;
   coverPreview?: CoverPreview | null;
 }
 
@@ -124,10 +132,12 @@ function PanelInEditor({ log, options }: { log: EditorLog; options: PanelOptions
     <CoverLibrary
       key={clipId}
       clipId={clipId}
+      projectId={options.projectId === undefined ? "p1" : options.projectId}
       doc={doc}
       projectStyle={options.projectStyle ?? {}}
       sourceLabelText={options.sourceLabelText ?? "YT: Budi"}
       updatedAt={options.updatedAt ?? "2026-12-29T10:00:00Z"}
+      sampleRevision={options.sampleRevision ?? ""}
       locked={options.locked ?? false}
       playerTime={options.playerTime ?? 0}
       coverPreview={options.coverPreview === undefined ? PREVIEW : options.coverPreview}

@@ -6,7 +6,7 @@ from itertools import combinations, pairwise
 from typing import Literal
 
 from app.domain.canvas import DEFAULT_ASPECT, Canvas
-from app.domain.cover import CoverFace, CoverSpec
+from app.domain.cover import ClassicCoverSpec, CoverFace
 from app.domain.fonts import ass_font_spec
 from app.domain.framing import PixelRect
 from app.pipeline.ass_source_label import source_label_ass, source_label_layout
@@ -183,7 +183,7 @@ def _tops(layout: str, heights: dict[str, float], zone: CoverZone) -> dict[str, 
 
 
 def cover_text(
-    spec: CoverSpec, canvas: Canvas, label: tuple[str, dict] | None, logo_size: tuple[int, int] | None
+    spec: ClassicCoverSpec, canvas: Canvas, label: tuple[str, dict] | None, logo_size: tuple[int, int] | None
 ) -> CoverText:
     """Place everything that is written or drawn on the picture; what does not fit is made smaller."""
     zone = cover_zone(canvas)
@@ -241,7 +241,7 @@ def _text_events(block: TextBlock, style: str, zone: CoverZone, accent: tuple[in
     return events
 
 
-def cover_ass(spec: CoverSpec, layout: CoverText, canvas: Canvas) -> str:
+def cover_ass(spec: ClassicCoverSpec, layout: CoverText, canvas: Canvas) -> str:
     """The ASS document for ``layout``: the rows of text and the source label."""
     zone = cover_zone(canvas)
     accent = None

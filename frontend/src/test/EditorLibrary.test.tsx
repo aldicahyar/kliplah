@@ -479,7 +479,8 @@ it("Sampul category redraws when the cover, what it depends on or its preview ch
   const cover = withBase(null, { ...FRAME_BASE, project_id: "proj-1" });
   const doc = makeDoc({ cover });
   const link = {
-    sourceLabelText: "YT: Budi", updatedAt: "2026-12-29T10:00:00Z", coverPreview: PREVIEW, onShowCover: vi.fn(), flushNow: async () => true,
+    sourceLabelText: "YT: Budi", updatedAt: "2026-12-29T10:00:00Z", sampleRevision: "r1", coverPreview: PREVIEW,
+    onShowCover: vi.fn(), flushNow: async () => true,
   };
   const fixed = {
     onCategory: vi.fn(), clipId: "c1", projectId: null, source: null, ctx: defaultCtx, locked: false, playerTime: 0, selection: null,

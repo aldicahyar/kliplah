@@ -11,6 +11,21 @@
   margin-top: 8px;
 }
 
+.cover-mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.cover-output-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--rule);
+}
+
 .cover-panel:disabled .cover-upload {
   opacity: 0.45;
   pointer-events: none;

@@ -15,6 +15,7 @@ class BumperSuggestIn(BaseModel):
 
     preset: str
     current: CardBumper | None = None
+    in_clip_only: bool = False
 
 
 class BumperFromSavedIn(BaseModel):
@@ -29,6 +30,7 @@ class BumperRandomIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     current: CardBumper | None = None
+    in_clip_only: bool = False
 
 
 class BumperVideoPromptOut(CoverPartOut):

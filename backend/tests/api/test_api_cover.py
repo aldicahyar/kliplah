@@ -173,10 +173,34 @@ def test_preview_saves_nothing(client):
     body = result.json()
     assert result.status_code == 200 and body["url"].startswith(f"{BASE}/preview/")
     assert {name: value for name, value in body.items() if name != "url"} == {
-        "text_covers_face": False, "x": 0.5, "focus_y": 0.5, "can_move_x": True, "can_move_y": True}
+        "text_covers_face": False, "x": 0.5, "focus_y": 0.5, "can_move_x": True, "can_move_y": True, "pictures": []}
     picture = client.get(body["url"])
     assert picture.status_code == 200 and picture.headers["content-type"] == "image/jpeg"
     assert _saved_cover(client) == before
+
+
+def test_card_preview_returns_pictures_without_index(client, monkeypatch):
+    from pathlib import Path
+    from app.pipeline.bumper_scenes.types import PicturePlace
+    from app.services import cover as cover_svc
+
+    place = PicturePlace(index=0, x=0.3, focus_y=0.7, can_move_x=True, can_move_y=False)
+    image = cover_svc.CoverImage(Path("x.jpg"), KEY, True, 0.3, 0.7, True, False, (place,))
+    monkeypatch.setattr(cover_svc, "preview_cover", lambda *_args: image)
+    result = client.post(
+        f"{BASE}/preview",
+        json={"kind": "kartu", "preset": "foto_penuh", "pictures": [FRAME], "text": "HALO"},
+    )
+    assert result.status_code == 200
+    assert result.json() == {
+        "url": f"{BASE}/preview/{KEY}",
+        "text_covers_face": True,
+        "x": 0.3,
+        "focus_y": 0.7,
+        "can_move_x": True,
+        "can_move_y": False,
+        "pictures": [{"x": 0.3, "focus_y": 0.7, "can_move_x": True, "can_move_y": False}],
+    }
 
 
 @pytest.mark.parametrize("change_", [{"dim": 90}, {"layout": "tengah"}, {"font_family": "Comic Sans"}, {"lain": 1}])

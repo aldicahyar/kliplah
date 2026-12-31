@@ -4,16 +4,21 @@ import math
 from types import SimpleNamespace
 
 import pytest
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from app.core.config import REPO_DIR
 from app.core.errors import AppError
+from app.domain.bumper import DEFAULTS as BUMPER_DEFAULTS
 from app.domain.canvas import CANVASES
 from app.domain.cover import (
     AssetBase,
+    CardCoverSpec,
+    ClassicCoverSpec,
     CoverFace,
     CoverMoment,
+    CoverSpec,
     FrameBase,
+    card_cover_to_bumper,
     changes_cover_in_video,
     cover_crop,
     cover_in_video,
@@ -26,8 +31,12 @@ from app.domain.cover import (
 )
 
 TABLE = json.loads((REPO_DIR / "shared" / "cover.json").read_text(encoding="utf-8"))
+BUMPER_TABLE = json.loads((REPO_DIR / "shared" / "bumper.json").read_text(encoding="utf-8"))
+INTRO_PRESETS = [preset for preset in BUMPER_TABLE["presets"] if "intro" in preset["positions"]]
+OUTRO_ONLY_PRESETS = [preset["id"] for preset in BUMPER_TABLE["presets"] if preset["positions"] == ["outro"]]
 CASES = json.loads((REPO_DIR / "shared" / "cover_cases.json").read_text(encoding="utf-8"))["cases"]
 FRAME = {"kind": "frame", "project_id": "p", "source_t": 12.0}
+CARD = {"kind": "kartu", "preset": "foto_penuh", "pictures": [FRAME]}
 PIECES = [{"project_id": "p", "start": 10.0, "end": 20.0}, {"project_id": "p", "start": 40.0, "end": 45.0}]
 PORTRAIT, WIDE = CANVASES["9:16"], CANVASES["16:9"]
 
@@ -161,5 +170,130 @@ def test_label_seen_in_the_video(on_video, cover, expected):
     project = SimpleNamespace(source_type="youtube", channel="Budi", source_platform=None, source_name=None,
                               file_source_platform=None, file_source_name=None)
     clip = SimpleNamespace(source_label_on=on_video, source_credit_on=False, cover=cover)
+    assert video_label_text(clip, project) == expected
+    assert video_label_text(clip, None) == ""
+
+
+def test_legacy_classic_dict_validates_without_kind():
+    adapter = TypeAdapter(CoverSpec)
+    spec = adapter.validate_python({"base": FRAME})
+    assert isinstance(spec, ClassicCoverSpec)
+    dumped = normalize_cover({"base": FRAME})
+    assert "kind" not in dumped
+
+
+@pytest.mark.parametrize("preset", INTRO_PRESETS, ids=[preset["id"] for preset in INTRO_PRESETS])
+def test_card_cover_accepts_every_intro_preset(preset):
+    raw = {"kind": "kartu", "preset": preset["id"], "pictures": [FRAME] * preset["pictures"]}
+    spec = TypeAdapter(CoverSpec).validate_python(raw)
+    assert isinstance(spec, CardCoverSpec)
+    dumped = normalize_cover(raw)
+    assert dumped["kind"] == "kartu"
+    assert dumped["preset"] == preset["id"]
+    assert dumped["first_frame"] is False
+    assert normalize_cover(dumped) == dumped
+
+
+@pytest.mark.parametrize("preset_id", OUTRO_ONLY_PRESETS)
+def test_card_cover_rejects_outro_only_presets(preset_id):
+    needed = next(preset["pictures"] for preset in BUMPER_TABLE["presets"] if preset["id"] == preset_id)
+    with pytest.raises(ValidationError):
+        normalize_cover({"kind": "kartu", "preset": preset_id, "pictures": [FRAME] * needed})
+
+
+@pytest.mark.parametrize("preset_id, pictures", [
+    ("tiga_momen", [FRAME]),
+    ("polos_warna", [FRAME]),
+    ("foto_penuh", []),
+    ("foto_penuh", [FRAME, FRAME]),
+])
+def test_card_cover_rejects_wrong_picture_count(preset_id, pictures):
+    with pytest.raises(ValidationError):
+        normalize_cover({"kind": "kartu", "preset": preset_id, "pictures": pictures})
+
+
+@pytest.mark.parametrize("extra_field", [
+    {"duration": 2.0},
+    {"transition": "fade"},
+    {"sound": None},
+    {"sound": {"source": "builtin", "sound_id": "whoosh"}},
+    {"kind": "video"},
+    {"font_family": "Arial"},
+])
+def test_card_cover_rejects_bumper_only_and_bad_fields(extra_field):
+    with pytest.raises(ValidationError):
+        normalize_cover({**CARD, **extra_field})
+
+
+def test_card_cover_state():
+    plain = normalize_cover({"kind": "kartu", "preset": "polos_warna", "pictures": []})
+    assert cover_state(plain, PIECES) == "ok"
+
+    valid_multi = normalize_cover({
+        "kind": "kartu", "preset": "tiga_momen",
+        "pictures": [FRAME, {"kind": "frame", "project_id": "p", "source_t": 42.0}, {"kind": "asset", "asset_id": "a1"}],
+    })
+    assert cover_state(valid_multi, PIECES) == "ok"
+
+    trimmed_multi = normalize_cover({
+        "kind": "kartu", "preset": "tiga_momen",
+        "pictures": [FRAME, {"kind": "frame", "project_id": "p", "source_t": 99.0}, {"kind": "asset", "asset_id": "a1"}],
+    })
+    assert cover_state(trimmed_multi, PIECES) == "needs_frame"
+    assert cover_state(CardCoverSpec.model_validate(trimmed_multi), PIECES) == "needs_frame"
+
+
+def test_card_cover_to_bumper_uses_intro_defaults_and_preserves_visuals():
+    spec = CardCoverSpec(
+        kind="kartu",
+        preset="belah_dua",
+        pictures=[
+            FrameBase(kind="frame", project_id="p", source_t=12.0, x=0.2, zoom=1.5),
+            AssetBase(kind="asset", asset_id="g1"),
+        ],
+        text="DUA SISI",
+        small_text="Simak sampai habis",
+        font_family="Bebas Neue",
+        color="#112233",
+        accent_color="#FFD21F",
+        accent_word=1,
+        show_logo=True,
+        first_frame=True,
+    )
+    bumper = card_cover_to_bumper(spec)
+    assert bumper.duration == BUMPER_DEFAULTS["duration"]["intro"]
+    assert bumper.transition == BUMPER_DEFAULTS["transition"]
+    assert bumper.sound is None
+    assert bumper.kind == "kartu"
+    assert bumper.preset == spec.preset
+    assert bumper.pictures == spec.pictures
+    assert bumper.text == spec.text
+    assert bumper.small_text == spec.small_text
+    assert bumper.font_family == spec.font_family
+    assert bumper.color == spec.color
+    assert bumper.accent_color == spec.accent_color
+    assert bumper.accent_word == spec.accent_word
+    assert bumper.show_logo == spec.show_logo
+
+
+def test_cover_in_video_and_changes_across_classic_and_card():
+    classic_off, classic_on = _cover(), _cover(first_frame=True)
+    card_off = normalize_cover(CARD)
+    card_on = normalize_cover({**CARD, "first_frame": True})
+    assert (cover_in_video(card_off), cover_in_video(card_on)) == (False, True)
+    assert not changes_cover_in_video(classic_off, card_off)
+    assert changes_cover_in_video(classic_off, card_on)
+    assert changes_cover_in_video(classic_on, card_off)
+    assert changes_cover_in_video(classic_on, card_on)
+    assert changes_cover_in_video(card_on, classic_on)
+
+
+@pytest.mark.parametrize("on_video, expected", [(True, "YT: Budi"), (False, "")])
+def test_video_label_text_handles_card_cover(on_video, expected):
+    project = SimpleNamespace(source_type="youtube", channel="Budi", source_platform=None, source_name=None,
+                              file_source_platform=None, file_source_name=None)
+    clip = SimpleNamespace(
+        source_label_on=on_video, source_credit_on=False, cover=normalize_cover({**CARD, "first_frame": True})
+    )
     assert video_label_text(clip, project) == expected
     assert video_label_text(clip, None) == ""

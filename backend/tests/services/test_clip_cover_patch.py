@@ -4,8 +4,9 @@ from sqlmodel import Session
 
 from app.api.schemas import ClipOut
 from app.core.errors import AppError
-from app.db.tables import Asset
+from app.db.tables import Asset, Clip
 from app.domain.cover import normalize_cover
+from app.services.bumper_refs import NOT_FOR_COMPILATIONS, OTHER_PROJECT
 from app.services.clip_versions import read_groups
 from app.services.clips import get_clip, patch_clip
 
@@ -87,3 +88,53 @@ def test_state_follows_the_pieces(engine, settings, make_clip, cover, ready_proj
         piece = {"project_id": ready_project[0].id, "start": start, "end": 24.0}
         patch_clip(engine, clip.id, {"pieces": [piece]}, settings=settings)
         assert state() == expected
+
+
+def test_card_cover_is_accepted_on_single_project_clip(engine, settings, make_clip, ready_project):
+    clip = make_clip()
+    with Session(engine) as s:
+        s.add(Asset(id="img1", type="image", path="assets/img1.png"))
+        s.commit()
+    raw = {
+        "kind": "kartu",
+        "preset": "belah_dua",
+        "pictures": [
+            {"kind": "frame", "project_id": ready_project[0].id, "source_t": 13.0},
+            {"kind": "asset", "asset_id": "img1"},
+        ],
+        "text": " DUET ",
+    }
+    saved = patch_clip(engine, clip.id, {"cover": raw}, settings=settings).cover
+    assert saved == normalize_cover({**raw, "text": "DUET"})
+
+
+def test_card_cover_is_rejected_on_compilation_clip(engine, settings, make_clip):
+    clip = make_clip()
+    with Session(engine) as s:
+        stored = s.get(Clip, clip.id)
+        stored.project_id = None
+        stored.kind = "compilation"
+        s.add(stored)
+        s.commit()
+    raw = {"kind": "kartu", "preset": "polos_warna", "pictures": []}
+    with pytest.raises(AppError) as exc:
+        patch_clip(engine, clip.id, {"cover": raw}, settings=settings)
+    assert (exc.value.code, exc.value.status, exc.value.message) == ("VALIDATION", 422, NOT_FOR_COMPILATIONS)
+
+
+def test_card_cover_rejects_missing_asset_and_other_project_frame(engine, settings, make_clip):
+    clip = make_clip()
+    missing_asset = {"kind": "kartu", "preset": "foto_penuh", "pictures": [{"kind": "asset", "asset_id": "missing"}]}
+    with pytest.raises(AppError) as exc:
+        patch_clip(engine, clip.id, {"cover": missing_asset}, settings=settings)
+    assert (exc.value.code, exc.value.status, exc.value.message) == (
+        "VALIDATION", 422, "Gambar sampul tidak ditemukan; unggah ulang."
+    )
+
+    other_frame = {
+        "kind": "kartu", "preset": "foto_penuh",
+        "pictures": [{"kind": "frame", "project_id": "other-project", "source_t": 13.0}],
+    }
+    with pytest.raises(AppError) as exc:
+        patch_clip(engine, clip.id, {"cover": other_frame}, settings=settings)
+    assert (exc.value.code, exc.value.status, exc.value.message) == ("VALIDATION", 422, OTHER_PROJECT)

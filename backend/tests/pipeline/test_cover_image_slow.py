@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from app.domain.canvas import CANVASES
-from app.domain.cover import CoverSpec, cover_crop
+from app.domain.cover import ClassicCoverSpec, cover_crop
 from app.domain.fonts import FONTS_DIR
 from app.domain.framing import preview_size
 from app.pipeline.ass_cover import cover_ass, cover_text
@@ -63,7 +63,7 @@ def _frame(source: Path, t: float, out: Path, color: dict | None = None) -> bool
 def _compose(base: Path, out: Path, aspect: str = "9:16", *, logo: Path | None = None, small: bool = False, **values):
     """Compose ``values`` over ``base`` the way the service does and return the text layout."""
     canvas = CANVASES[aspect]
-    spec = CoverSpec.model_validate({"base": {"kind": "asset", "asset_id": "a"}, **values})
+    spec = ClassicCoverSpec.model_validate({"base": {"kind": "asset", "asset_id": "a"}, **values})
     size = picture_size(base)
     layout = cover_text(spec, canvas, None, (200, 200) if logo else None)
     ass_path = out.with_suffix(".ass")

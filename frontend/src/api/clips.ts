@@ -74,7 +74,7 @@ export type ClipPatch = Partial<{
   audio: ClipAudio;
   source_label_on: boolean;
   source_credit_on: boolean;
-  cover: components["schemas"]["CoverSpec"] | null;
+  cover: (components["schemas"]["ClassicCoverSpec"] | components["schemas"]["CardCoverSpec"]) | null;
   bumpers: components["schemas"]["Bumpers"] | null;
 }>;
 

@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { ClipWithStyleOut } from "../api/clips";
 import { DEFAULT_AUDIO } from "../editor/audio/clipAudio";
-import { withBase, type CoverSpec } from "../editor/cover/coverDoc";
+import { withBase, type ClassicCoverSpec } from "../editor/cover/coverDoc";
 import { diffDocToPatch, docFromClip, reduceDoc, type DocContext, type EditAction, type EditDoc } from "../editor/doc";
 import { emptyHistory, pushHistory, redoHistory, undoHistory } from "../editor/history";
 
 const CTX: DocContext = { duration: 12, language: "id", boundaries: [], hasFacecam: false, autoLayout: null };
-const COVER: CoverSpec = withBase(null, { kind: "frame", project_id: "p", source_t: 5, zoom: 1 });
+const COVER: ClassicCoverSpec = withBase(null, { kind: "frame", project_id: "p", source_t: 5, zoom: 1 });
 
 const EMPTY: EditDoc = {
   aspect: "9:16",
@@ -55,8 +55,12 @@ describe("cover in the edit document", () => {
   });
 
   it("changes only the given part of the framing", () => {
-    expect(reduce({ type: "patchCoverBase", patch: { x: 0.25 } }).cover?.base).toEqual({ ...COVER.base, x: 0.25 });
-    expect(reduce({ type: "patchCoverBase", patch: { zoom: 2 } }).cover?.base).toEqual({ ...COVER.base, zoom: 2 });
+    expect(reduce({ type: "patchCoverBase", patch: { x: 0.25 } }).cover).toEqual({
+      ...COVER, base: { ...COVER.base, x: 0.25 },
+    });
+    expect(reduce({ type: "patchCoverBase", patch: { zoom: 2 } }).cover).toEqual({
+      ...COVER, base: { ...COVER.base, zoom: 2 },
+    });
   });
 
   it("puts another picture into the cover as it is now, or starts one", () => {

@@ -30,7 +30,7 @@ from app.domain.clip_doc import (
     remap_effects,
     validate_effects,
 )
-from app.domain.cover import changes_cover_in_video, normalize_cover, video_label_text
+from app.domain.cover import CardCoverSpec, changes_cover_in_video, normalize_cover, video_label_text
 from app.domain.layouts import (
     LayoutSegment,
     carry_transitions_by_time,
@@ -50,7 +50,7 @@ from app.domain.timeline import Piece, newly_covered_output_spans, output_durati
 from app.domain.translation import Translation, load_translation
 from app.pipeline.subtitle_lines import clip_subtitle_lines, resolve_subtitle_source
 from app.services._common import domain_errors, err, fetch, is_uploaded_image
-from app.services.bumper_refs import check_bumper_refs
+from app.services.bumper_refs import NOT_FOR_COMPILATIONS, check_bumper_refs, check_card_pictures
 from app.services.clip_delete import cancel_queued_renders
 from app.services.clip_sound import check_audio_refs
 from app.services.clip_versions import check_aspect_free, check_rejectable, groups_for, in_version_group, paginate_clip_rows
@@ -503,10 +503,14 @@ def _validate_overlay_refs_and_caps(session: Session, overlays: list[dict]) -> N
             raise err("VALIDATION", "Gambar stiker tidak ditemukan; hapus atau ganti unsurnya")
 
 
-def _validated_cover(session: Session, raw: object) -> dict | None:
+def _validated_cover(session: Session, clip: Clip, raw: object) -> dict | None:
     with domain_errors("cover"):
         cover = normalize_cover(raw)
-    if cover and cover["base"]["kind"] == "asset" and not is_uploaded_image(session, cover["base"]["asset_id"]):
+    if cover and cover.get("kind") == "kartu":
+        if clip.project_id is None:
+            raise err("VALIDATION", NOT_FOR_COMPILATIONS)
+        check_card_pictures(session, clip.project_id, CardCoverSpec.model_validate(cover).pictures)
+    elif cover and cover["base"]["kind"] == "asset" and not is_uploaded_image(session, cover["base"]["asset_id"]):
         raise err("VALIDATION", "Gambar sampul tidak ditemukan; unggah ulang.")
     return cover
 
@@ -583,7 +587,7 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
         if "overlays" in patch:
             _validate_overlay_refs_and_caps(s, new["overlays"])
         if "cover" in patch:
-            new["cover"] = _validated_cover(s, patch["cover"])
+            new["cover"] = _validated_cover(s, clip, patch["cover"])
         if "bumpers" in patch:
             new["bumpers"] = _validated_bumpers(s, clip, patch["bumpers"])
         if "pieces" in patch:

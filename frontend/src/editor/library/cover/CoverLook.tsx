@@ -1,4 +1,4 @@
-import { COVER_TABLE, coverWords, type CoverSpec } from "../../cover/coverDoc";
+import { COVER_TABLE, coverWords, type ClassicCoverSpec } from "../../cover/coverDoc";
 import type { EditAction } from "../../doc";
 import { FontPickerButton, type FontPickerOption } from "../../picker/FontPicker";
 import { GestureSliderInput } from "../../properties/SliderField";
@@ -12,7 +12,7 @@ const [MIN_DIM, MAX_DIM] = COVER_TABLE.limits.dim;
 const DEFAULT_ACCENT = "#FFD400";
 
 export interface CoverLookProps {
-  cover: CoverSpec;
+  cover: ClassicCoverSpec;
   locked: boolean;
   coversFace: boolean;
   hasSourceLabel: boolean;
@@ -23,7 +23,7 @@ export interface CoverLookProps {
 }
 
 interface AccentProps extends Pick<CoverLookProps, "cover" | "preview" | "commit"> {
-  set: (patch: Partial<CoverSpec>) => void;
+  set: (patch: Partial<ClassicCoverSpec>) => void;
 }
 
 function Accent({ cover, set, preview, commit }: AccentProps) {
@@ -58,7 +58,7 @@ function Accent({ cover, set, preview, commit }: AccentProps) {
 export function CoverLook({
   cover, locked, coversFace, hasSourceLabel, hasLogo, dispatch, preview, commit,
 }: CoverLookProps) {
-  const set = (patch: Partial<CoverSpec>) => dispatch({ type: "patchCover", patch });
+  const set = (patch: Partial<ClassicCoverSpec>) => dispatch({ type: "patchCover", patch });
   return (
     <>
       <div className="editor-field">
@@ -121,12 +121,6 @@ export function CoverLook({
         disabled={!hasLogo}
         hint={hasLogo ? undefined : "Pilih logo dulu di menu Logo."}
         onChange={(show_logo) => set({ show_logo })}
-      />
-      <HintedSwitch
-        label="Tempel di awal video"
-        checked={cover.first_frame}
-        hint="Muncul sekejap di awal video."
-        onChange={(first_frame) => set({ first_frame })}
       />
     </>
   );

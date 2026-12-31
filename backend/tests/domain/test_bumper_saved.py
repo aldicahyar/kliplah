@@ -5,6 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.core.errors import AppError
+from app.domain.bumper import DEFAULTS
 from app.domain.bumper_saved import SavedCard, read_saved, to_saved
 from tests.bumper_world import card, plain, teaser, video
 from tests.cover_world import FRAME
@@ -23,7 +24,33 @@ def test_pictures_of_the_clip_leave_an_open_place():
 def test_words_of_an_intro_stay_with_their_clip():
     saved = to_saved(card(text="Kata orang", accent_word=1, small_text="kecil", **LOOK), "intro")
     assert (saved.text, saved.accent_word, saved.small_text) == ("", None, "")
-    assert saved.model_dump(include=set(LOOK)) == LOOK
+    assert (saved.sound, saved.duration, saved.transition) == (
+        None, DEFAULTS["duration"]["intro"], DEFAULTS["transition"],
+    )
+    kept = {"preset", "color", "accent_color", "font_family", "show_logo"}
+    assert saved.model_dump(include=kept) == {
+        "preset": "foto_penuh",
+        "color": LOOK["color"],
+        "accent_color": LOOK["accent_color"],
+        "font_family": LOOK["font_family"],
+        "show_logo": LOOK["show_logo"],
+    }
+
+
+def test_read_saved_purifies_legacy_intro_card():
+    raw = {
+        **card(duration=1.5, transition="potong", sound={"source": "builtin", "sound_id": "ding", "volume": 40})
+        .model_dump(mode="json"),
+        "pictures": [None],
+        "text": "",
+        "accent_word": None,
+        "small_text": "",
+    }
+    saved = read_saved(raw, "intro")
+    assert isinstance(saved, SavedCard)
+    assert (saved.sound, saved.duration, saved.transition) == (
+        None, DEFAULTS["duration"]["intro"], DEFAULTS["transition"],
+    )
 
 
 @pytest.mark.parametrize("preset", ["kutipan", "kotak_pesan", "polaroid"])  # a name stays when the preset changes
@@ -34,6 +61,7 @@ def test_the_name_of_a_speaker_stays_with_its_clip(preset):
 def test_words_of_an_outro_are_kept():
     saved = to_saved(plain(text="Ikuti kanal ini", accent_word=1, small_text="setiap hari", **LOOK), "outro")
     assert (saved.text, saved.accent_word, saved.small_text) == ("Ikuti kanal ini", 1, "setiap hari")
+    assert saved.model_dump(include=set(LOOK)) == LOOK
 
 
 def test_a_video_is_kept_whole():

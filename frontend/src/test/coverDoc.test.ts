@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 import coverCases from "../../../shared/cover_cases.json";
 import {
-  COVER_TABLE, coverState, coverWords, frameTime, withBase, withText, type CoverBase, type CoverSpec,
+  COVER_TABLE, applyCoverAction, coverState, coverWords, frameTime, withBase, withText,
+  type CardCoverSpec, type ClassicCoverSpec, type CoverBase,
 } from "../editor/cover/coverDoc";
 
 const FRAME: CoverBase = { kind: "frame", project_id: "p", source_t: 12, zoom: 1 };
 const COVER = withBase(null, FRAME);
-const cover = (changes: Partial<CoverSpec>): CoverSpec => ({ ...COVER, ...changes });
+const cover = (changes: Partial<ClassicCoverSpec>): ClassicCoverSpec => ({ ...COVER, ...changes });
+
+const cardCover = (pictures: CoverBase[], preset: CardCoverSpec["preset"] = "belah_dua"): CardCoverSpec => ({
+  kind: "kartu", preset, pictures, text: "JUDUL", small_text: "", show_logo: false, first_frame: false,
+});
 
 describe("cover state", () => {
   it.each(coverCases.cases)("$name", ({ cover: raw, pieces, state }) => {
@@ -94,5 +99,32 @@ describe("words", () => {
     expect(withText(cover({ text: before, accent_word: accent, accent_color: "#FFD400" }), after)).toEqual(
       cover({ text: after, accent_word: expected, accent_color: "#FFD400" }),
     );
+  });
+});
+
+describe("card covers in coverDoc", () => {
+  const PIECES = [{ project_id: "p", start: 10, end: 20 }];
+  const VALID: CoverBase = { kind: "frame", project_id: "p", source_t: 12, zoom: 1 };
+  const TRIMMED: CoverBase = { kind: "frame", project_id: "p", source_t: 25, zoom: 1 };
+
+  it("reports coverState across every picture of a card cover", () => {
+    expect(coverState(cardCover([], "polos_warna"), PIECES)).toBe("ok");
+    expect(coverState(cardCover([VALID, { ...VALID, source_t: 15 }]), PIECES)).toBe("ok");
+    expect(coverState(cardCover([VALID, TRIMMED]), PIECES)).toBe("needs_frame");
+  });
+
+  it("treats classic actions as no-ops on a card cover", () => {
+    const card = cardCover([VALID, { ...VALID, source_t: 15 }]);
+    expect(applyCoverAction(card, { type: "setCoverBase", base: { kind: "asset", asset_id: "a1", zoom: 1 } })).toBe(card);
+    expect(applyCoverAction(card, { type: "patchCover", patch: { dim: 40 } })).toBe(card);
+    expect(applyCoverAction(card, { type: "patchCoverBase", patch: { zoom: 2 } })).toBe(card);
+  });
+
+  it("treats card actions as no-ops on classic covers and null, and applies them to card covers", () => {
+    const action = { type: "patchCardCover" as const, patch: { text: "BARU" } };
+    expect(applyCoverAction(COVER, action)).toBe(COVER);
+    expect(applyCoverAction(null, action)).toBeNull();
+    const card = cardCover([VALID]);
+    expect(applyCoverAction(card, action)).toEqual({ ...card, text: "BARU" });
   });
 });

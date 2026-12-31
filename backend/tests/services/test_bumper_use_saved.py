@@ -10,6 +10,7 @@ from sqlmodel import Session
 from app.core.errors import AppError
 from app.db.engine import session_scope
 from app.db.tables import Asset, BumperPreset, Clip
+from app.domain.bumper import DEFAULTS
 from app.domain.render_spec import bumper_dir
 from app.pipeline.person_cutout import NoPersonFound
 from app.services import bumper as bumper_svc
@@ -57,11 +58,32 @@ def remove(engine, model, row_id) -> None:
 
 def test_no_words_or_pictures_of_the_first_clip(use):
     made = use(card(preset="kutipan", pictures=[OTHER], text="Rahasia klip asal", small_text="Budi", color="#112233",
-                    font_family="Anton", duration=1.5))
+                    font_family="Anton", duration=1.5, transition="potong"))
     everything = json.dumps(made.model_dump(mode="json"))
     assert not [word for word in ("p_asal", "Rahasia", "Budi") if word in everything]
     assert made.text == "Ini kata klip tujuan" and made.pictures[0].project_id == "p1"
-    assert (made.preset, made.color, made.font_family, made.duration) == ("kutipan", "#112233", "Anton", 1.5)
+    assert (made.preset, made.color, made.font_family) == ("kutipan", "#112233", "Anton")
+    assert (made.duration, made.transition, made.sound) == (
+        DEFAULTS["duration"]["intro"], DEFAULTS["transition"], None,
+    )
+
+
+def test_legacy_intro_preset_with_deleted_sound_still_applies(engine, settings):
+    legacy_spec = {
+        **card(pictures=[OTHER]).model_dump(mode="json"),
+        "pictures": [None],
+        "text": "",
+        "accent_word": None,
+        "small_text": "",
+        "sound": {"source": "asset", "sound_id": "missing", "volume": 80},
+    }
+    row = BumperPreset(name="Lama", name_key="lama", position="intro", spec=legacy_spec)
+    with session_scope(engine) as s:
+        s.add(row)
+        s.flush()
+        preset_id = row.id
+    made = use_saved(engine, settings, "c1", "intro", preset_id)
+    assert made.sound is None
 
 
 def test_an_intro_gets_the_hook(use):

@@ -113,7 +113,8 @@ def use_saved(engine: Engine, settings: Settings, clip_id: str, position: Positi
         if isinstance(saved, VideoBumper):
             check_bumper_refs(s, clip.project_id, Bumpers(**{position: saved}))
             return saved
-        check_card_sound(s, saved.sound)
+        if position == "outro":
+            check_card_sound(s, saved.sound)
     return card_from_saved(engine, settings, clip_id, position, saved)
 
 

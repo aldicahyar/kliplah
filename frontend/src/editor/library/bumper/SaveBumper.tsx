@@ -10,11 +10,11 @@ export function leftOutNote(bumper: BumperSpec | null, position: BumperPosition)
   if (bumper?.kind !== "kartu") return null;
   const hasFrame = bumper.pictures.some((base) => base.kind === "frame");
   if (position === "outro") return hasFrame ? "Gambar akan diambil dari klip yang memakainya." : null;
-  return `${hasFrame ? "Gambar dan teks" : "Teks"} intro akan diambil dari klip yang memakainya.`;
+  return `${hasFrame ? "Gambar, teks," : "Teks,"} durasi, transisi, dan suara intro diatur per klip.`;
 }
 
-function refusal(bumper: BumperSpec | null): string | null {
-  if (bumper === null) return "Pilih kartu atau video dulu untuk disimpan ke koleksi.";
+function refusal(bumper: BumperSpec | null, refusalText?: string): string | null {
+  if (bumper === null) return refusalText ?? "Pilih kartu atau video dulu untuk disimpan ke koleksi.";
   return bumper.kind === "cuplikan" ? "Cuplikan berisi momen klip ini, jadi tidak bisa disimpan ke koleksi." : null;
 }
 
@@ -25,17 +25,19 @@ export interface SaveBumperProps {
   settled: () => Promise<BumperSpec | null>;
   /** The form is there, or gone again. */
   onForm: (open: boolean) => void;
+  /** Replaces the hint shown when nothing is selected to save. */
+  refusalText?: string;
 }
 
 /** Puts the intro or outro of this clip in the collection under a name. */
-export function SaveBumper({ position, bumper, settled, onForm }: SaveBumperProps) {
+export function SaveBumper({ position, bumper, settled, onForm, refusalText }: SaveBumperProps) {
   const { pushNotice } = useNotice();
   const { mutateAsync: create } = useCreateSavedBumper();
   const { busy, run } = useBusy();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reasonId = useId();
-  const reason = refusal(bumper);
+  const reason = refusal(bumper, refusalText);
   const naming = open && reason === null;
   const onFormRef = useRef(onForm);
   onFormRef.current = onForm;

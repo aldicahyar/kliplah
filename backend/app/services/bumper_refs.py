@@ -4,7 +4,7 @@ from sqlmodel import Session
 from app.db.tables import Asset
 from app.domain.bumper import Bumpers, BumperSound, CardBumper, TeaserBumper, VideoBumper
 from app.domain.bumper_saved import SavedCard
-from app.domain.cover import AssetBase, FrameBase
+from app.domain.cover import AssetBase, CoverBase, FrameBase
 from app.services._common import err, is_uploaded_image
 from app.services.clip_sound import check_audio_refs
 
@@ -23,13 +23,17 @@ def check_card_sound(session: Session, sound: BumperSound | None) -> None:
         check_audio_refs(session, {"music": None, "sfx": [sound.model_dump()]})
 
 
-def _check_card(session: Session, project_id: str, card: CardBumper) -> None:
-    for base in card.pictures:
+def check_card_pictures(session: Session, project_id: str, pictures: list[CoverBase]) -> None:
+    for base in pictures:
         if isinstance(base, FrameBase):
             if base.project_id != project_id:
                 raise err("VALIDATION", OTHER_PROJECT)
         else:
             _check_upload(session, base)
+
+
+def _check_card(session: Session, project_id: str, card: CardBumper) -> None:
+    check_card_pictures(session, project_id, card.pictures)
     check_card_sound(session, card.sound)
 
 

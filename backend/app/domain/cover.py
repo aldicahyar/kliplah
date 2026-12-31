@@ -2,23 +2,43 @@
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from typing import Annotated, Literal, Protocol
+from typing import TYPE_CHECKING, Annotated, Literal, Protocol
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Discriminator,
+    Field,
+    Tag,
+    TypeAdapter,
+    model_validator,
+)
 from pydantic_core import PydanticCustomError
 
 from app.core.config import REPO_DIR
 from app.core.errors import AppError
 from app.domain.canvas import Canvas
+from app.domain.fonts import load_fonts
 from app.domain.framing import PixelRect, clamp_pos, crop_window
 from app.domain.source_label import ClipSourceFlags, SourceFields, clean_name, clip_label_text, source_info
 from app.domain.style import Color
 from app.domain.timeline import Piece, output_to_source, round_ms, source_to_output
 
+if TYPE_CHECKING:
+    from app.domain.bumper import CardBumper
+
 _TABLE = json.loads((REPO_DIR / "shared" / "cover.json").read_text(encoding="utf-8"))
 _DEFAULTS = _TABLE["defaults"]
 COVER_FONTS: tuple[str, ...] = tuple(_TABLE["fonts"])
 COVER_LIMITS: dict = _TABLE["limits"]
+_BUMPER_TABLE = json.loads((REPO_DIR / "shared" / "bumper.json").read_text(encoding="utf-8"))
+_BUMPER_LIMITS: dict = _BUMPER_TABLE["limits"]
+_INTRO_PRESETS: dict[str, int] = {
+    row["id"]: int(row["pictures"]) for row in _BUMPER_TABLE["presets"] if "intro" in row["positions"]
+}
+_CARD_FONTS: tuple[str, ...] = tuple(font.family for font in load_fonts())
 
 END_GUARD_S = 0.1  # the last frame of a piece may end before the time its cut is stored at
 FACE_CENTRE_Y = 0.42  # faces sit a little above the middle of a good cover
@@ -42,6 +62,14 @@ def tidy_text(value: object) -> object:
     return clean_name(value) if isinstance(value, str) else value
 
 
+def _known_card_choice(value: str, choices: tuple[str, ...], what: str) -> str:
+    if value not in choices:
+        raise PydanticCustomError(
+            "cover_card_choice", "{what} '{value}' tidak tersedia.", {"what": what, "value": value}
+        )
+    return value
+
+
 # ``strict`` keeps ``true`` from being read as 1.
 Share = Annotated[float, Field(ge=0, le=1, strict=True, allow_inf_nan=False)]
 Seconds = Annotated[float, Field(ge=0, strict=True, allow_inf_nan=False)]
@@ -50,6 +78,16 @@ Zoom = Annotated[
 ]
 RowId = Annotated[str, Field(min_length=1)]
 CoverFont = Annotated[str, AfterValidator(_known_font), Field(json_schema_extra={"enum": list(COVER_FONTS)})]
+IntroPresetId = Annotated[
+    str,
+    AfterValidator(lambda value: _known_card_choice(value, tuple(_INTRO_PRESETS), "Preset")),
+    Field(json_schema_extra={"enum": list(_INTRO_PRESETS)}),
+]
+CardCoverFont = Annotated[
+    str,
+    AfterValidator(lambda value: _known_card_choice(value, _CARD_FONTS, "Huruf")),
+    Field(json_schema_extra={"enum": list(_CARD_FONTS)}),
+]
 
 
 class _CoverModel(BaseModel):
@@ -95,8 +133,8 @@ class AssetBase(_Framing):
 CoverBase = Annotated[FrameBase | AssetBase, Field(discriminator="kind")]
 
 
-class CoverSpec(_CoverModel):
-    """Everything the user chose for a cover; candidates and AI suggestions live in the clip's folder instead."""
+class ClassicCoverSpec(_CoverModel):
+    """Everything the user chose for a classic cover; candidates and AI suggestions live in the clip's folder."""
 
     base: CoverBase
     text: Annotated[str, BeforeValidator(tidy_text), Field(max_length=COVER_LIMITS["text"])] = _DEFAULTS["text"]
@@ -114,6 +152,71 @@ class CoverSpec(_CoverModel):
     first_frame: bool = _DEFAULTS["first_frame"]
 
 
+class CardCoverSpec(_CoverModel):
+    """A cover drawn from one of the intro card presets in ``shared/bumper.json``."""
+
+    kind: Literal["kartu"]
+    preset: IntroPresetId
+    pictures: list[CoverBase]
+    text: Annotated[str, BeforeValidator(tidy_text), Field(max_length=_BUMPER_LIMITS["text"])] = ""
+    small_text: Annotated[str, BeforeValidator(tidy_text), Field(max_length=_BUMPER_LIMITS["small_text"])] = ""
+    font_family: CardCoverFont | None = None
+    color: Color | None = None
+    accent_color: Color | None = None
+    accent_word: Annotated[int, Field(ge=0, strict=True)] | None = None
+    show_logo: bool = _DEFAULTS["show_logo"]
+    first_frame: bool = _DEFAULTS["first_frame"]
+
+    @model_validator(mode="after")
+    def _has_its_pictures(self) -> "CardCoverSpec":
+        needed = _INTRO_PRESETS[self.preset]
+        if len(self.pictures) != needed:
+            raise PydanticCustomError("cover_card_pictures", "Preset ini butuh {n} gambar.", {"n": needed})
+        return self
+
+
+def _cover_kind(value: object) -> str | None:
+    if isinstance(value, CardCoverSpec):
+        return "kartu"
+    if isinstance(value, ClassicCoverSpec):
+        return "klasik"
+    if isinstance(value, Mapping):
+        kind = value.get("kind")
+        if kind is None:
+            return "klasik"
+        return kind if isinstance(kind, str) else None
+    return None
+
+
+CoverSpec = Annotated[
+    Annotated[ClassicCoverSpec, Tag("klasik")] | Annotated[CardCoverSpec, Tag("kartu")],
+    Discriminator(_cover_kind),
+]
+_COVER_ADAPTER: TypeAdapter[CoverSpec] = TypeAdapter(CoverSpec)
+
+
+def card_cover_to_bumper(spec: CardCoverSpec) -> "CardBumper":
+    """Convert a card cover into a ``CardBumper`` with intro defaults so it reuses bumper rendering."""
+    # Imported here to avoid a circular import because ``app.domain.bumper`` imports primitives from this module.
+    from app.domain.bumper import DEFAULTS, CardBumper
+
+    return CardBumper(
+        kind="kartu",
+        duration=float(DEFAULTS["duration"]["intro"]),
+        transition=DEFAULTS["transition"],
+        preset=spec.preset,
+        pictures=[picture.model_copy(deep=True) for picture in spec.pictures],
+        text=spec.text,
+        small_text=spec.small_text,
+        font_family=spec.font_family,
+        color=spec.color,
+        accent_color=spec.accent_color,
+        accent_word=spec.accent_word,
+        show_logo=spec.show_logo,
+        sound=None,
+    )
+
+
 @dataclass(frozen=True)
 class CoverMoment:
     """Where a cover's frame is taken; ``source_t`` already keeps clear of the end of its piece."""
@@ -127,9 +230,14 @@ class CoverClip(ClipSourceFlags, Protocol):
     cover: dict | None
 
 
+def parse_cover(raw: object) -> ClassicCoverSpec | CardCoverSpec:
+    """Validate ``raw`` into either a classic or card cover spec."""
+    return _COVER_ADAPTER.validate_python(raw)
+
+
 def normalize_cover(raw: object) -> dict | None:
     """``raw`` with every default filled in; ``None`` stays "no cover"."""
-    return None if raw is None else CoverSpec.model_validate(raw).model_dump(mode="json")
+    return None if raw is None else parse_cover(raw).model_dump(mode="json")
 
 
 def parse_pieces(pieces: list[dict]) -> list[Piece]:
@@ -160,8 +268,9 @@ def cover_moment(base: FrameBase, pieces: list[dict]) -> CoverMoment | None:
 def cover_state(cover: CoverSpec | dict | None, pieces: list[dict]) -> CoverState:
     if cover is None:
         return "none"
-    base = CoverSpec.model_validate(cover).base
-    if isinstance(base, FrameBase) and cover_moment(base, pieces) is None:
+    spec = cover if isinstance(cover, (ClassicCoverSpec, CardCoverSpec)) else parse_cover(cover)
+    bases = spec.pictures if isinstance(spec, CardCoverSpec) else [spec.base]
+    if any(isinstance(base, FrameBase) and cover_moment(base, pieces) is None for base in bases):
         return "needs_frame"
     return "ok"
 

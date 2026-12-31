@@ -72,8 +72,10 @@ def _read_clip(session: Session, settings: Settings, clip_id: str) -> _Clip:
     if clip.project_id is None:
         raise err("VALIDATION", NOT_FOR_COMPILATIONS)
     found = [candidate.base for candidate in candidates(clip, settings)]
+    cover = clip.cover or {}
+    cover_text = "" if cover.get("kind") == "kartu" else cover.get("text", "")
     return _Clip(
-        pieces=clip.pieces, project_id=clip.project_id, cover_text=(clip.cover or {}).get("text", ""),
+        pieces=clip.pieces, project_id=clip.project_id, cover_text=cover_text,
         hook=clip.hook_text or "", subtitles=clip.subtitles or [],
         candidates=[base for base in found if base.project_id == clip.project_id],
         folder=bumper_dir(clip, settings))
@@ -230,16 +232,16 @@ def _with_a_person(
     raise NoPersonFound
 
 
-def _suggested(
-    engine: Engine, settings: Settings, clip_id: str, clip: _Clip, position: Position, preset: Preset,
-    current: CardBumper | None,
-) -> CardBumper:
-    kept = [] if current is None else list(current.pictures)
-    if not preset.needs_person:
-        pictures = _choose_pictures(engine, settings, clip, preset, kept)
-        return _card(clip, position, preset, pictures, current)
-    return _with_a_person(engine, settings, clip_id, clip, position, kept,
-                          lambda base: _card(clip, position, preset, [base], current))
+def _kept_pictures(current: CardBumper | None, pieces: list[dict], in_clip_only: bool) -> list[Base]:
+    """Pictures from ``current`` that may stay; trimmed frames are dropped when ``in_clip_only`` is set."""
+    if current is None:
+        return []
+    if not in_clip_only:
+        return list(current.pictures)
+    return [
+        base for base in current.pictures
+        if not isinstance(base, FrameBase) or cover_moment(base, pieces) is not None
+    ]
 
 
 @contextmanager
@@ -255,14 +257,20 @@ def _reading(engine: Engine, settings: Settings, clip_id: str) -> Iterator[_Clip
 
 
 def suggest_card(
-    engine: Engine, settings: Settings, clip_id: str, position: Position, preset_id: str, current: CardBumper | None
+    engine: Engine, settings: Settings, clip_id: str, position: Position, preset_id: str, current: CardBumper | None,
+    *, in_clip_only: bool = False,
 ) -> CardBumper:
     """A card that is ready to use. What the user changed in ``current`` stays."""
     preset = presets().get(preset_id)
     if preset is None or position not in preset.positions:
         raise err("VALIDATION", "Preset ini tidak bisa dipakai di posisi ini.")
     with _reading(engine, settings, clip_id) as clip:
-        return _suggested(engine, settings, clip_id, clip, position, preset, current)
+        kept = _kept_pictures(current, clip.pieces, in_clip_only)
+        if not preset.needs_person:
+            pictures = _choose_pictures(engine, settings, clip, preset, kept)
+            return _card(clip, position, preset, pictures, current)
+        return _with_a_person(engine, settings, clip_id, clip, position, kept,
+                              lambda base: _card(clip, position, preset, [base], current))
 
 
 def _sample(

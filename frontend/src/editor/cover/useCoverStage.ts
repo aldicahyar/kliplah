@@ -55,8 +55,8 @@ export function useCoverStage({
   const { view, setView, covering, showCover } = useStageView({ open, shown, playing, pause });
   const coverPreview = state.preview;
   const link = useMemo<CoverLink>(
-    () => ({ sourceLabelText, updatedAt, coverPreview, onShowCover: showCover, flushNow }),
-    [sourceLabelText, updatedAt, coverPreview, showCover, flushNow],
+    () => ({ sourceLabelText, updatedAt, sampleRevision: revision, coverPreview, onShowCover: showCover, flushNow }),
+    [sourceLabelText, updatedAt, revision, coverPreview, showCover, flushNow],
   );
   return { covering, stage: shown ? { state, needsFrame, view, onView: setView } : null, link };
 }

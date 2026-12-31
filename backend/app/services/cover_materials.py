@@ -17,7 +17,7 @@ from app.core.fs import atomic_write_json, read_json
 from app.db.engine import session_scope
 from app.db.tables import Clip
 from app.domain.canvas import canvas_for
-from app.domain.cover import COVER_LIMITS, CoverFace, CoverSpec, FrameBase, cover_crop, cover_moment, output_moment
+from app.domain.cover import COVER_LIMITS, ClassicCoverSpec, CoverFace, FrameBase, cover_crop, cover_moment, output_moment
 from app.domain.render_spec import DiskSourceResolver, cover_dir
 from app.pipeline.cover_frames import (
     FaceFinder,
@@ -182,7 +182,7 @@ def _inputs_for(
         if clip is None:
             return []
         return [
-            (base, cover_inputs(session, settings, clip, CoverSpec(base=base)))
+            (base, cover_inputs(session, settings, clip, ClassicCoverSpec(base=base)))
             for base in bases if cover_moment(base, clip.pieces) is not None
         ]
 
@@ -259,7 +259,7 @@ def frame_at(engine: Engine, settings: Settings, clip_id: str, at: float) -> Fra
         moment = cover_moment(base, clip.pieces)
         if moment is not None:
             base = base.model_copy(update={"source_t": moment.source_t})
-        inputs = cover_inputs(session, settings, clip, CoverSpec(base=base))
+        inputs = cover_inputs(session, settings, clip, ClassicCoverSpec(base=base))
     picture = ensure_base(inputs)
     with face_finder(Path(settings.data_dir) / "models") as find_faces:
         _, found = _faces_on(picture, find_faces)
