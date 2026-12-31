@@ -11,6 +11,7 @@ import { audioTrackProps, useAudioLaneData } from "./audioTrack";
 import { AudioTrackDecorations } from "./AudioTrackDecorations";
 import { soundKeyOf } from "../audio/clipAudio";
 import type { SoundCatalog } from "../audio/soundCatalog";
+import type { QuietPart } from "../audio/autoLevel";
 import type { EditorAudioState } from "../audio/useEditorAudio";
 import { canApplyAction, duplicateCommand, removeCommand, splitCommand } from "../timelineCommands";
 import type { TrimResult } from "../useEditorDoc";
@@ -112,6 +113,7 @@ export interface EditorTimelineProps {
   imageAssetNames?: Record<string, string>;
   sounds?: SoundCatalog;
   editorAudio?: EditorAudioState;
+  quiet?: readonly QuietPart[];
   sourceLabelText?: string;
 }
 
@@ -284,6 +286,7 @@ export const EditorTimeline = memo(function EditorTimeline({
   imageAssetNames,
   sounds,
   editorAudio,
+  quiet,
   sourceLabelText = "",
 }: EditorTimelineProps) {
   const [fetchedAssetNames, setFetchedAssetNames] = useState<Record<string, string>>({});
@@ -1306,6 +1309,7 @@ export const EditorTimeline = memo(function EditorTimeline({
                         pxPerSec={view.pxPerSec}
                         sounds={sounds}
                         editorAudio={editorAudio}
+                        quiet={quiet}
                       />
                     ) : null}
                     <EffectTrackDecorations

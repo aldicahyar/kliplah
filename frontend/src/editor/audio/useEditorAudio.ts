@@ -3,6 +3,7 @@ import { outputTimeAt } from "../../lib/clipPreview";
 import type { UseClipPlaybackResult } from "../../lib/useClipPlayback";
 import { createAudioEngine, type AudioEngine, type SoundState } from "./audioEngine";
 import { planSounds, scheduleKey } from "./audioPlan";
+import type { QuietPart } from "./autoLevel";
 import { soundKeyOf, VOLUME_MAX, type ClipAudio } from "./clipAudio";
 import { headroom } from "./mixMath";
 import type { SoundCatalog } from "./soundCatalog";
@@ -16,6 +17,8 @@ export interface UseEditorAudioOptions {
   audio: ClipAudio;
   clipDuration: number;
   gainDb: number;
+  /** Empty while they are being measured; the music stays level until then. */
+  quiet: readonly QuietPart[];
   sounds: SoundCatalog;
 }
 
@@ -59,6 +62,7 @@ export function useEditorAudio({
   audio,
   clipDuration,
   gainDb,
+  quiet,
   sounds,
 }: UseEditorAudioOptions): EditorAudioState {
   const [engineStates, setEngineStates] = useState<Record<string, SoundState>>({});
@@ -77,6 +81,8 @@ export function useEditorAudio({
   playbackRef.current = playback;
   const gainDbRef = useRef(gainDb);
   gainDbRef.current = gainDb;
+  const quietRef = useRef(quiet);
+  quietRef.current = quiet;
 
   const getVideoOutTime = useCallback((video: HTMLVideoElement): number => {
     const pb = playbackRef.current;
@@ -110,7 +116,7 @@ export function useEditorAudio({
       const video = playbackRef.current.videoRef.current;
       if (!engine || !isVideoActuallyPlaying(video) || !video) return;
       const fromT = getVideoOutTime(video);
-      const plan = planSounds(audioRef.current, clipDurationRef.current, fromT, durationOf);
+      const plan = planSounds(audioRef.current, clipDurationRef.current, fromT, durationOf, quietRef.current);
       engine.setLevels(computeLevels());
       void engine.start(plan, fromT, opts);
     },
@@ -157,7 +163,7 @@ export function useEditorAudio({
       const videoTime = getVideoOutTime(video);
       const expected = engine.expectedTime();
       if (expected === null) {
-        const plan = planSounds(audioRef.current, clipDurationRef.current, videoTime, durationOf);
+        const plan = planSounds(audioRef.current, clipDurationRef.current, videoTime, durationOf, quietRef.current);
         if (plan.length > 0) {
           engine.setLevels(computeLevels());
           void engine.start(plan, videoTime);
@@ -260,7 +266,7 @@ export function useEditorAudio({
   ]);
 
   // Rebuild schedule when structural audio or clip duration changes while playing.
-  const schedKey = useMemo(() => scheduleKey(audio), [audio]);
+  const schedKey = useMemo(() => scheduleKey(audio, quiet), [audio, quiet]);
   const prevSchedRef = useRef(`${schedKey}#${clipDuration}`);
   useEffect(() => {
     const nextKey = `${schedKey}#${clipDuration}`;

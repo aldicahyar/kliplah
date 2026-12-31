@@ -15,15 +15,18 @@ import {
 
 export type AudioAction =
   | { type: "setAudioVolume"; target: "voice" | "music" | "sfx"; value: number }
-  | { type: "setMusic"; assetId: string }
+  /** `volume` applies only when the clip had no music yet. */
+  | { type: "setMusic"; assetId: string; volume?: number }
   | { type: "updateMusic"; patch: Partial<Pick<MusicTrack, "start" | "end" | "offset" | "fade_in" | "fade_out">> }
+  | { type: "setMusicAutoLevel"; value: boolean }
   | { type: "fitMusic" }
   | { type: "removeMusic" }
-  | { type: "addSfx"; id: string; source: SfxItem["source"]; soundId: string; t: number }
+  /** `busVolume` is the volume of all effects together; it applies only when the clip had none yet. */
+  | { type: "addSfx"; id: string; source: SfxItem["source"]; soundId: string; t: number; busVolume?: number }
   | { type: "updateSfx"; id: string; patch: Partial<Pick<SfxItem, "start" | "volume">> }
   | { type: "duplicateSfx"; id: string; newId: string; start: number }
   | { type: "removeSfx"; id: string }
-  | { type: "replaceAutoSfx"; items: SfxItem[] };
+  | { type: "replaceAutoSfx"; items: SfxItem[]; busVolume?: number };
 
 const END_EPS_S = 0.0005;
 
@@ -37,6 +40,11 @@ function clamp(v: number, min: number, max: number): number {
 
 function clampVolume(v: number): number {
   return Math.round(clamp(v, 0, VOLUME_MAX));
+}
+
+/** The volume to use once a sound is placed: `offered` for the first one, the clip's own after that. */
+function volumeOnPlacing(isFirst: boolean, current: number, offered: number | undefined): number {
+  return isFirst && offered !== undefined && Number.isFinite(offered) ? clampVolume(offered) : current;
 }
 
 function clampSfxStart(t: number, duration: number): number {
@@ -78,7 +86,8 @@ function musicEqual(a: MusicTrack, b: MusicTrack): boolean {
     a.end === b.end &&
     a.offset === b.offset &&
     a.fade_in === b.fade_in &&
-    a.fade_out === b.fade_out
+    a.fade_out === b.fade_out &&
+    a.auto_level === b.auto_level
   );
 }
 
@@ -147,6 +156,7 @@ export function applyAudioAction(audio: ClipAudio, action: AudioAction, duration
       }
       return {
         ...audio,
+        music_volume: volumeOnPlacing(true, audio.music_volume, action.volume),
         music: {
           asset_id: action.assetId,
           start: 0,
@@ -154,6 +164,7 @@ export function applyAudioAction(audio: ClipAudio, action: AudioAction, duration
           offset: 0,
           fade_in: DEFAULT_FADE_IN_S,
           fade_out: DEFAULT_FADE_OUT_S,
+          auto_level: true,
         },
       };
     }
@@ -161,6 +172,10 @@ export function applyAudioAction(audio: ClipAudio, action: AudioAction, duration
       if (!audio.music) return audio;
       const next = updateMusicTrack(audio.music, action.patch, duration);
       return musicEqual(audio.music, next) ? audio : { ...audio, music: next };
+    }
+    case "setMusicAutoLevel": {
+      if (!audio.music || audio.music.auto_level === action.value) return audio;
+      return { ...audio, music: { ...audio.music, auto_level: action.value } };
     }
     case "fitMusic": {
       if (!audio.music || (audio.music.start === 0 && audio.music.end === null)) return audio;
@@ -180,7 +195,11 @@ export function applyAudioAction(audio: ClipAudio, action: AudioAction, duration
         volume: DEFAULT_SFX_ITEM_VOLUME,
         auto: false,
       };
-      return { ...audio, sfx: sortSfx([...audio.sfx, item]) };
+      return {
+        ...audio,
+        sfx_volume: volumeOnPlacing(audio.sfx.length === 0, audio.sfx_volume, action.busVolume),
+        sfx: sortSfx([...audio.sfx, item]),
+      };
     }
     case "updateSfx": {
       const idx = audio.sfx.findIndex((s) => s.id === action.id);
@@ -233,7 +252,12 @@ export function applyAudioAction(audio: ClipAudio, action: AudioAction, duration
         });
       }
       const nextSfx = sortSfx([...manual, ...added]);
-      return sfxListEqual(audio.sfx, nextSfx) ? audio : { ...audio, sfx: nextSfx };
+      if (sfxListEqual(audio.sfx, nextSfx)) return audio;
+      return {
+        ...audio,
+        sfx_volume: volumeOnPlacing(audio.sfx.length === 0, audio.sfx_volume, action.busVolume),
+        sfx: nextSfx,
+      };
     }
   }
 }
@@ -242,6 +266,7 @@ export const AUDIO_ACTION_TYPES = new Set<AudioAction["type"]>([
   "setAudioVolume",
   "setMusic",
   "updateMusic",
+  "setMusicAutoLevel",
   "fitMusic",
   "removeMusic",
   "addSfx",

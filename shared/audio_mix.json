@@ -13,6 +13,10 @@
     "sfx_min_s": 0.05, "sfx_max_s": 30, "music_min_s": 3, "music_max_s": 360
   },
   "voice": {"target_lufs": -14.0, "gain_min_db": -12.0, "gain_max_db": 18.0},
+  "auto_level": {
+    "quiet_below_db": 18, "active_range_db": 40, "quiet_min_s": 1.0, "window_s": 0.1, "boost": 2.25, "rise_s": 0.5,
+    "fall_s": 0.3, "edge_s": 0.001
+  },
   "step_s": 0.1,
   "auto": {
     "gaps_s": {"jarang": 6.0, "sedang": 3.0, "ramai": 1.5},

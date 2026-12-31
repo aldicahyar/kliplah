@@ -466,5 +466,214 @@
       "volume": 67,
       "gain": 0.2211
     }
+  ],
+  "auto_level": [
+    {
+      "quiet": [
+        [
+          5.0,
+          8.0
+        ]
+      ],
+      "duration": 20.0,
+      "music_volume": 20,
+      "t": 4.9,
+      "gain": 1.0
+    },
+    {
+      "quiet": [
+        [
+          5.0,
+          8.0
+        ]
+      ],
+      "duration": 20.0,
+      "music_volume": 20,
+      "t": 5.25,
+      "gain": 1.625
+    },
+    {
+      "quiet": [
+        [
+          5.0,
+          8.0
+        ]
+      ],
+      "duration": 20.0,
+      "music_volume": 20,
+      "t": 5.5,
+      "gain": 2.25
+    },
+    {
+      "quiet": [
+        [
+          5.0,
+          8.0
+        ]
+      ],
+      "duration": 20.0,
+      "music_volume": 20,
+      "t": 7.7,
+      "gain": 2.25
+    },
+    {
+      "quiet": [
+        [
+          5.0,
+          8.0
+        ]
+      ],
+      "duration": 20.0,
+      "music_volume": 20,
+      "t": 7.85,
+      "gain": 1.625
+    },
+    {
+      "quiet": [
+        [
+          5.0,
+          8.0
+        ]
+      ],
+      "duration": 20.0,
+      "music_volume": 20,
+      "t": 8.0,
+      "gain": 1.0
+    },
+    {
+      "quiet": [
+        [
+          0.0,
+          3.0
+        ]
+      ],
+      "duration": 20.0,
+      "music_volume": 20,
+      "t": 0.0,
+      "gain": 2.25
+    },
+    {
+      "quiet": [
+        [
+          0.0,
+          3.0
+        ]
+      ],
+      "duration": 20.0,
+      "music_volume": 20,
+      "t": 2.85,
+      "gain": 1.625
+    },
+    {
+      "quiet": [
+        [
+          17.0,
+          20.0
+        ]
+      ],
+      "duration": 20.0,
+      "music_volume": 20,
+      "t": 17.25,
+      "gain": 1.625
+    },
+    {
+      "quiet": [
+        [
+          17.0,
+          20.0
+        ]
+      ],
+      "duration": 20.0,
+      "music_volume": 20,
+      "t": 19.9,
+      "gain": 2.25
+    },
+    {
+      "quiet": [
+        [
+          5.0,
+          8.0
+        ]
+      ],
+      "duration": 20.0,
+      "music_volume": 80,
+      "t": 6.0,
+      "gain": 1.25
+    },
+    {
+      "quiet": [
+        [
+          5.0,
+          8.0
+        ]
+      ],
+      "duration": 20.0,
+      "music_volume": 0,
+      "t": 6.0,
+      "gain": 1.0
+    },
+    {
+      "quiet": [
+        [
+          5.0,
+          6.0
+        ]
+      ],
+      "duration": 20.0,
+      "music_volume": 20,
+      "t": 5.5,
+      "gain": 2.25
+    },
+    {
+      "quiet": [
+        [
+          5.0,
+          6.0
+        ]
+      ],
+      "duration": 20.0,
+      "music_volume": 20,
+      "t": 5.85,
+      "gain": 1.625
+    },
+    {
+      "quiet": [
+        [
+          2.0,
+          3.0
+        ],
+        [
+          5.0,
+          8.0
+        ]
+      ],
+      "duration": 20.0,
+      "music_volume": 20,
+      "t": 4.0,
+      "gain": 1.0
+    },
+    {
+      "quiet": [
+        [
+          2.0,
+          3.0
+        ],
+        [
+          5.0,
+          8.0
+        ]
+      ],
+      "duration": 20.0,
+      "music_volume": 20,
+      "t": 6.0,
+      "gain": 2.25
+    },
+    {
+      "quiet": [],
+      "duration": 20.0,
+      "music_volume": 20,
+      "t": 6.0,
+      "gain": 1.0
+    }
   ]
 }

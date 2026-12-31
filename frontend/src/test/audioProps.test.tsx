@@ -2,11 +2,14 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { ClipWithStyleOut } from "../api/clips";
+import type { QuietState } from "../editor/audio/autoLevel";
 import { DEFAULT_AUDIO, type ClipAudio } from "../editor/audio/clipAudio";
 import type { SoundCatalog } from "../editor/audio/soundCatalog";
 import type { EditorAudioState } from "../editor/audio/useEditorAudio";
 import { reduceDoc, type DocContext, type EditAction, type EditDoc } from "../editor/doc";
 import { emptyHistory, pushHistory, undoHistory } from "../editor/history";
+import { AutoLevelField } from "../editor/properties/AutoLevelField";
+import { MusicProps } from "../editor/properties/MusicProps";
 import { PropertiesPanel } from "../editor/properties/PropertiesPanel";
 import { SfxProps } from "../editor/properties/SfxProps";
 import type { Selection } from "../editor/selection";
@@ -141,7 +144,7 @@ describe("audio properties panels", () => {
       const [doc, setDoc] = useState(() =>
         makeDoc({
           ...DEFAULT_AUDIO,
-          music: { asset_id: "m1", start: 2, end: 12, offset: 0, fade_in: 0.5, fade_out: 1.5 },
+          music: { asset_id: "m1", start: 2, end: 12, offset: 0, fade_in: 0.5, fade_out: 1.5, auto_level: false },
         }),
       );
       const [hist, setHist] = useState(emptyHistory());
@@ -288,7 +291,7 @@ describe("audio properties panels", () => {
 
     const musicDoc = makeDoc({
       ...DEFAULT_AUDIO,
-      music: { asset_id: "m1", start: 1, end: 15, offset: 0, fade_in: 0.5, fade_out: 1.5 },
+      music: { asset_id: "m1", start: 1, end: 15, offset: 0, fade_in: 0.5, fade_out: 1.5, auto_level: false },
     });
     rerender(
       <PropertiesPanel
@@ -321,7 +324,7 @@ describe("audio properties panels", () => {
         clip={makeClip()}
         doc={makeDoc({
           ...DEFAULT_AUDIO,
-          music: { asset_id: "m1", start: 1, end: 4, offset: 0, fade_in: 0.5, fade_out: 1.5 },
+          music: { asset_id: "m1", start: 1, end: 4, offset: 0, fade_in: 0.5, fade_out: 1.5, auto_level: false },
         })}
         ctx={CTX}
         locked={false}
@@ -348,7 +351,7 @@ describe("audio properties panels", () => {
         clip={makeClip()}
         doc={makeDoc({
           ...DEFAULT_AUDIO,
-          music: { asset_id: "gone", start: 0, end: null, offset: 0, fade_in: 0.5, fade_out: 1.5 },
+          music: { asset_id: "gone", start: 0, end: null, offset: 0, fade_in: 0.5, fade_out: 1.5, auto_level: false },
         })}
         ctx={CTX}
         locked={false}
@@ -375,7 +378,7 @@ describe("audio properties panels", () => {
   it("properties panel shows the waveform once the song is ready and does not re-render during playback", () => {
     const doc = makeDoc({
       ...DEFAULT_AUDIO,
-      music: { asset_id: "m1", start: 0, end: null, offset: 0, fade_in: 0.5, fade_out: 1.5 },
+      music: { asset_id: "m1", start: 0, end: null, offset: 0, fade_in: 0.5, fade_out: 1.5, auto_level: false },
     });
     const stableClip = makeClip();
     const stableTrim = vi.fn();
@@ -431,5 +434,96 @@ describe("audio properties panels", () => {
       rerender(<Wrapper ea={readyAudio} tick={3} />);
     });
     expect(peaksSpy.mock.calls.length).toBe(callsBeforePlayback);
+  });
+
+  it("offers the song to other clips between fitting and removing it", () => {
+    const onCopyMusic = vi.fn();
+    const panel = (locked: boolean, state: "ready" | "missing") => (
+      <MusicProps
+        music={{ asset_id: "m1", start: 0, end: null, offset: 0, fade_in: 0.5, fade_out: 1.5, auto_level: false }}
+        musicVolume={20}
+        clipDuration={20}
+        locked={locked}
+        dispatch={vi.fn()}
+        preview={vi.fn()}
+        commit={vi.fn()}
+        onSelect={vi.fn()}
+        onCopyMusic={onCopyMusic}
+        sounds={CATALOG}
+        editorAudio={makeEditorAudio({ "asset:m1": state })}
+      />
+    );
+    const { rerender } = render(panel(false, "ready"));
+    const names = screen.getAllByRole("button").map((b) => b.textContent);
+    expect(names).toEqual(["Sepanjang klip", "Pakai di klip lain", "Hapus"]);
+    fireEvent.click(screen.getByRole("button", { name: "Pakai di klip lain" }));
+    expect(onCopyMusic).toHaveBeenCalledTimes(1);
+
+    rerender(panel(true, "ready"));
+    expect(screen.getByRole("button", { name: "Pakai di klip lain" })).toBeDisabled();
+    rerender(panel(false, "missing"));
+    expect(screen.getByRole("button", { name: "Pakai di klip lain" })).toBeDisabled();
+  });
+});
+
+describe("AutoLevelField", () => {
+  const LABEL = "Naik otomatis saat sepi";
+  const THREE = [{ start: 1, end: 3 }, { start: 5, end: 7 }, { start: 14, end: 16 }];
+
+  function field(options: { on?: boolean; quiet?: Partial<QuietState>; start?: number; end?: number | null;
+    voiceVolume?: number; musicVolume?: number; disabled?: boolean; onChange?: (on: boolean) => void } = {}) {
+    return (
+      <AutoLevelField
+        music={{ asset_id: "m1", start: options.start ?? 0, end: options.end ?? null, offset: 0, fade_in: 0, fade_out: 0, auto_level: options.on ?? true }}
+        voiceVolume={options.voiceVolume ?? 100}
+        musicVolume={options.musicVolume ?? 20}
+        clipDuration={20}
+        quiet={{ parts: THREE, status: "ready", retry: vi.fn(), ...options.quiet }}
+        disabled={options.disabled ?? false}
+        onChange={options.onChange ?? vi.fn()}
+      />
+    );
+  }
+
+  it("counts the quiet parts that the music plays through", () => {
+    const { rerender } = render(field());
+    expect(screen.getByRole("status")).toHaveTextContent("Musik naik di 3 bagian yang sepi.");
+    rerender(field({ start: 4, end: 10 }));
+    expect(screen.getByRole("status")).toHaveTextContent("Musik naik di 1 bagian yang sepi.");
+    rerender(field({ start: 8, end: 12 }));
+    expect(screen.getByRole("status")).toHaveTextContent("Musik ini tidak melewati bagian sepi, jadi musiknya rata.");
+  });
+
+  it("says why the music stays level", () => {
+    const { rerender } = render(field({ quiet: { parts: [] } }));
+    expect(screen.getByRole("status")).toHaveTextContent("Klip ini tidak punya bagian sepi, jadi musiknya rata.");
+    rerender(field({ musicVolume: 100 }));
+    expect(screen.getByRole("status")).toHaveTextContent("Volume musik sudah penuh, jadi musiknya rata.");
+    rerender(field({ musicVolume: 0 }));
+    expect(screen.getByRole("status")).toHaveTextContent("Volume musik 0%, jadi musiknya tidak terdengar.");
+    rerender(field({ voiceVolume: 0 }));
+    expect(screen.getByRole("status")).toHaveTextContent("Suara asli dimatikan, jadi musiknya rata.");
+    rerender(field({ quiet: { parts: [], status: "loading" } }));
+    expect(screen.getByRole("status")).toHaveTextContent("Memeriksa suara klip...");
+  });
+
+  it("offers another try when the check failed", () => {
+    const retry = vi.fn();
+    render(field({ quiet: { parts: [], status: "error", retry } }));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Suara klip belum terperiksa, jadi musik diputar rata di sini.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Coba lagi" }));
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it("is a checkbox that explains nothing while it is off", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(field({ on: false, onChange }));
+    expect(screen.queryByRole("status")).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: LABEL }));
+    expect(onChange).toHaveBeenCalledWith(true);
+    rerender(field({ disabled: true }));
+    expect(screen.getByRole("checkbox", { name: LABEL })).toBeDisabled();
   });
 });

@@ -9,8 +9,11 @@ import { LoadingRule } from "../components/LoadingRule";
 import { StatusNotice } from "../components/StatusNotice";
 import { useClipPlayback } from "../lib/useClipPlayback";
 import { formatRenderEstimate } from "../pages/ReadyRenderPage";
-import { DEFAULT_AUDIO } from "./audio/clipAudio";
+import { DEFAULT_AUDIO, soundKeyOf } from "./audio/clipAudio";
+import { CopyMusic } from "./audio/CopyMusic";
 import { voiceLevel as computeVoiceLevel } from "./audio/mixMath";
+import { useRememberedVolumes } from "./audio/useRememberedVolumes";
+import { useQuietState } from "./audio/useQuietState";
 import { useEditorAudio } from "./audio/useEditorAudio";
 import { useSoundAudition } from "./audio/useSoundAudition";
 import { useSoundCatalog } from "./audio/useSoundCatalog";
@@ -108,7 +111,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
     hasFacecam: boolean;
   }>({ language: null, hasFacecam: false });
 
-  const editor = useEditorDoc(clipId, projectMeta);
+  const editor = useRememberedVolumes(useEditorDoc(clipId, projectMeta));
   const {
     clip,
     isLoading,
@@ -147,6 +150,9 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
   const renderMutation = useRenderClip();
   const [safeArea, setSafeArea] = useState(false);
   const [showOriginal, setShowOriginal] = useState(false);
+  const [copyMusicOpen, setCopyMusicOpen] = useState(false);
+  const openCopyMusic = useCallback(() => setCopyMusicOpen(true), []);
+  const closeCopyMusic = useCallback(() => setCopyMusicOpen(false), []);
   const [effectPreview, setEffectPreview] = useState<EffectPreviewTarget | null>(null);
 
   useEffect(() => {
@@ -164,6 +170,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
 
   const voiceLoudnessQuery = useVoiceLoudness(clip);
   const gainDb = voiceLoudnessQuery.data?.gain_db ?? 0;
+  const quiet = useQuietState(voiceLoudnessQuery, trimPending || editor.piecesUnsaved);
   const targetVoiceLevel = computeVoiceLevel(gainDb, doc?.audio.voice_volume ?? DEFAULT_AUDIO.voice_volume);
   const soundCatalog = useSoundCatalog();
 
@@ -184,6 +191,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
     audio: doc?.audio ?? DEFAULT_AUDIO,
     clipDuration: editor.ctx.duration,
     gainDb,
+    quiet: quiet.parts,
     sounds: soundCatalog,
   });
   const audition = useSoundAudition({
@@ -231,9 +239,6 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
       audition.stop();
     },
   });
-  const retryVoiceLoudness = useCallback(() => {
-    void voiceLoudnessQuery.refetch();
-  }, [voiceLoudnessQuery.refetch]);
 
   const dragStartRef = useRef<{ y: number; height: number } | null>(null);
 
@@ -584,6 +589,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
   }
 
   const outputCanvas = canvasFor(doc.aspect);
+  const song = doc.audio.music ? soundCatalog.find(soundKeyOf("music", doc.audio.music.asset_id)) : null;
 
   return (
     <div className="theme-dark editor-root">
@@ -832,11 +838,13 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             projectStyle={projectStyle}
             sourceLabelText={sourceLabelText}
             onOpenStyle={handleOpenStyle}
+            onCopyMusic={openCopyMusic}
             sounds={soundCatalog}
             editorAudio={editorAudio}
+            quiet={quiet}
             audition={audition}
             voiceLoudnessError={voiceLoudnessQuery.isError}
-            onRetryVoiceLoudness={retryVoiceLoudness}
+            onRetryVoiceLoudness={quiet.retry}
           />
         </aside>
       </div>
@@ -895,9 +903,19 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             onSnapEnabled={handleSnapEnabled}
             sounds={soundCatalog}
             editorAudio={editorAudio}
+            quiet={quiet.parts}
           />
         </section>
       </div>
+
+      <CopyMusic
+        open={copyMusicOpen}
+        onClose={closeCopyMusic}
+        clipId={clip.id}
+        projectId={clip.project_id}
+        audio={doc.audio}
+        songName={song?.name ?? "Musik"}
+      />
 
       {shortcutsOpen ? (
         <div

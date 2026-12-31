@@ -1111,6 +1111,7 @@ function applyAction(doc: EditDoc, action: EditAction, ctx: DocContext): EditDoc
     case "setAudioVolume":
     case "setMusic":
     case "updateMusic":
+    case "setMusicAutoLevel":
     case "fitMusic":
     case "removeMusic":
     case "addSfx":

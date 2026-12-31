@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { musicBoost, quietPartsUnder, type QuietPart } from "../audio/autoLevel";
 import { musicEnd, soundKeyOf, type ClipAudio } from "../audio/clipAudio";
 import type { SoundCatalog } from "../audio/soundCatalog";
 import type { EditorAudioState } from "../audio/useEditorAudio";
@@ -13,8 +14,10 @@ export interface AudioTrackDecorationsProps {
   pxPerSec: number;
   sounds?: SoundCatalog;
   editorAudio?: EditorAudioState;
+  quiet?: readonly QuietPart[];
 }
 
+const NO_QUIET: readonly QuietPart[] = [];
 const WAVE_HEIGHT_PX = 20;
 const MIN_WAVE_POINTS = 16;
 const MAX_WAVE_POINTS = 240;
@@ -31,6 +34,7 @@ export function AudioTrackDecorations({
   pxPerSec,
   sounds,
   editorAudio,
+  quiet = NO_QUIET,
 }: AudioTrackDecorationsProps) {
   const musicBlock = blocks.find((b) => b.kind === "music") ?? null;
   const music = audio.music;
@@ -56,6 +60,8 @@ export function AudioTrackDecorations({
 
   if (!music || !musicBlock) return null;
 
+  const bands = musicBoost(audio) > 1 ? quietPartsUnder(music, quiet, clipDuration) : [];
+
   const leftPx = leadPx + music.start * pxPerSec;
   const topPx = musicBlock.row * 24 + 2;
 
@@ -72,6 +78,13 @@ export function AudioTrackDecorations({
         pointerEvents: "none",
       }}
     >
+      {bands.map((band) => (
+        <span
+          key={`quiet-${band.start}`}
+          className="editor-audio-quiet"
+          style={{ left: `${(band.start - music.start) * pxPerSec}px`, width: `${(band.end - band.start) * pxPerSec}px` }}
+        />
+      ))}
       {path && state === "ready" ? (
         <svg
           className="editor-audio-wave-svg"

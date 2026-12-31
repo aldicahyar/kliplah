@@ -53,6 +53,7 @@ export function audioFromClip(audio: ClipOut["audio"]): ClipAudio {
         offset: audio.music.offset,
         fade_in: audio.music.fade_in,
         fade_out: audio.music.fade_out,
+        auto_level: audio.music.auto_level,
       }
     : null;
   const sfx: SfxItem[] = (audio.sfx ?? []).map((item) => ({

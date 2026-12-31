@@ -11,6 +11,7 @@ import { readClipFilter } from "../colorFilter";
 import type { Selection } from "../selection";
 import type { TrimResult } from "../useEditorDoc";
 import type { SoundCatalog } from "../audio/soundCatalog";
+import type { QuietState } from "../audio/autoLevel";
 import type { EditorAudioState } from "../audio/useEditorAudio";
 import type { SoundAudition } from "../audio/useSoundAudition";
 import { ClipProps } from "./ClipProps";
@@ -49,10 +50,12 @@ export interface PropertiesPanelProps {
   projectStyle?: Record<string, unknown>;
   sourceLabelText?: string;
   onOpenStyle: () => void;
+  onCopyMusic?: () => void;
   playheadStore?: PlayheadStore;
   onSeek?: (t: number) => void;
   sounds?: SoundCatalog;
   editorAudio?: EditorAudioState;
+  quiet?: QuietState;
   audition?: SoundAudition;
   voiceLoudnessError?: boolean;
   onRetryVoiceLoudness?: () => void;
@@ -110,10 +113,12 @@ export const PropertiesPanel = memo(function PropertiesPanel({
   projectStyle,
   sourceLabelText = "",
   onOpenStyle,
+  onCopyMusic,
   playheadStore,
   onSeek,
   sounds,
   editorAudio,
+  quiet,
   audition,
   voiceLoudnessError,
   onRetryVoiceLoudness,
@@ -290,6 +295,9 @@ export const PropertiesPanel = memo(function PropertiesPanel({
       <MusicProps
         music={doc.audio.music}
         musicVolume={doc.audio.music_volume}
+        voiceVolume={doc.audio.voice_volume}
+        quiet={quiet}
+        onCopyMusic={onCopyMusic}
         clipDuration={ctx.duration}
         locked={locked}
         dispatch={dispatch}

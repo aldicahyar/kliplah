@@ -44,7 +44,7 @@ describe("clipAudio helpers", () => {
         voice_volume: 100,
         music_volume: 20,
         sfx_volume: 80,
-        music: { asset_id: "m1", start: 1, offset: 2, fade_in: 0.5, fade_out: 1.5 },
+        music: { asset_id: "m1", start: 1, offset: 2, fade_in: 0.5, fade_out: 1.5, auto_level: false },
       }).music,
     ).toEqual({
       asset_id: "m1",
@@ -53,11 +53,18 @@ describe("clipAudio helpers", () => {
       offset: 2,
       fade_in: 0.5,
       fade_out: 1.5,
+      auto_level: false,
     });
   });
 
+  it("reads the automatic level of the music", () => {
+    const music = { asset_id: "m1", start: 0, end: null, offset: 0, fade_in: 0.5, fade_out: 1.5, auto_level: true };
+    const read = audioFromClip({ voice_volume: 100, music_volume: 20, sfx_volume: 80, music, sfx: [] });
+    expect(read.music?.auto_level).toBe(true);
+  });
+
   it("resolves musicEnd against clip duration when end is null", () => {
-    const m = { asset_id: "m1", start: 1, end: null, offset: 0, fade_in: 0.5, fade_out: 1.5 };
+    const m = { asset_id: "m1", start: 1, end: null, offset: 0, fade_in: 0.5, fade_out: 1.5, auto_level: false };
     expect(musicEnd(m, 30)).toBe(30);
     expect(musicEnd({ ...m, end: 12.5 }, 30)).toBe(12.5);
   });
@@ -82,10 +89,11 @@ describe("applyAudioAction", () => {
       offset: 0,
       fade_in: 0.5,
       fade_out: 1.5,
+      auto_level: true,
     });
 
     const configured = makeAudio({
-      music: { asset_id: "m1", start: 2, end: 12, offset: 5.5, fade_in: 1, fade_out: 2 },
+      music: { asset_id: "m1", start: 2, end: 12, offset: 5.5, fade_in: 1, fade_out: 2, auto_level: false },
     });
     const replaced = applyAudioAction(configured, { type: "setMusic", assetId: "m2" }, 30);
     expect(replaced.music).toEqual({
@@ -95,12 +103,48 @@ describe("applyAudioAction", () => {
       offset: 0,
       fade_in: 1,
       fade_out: 2,
+      auto_level: false,
     });
+  });
+
+  it("setMusicAutoLevel turns the switch, and changing the song keeps it", () => {
+    const first = applyAudioAction(makeAudio(), { type: "setMusic", assetId: "m1" }, 30);
+    const off = applyAudioAction(first, { type: "setMusicAutoLevel", value: false }, 30);
+    expect(off.music).toEqual({ ...first.music, auto_level: false });
+    expect(applyAudioAction(off, { type: "setMusicAutoLevel", value: false }, 30)).toBe(off);
+    expect(applyAudioAction(off, { type: "setMusic", assetId: "m2" }, 30).music?.auto_level).toBe(false);
+    const empty = makeAudio();
+    expect(applyAudioAction(empty, { type: "setMusicAutoLevel", value: true }, 30)).toBe(empty);
+  });
+
+  it("the first song takes the remembered volume, a replacement keeps the clip's own", () => {
+    const first = applyAudioAction(makeAudio(), { type: "setMusic", assetId: "m1", volume: 12 }, 30);
+    expect(first.music_volume).toBe(12);
+    const second = applyAudioAction(first, { type: "setMusic", assetId: "m2", volume: 55 }, 30);
+    expect(second.music?.asset_id).toBe("m2");
+    expect(second.music_volume).toBe(12);
+  });
+
+  it("only the first effect sets the effects volume", () => {
+    const add = (audio: ClipAudio, id: string, busVolume: number) =>
+      applyAudioAction(audio, { type: "addSfx", id, source: "builtin", soundId: "pop", t: 1, busVolume }, 30);
+    const first = add(makeAudio(), "a", 40);
+    expect(first.sfx_volume).toBe(40);
+    expect(add(first, "b", 90).sfx_volume).toBe(40);
+  });
+
+  it("automatic effects follow the same rule and an empty set changes nothing", () => {
+    const items = [makeSfx({ auto: true })];
+    expect(applyAudioAction(makeAudio(), { type: "replaceAutoSfx", items, busVolume: 35 }, 30).sfx_volume).toBe(35);
+    const empty = makeAudio();
+    expect(applyAudioAction(empty, { type: "replaceAutoSfx", items: [], busVolume: 35 }, 30)).toBe(empty);
+    const manual = makeAudio({ sfx: [makeSfx({ id: "own" })] });
+    expect(applyAudioAction(manual, { type: "replaceAutoSfx", items, busVolume: 35 }, 30).sfx_volume).toBe(80);
   });
 
   it("updateMusic clamps fade, offset, start, and turns clip-end into null", () => {
     const base = makeAudio({
-      music: { asset_id: "m1", start: 0, end: null, offset: 0, fade_in: 0.5, fade_out: 1.5 },
+      music: { asset_id: "m1", start: 0, end: null, offset: 0, fade_in: 0.5, fade_out: 1.5, auto_level: false },
     });
     const next = applyAudioAction(
       base,
@@ -114,6 +158,7 @@ describe("applyAudioAction", () => {
       offset: 0,
       fade_in: 5,
       fade_out: 0,
+      auto_level: false,
     });
 
     const shortEnd = applyAudioAction(base, { type: "updateMusic", patch: { start: 5, end: 5.2 } }, 30);
@@ -123,7 +168,7 @@ describe("applyAudioAction", () => {
 
   it("fitMusic resets start to 0 and end to null", () => {
     const base = makeAudio({
-      music: { asset_id: "m1", start: 3, end: 15, offset: 4, fade_in: 1, fade_out: 2 },
+      music: { asset_id: "m1", start: 3, end: 15, offset: 4, fade_in: 1, fade_out: 2, auto_level: false },
     });
     expect(applyAudioAction(base, { type: "fitMusic" }, 30).music).toEqual({
       asset_id: "m1",
@@ -132,12 +177,13 @@ describe("applyAudioAction", () => {
       offset: 4,
       fade_in: 1,
       fade_out: 2,
+      auto_level: false,
     });
   });
 
   it("removeMusic sets music to null", () => {
     const base = makeAudio({
-      music: { asset_id: "m1", start: 0, end: null, offset: 0, fade_in: 0.5, fade_out: 1.5 },
+      music: { asset_id: "m1", start: 0, end: null, offset: 0, fade_in: 0.5, fade_out: 1.5, auto_level: false },
     });
     expect(applyAudioAction(base, { type: "removeMusic" }, 30).music).toBeNull();
   });
@@ -224,7 +270,7 @@ describe("applyAudioAction", () => {
     const s1 = makeSfx({ id: "s1", start: 2, volume: 80, auto: false });
     const a1 = makeSfx({ id: "a1", start: 0, volume: 100, auto: true });
     const withMusic = makeAudio({
-      music: { asset_id: "m1", start: 0, end: null, offset: 0, fade_in: 0.5, fade_out: 1.5 },
+      music: { asset_id: "m1", start: 0, end: null, offset: 0, fade_in: 0.5, fade_out: 1.5, auto_level: false },
       sfx: [a1, s1],
     });
     const empty = makeAudio();

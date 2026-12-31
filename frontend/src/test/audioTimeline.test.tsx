@@ -54,7 +54,7 @@ describe("audioTrack pure helpers", () => {
     const built = buildAudioBlocks(
       {
         ...DEFAULT_AUDIO,
-        music: { asset_id: "m1", start: 0, end: null, offset: 0, fade_in: 0, fade_out: 0 },
+        music: { asset_id: "m1", start: 0, end: null, offset: 0, fade_in: 0, fade_out: 0, auto_level: false },
         sfx: [
           { id: "s1", source: "builtin", sound_id: "pop", start: 1.0, volume: 100, auto: false },
           { id: "s2", source: "builtin", sound_id: "pop", start: 1.1, volume: 100, auto: true },
@@ -222,5 +222,35 @@ describe("EditorTimeline audio lane", () => {
     expect(track.style.getPropertyValue("--rows")).toBe("2");
     fireEvent.pointerUp(window);
     expect(track.style.getPropertyValue("--rows")).toBe("1");
+  });
+
+  it("marks the quiet parts under the music, only while it rises by itself", () => {
+    const timeline = (on: boolean) => (
+      <EditorTimeline
+        doc={makeDoc({
+          ...DEFAULT_AUDIO,
+          music: { asset_id: "m1", start: 2, end: 10, offset: 0, fade_in: 0, fade_out: 0, auto_level: on },
+        })}
+        ctx={CTX}
+        view={VIEW}
+        onView={vi.fn()}
+        playerTime={0}
+        seek={vi.fn()}
+        selection={null}
+        onSelect={vi.fn()}
+        mode="lengkap"
+        onMode={vi.fn()}
+        preview={vi.fn()}
+        commit={vi.fn()}
+        sounds={CATALOG}
+        quiet={[{ start: 4, end: 6 }, { start: 9, end: 12 }, { start: 15, end: 17 }]}
+      />
+    );
+    const { container, rerender } = render(timeline(true));
+    const bands = Array.from(container.querySelectorAll<HTMLElement>(".editor-audio-quiet"));
+    expect(bands.map((b) => [b.style.left, b.style.width])).toEqual([["80px", "80px"], ["280px", "40px"]]);
+    expect(bands[0].closest('[aria-hidden="true"]')).not.toBeNull();
+    rerender(timeline(false));
+    expect(container.querySelector(".editor-audio-quiet")).toBeNull();
   });
 });

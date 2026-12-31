@@ -1327,6 +1327,109 @@ describe("editor/ClipEditor", () => {
     expect(tile169).toHaveAttribute("aria-disabled", "true");
     expect(tile169).toHaveTextContent("Sudah ada");
   });
+
+  function stubSound() {
+    const gain = () => ({
+      gain: { value: 1, setTargetAtTime: vi.fn(), setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn() },
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    });
+    vi.stubGlobal(
+      "AudioContext",
+      vi.fn(() => ({
+        currentTime: 0,
+        state: "running",
+        destination: {},
+        createGain: gain,
+        createMediaElementSource: () => ({ connect: vi.fn(), disconnect: vi.fn() }),
+        decodeAudioData: () => Promise.reject(new Error("tanpa audio di tes")),
+        resume: () => Promise.resolve(),
+        close: () => Promise.resolve(),
+      })),
+    );
+    const answerOther = fetchMock.getMockImplementation();
+    let saved: Record<string, unknown> = {};
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.startsWith("/api/clips?")) return jsonResponse({ items: [], total: 0 });
+      if (url === "/api/clips/clip-1") {
+        if (init?.method === "PATCH") saved = { ...saved, ...JSON.parse(String(init.body)) };
+        return jsonResponse({ ...makeClip(), ...saved });
+      }
+      if (url.endsWith("/voice-loudness")) {
+        return jsonResponse({ lufs: -20, gain_db: 6, quiet: [{ start: 1, end: 3 }] });
+      }
+      if (url === "/api/projects") return jsonResponse([]);
+      if (url.startsWith("/api/assets") && url.includes("music")) {
+        return jsonResponse({ assets: [
+          { id: "m1", type: "music", url: "/m1.flac", name: "Santai sore", duration_sec: 9, hidden: false },
+        ] });
+      }
+      return answerOther?.(url, init);
+    });
+  }
+
+  it("places the first song at the remembered volume and offers it to other clips", async () => {
+    localStorage.setItem("kliplah.audio.volumes", JSON.stringify({ music: 12, sfx: 80 }));
+    stubSound();
+    renderAtEdit("/siap-render/clip-1/sunting?bagian=audio");
+    fireEvent.click(await screen.findByRole("tab", { name: "Musik" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Pakai Santai sore" }));
+    expect(await screen.findByRole("slider", { name: "Volume musik" })).toHaveValue("12");
+    fireEvent.click(screen.getByRole("button", { name: "Pakai di klip lain" }));
+    const dialog = await screen.findByRole("dialog", { name: "Pakai musik ini di klip lain" });
+    expect(dialog).toHaveTextContent("Lagu: Santai sore. Musik 12%");
+  });
+
+  it("does not use the quiet parts of the old trim while an undone trim is being saved", async () => {
+    stubSound();
+    const music = { asset_id: "m1", start: 0, end: null, offset: 0, fade_in: 0.5, fade_out: 1.5, auto_level: true };
+    const answer = fetchMock.getMockImplementation();
+    let holdSaves = false;
+    let saved: Record<string, unknown> = {
+      audio: { voice_volume: 100, music_volume: 20, sfx_volume: 80, music, sfx: [] },
+    };
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url !== "/api/clips/clip-1") return answer?.(url, init);
+      if (init?.method === "PATCH") {
+        if (holdSaves) return new Promise(() => {});
+        saved = { ...saved, ...JSON.parse(String(init.body)) };
+      }
+      return jsonResponse({ ...makeClip(), ...saved });
+    });
+    const { container } = renderAtEdit("/siap-render/clip-1/sunting?bagian=audio");
+    await waitFor(() => expect(container.querySelectorAll(".editor-audio-quiet")).toHaveLength(1));
+    const piece = container.querySelector('[data-lane="video"][data-id="0"]') as HTMLElement;
+    const handle = piece.querySelector('[data-zone="end"]') as HTMLElement;
+    fireEvent(handle, new MouseEvent("pointerdown", { bubbles: true, clientX: 1064 }));
+    fireEvent(window, new MouseEvent("pointermove", { bubbles: true, clientX: 964 }));
+    await act(async () => {
+      fireEvent(window, new MouseEvent("pointerup", { bubbles: true, clientX: 964 }));
+    });
+    await waitFor(() => expect(saved.pieces).toBeDefined());
+    await waitFor(() => expect(container.querySelectorAll(".editor-audio-quiet")).toHaveLength(1));
+    holdSaves = true;
+    fireEvent.click(screen.getByRole("button", { name: /Urungkan/ }));
+    expect(container.querySelectorAll(".editor-audio-quiet")).toHaveLength(0);
+  });
+
+  it("raises the first song in the quiet part by itself until the switch is turned off", async () => {
+    stubSound();
+    renderAtEdit("/siap-render/clip-1/sunting?bagian=audio");
+    fireEvent.click(await screen.findByRole("tab", { name: "Musik" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Pakai Santai sore" }));
+    const rises = await screen.findByRole("checkbox", { name: "Naik otomatis saat sepi" });
+    expect(rises).toBeChecked();
+    expect(await screen.findByText("Musik naik di 1 bagian yang sepi.")).toBeInTheDocument();
+    fireEvent.click(rises);
+    expect(rises).not.toBeChecked();
+    const sent = () =>
+      fetchMock.mock.calls
+        .filter(([, init]) => init?.method === "PATCH")
+        .map(([, init]) => JSON.parse(String(init?.body)).audio?.music?.auto_level);
+    await waitFor(() => expect(sent().at(-1)).toBe(false), { timeout: 3000 });
+    fireEvent.click(screen.getByRole("button", { name: /Urungkan/ }));
+    expect(screen.getByRole("checkbox", { name: "Naik otomatis saat sepi" })).toBeChecked();
+  });
 });
 
 describe("ClipEditor source label", () => {

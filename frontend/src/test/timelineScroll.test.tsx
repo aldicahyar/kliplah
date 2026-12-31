@@ -214,7 +214,7 @@ describe("editor timeline scrolling (V13d-gulir)", () => {
         ...makeDoc(),
         audio: {
           ...DEFAULT_AUDIO,
-          music: { asset_id: "m1", start: 0, end: null, offset: 0, fade_in: 0, fade_out: 0 },
+          music: { asset_id: "m1", start: 0, end: null, offset: 0, fade_in: 0, fade_out: 0, auto_level: false },
           sfx: [
             { id: "s1", source: "builtin", sound_id: "pop", start: 1.0, volume: 100, auto: false },
             { id: "s2", source: "builtin", sound_id: "pop", start: 1.1, volume: 100, auto: false },

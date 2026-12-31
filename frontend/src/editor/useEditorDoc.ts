@@ -5,8 +5,12 @@ import { normalizeClipPieces } from "../lib/clipPreview";
 import { clipDurationSec } from "../lib/clipTrim";
 import { parseLayoutSegments, pieceBoundaries } from "../lib/layoutEdit";
 import { useClipSaveQueue } from "../lib/useClipSaveQueue";
+import type { ClipAudio } from "./audio/clipAudio";
+import { renderLock } from "./audio/copyTargets";
+import { rebaseAudio, rebaseHistoryAudio } from "./audio/rebaseAudio";
 import { clipCaptionLanguage, readLanguageMode } from "./captionLanguage";
 import {
+  deepEqual,
   diffDocToPatch,
   docFromClip,
   reduceDoc,
@@ -40,6 +44,8 @@ export interface UseEditorDocResult {
   ctx: DocContext;
   locked: boolean;
   trimPending: boolean;
+  /** The pieces on screen are not the saved ones yet, for example after undoing a trim. */
+  piecesUnsaved: boolean;
   saveState: SaveState;
   saveError: string | null;
   canUndo: boolean;
@@ -58,10 +64,7 @@ export interface UseEditorDocResult {
 }
 
 function isClipLocked(clip: ClipWithStyleOut | undefined): boolean {
-  if (!clip) return false;
-  if (clip.status === "rendering") return true;
-  const jobStatus = clip.active_render_job?.status;
-  return jobStatus === "queued" || jobStatus === "running";
+  return clip !== undefined && renderLock(clip) !== null;
 }
 
 function piecesEqual(a: ClipPiece[], b: ClipPiece[]): boolean {
@@ -185,10 +188,30 @@ export function useEditorDoc(
   const ctxRef = useRef<DocContext>(ctx);
   ctxRef.current = ctx;
 
+  // "Pakai di klip lain" can write this clip's audio while it is open. Without this, the next edit
+  // of anything would send the old audio back and silently remove the music.
+  const adoptOutsideAudio = useCallback((previous: ClipAudio, next: ClipAudio) => {
+    const current = docRef.current;
+    if (!current || deepEqual(previous, next)) return;
+    const rebased = rebaseAudio(current, previous, next);
+    if (rebased === current) return;
+    const gestureStart = gestureStartDocRef.current;
+    if (gestureStart) {
+      gestureStartDocRef.current =
+        gestureStart === current ? rebased : rebaseAudio(gestureStart, previous, next);
+    }
+    docRef.current = rebased;
+    historyRef.current = rebaseHistoryAudio(historyRef.current, previous, next);
+    setDocState(rebased);
+    setDocRevision((r) => r + 1);
+    setHistoryState(historyRef.current);
+  }, []);
+
   // Sync incoming clip data from React Query
   useEffect(() => {
     if (!clip) return;
     const nextBaseDoc = docFromClip(clip);
+    const previousBase = baseDocRef.current;
     baseDocRef.current = nextBaseDoc;
     setBaseDocState(nextBaseDoc);
 
@@ -204,9 +227,11 @@ export function useEditorDoc(
       setDocState(nextBaseDoc);
       setDocRevision((r) => r + 1);
       setHistoryState(historyRef.current);
+    } else if (previousBase) {
+      adoptOutsideAudio(previousBase.audio, nextBaseDoc.audio);
     }
     prevLockedRef.current = nowLocked;
-  }, [clip]);
+  }, [clip, adoptOutsideAudio]);
 
   const enqueueSave = useCallback(async (): Promise<boolean> => {
     if (lockedRef.current) return false;
@@ -435,6 +460,8 @@ export function useEditorDoc(
     dispatch({ type: "replaceDoc", doc: baseDocRef.current });
   }, [dispatch]);
 
+  const piecesUnsaved = Boolean(docState && baseDocState && !piecesEqual(baseDocState.pieces, docState.pieces));
+
   const isDirty = useMemo(() => {
     if (!docState || !baseDocState) return false;
     return diffDocToPatch(baseDocState, docState) !== null;
@@ -481,5 +508,6 @@ export function useEditorDoc(
     retry,
     revertToSaved,
     isDirty,
+    piecesUnsaved,
   };
 }

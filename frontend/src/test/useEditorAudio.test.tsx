@@ -2,12 +2,15 @@ import { act, fireEvent, render, renderHook, screen } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { QuietPart } from "../editor/audio/autoLevel";
 import { DEFAULT_AUDIO, type ClipAudio } from "../editor/audio/clipAudio";
 import type { SoundCatalog } from "../editor/audio/soundCatalog";
 import { useEditorAudio } from "../editor/audio/useEditorAudio";
 import { editorKeyAction, isTypingTarget } from "../editor/shortcuts";
 import { useClipPlayback } from "../lib/useClipPlayback";
 import { createFakeAudioContext } from "./audioEngine.test";
+
+const NO_QUIET: QuietPart[] = [];
 
 function makeCatalog(status: SoundCatalog["status"] = "ready"): SoundCatalog {
   const list =
@@ -72,7 +75,7 @@ describe("useEditorAudio", () => {
     const fake = installFakeAudioGlobal();
     const audio: ClipAudio = {
       ...DEFAULT_AUDIO,
-      music: { asset_id: "m1", start: 0, end: null, offset: 0, fade_in: 0, fade_out: 0 },
+      music: { asset_id: "m1", start: 0, end: null, offset: 0, fade_in: 0, fade_out: 0, auto_level: false },
     };
     const sounds = makeCatalog("ready");
     const videoRef = { current: null as HTMLVideoElement | null };
@@ -86,7 +89,7 @@ describe("useEditorAudio", () => {
     } as never;
 
     const { rerender } = renderHook(
-      ({ a }) => useEditorAudio({ playback, audio: a, clipDuration: 20, gainDb: 0, sounds }),
+      ({ a }) => useEditorAudio({ playback, audio: a, clipDuration: 20, gainDb: 0, quiet: NO_QUIET, sounds }),
       { initialProps: { a: audio } },
     );
 
@@ -120,7 +123,7 @@ describe("useEditorAudio", () => {
     const fake = installFakeAudioGlobal();
     const audio: ClipAudio = {
       ...DEFAULT_AUDIO,
-      music: { asset_id: "m1", start: 0, end: null, offset: 0, fade_in: 0, fade_out: 0 },
+      music: { asset_id: "m1", start: 0, end: null, offset: 0, fade_in: 0, fade_out: 0, auto_level: false },
     };
     const sounds = makeCatalog("ready");
     const video = document.createElement("video");
@@ -141,7 +144,7 @@ describe("useEditorAudio", () => {
       outTime: 1,
     } as never;
 
-    renderHook(() => useEditorAudio({ playback, audio, clipDuration: 20, gainDb: 0, sounds }));
+    renderHook(() => useEditorAudio({ playback, audio, clipDuration: 20, gainDb: 0, quiet: NO_QUIET, sounds }));
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();
@@ -177,7 +180,7 @@ describe("useEditorAudio", () => {
     const fake = installFakeAudioGlobal();
     const audio: ClipAudio = {
       ...DEFAULT_AUDIO,
-      music: { asset_id: "m1", start: 0, end: null, offset: 0, fade_in: 0, fade_out: 0 },
+      music: { asset_id: "m1", start: 0, end: null, offset: 0, fade_in: 0, fade_out: 0, auto_level: false },
     };
     const sounds = makeCatalog("ready");
     const video = document.createElement("video");
@@ -198,7 +201,7 @@ describe("useEditorAudio", () => {
       }) as never;
 
     const { rerender } = renderHook(
-      ({ a, p }) => useEditorAudio({ playback: p, audio: a, clipDuration: 20, gainDb: 0, sounds }),
+      ({ a, p }) => useEditorAudio({ playback: p, audio: a, clipDuration: 20, gainDb: 0, quiet: NO_QUIET, sounds }),
       { initialProps: { a: audio, p: makePlayback(1) } },
     );
     await act(async () => {
@@ -229,11 +232,59 @@ describe("useEditorAudio", () => {
     expect(fake.sources.length).toBeGreaterThan(countAfterStart);
   });
 
+  it("rebuilds once when the quiet parts, the switch or the cap change, and not for a slider below the cap", async () => {
+    const fake = installFakeAudioGlobal();
+    const audio: ClipAudio = {
+      ...DEFAULT_AUDIO,
+      music: { asset_id: "m1", start: 0, end: null, offset: 0, fade_in: 0, fade_out: 0, auto_level: true },
+    };
+    const sounds = makeCatalog("ready");
+    const video = document.createElement("video");
+    Object.defineProperty(video, "paused", { configurable: true, value: false });
+    Object.defineProperty(video, "seeking", { configurable: true, value: false });
+    Object.defineProperty(video, "ended", { configurable: true, value: false });
+    Object.defineProperty(video, "readyState", { configurable: true, value: 4 });
+    video.currentTime = 10;
+    const videoRef = { current: video };
+    const playback =
+      {
+        videoRef,
+        segments: [{ projectId: "p1", src: "/p.mp4", localStart: 10, localEnd: 30, outStart: 0, outEnd: 20 }],
+        segmentIndex: 0,
+        playing: true,
+        prefs: { volume: 1, muted: false, rate: 1 as const },
+        outTime: 0,
+      } as never;
+
+    const quiet: QuietPart[] = [{ start: 5, end: 8 }];
+    const { rerender } = renderHook(
+      ({ a, q }) => useEditorAudio({ playback, audio: a, clipDuration: 20, gainDb: 0, quiet: q, sounds }),
+      { initialProps: { a: audio, q: NO_QUIET } },
+    );
+    const settle = () =>
+      act(async () => {
+        for (let i = 0; i < 4; i += 1) await Promise.resolve();
+      });
+    await settle();
+    const steps: [ClipAudio, QuietPart[], number][] = [
+      [audio, quiet, 1],
+      [{ ...audio, music_volume: 30 }, quiet, 0],
+      [{ ...audio, music_volume: 60 }, quiet, 1],
+      [{ ...audio, music_volume: 60, music: { ...audio.music!, auto_level: false } }, quiet, 1],
+    ];
+    for (const [a, q, restarts] of steps) {
+      const before = fake.sources.length;
+      rerender({ a, q });
+      await settle();
+      expect(fake.sources.length - before).toBe(restarts);
+    }
+  });
+
   it("missing, error, and loading are told apart and memo identity stays stable across outTime", async () => {
     installFakeAudioGlobal();
     const audio: ClipAudio = {
       ...DEFAULT_AUDIO,
-      music: { asset_id: "m1", start: 0, end: null, offset: 0, fade_in: 0, fade_out: 0 },
+      music: { asset_id: "m1", start: 0, end: null, offset: 0, fade_in: 0, fade_out: 0, auto_level: false },
       sfx: [{ id: "s1", source: "asset", sound_id: "gone", start: 1, volume: 100, auto: false }],
     };
     const videoRef = { current: null };
@@ -250,7 +301,7 @@ describe("useEditorAudio", () => {
     const loadingCat = makeCatalog("loading");
     const { result, rerender } = renderHook(
       ({ sounds, outTime }) =>
-        useEditorAudio({ playback: mkPlayback(outTime), audio, clipDuration: 20, gainDb: 0, sounds }),
+        useEditorAudio({ playback: mkPlayback(outTime), audio, clipDuration: 20, gainDb: 0, quiet: NO_QUIET, sounds }),
       { initialProps: { sounds: loadingCat, outTime: 0 } },
     );
     expect(result.current.stateOf("asset:gone")).toBe("loading");

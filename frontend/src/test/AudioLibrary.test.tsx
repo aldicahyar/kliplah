@@ -182,7 +182,7 @@ describe("AudioLibrary", () => {
       dispatch,
       doc: makeDoc({
         ...DEFAULT_AUDIO,
-        music: { asset_id: "m1", start: 2, end: 12, offset: 4, fade_in: 1, fade_out: 2 },
+        music: { asset_id: "m1", start: 2, end: 12, offset: 4, fade_in: 1, fade_out: 2, auto_level: false },
       }),
     });
     fireEvent.click(screen.getByRole("tab", { name: "Musik" }));

@@ -61,4 +61,50 @@ describe("ConfirmDialog", () => {
     await user.click(screen.getByRole("button", { name: "Ya, batalkan" }));
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
+
+  it("confirmDisabled turns off only the confirm button", () => {
+    render(
+      <ConfirmDialog
+        open
+        title="Judul"
+        body="Isi"
+        confirmLabel="Pakai"
+        cancelLabel="Batal"
+        onConfirm={vi.fn()}
+        onClose={vi.fn()}
+        confirmDisabled
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Pakai" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Batal" })).toBeEnabled();
+  });
+
+  it("gives focus back when it is removed while open", async () => {
+    const user = userEvent.setup();
+    function Removed() {
+      const [shown, setShown] = useState(false);
+      return (
+        <div>
+          <button type="button" onClick={() => setShown(true)}>
+            Buka dialog
+          </button>
+          {shown ? (
+            <ConfirmDialog
+              open
+              title="Judul"
+              body="Isi"
+              confirmLabel="Pakai"
+              cancelLabel="Batal"
+              onConfirm={vi.fn()}
+              onClose={() => setShown(false)}
+            />
+          ) : null}
+        </div>
+      );
+    }
+    render(<Removed />);
+    await user.click(screen.getByRole("button", { name: "Buka dialog" }));
+    await user.click(screen.getByRole("button", { name: "Batal" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Buka dialog" }));
+  });
 });

@@ -2496,6 +2496,11 @@ export interface components {
              * @default 1.5
              */
             fade_out: number;
+            /**
+             * Auto Level
+             * @default false
+             */
+            auto_level: boolean;
         };
         /** ClipOut */
         ClipOut: {
@@ -3776,6 +3781,13 @@ export interface components {
             /** Source Resolution Class */
             readonly source_resolution_class: number | null;
         };
+        /** QuietPartOut */
+        QuietPartOut: {
+            /** Start */
+            start: number;
+            /** End */
+            end: number;
+        };
         /** ReanalyzeMomentsIn */
         ReanalyzeMomentsIn: {
             /** Frame Mode */
@@ -4496,6 +4508,8 @@ export interface components {
             lufs: number | null;
             /** Gain Db */
             gain_db: number;
+            /** Quiet */
+            quiet: components["schemas"]["QuietPartOut"][];
         };
     };
     responses: never;

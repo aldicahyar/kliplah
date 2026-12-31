@@ -202,7 +202,7 @@ describe("createAudioEngine", () => {
     await flushMicrotasks();
 
     const plan: PlannedSound[] = [
-      { key: "music", soundKey: "asset:m1", bus: "music", delay: 0, bufferOffset: 0, length: 3, loopFrom: 0, fadeIn: [], fadeOut: [] },
+      { key: "music", soundKey: "asset:m1", bus: "music", delay: 0, bufferOffset: 0, length: 3, loopFrom: 0, fadeIn: [], fadeOut: [], autoLevel: [] },
     ];
     const startP = engine.start(plan, 0);
     engine.stop();
@@ -226,7 +226,7 @@ describe("createAudioEngine", () => {
     await flushMicrotasks();
 
     const plan: PlannedSound[] = [
-      { key: "s1", soundKey: "builtin:pop", bus: "sfx", delay: 0, bufferOffset: 0.05, length: 0.45, loopFrom: null, fadeIn: [], fadeOut: [] },
+      { key: "s1", soundKey: "builtin:pop", bus: "sfx", delay: 0, bufferOffset: 0.05, length: 0.45, loopFrom: null, fadeIn: [], fadeOut: [], autoLevel: [] },
     ];
     await engine.start(plan, 2.05, { fromPlayingEvent: true });
 
@@ -247,17 +247,39 @@ describe("createAudioEngine", () => {
     await flushMicrotasks();
 
     const plan1: PlannedSound[] = [
-      { key: "s1", soundKey: "builtin:boom", bus: "sfx", delay: 0, bufferOffset: 0.1, length: 0.9, loopFrom: null, fadeIn: [], fadeOut: [] },
+      { key: "s1", soundKey: "builtin:boom", bus: "sfx", delay: 0, bufferOffset: 0.1, length: 0.9, loopFrom: null, fadeIn: [], fadeOut: [], autoLevel: [] },
     ];
     await engine.start(plan1, 1.1);
     expect(fake.sources).toHaveLength(1);
 
     const plan2: PlannedSound[] = [
-      { key: "s1", soundKey: "builtin:boom", bus: "sfx", delay: 0, bufferOffset: 0.3, length: 0.7, loopFrom: null, fadeIn: [], fadeOut: [] },
+      { key: "s1", soundKey: "builtin:boom", bus: "sfx", delay: 0, bufferOffset: 0.3, length: 0.7, loopFrom: null, fadeIn: [], fadeOut: [], autoLevel: [] },
     ];
     await engine.start(plan2, 1.3, { rebuild: true });
     expect(fake.sources).toHaveLength(1);
     expect(fake.sources[0].stopped).toBe(false);
+    engine.dispose();
+  });
+
+  it("plays the automatic level on its own gain and lets go of it on stop", async () => {
+    const fake = createFakeAudioContext();
+    const engine = createAudioEngine({
+      createContext: () => fake.ctx,
+      fetchData: async () => new ArrayBuffer(300),
+      onState: () => {},
+    });
+    engine.load([{ key: "asset:m1", url: "/m1.flac" }]);
+    await flushMicrotasks();
+    const plan: PlannedSound[] = [
+      { key: "music", soundKey: "asset:m1", bus: "music", delay: 0, bufferOffset: 0, length: 3, loopFrom: 0, fadeIn: [], fadeOut: [], autoLevel: [[0, 2.25], [1, 1]] },
+    ];
+    await engine.start(plan, 0);
+    const node = fake.gains.find((g) => g.gain.linearRampToValueAtTime.mock.calls.length > 0);
+    expect(node?.gain.setValueAtTime).toHaveBeenCalledWith(2.25, 10);
+    expect(node?.gain.linearRampToValueAtTime).toHaveBeenCalledWith(1, 11);
+    expect(node?.connect).toHaveBeenCalledTimes(1);
+    engine.stop();
+    expect(node?.disconnect).toHaveBeenCalled();
     engine.dispose();
   });
 

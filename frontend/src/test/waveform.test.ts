@@ -13,7 +13,7 @@ describe("waveform helpers", () => {
 
   it("computes loopMarks for looping music with offset", () => {
     const marks = loopMarks(
-      { asset_id: "m1", start: 0, end: 10, offset: 0.5, fade_in: 0, fade_out: 0 },
+      { asset_id: "m1", start: 0, end: 10, offset: 0.5, fade_in: 0, fade_out: 0, auto_level: false },
       10,
       3,
     );
@@ -24,7 +24,7 @@ describe("waveform helpers", () => {
     const peaks = Array(60).fill(1); // 3 s at 20/s
     const wave = musicWave(
       peaks,
-      { asset_id: "m1", start: 0, end: 10, offset: 0, fade_in: 2, fade_out: 2 },
+      { asset_id: "m1", start: 0, end: 10, offset: 0, fade_in: 2, fade_out: 2, auto_level: false },
       10,
       3,
       20,

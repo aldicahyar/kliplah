@@ -42,6 +42,7 @@ interface ActiveNode {
   source: AudioBufferSourceNode;
   fadeIn: GainNode;
   fadeOut: GainNode;
+  autoLevel: GainNode;
   itemGain: GainNode;
 }
 
@@ -97,6 +98,7 @@ function stopActiveNode(active: ActiveNode): void {
   disconnectNode(active.source);
   disconnectNode(active.fadeIn);
   disconnectNode(active.fadeOut);
+  disconnectNode(active.autoLevel);
   disconnectNode(active.itemGain);
 }
 
@@ -246,15 +248,18 @@ export function createAudioEngine(deps: EngineDeps): AudioEngine {
 
     const fadeIn = audioCtx.createGain();
     const fadeOut = audioCtx.createGain();
+    const autoLevel = audioCtx.createGain();
     const itemGain = audioCtx.createGain();
     itemGain.gain.value = levels.items[item.key] ?? 1;
 
     applyFadeRamp(fadeIn, item.fadeIn, now);
     applyFadeRamp(fadeOut, item.fadeOut, now);
+    applyFadeRamp(autoLevel, item.autoLevel, now);
 
     source.connect(fadeIn);
     fadeIn.connect(fadeOut);
-    fadeOut.connect(itemGain);
+    fadeOut.connect(autoLevel);
+    autoLevel.connect(itemGain);
     itemGain.connect(item.bus === "music" ? musicGain : sfxGainNode);
 
     const record: ActiveNode = {
@@ -264,6 +269,7 @@ export function createAudioEngine(deps: EngineDeps): AudioEngine {
       source,
       fadeIn,
       fadeOut,
+      autoLevel,
       itemGain,
     };
     active.set(item.key, record);
@@ -273,6 +279,7 @@ export function createAudioEngine(deps: EngineDeps): AudioEngine {
         disconnectNode(source);
         disconnectNode(fadeIn);
         disconnectNode(fadeOut);
+        disconnectNode(autoLevel);
         disconnectNode(itemGain);
       }
     });

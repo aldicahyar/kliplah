@@ -3,8 +3,10 @@ import { act, render, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ClipWithStyleOut } from "../api/clips";
+import { replaceClipInLists, type ClipWithStyleOut } from "../api/clips";
 import { DEFAULT_AUDIO, type ClipAudio } from "../editor/audio/clipAudio";
+import { rememberVolume } from "../editor/audio/rememberedVolumes";
+import { useRememberedVolumes } from "../editor/audio/useRememberedVolumes";
 import { ClipEditor } from "../editor/ClipEditor";
 import { diffDocToPatch, type EditDoc } from "../editor/doc";
 import { duplicateCommand, removeCommand } from "../editor/timelineCommands";
@@ -41,7 +43,7 @@ function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
       voice_volume: 100,
       music_volume: 20,
       sfx_volume: 80,
-      music: { asset_id: "m1", start: 0, end: null, offset: 3, fade_in: 0.5, fade_out: 1.5 },
+      music: { asset_id: "m1", start: 0, end: null, offset: 3, fade_in: 0.5, fade_out: 1.5, auto_level: false },
       sfx: [{ id: "s1", source: "builtin", sound_id: "whoosh", start: 2.0, volume: 100, auto: false }],
     },
     ...overrides,
@@ -119,7 +121,7 @@ describe("audio document integration", () => {
       voice_volume: 100,
       music_volume: 20,
       sfx_volume: 80,
-      music: { asset_id: "m1", start: 0, end: null, offset: 3, fade_in: 0.5, fade_out: 1.5 },
+      music: { asset_id: "m1", start: 0, end: null, offset: 3, fade_in: 0.5, fade_out: 1.5, auto_level: false },
       sfx: [{ id: "s1", source: "builtin", sound_id: "whoosh", start: 2.0, volume: 100, auto: false }],
     };
     const clip = makeClip({ audio: oldAudio });
@@ -206,6 +208,99 @@ describe("audio document integration", () => {
       result.current.undo();
     });
     expect(result.current.doc?.audio.music_volume).toBe(20);
+  });
+
+  it("the first song and its remembered volume are one undo step", async () => {
+    localStorage.clear();
+    rememberVolume("music", 12);
+    const clip = makeClip({ audio: { ...DEFAULT_AUDIO } });
+    fetchMock.mockImplementation(async () => jsonResponse(clip));
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(
+      () => useRememberedVolumes(useEditorDoc("clip-1", { language: "id", hasFacecam: false })),
+      { wrapper },
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    act(() => {
+      result.current.dispatch({ type: "setMusic", assetId: "m1" });
+    });
+    expect(result.current.doc?.audio.music_volume).toBe(12);
+    act(() => {
+      result.current.undo();
+    });
+    expect(result.current.doc?.audio).toEqual(DEFAULT_AUDIO);
+    localStorage.clear();
+  });
+
+  describe("music that lands from another clip while this one is open", () => {
+    const song: ClipAudio = {
+      ...DEFAULT_AUDIO,
+      music: { asset_id: "m9", start: 0, end: null, offset: 0, fade_in: 0.5, fade_out: 1.5, auto_level: false },
+    };
+
+    async function openClip() {
+      let current = makeClip({ audio: { ...DEFAULT_AUDIO } });
+      const sent: Record<string, unknown>[] = [];
+      fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+        if (init?.method === "PATCH") {
+          const body = JSON.parse(String(init.body));
+          sent.push(body);
+          current = { ...current, ...body };
+        }
+        return jsonResponse(current);
+      });
+      const { client, wrapper } = createWrapper();
+      const { result } = renderHook(() => useEditorDoc("clip-1", { language: "id", hasFacecam: false }), {
+        wrapper,
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      const land = async () => {
+        current = { ...current, audio: song };
+        await act(async () => {
+          replaceClipInLists(client, current);
+          await vi.advanceTimersByTimeAsync(10);
+        });
+      };
+      const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+      return { result, sent, land, settle };
+    }
+
+    it("is shown, and neither a later edit nor its undo throws it away", async () => {
+      const { result, sent, land, settle } = await openClip();
+      act(() => result.current.dispatch({ type: "setHookText", text: "satu" }));
+      await settle();
+      await land();
+      expect(result.current.doc?.audio).toEqual(song);
+      act(() => result.current.dispatch({ type: "setHookText", text: "dua" }));
+      await settle();
+      act(() => result.current.undo());
+      act(() => result.current.undo());
+      await settle();
+      expect(result.current.doc?.hook_text).toBe("Hook awal");
+      expect(result.current.doc?.audio).toEqual(song);
+      expect(sent.some((patch) => "audio" in patch)).toBe(false);
+    });
+
+    it("keeps an edit that is still being dragged", async () => {
+      const { result, land } = await openClip();
+      act(() => result.current.preview({ type: "setHookText", text: "sedang diketik" }));
+      await land();
+      expect(result.current.doc?.hook_text).toBe("sedang diketik");
+      expect(result.current.doc?.audio).toEqual(song);
+      act(() => result.current.cancel());
+      expect(result.current.doc?.audio).toEqual(song);
+    });
+
+    it("does not replace audio the user changed here and has not saved", async () => {
+      const { result, land } = await openClip();
+      act(() => result.current.dispatch({ type: "setMusic", assetId: "pilihan-saya" }));
+      await land();
+      expect(result.current.doc?.audio.music?.asset_id).toBe("pilihan-saya");
+    });
   });
 
   it("removeCommand covers every removable selection and duplicateCommand supports sfx", () => {

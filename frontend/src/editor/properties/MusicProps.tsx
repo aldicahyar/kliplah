@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import type { QuietState } from "../audio/autoLevel";
 import { formatSeconds } from "../audio/audioUi";
 import {
   AUDIO_STEP_S,
@@ -14,19 +15,23 @@ import type { EditorAudioState } from "../audio/useEditorAudio";
 import { wavePath } from "../audio/waveform";
 import type { EditAction } from "../doc";
 import type { Selection } from "../selection";
+import { AutoLevelField } from "./AutoLevelField";
 import { GestureSliderInput } from "./SliderField";
 
 export interface MusicPropsView {
   music: MusicTrack;
   musicVolume: number;
+  voiceVolume?: number;
   clipDuration: number;
   locked: boolean;
   dispatch: (a: EditAction) => void;
   preview: (a: EditAction) => void;
   commit: () => void;
   onSelect: (s: Selection) => void;
+  onCopyMusic?: () => void;
   sounds?: SoundCatalog;
   editorAudio?: EditorAudioState;
+  quiet?: QuietState;
 }
 
 const SONG_WAVE_W = 240;
@@ -35,14 +40,17 @@ const SONG_WAVE_H = 44;
 export function MusicProps({
   music,
   musicVolume,
+  voiceVolume = VOLUME_MAX,
   clipDuration,
   locked,
   dispatch,
   preview,
   commit,
   onSelect,
+  onCopyMusic,
   sounds,
   editorAudio,
+  quiet,
 }: MusicPropsView) {
   const soundKey = soundKeyOf("music", music.asset_id);
   const info = sounds?.find(soundKey) ?? null;
@@ -145,6 +153,18 @@ export function MusicProps({
         </div>
       </label>
 
+      {quiet ? (
+        <AutoLevelField
+          music={music}
+          voiceVolume={voiceVolume}
+          musicVolume={musicVolume}
+          clipDuration={clipDuration}
+          quiet={quiet}
+          disabled={locked || isMissing}
+          onChange={(value) => dispatch({ type: "setMusicAutoLevel", value })}
+        />
+      ) : null}
+
       <label className="editor-field">
         <span>Fade masuk</span>
         <div className="editor-slider-with-num">
@@ -192,6 +212,16 @@ export function MusicProps({
         >
           Sepanjang klip
         </button>
+        {onCopyMusic ? (
+          <button
+            type="button"
+            className="editor-btn"
+            disabled={locked || isMissing}
+            onClick={onCopyMusic}
+          >
+            Pakai di klip lain
+          </button>
+        ) : null}
         <button
           type="button"
           className="editor-btn"

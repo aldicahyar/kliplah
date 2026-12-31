@@ -54,7 +54,7 @@ describe("dragAudio", () => {
   it("trimming music start moves offset with it and stops at song second 0 and songDuration - 1", () => {
     const doc = makeDoc({
       ...DEFAULT_AUDIO,
-      music: { asset_id: "m1", start: 0, end: 15, offset: 3, fade_in: 0.5, fade_out: 1.5 },
+      music: { asset_id: "m1", start: 0, end: 15, offset: 3, fade_in: 0.5, fade_out: 1.5, auto_level: false },
     });
 
     const right = dragToAction(
@@ -77,7 +77,7 @@ describe("dragAudio", () => {
 
     const docFrom4 = makeDoc({
       ...DEFAULT_AUDIO,
-      music: { asset_id: "m1", start: 4, end: 15, offset: 1, fade_in: 0.5, fade_out: 1.5 },
+      music: { asset_id: "m1", start: 4, end: 15, offset: 1, fade_in: 0.5, fade_out: 1.5, auto_level: false },
     });
     const leftStop = dragAudio(
       { lane: "audio", kind: "start", blockKind: "music", id: "music", songDuration: 10 },
@@ -92,7 +92,7 @@ describe("dragAudio", () => {
   it("music end at clip end becomes null and unknown songDuration disables start drag", () => {
     const doc = makeDoc({
       ...DEFAULT_AUDIO,
-      music: { asset_id: "m1", start: 2, end: 18, offset: 0, fade_in: 0.5, fade_out: 1.5 },
+      music: { asset_id: "m1", start: 2, end: 18, offset: 0, fade_in: 0.5, fade_out: 1.5, auto_level: false },
     });
     const toEnd = dragAudio(
       { lane: "audio", kind: "end", blockKind: "music", id: "music", songDuration: 10 },

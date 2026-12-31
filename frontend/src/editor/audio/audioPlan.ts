@@ -1,3 +1,4 @@
+import { autoLevelRamp, musicBoost, quietPartsUnder, type QuietPart } from "./autoLevel";
 import { musicEnd, soundKeyOf, type ClipAudio } from "./clipAudio";
 
 export type FadeRamp = [number, number][];
@@ -12,6 +13,8 @@ export interface PlannedSound {
   loopFrom: number | null;
   fadeIn: FadeRamp;
   fadeOut: FadeRamp;
+  /** Louder music in the quiet parts of the clip; empty when it stays level. */
+  autoLevel: FadeRamp;
 }
 
 const EPS = 1e-9;
@@ -54,6 +57,17 @@ function buildMusicFades(
   return { fadeIn: inRamp, fadeOut: outRamp };
 }
 
+function buildAutoLevel(
+  audio: ClipAudio,
+  quiet: readonly QuietPart[],
+  clipDuration: number,
+  span: { startAt: number; end: number; delay: number },
+): FadeRamp {
+  const boost = musicBoost(audio);
+  if (boost === 1 || quiet.length === 0) return [];
+  return autoLevelRamp(span.startAt, span.end, quiet, clipDuration, boost).map(([t, v]) => [span.delay + t, v]);
+}
+
 /**
  * Pure sound scheduler anchored at clip time `fromT`.
  * Durations come from decoded `AudioBuffer`s (passed via `durationOf`); unknown sounds are skipped.
@@ -63,6 +77,7 @@ export function planSounds(
   clipDuration: number,
   fromT: number,
   durationOf: (soundKey: string) => number | null,
+  quiet: readonly QuietPart[],
 ): PlannedSound[] {
   const out: PlannedSound[] = [];
   const safeFrom = Math.max(0, fromT);
@@ -92,6 +107,7 @@ export function planSounds(
         loopFrom: m.offset,
         fadeIn: fades.fadeIn,
         fadeOut: fades.fadeOut,
+        autoLevel: buildAutoLevel(audio, quiet, safeDur, { startAt, end, delay }),
       });
     }
   }
@@ -116,14 +132,18 @@ export function planSounds(
       loopFrom: null,
       fadeIn: [],
       fadeOut: [],
+      autoLevel: [],
     });
   }
 
   return out;
 }
 
-/** Structural key excluding all volume settings so slider drags never reschedule audio. */
-export function scheduleKey(audio: ClipAudio): string {
+/**
+ * Structural key without the volumes, so that slider drags do not reschedule audio. The one exception is a music
+ * volume high enough to limit how far the music can rise.
+ */
+export function scheduleKey(audio: ClipAudio, quiet: readonly QuietPart[]): string {
   const m = audio.music
     ? [
         audio.music.asset_id,
@@ -135,5 +155,8 @@ export function scheduleKey(audio: ClipAudio): string {
       ].join(",")
     : "none";
   const sfx = audio.sfx.map((s) => `${s.id}:${s.source}:${s.sound_id}@${s.start}`).join("|");
-  return `m=${m};s=${sfx}`;
+  const boost = musicBoost(audio);
+  const heard = audio.music && boost > 1 ? quietPartsUnder(audio.music, quiet, Infinity) : [];
+  const level = heard.length > 0 ? `${boost}@${heard.map((q) => `${q.start}-${q.end}`).join(",")}` : "";
+  return `m=${m};s=${sfx};a=${level}`;
 }

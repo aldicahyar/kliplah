@@ -9,6 +9,8 @@ export interface ConfirmDialogProps {
   onConfirm: () => void;
   onClose: () => void;
   pending?: boolean;
+  /** Nothing to confirm yet; cancelling stays possible. */
+  confirmDisabled?: boolean;
   /** Optional details rendered under the body text. */
   children?: ReactNode;
 }
@@ -23,31 +25,31 @@ export function ConfirmDialog({
   onConfirm,
   onClose,
   pending = false,
+  confirmDisabled = false,
   children,
 }: ConfirmDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
   const bodyId = useId();
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog) {
+    if (!dialog || !open) {
       return;
     }
-    if (open) {
-      previousFocusRef.current =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      if (!dialog.open && !dialog.hasAttribute("open")) {
-        dialog.showModal();
-      }
-      cancelBtnRef.current?.focus();
-    } else if (dialog.open || dialog.hasAttribute("open")) {
-      dialog.close();
-      previousFocusRef.current?.focus?.();
-      previousFocusRef.current = null;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (!dialog.open && !dialog.hasAttribute("open")) {
+      dialog.showModal();
     }
+    cancelBtnRef.current?.focus();
+    // Runs when `open` turns off and also when the dialog is removed while still open.
+    return () => {
+      if (dialog.open || dialog.hasAttribute("open")) {
+        dialog.close();
+      }
+      previousFocus?.focus();
+    };
   }, [open]);
 
   return (
@@ -97,7 +99,7 @@ export function ConfirmDialog({
               type="button"
               className="btn-signal"
               onClick={onConfirm}
-              disabled={pending}
+              disabled={pending || confirmDisabled}
             >
               {confirmLabel}
             </button>
