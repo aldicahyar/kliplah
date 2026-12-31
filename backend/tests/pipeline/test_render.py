@@ -6,7 +6,15 @@ from pathlib import Path
 import pytest
 
 from app.core.models import Candidate, ClipPlan, Materials, PlatformCaption, ReframeSegment, SubtitleLine, Word
-from app.pipeline.render import RenderError, build_render_command, escape_filter_path, render_clip, run_ffmpeg
+from app.pipeline import render as render_module
+from app.pipeline.render import (
+    RenderError,
+    build_render_command,
+    escape_filter_path,
+    finalize_output,
+    render_clip,
+    run_ffmpeg,
+)
 from app.pipeline.subtitles import load_presets
 
 FONTS = Path(__file__).parents[2] / "assets" / "fonts"
@@ -94,3 +102,53 @@ def test_portrait_source_never_crops_wider_than_frame():
                                Path("subs.ass"), Path("fonts"), Path("o.partial.mp4"))
     fc = cmd[cmd.index("-filter_complex") + 1]
     assert "crop=1350:2400" not in fc and "boxblur" in fc
+
+
+@pytest.fixture
+def finished(monkeypatch, tmp_path):
+    """A new video next to the old one; ffprobe finds nothing wrong with it."""
+    monkeypatch.setattr(render_module, "_probe", lambda _path: {
+        "streams": [{"codec_type": "video"}, {"codec_type": "audio"}], "format": {"duration": "5.0"}})
+    partial, final = tmp_path / "final.partial.mp4", tmp_path / "final.mp4"
+    partial.write_bytes(b"baru")
+    final.write_bytes(b"lama")
+    return partial, final
+
+
+def refuse_replace(monkeypatch, times: int) -> list[float]:
+    """Windows refuses to replace a file that is open, the first ``times`` times. Returns the waits."""
+    waits: list[float] = []
+    real = render_module.os.replace
+
+    def replace(source, target):
+        if len(waits) < times:
+            raise PermissionError(13, "in use")
+        real(source, target)
+
+    monkeypatch.setattr("os.replace", replace)
+    monkeypatch.setattr("time.sleep", waits.append)
+    return waits
+
+
+def test_a_render_waits_until_the_old_video_is_free(monkeypatch, finished):
+    partial, final = finished
+    waits = refuse_replace(monkeypatch, times=2)
+    finalize_output(partial, final, 5.0)
+    assert final.read_bytes() == b"baru" and len(waits) == 2 and not partial.exists()
+
+
+def test_a_render_names_an_old_video_that_stays_open(monkeypatch, finished):
+    partial, final = finished
+    refuse_replace(monkeypatch, times=1000)
+    with pytest.raises(RenderError, match="Video lama sedang dipakai. Tutup pemutarnya lalu render lagi."):
+        finalize_output(partial, final, 5.0)
+    assert final.read_bytes() == b"lama"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows refuses to replace an open file")
+def test_a_render_replaces_a_video_whose_player_closes(monkeypatch, finished):
+    partial, final = finished
+    player = final.open("rb")
+    monkeypatch.setattr("time.sleep", lambda _seconds: player.close())
+    finalize_output(partial, final, 5.0)
+    assert final.read_bytes() == b"baru"

@@ -71,6 +71,7 @@ class FrameSource:
     seek_t: float
     height: int
     color: dict | None
+    hdr_transfer: str | None = None
 
 
 @dataclass(frozen=True)
@@ -169,7 +170,7 @@ def frame_source(
     probe = cache(_probe)  # the resolver keeps no frame rate, and asking ffprobe twice takes time
     video = DiskSourceResolver(session, settings, probe=probe).piece(piece["project_id"], piece["start"], piece["end"])
     seek_t = shown_frame_seek(video.start + (source_t - piece["start"]), video.start, probe(video.path))
-    return FrameSource(video.path, seek_t, video.height, color)
+    return FrameSource(video.path, seek_t, video.height, color, video.hdr_transfer)
 
 
 def _label(session: Session, clip: Clip, style: dict) -> tuple[str, dict] | None:
@@ -258,8 +259,8 @@ def ensure_picture(picture: BasePicture) -> Path:
         written = write_image(partial(picture_command, source), path, picture.failure)
     else:
         times = dict.fromkeys(max(0.0, source.seek_t - back) for back in STEPS_BACK_S)
-        written = any(write_image(partial(frame_command, source.path, t, source.height, source.color), path,
-                                  picture.failure) for t in times)
+        written = any(write_image(partial(frame_command, source.path, t, source.height, source.color,
+                                          hdr_transfer=source.hdr_transfer), path, picture.failure) for t in times)
     if not written:
         raise CoverUnavailable("Momen ini tidak punya gambar. Pilih frame lain.")
     prune(picture.folder, "base_*.png", KEEP_BASES, (picture.name, *picture.spared))

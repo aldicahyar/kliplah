@@ -182,6 +182,17 @@ def test_the_frame_on_screen_is_taken(make, ffmpeg, monkeypatch):
     assert [t for _, t in ffmpeg.seeks] == ["11.961", "10"]
 
 
+def test_a_frame_from_hdr_is_converted(make, monkeypatch):
+    commands = []
+    real = cover_svc.frame_command
+    monkeypatch.setattr(cover_svc, "frame_command", lambda *args, **options: commands.append(
+        real(*args, **options)) or commands[-1])
+    monkeypatch.setattr(cover_svc, "_probe", lambda path: {
+        **probe(path), "streams": [{**probe(path)["streams"][0], "color_transfer": "smpte2084"}]})
+    make()
+    assert "tonemap" in " ".join(commands[0])
+
+
 def _prune_when_reused(monkeypatch, prefix: str) -> None:
     """Another request removes the file right after it was found."""
     def utime(path, *_args, **_options):

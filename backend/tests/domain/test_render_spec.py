@@ -803,3 +803,18 @@ def test_label_moves_to_the_outro_card_and_comes_back(engine, settings, tmp_path
                           style_override={"source_label": {"timing": "outro"}})
         compose_render_spec(clip, default_style(), FakeResolver(), settings, session=s, ass_path=ass_path)
     assert ("YT: Budi" in ass_path.read_text(encoding="utf-8")) is on_footage
+
+
+@pytest.mark.parametrize("transfer, expected", [
+    ("arib-std-b67", "arib-std-b67"), ("smpte2084", "smpte2084"), ("bt709", None), ("unknown", None), (None, None)])
+def test_the_resolver_recognizes_hdr_sources(engine, settings, transfer, expected):
+    folder = Path(settings.data_dir) / "projects" / "p1"
+    folder.mkdir(parents=True)
+    (folder / "source.mp4").write_bytes(b"v")
+    video = {"codec_type": "video", "width": 1920, "height": 1080, **({"color_transfer": transfer} if transfer else {})}
+    with Session(engine) as s:
+        s.add(Project(id="p1", status="ready"))
+        s.commit()
+        resolver = DiskSourceResolver(s, settings, probe=lambda _path: {"streams": [video]})
+        assert resolver.piece("p1", 0.0, 5.0).hdr_transfer == expected
+        assert resolver.secondary("p1", 0.0).hdr_transfer == expected

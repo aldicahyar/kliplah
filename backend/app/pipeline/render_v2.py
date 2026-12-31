@@ -13,6 +13,7 @@ from app.domain.video_effects import JoinTransition, frame_index
 from app.pipeline.audio_mix import AUDIO_RATE, AudioMix, audio_mix_filters
 from app.pipeline.cover_image import cover_overlay
 from app.pipeline.command_file import runnable_command
+from app.pipeline.hdr import hdr_to_sdr
 from app.pipeline.layout_filters import SegmentGeometry, layout_filter
 from app.pipeline.render import (
     RenderError,
@@ -36,8 +37,12 @@ PREVIEW_END_TOL_S = 0.002
 _LOUDNORM_BLOCK_SAMPLES = AUDIO_RATE // 10
 # Also used for intros and outros: only video with the same settings can be joined without encoding it again.
 FINAL_VIDEO_ARGS = ("-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p")
-_VOICE_LOUDNESS = (f"asetnsamples=n={_LOUDNORM_BLOCK_SAMPLES}:p=1,loudnorm=I=-14:TP=-1.5:LRA=11,"
-                   f"aresample={AUDIO_RATE}")
+_LOUDNORM = f"asetnsamples=n={_LOUDNORM_BLOCK_SAMPLES}:p=1,loudnorm=I=-14:TP=-1.5:LRA=11"
+# loudnorm measures sound under 3 s as a whole and raises silence without limit, which gives samples that are not
+# numbers. The sound may be up to 1 s shorter than the clip (see finalize_output). Other samples stay as they are.
+_LOUDNORM_GUARD_BELOW_S = 4.0
+_BROKEN_TO_SILENCE = "aeval=" + "|".join(
+    f"if(isnan(val({ch}))+isinf(val({ch}))\\,0\\,val({ch}))" for ch in (0, 1)) + ":c=same"
 
 
 PREVIEW_W, PREVIEW_H = preview_size(DEFAULT_CANVAS)
@@ -70,6 +75,7 @@ class PieceInput:
     width: int
     height: int
     has_audio: bool = True
+    hdr_transfer: str | None = None  # HLG or PQ in the words of ffprobe
 
 
 @dataclass(frozen=True)
@@ -80,6 +86,7 @@ class SecondaryInput:
     start: float
     width: int
     height: int
+    hdr_transfer: str | None = None
 
 
 @dataclass(frozen=True)
@@ -303,6 +310,16 @@ def _segment_audio_filter(
     return f"{chain}[a{seg_idx}]"
 
 
+def _voice_loudness(duration: float) -> str:
+    guard = f",{_BROKEN_TO_SILENCE}" if duration < _LOUDNORM_GUARD_BELOW_S else ""
+    return f"{_LOUDNORM}{guard},aresample={AUDIO_RATE}"
+
+
+def _hdr_chain(transfer: str | None) -> str:
+    """Before the layout and the color filter, which expect ordinary video. Frames nobody sees are dropped first."""
+    return f",fps={TARGET_FPS},{hdr_to_sdr(transfer)},format=yuv420p" if transfer else ""
+
+
 def _segment_video_filters(
     seg_idx: int,
     seg: SegmentSpec,
@@ -329,7 +346,7 @@ def _segment_video_filters(
     filters.append(
         f"[{v_in_idx}:v]"
         f"trim=start={_fmt(local_start)}:end={_fmt(local_end)},"
-        f"setpts=PTS-STARTPTS{pre_fps}{color_chain}[vin{seg_idx}]"
+        f"setpts=PTS-STARTPTS{pre_fps}{_hdr_chain(piece.hdr_transfer)}{color_chain}[vin{seg_idx}]"
     )
 
     sec_label: str | None = None
@@ -342,7 +359,7 @@ def _segment_video_filters(
             f"[{sec_input_idx}:v]"
             f"tpad=stop_mode=clone:stop_duration={seg_dur_s},"
             f"trim=duration={seg_dur_s},setpts=PTS-STARTPTS,"
-            f"fps={TARGET_FPS},setsar=1{color_chain}[{sec_label}]"
+            f"fps={TARGET_FPS},setsar=1{_hdr_chain(sec.hdr_transfer)}{color_chain}[{sec_label}]"
         )
 
     geo = SegmentGeometry(
@@ -783,7 +800,7 @@ def build_render_command_v2(
         v_out = cur_v
 
     if mix is None:
-        parts.append(f"[ac]{_VOICE_LOUDNESS}[ao]")
+        parts.append(f"[ac]{_voice_loudness(total_dur)}[ao]")
     else:
         parts.extend(audio_mix_filters(mix, next_idx, "ac", "ao"))
 

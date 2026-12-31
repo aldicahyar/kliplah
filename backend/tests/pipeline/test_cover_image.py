@@ -40,6 +40,12 @@ def test_frame_keeps_the_colors_of_the_video():
     assert "in_color_matrix" not in _filters(frame_command(Path("s.mp4"), 0, 480, None, Path("o.png")))
 
 
+def test_an_hdr_frame_is_converted_before_the_color_filter():
+    filters = _filters(frame_command(Path("s.mp4"), 0, 480, CONTRAST, Path("o.png"), "arib-std-b67"))
+    assert filters.index("color_trc=arib-std-b67") < filters.index("tonemap") < filters.index("lutyuv")
+    assert "scale=in_color_matrix=bt709" in filters  # converted video is bt709 at any size
+
+
 @pytest.mark.parametrize("t, start, rate, seek", [
     (12.0, 10.0, "25/1", 11.961),  # one frame back, and a little on, so a frame exactly at ``t`` counts
     (10.02, 10.0, "25/1", 10.0),  # never before the piece starts

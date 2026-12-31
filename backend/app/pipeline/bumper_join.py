@@ -1,16 +1,14 @@
 """Join intro, clip and outro. The picture is copied, so not one frame of the clip changes (V23)."""
 import json
 import logging
-import os
 import subprocess
-import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from app.domain.bumper import FRAME_RATE
 from app.pipeline.bumper_segment import AUDIO_ARGS, ColorTags
-from app.pipeline.render import RenderError
+from app.pipeline.render import RenderError, replace_video
 from app.pipeline.subtitles import fmt_num
 
 log = logging.getLogger(__name__)
@@ -24,8 +22,6 @@ _IN_STEP = "aresample=48000:async=1:min_hard_comp=0.001:first_pts=0,aformat=chan
 # The sound of the first part starts just before zero, and that would push the whole picture back by 21 ms.
 _FROM_ZERO = "setts=pts=PTS-STARTPTS:dts=DTS-STARTPTS"
 _FAILED = "Intro atau outro gagal disambung ke klip. Coba render lagi."
-_IN_USE = "Video lama sedang dipakai. Tutup pemutarnya lalu render lagi."
-_REPLACE_TRIES, _REPLACE_WAIT_S = 10, 0.5
 
 
 @dataclass(frozen=True)
@@ -110,19 +106,6 @@ def _check(joined: Path, parts: Sequence[JoinPart]) -> None:
         raise RenderError("RENDER_FAILED", _FAILED)
 
 
-def _publish(joined: Path, final: Path) -> None:
-    """Windows refuses to replace a video that is being played or sent to the browser; that often ends soon."""
-    for tries_left in reversed(range(_REPLACE_TRIES)):
-        try:
-            os.replace(joined, final)
-            return
-        except PermissionError as exc:
-            if not tries_left:
-                log.exception("Video lama %s tidak bisa diganti", final)
-                raise RenderError("RENDER_FAILED", _IN_USE) from exc
-            time.sleep(_REPLACE_WAIT_S)
-
-
 def join_parts(parts: Sequence[JoinPart], work_dir: Path, final: Path) -> None:
     """Replace ``final`` with the joined parts, but only once the result has been checked."""
     list_file, joined = work_dir / "join.ffconcat", work_dir / "joined.mp4"
@@ -131,7 +114,7 @@ def join_parts(parts: Sequence[JoinPart], work_dir: Path, final: Path) -> None:
         subprocess.run(join_command(parts, list_file, joined), capture_output=True, text=True, encoding="utf-8",
                        errors="replace", check=True, timeout=JOIN_TIMEOUT_S)
         _check(joined, parts)
-        _publish(joined, final)
+        replace_video(joined, final)
     except (OSError, subprocess.SubprocessError) as exc:
         log.exception("Sambungan %s gagal: %s", final, getattr(exc, "stderr", None) or exc)
         raise RenderError("RENDER_FAILED", _FAILED) from exc

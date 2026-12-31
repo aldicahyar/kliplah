@@ -2,6 +2,7 @@
 import copy
 import math
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
@@ -34,6 +35,7 @@ from app.domain.style import effective_style
 from app.domain.timeline import Piece, output_duration
 from app.domain.video_effects import effective_transitions
 from app.pipeline.ass_v2 import build_ass_v2
+from app.pipeline.hdr import hdr_transfer_of
 from app.pipeline.layout_filters import _validate_facecam_box
 from app.pipeline.overlays import overlay_pngs, resolve_logo
 from app.pipeline.render import _probe
@@ -92,6 +94,17 @@ def bumper_dir(clip: Clip, settings: Settings) -> Path:
     return clip_output_dir(clip, settings) / "bumper"
 
 
+@dataclass(frozen=True)
+class _MediaInfo:
+    """What ffprobe says about a source file."""
+
+    width: int
+    height: int
+    has_audio: bool
+    duration: float | None
+    hdr_transfer: str | None
+
+
 class DiskSourceResolver:
     """Resolve source video files, local timestamps, ffprobe metadata, and facecam boxes from DB + disk."""
 
@@ -106,7 +119,7 @@ class DiskSourceResolver:
         self.settings = settings
         self._probe = probe
         self._projects: dict[str, Project] = {}
-        self._probe_cache: dict[Path, tuple[int, int, bool, float | None]] = {}
+        self._probe_cache: dict[Path, _MediaInfo] = {}
 
     def _project(self, project_id: str) -> Project:
         project = self._projects.get(project_id)
@@ -130,7 +143,7 @@ class DiskSourceResolver:
             return SourceMap(files, pdir)
         return None
 
-    def _probe_media(self, path: Path) -> tuple[int, int, bool, float | None]:
+    def _probe_media(self, path: Path) -> _MediaInfo:
         if not path.is_file():
             raise AppError("INVALID_STATE", "Video sumber sudah dihapus", status=409)
         cached = self._probe_cache.get(path)
@@ -147,7 +160,7 @@ class DiskSourceResolver:
             dur = float(raw_dur) if raw_dur is not None else None
         except (TypeError, ValueError):
             dur = None
-        result = (int(video["width"]), int(video["height"]), has_audio, dur)
+        result = _MediaInfo(int(video["width"]), int(video["height"]), has_audio, dur, hdr_transfer_of(video))
         self._probe_cache[path] = result
         return result
 
@@ -194,11 +207,12 @@ class DiskSourceResolver:
             path = pdir / "source.mp4"
             ls, le = _r(s), _r(e)
 
-        w, h, has_audio, probed_dur = self._probe_media(path)
+        media = self._probe_media(path)
         if smap is None:
-            self._validate_unranged_piece_end(project, e, le, probed_dur)
+            self._validate_unranged_piece_end(project, e, le, media.duration)
 
-        return PieceInput(path=path, start=ls, end=le, width=w, height=h, has_audio=has_audio)
+        return PieceInput(path=path, start=ls, end=le, width=media.width, height=media.height,
+                          has_audio=media.has_audio, hdr_transfer=media.hdr_transfer)
 
     def secondary(self, project_id: str, start: float) -> SecondaryInput:
         s = _check_finite(start, "secondary.start")
@@ -218,10 +232,11 @@ class DiskSourceResolver:
         else:
             path = pdir / "source.mp4"
             ls = _r(s)
-        w, h, _, probed_dur = self._probe_media(path)
-        if smap is None and probed_dur is not None and ls >= probed_dur:
+        media = self._probe_media(path)
+        if smap is None and media.duration is not None and ls >= media.duration:
             raise AppError("VALIDATION", "Waktu mulai sumber kedua melewati durasi video.", status=422)
-        return SecondaryInput(path=path, start=ls, width=w, height=h)
+        return SecondaryInput(path=path, start=ls, width=media.width, height=media.height,
+                              hdr_transfer=media.hdr_transfer)
 
     def facecam_box(self, project_id: str) -> dict | None:
         project = self._project(project_id)

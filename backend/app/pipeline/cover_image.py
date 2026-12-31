@@ -14,6 +14,7 @@ from app.domain.canvas import Canvas
 from app.domain.color_filter import lutyuv_filter
 from app.domain.fonts import FONTS_DIR
 from app.domain.framing import PixelRect
+from app.pipeline.hdr import hdr_to_sdr
 from app.pipeline.render import escape_filter_path
 from app.pipeline.subtitles import fmt_num
 from app.pipeline.text_box import BoxRect
@@ -66,13 +67,16 @@ def shown_frame_seek(t: float, start: float, probed: dict) -> float:
     return max(start, t - int(seconds) / int(frames) + SEEK_MARGIN_S)
 
 
-def frame_command(source: Path, local_t: float, height: int, color: dict | None, out: Path) -> list[str]:
+def frame_command(
+    source: Path, local_t: float, height: int, color: dict | None, out: Path, hdr_transfer: str | None = None
+) -> list[str]:
     """One video frame as RGB, in the colors the rendered video has."""
     # The first conversion equals the one before the color filter in render_v2; without it full-range video differs.
-    filters = ["scale=out_range=tv", "format=yuv420p"]
+    filters = [hdr_to_sdr(hdr_transfer)] if hdr_transfer else []
+    filters += ["scale=out_range=tv", "format=yuv420p"]
     if color is not None:
         filters.append(lutyuv_filter(color))
-    if height >= HD_MIN_HEIGHT:
+    if hdr_transfer or height >= HD_MIN_HEIGHT:  # converted video is bt709 at any size
         filters.append("scale=in_color_matrix=bt709")
     filters.append("format=rgb24")
     return [

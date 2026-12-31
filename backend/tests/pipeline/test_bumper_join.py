@@ -1,5 +1,6 @@
 """V23: the command that joins intro, clip and outro."""
 import json
+import os
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -73,7 +74,7 @@ def test_a_part_may_last_longer_than_its_frames():
 def in_use(monkeypatch):
     """The old video is open in a player; ``waits`` tells how often the join waited for it."""
     state = SimpleNamespace(waits=0, free_after=None)
-    real = bumper_join.os.replace
+    real = os.replace
 
     def replace(source, target):
         if state.free_after is None or state.waits < state.free_after:
@@ -83,8 +84,8 @@ def in_use(monkeypatch):
     def wait(_seconds):
         state.waits += 1
 
-    monkeypatch.setattr(bumper_join.os, "replace", replace)
-    monkeypatch.setattr(bumper_join.time, "sleep", wait)
+    monkeypatch.setattr("os.replace", replace)
+    monkeypatch.setattr("time.sleep", wait)
     monkeypatch.setattr(bumper_join, "_check", lambda *_args: None)
     monkeypatch.setattr(bumper_join.subprocess, "run",
                         lambda command, **_options: Path(command[-1]).write_bytes(b"baru"))

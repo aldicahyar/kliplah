@@ -1,5 +1,6 @@
 """Final render: per-scene crop or fit+blur, burned .ass subtitles, loudness normalization."""
 import json
+import logging
 import os
 import shutil
 import subprocess
@@ -14,6 +15,10 @@ from app.pipeline.reframe import crop_x_px
 from app.pipeline.subtitles import build_ass
 
 OUT_W, OUT_H = 1080, 1920
+_IN_USE = "Video lama sedang dipakai. Tutup pemutarnya lalu render lagi."
+_REPLACE_TRIES, _REPLACE_WAIT_S = 10, 0.5
+
+log = logging.getLogger(__name__)
 
 
 class RenderError(Exception):
@@ -105,10 +110,23 @@ def run_ffmpeg(cmd: list[str], stall_timeout: float = 120.0,
 
 
 def _probe(path: Path) -> dict:
-    entries = "stream=codec_type,width,height,avg_frame_rate:format=duration"
+    entries = "stream=codec_type,width,height,avg_frame_rate,color_transfer:format=duration"
     out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", entries, "-of", "json", str(path)],
                          capture_output=True, text=True)
     return json.loads(out.stdout or "{}")
+
+
+def replace_video(new: Path, final: Path) -> None:
+    """Windows refuses to replace a video that is being played or sent to the browser; that often ends soon."""
+    for tries_left in reversed(range(_REPLACE_TRIES)):
+        try:
+            os.replace(new, final)
+            return
+        except PermissionError as exc:
+            if not tries_left:
+                log.exception("Video lama %s tidak bisa diganti", final)
+                raise RenderError("RENDER_FAILED", _IN_USE) from exc
+            time.sleep(_REPLACE_WAIT_S)
 
 
 def finalize_output(partial: Path, final: Path, expected_duration: float) -> None:
@@ -119,7 +137,7 @@ def finalize_output(partial: Path, final: Path, expected_duration: float) -> Non
         partial.unlink(missing_ok=True)
         raise RenderError("RENDER_FAILED", f"Hasil render tidak valid (stream {sorted(t for t in types if t)}, "
                                            f"durasi {dur:.1f} s, harusnya {expected_duration:.1f} s).")
-    os.replace(partial, final)
+    replace_video(partial, final)
 
 
 def finalize_preview_output(partial: Path, final: Path, expected_duration: float) -> None:

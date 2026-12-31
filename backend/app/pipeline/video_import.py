@@ -18,6 +18,7 @@ from app.pipeline.audio_import import (
     run_step,
 )
 from app.pipeline.cover_image import HD_MIN_HEIGHT
+from app.pipeline.hdr import hdr_to_sdr, hdr_transfer_of
 
 MIN_S, MAX_S = 1, 30
 MAX_SIDE_PX = 1920
@@ -31,8 +32,6 @@ MESSAGES = StepMessages(
     not_saved="Video tidak bisa disimpan. Periksa ruang disk lalu coba lagi.")
 _DAMAGED = replace(
     MESSAGES, unsupported="Video ini rusak dan tidak bisa dibaca. Unduh atau ekspor ulang, lalu coba lagi.")
-_HDR = ("arib-std-b67", "smpte2084")  # HLG and PQ, in the words of ffprobe
-_HDR_WHITE_NITS = 203  # where ordinary white sits in HDR video (ITU-R BT.2408)
 _BT709 = "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"
 # Keeps the sound in step with the picture: gaps become silence and a late start stays late.
 _IN_STEP = f"aresample={SAMPLE_RATE}:async=1:min_hard_comp=0.001:first_pts=0"
@@ -81,18 +80,12 @@ def _check_length(length: float) -> None:
         raise _invalid(WRONG_LENGTH)
 
 
-def _from_hdr(transfer: str) -> str:
-    """Bring HDR down to what an ordinary screen shows; its numbers taken as they are look pale."""
-    return (f"zscale=tin={transfer}:pin=bt2020:min=bt2020nc:rin=tv:t=linear:npl={_HDR_WHITE_NITS},format=gbrpf32le,"
-            "zscale=p=bt709,tonemap=mobius:desat=0,zscale=t=bt709:m=bt709:r=tv")
-
-
 def _picture_filter(stream: dict[str, str]) -> str:
     """Square pixels, long side at most ``MAX_SIDE_PX``; ffmpeg turns a rotated video upright by itself."""
     untagged = stream.get("color_space", "unknown") in ("unknown", "N/A")
     matrix = ":in_color_matrix=bt709" if untagged and int(stream["height"]) >= HD_MIN_HEIGHT else ""
-    transfer = stream.get("color_transfer")
-    colors = f",{_from_hdr(transfer)}" if transfer in _HDR else f"{matrix}:out_color_matrix=bt709:out_range=tv"
+    transfer = hdr_transfer_of(stream)
+    colors = f",{hdr_to_sdr(transfer)}" if transfer else f"{matrix}:out_color_matrix=bt709:out_range=tv"
     return (f"fps={FRAME_RATE}:start_time=0,scale=iw*sar:ih,scale=w='min(iw,{MAX_SIDE_PX})'"
             f":h='min(ih,{MAX_SIDE_PX})':force_original_aspect_ratio=decrease:force_divisible_by=2{colors}"
             f",setsar=1,format=yuv420p,{_BT709}")
