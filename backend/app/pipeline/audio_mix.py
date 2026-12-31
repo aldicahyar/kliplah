@@ -4,8 +4,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.domain.auto_level import FALL_S, RISE_S, QuietPart, falls_at, rises_at
+
 AUDIO_RATE = 48000
 _READ = f"aresample={AUDIO_RATE},aformat=channel_layouts=stereo"
+_LEVEL_SAMPLES = 64  # the volume changes once per block: small enough that the slopes have no audible steps
+_SLOPES_PER_FILTER = 40  # ffmpeg refuses an expression with hundreds of terms
 _LOOP_SAMPLES = 2_000_000_000  # larger than any song: aloop repeats everything it received
 # Limits at -2 dBFS and 192 kHz, so that the true peak stays below -1 dBTP after AAC encoding. ``level=disabled``
 # matters: by default the limiter raises everything back to full scale and the volume sliders would do nothing.
@@ -24,6 +28,9 @@ class MusicInput:
     gain: float
     fade_in: float
     fade_out: float
+    quiet: tuple[QuietPart, ...] = ()  # where the music gets ``boost`` times louder, in seconds of the clip
+    boost: float = 1.0
+    clip_duration: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -49,6 +56,25 @@ def _delay(start: float) -> str:
     return f"adelay={round(start * 1000)}:all=1"
 
 
+def _slope(part: QuietPart, music: MusicInput) -> str:
+    """0 to 1 and back over one quiet part; ``t`` counts from the start of the music."""
+    start, end = part[0] - music.start, part[1] - music.start
+    since = f"t-{_num(start)}" if start >= 0 else f"t+{_num(-start)}"
+    rise = f"({since})/{_num(RISE_S)}" if rises_at(part) else "1"
+    fall = f"({_num(end)}-t)/{_num(FALL_S)}" if falls_at(part, music.clip_duration) else "1"
+    return f"max(0,min(1,min({rise},{fall})))"
+
+
+def _level_filters(music: MusicInput) -> list[str]:
+    """Same level as ``auto_level_gain``. Quiet parts never overlap: at any moment at most one term, and one filter, is not neutral."""
+    parts = [part for part in music.quiet if part[1] > music.start and part[0] < music.end]
+    if not parts:
+        return []
+    terms = [f"+{_num(music.boost - 1.0)}*{_slope(part, music)}" for part in parts]
+    groups = ["".join(terms[i:i + _SLOPES_PER_FILTER]) for i in range(0, len(terms), _SLOPES_PER_FILTER)]
+    return [f"asetnsamples=n={_LEVEL_SAMPLES}:p=0", *(f"volume='1{g}':eval=frame:precision=float" for g in groups)]
+
+
 def _music_filter(music: MusicInput, input_index: int) -> str:
     length = music.end - music.start
     fade_in, fade_out = min(music.fade_in, length), min(music.fade_out, length)
@@ -58,7 +84,7 @@ def _music_filter(music: MusicInput, input_index: int) -> str:
         chain.append(f"afade=t=in:st=0:d={_num(fade_in)}")
     if fade_out > 0:
         chain.append(f"afade=t=out:st={_num(length - fade_out)}:d={_num(fade_out)}")
-    return f"[{input_index}:a]{','.join([*chain, _delay(music.start)])}[amm]"
+    return f"[{input_index}:a]{','.join([*chain, *_level_filters(music), _delay(music.start)])}[amm]"
 
 
 def _sfx_filters(mix: AudioMix, first_input: int) -> list[str]:

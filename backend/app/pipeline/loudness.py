@@ -37,23 +37,34 @@ def parse_loudness(stderr: str) -> Loudness | None:
     return Loudness(float(lufs[1]), float(peak[1]) if peak else None)
 
 
-def build_voice_command(pieces: Sequence[PieceInput]) -> list[str]:
-    """Measure all pieces as one sound, converted to stereo the same way as in the render."""
-    cmd = ["ffmpeg", "-hide_banner", "-nostats"]
+def joined_voice(pieces: Sequence[PieceInput]) -> tuple[list[str], list[str]]:
+    """Inputs and graph parts that join all pieces into ``[voice]``, in stereo the same way as in the render."""
+    inputs: list[str] = []
     parts: list[str] = []
     for i, piece in enumerate(pieces):
         if piece.has_audio:
-            cmd += ["-ss", f"{piece.start:.3f}", "-to", f"{piece.end:.3f}", "-vn", "-i", str(piece.path)]
+            inputs += ["-ss", f"{piece.start:.3f}", "-to", f"{piece.end:.3f}", "-vn", "-i", str(piece.path)]
         else:
-            cmd += ["-f", "lavfi", "-t", f"{piece.end - piece.start:.3f}",
-                    "-i", f"anullsrc=r={AUDIO_RATE}:cl=stereo"]
-        parts.append(f"[{i}:a]aresample={AUDIO_RATE},aformat=channel_layouts=stereo[p{i}]")
+            inputs += ["-f", "lavfi", "-t", f"{piece.end - piece.start:.3f}",
+                       "-i", f"anullsrc=r={AUDIO_RATE}:cl=stereo"]
+        length = f"{piece.end - piece.start:.3f}"
+        # The sound can end before the picture. The render fills that with silence; without it the next piece moves.
+        parts.append(f"[{i}:a]asetpts=PTS-STARTPTS,aresample={AUDIO_RATE},aformat=channel_layouts=stereo,"
+                     f"apad=whole_dur={length},atrim=duration={length}[p{i}]")
     labels = "".join(f"[p{i}]" for i in range(len(pieces)))
-    parts.append(f"{labels}concat=n={len(pieces)}:v=0:a=1,ebur128[out]")
-    return [*cmd, "-filter_complex", ";".join(parts), "-map", "[out]", "-f", "null", "-"]
+    parts.append(f"{labels}concat=n={len(pieces)}:v=0:a=1[voice]")
+    return inputs, parts
 
 
-def _run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+def build_voice_command(pieces: Sequence[PieceInput]) -> list[str]:
+    """Measure all pieces as one sound."""
+    inputs, parts = joined_voice(pieces)
+    parts.append("[voice]ebur128[out]")
+    return ["ffmpeg", "-hide_banner", "-nostats", *inputs, "-filter_complex", ";".join(parts), "-map", "[out]", "-f", "null", "-"]
+
+
+def run_audio_tool(cmd: list[str], failed: str = "Keras suara klip tidak bisa diukur. Coba lagi.",
+                   ) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=True,
                               timeout=MEASURE_TIMEOUT_S)
@@ -61,8 +72,8 @@ def _run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         raise AppError("FFMPEG_MISSING", "ffmpeg tidak ditemukan. Jalankan scripts/check_setup.py.",
                        status=503) from exc
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
-        log.warning("Ukur keras suara gagal: %s", (exc.stderr or "")[-500:])
-        raise AppError("UNKNOWN", "Keras suara klip tidak bisa diukur. Coba lagi.", status=500) from exc
+        log.warning("%s %s", failed, (exc.stderr or "")[-500:])
+        raise AppError("UNKNOWN", failed, status=500) from exc
 
 
 def measure_voice_lufs(pieces: Sequence[PieceInput]) -> float | None:
@@ -71,13 +82,13 @@ def measure_voice_lufs(pieces: Sequence[PieceInput]) -> float | None:
         return None
     with (tempfile.TemporaryDirectory(prefix="kliplah-") as folder,
           runnable_command(build_voice_command(pieces), Path(folder) / "graph.txt") as cmd):
-        loudness = parse_loudness(_run(cmd).stderr)
+        loudness = parse_loudness(run_audio_tool(cmd).stderr)
     return None if loudness is None else loudness.lufs
 
 
 def all_mono(pieces: Sequence[PieceInput]) -> bool:
     """Whether every piece with sound has a single channel."""
     paths = {piece.path for piece in pieces if piece.has_audio}
-    counts = [_run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=channels",
-                    "-of", "csv=p=0", str(path)]).stdout.strip().rstrip(",") for path in paths]
+    counts = [run_audio_tool(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
+                              "stream=channels", "-of", "csv=p=0", str(path)]).stdout.strip().rstrip(",") for path in paths]
     return bool(counts) and all(count == "1" for count in counts)

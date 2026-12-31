@@ -425,9 +425,15 @@ class ClipOut(BaseModel):
             intro=bumper_state(bumpers.intro, self.pieces), outro=bumper_state(bumpers.outro, self.pieces))
 
 
+class QuietPartOut(BaseModel):
+    start: float
+    end: float
+
+
 class VoiceLoudnessOut(BaseModel):
     lufs: float | None  # None: no audio track, or silent
     gain_db: float
+    quiet: list[QuietPartOut]  # seconds of the clip where its own sound is quiet
 
 
 class ActiveRenderJobOut(BaseModel):

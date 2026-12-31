@@ -45,7 +45,7 @@ def test_patch_audio_round_trip_and_needs_rerender(engine, make_clip, patch, add
     assert out.needs_rerender is True
     stored = clips.get_clip(engine, clip.id).audio
     assert stored["music"] == {"asset_id": music_id, "start": 0.0, "end": None, "offset": 5.0,
-                               "fade_in": 0.5, "fade_out": 1.5}
+                               "fade_in": 0.5, "fade_out": 1.5, "auto_level": False}
     assert stored["sfx"] == [{**sfx("a", 1.0), "volume": 100, "auto": False}]
 
 

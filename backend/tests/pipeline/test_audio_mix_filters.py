@@ -88,3 +88,22 @@ def test_preview_command_ignores_audio():
     spec, window = _base_spec(), PreviewWindow(0.0, 8.0)
     assert (build_render_command_v2(replace(spec, audio_mix=mix()), OUT, window=window)
             == build_render_command_v2(spec, OUT, window=window))
+
+
+def music_part(**fields) -> str:
+    return audio_mix_filters(mix(music=replace(SONG, clip_duration=20.0, boost=2.25, **fields), sfx=()), 1, "ac", "ao")[1]
+
+
+def test_auto_level_follows_clip_time_after_the_fades():
+    plain, part = music_part(), music_part(quiet=((5.0, 8.0),))
+    assert part == plain.replace(",adelay=", (
+        ",asetnsamples=n=64:p=0,volume='1+1.25*max(0,min(1,min((t-3)/0.5,(6-t)/0.3)))':eval=frame:precision=float,"
+        "adelay="))
+
+
+def test_auto_level_skips_parts_without_music_and_slopes_at_the_edges():
+    assert music_part(quiet=((0.0, 2.0), (14.0, 18.0))) == music_part()
+    assert "'1+1.25*max(0,min(1,min(1,(3-t)/0.3)))'" in music_part(quiet=((0.0, 5.0),))
+    whole = replace(SONG, clip_duration=14.0, boost=2.25, quiet=((9.0, 14.0),))
+    part = audio_mix_filters(mix(music=whole, sfx=()), 1, "ac", "ao")[1]
+    assert "'1+1.25*max(0,min(1,min((t-7)/0.5,1)))'" in part

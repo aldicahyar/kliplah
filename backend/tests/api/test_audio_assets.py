@@ -147,8 +147,9 @@ def test_builtin_sfx_catalogue(client):
 
 def test_voice_loudness_route(client, monkeypatch):
     monkeypatch.setattr(clip_sound, "voice_loudness",
-                        lambda engine, settings, clip_id: clip_sound.VoiceLoudness(None, 0.0))
-    assert client.get("/api/clips/c1/voice-loudness").json() == {"lufs": None, "gain_db": 0.0}
+                        lambda engine, settings, clip_id: clip_sound.VoiceLoudness(None, 0.0, [(2.0, 5.0)]))
+    assert client.get("/api/clips/c1/voice-loudness").json() == {
+        "lufs": None, "gain_db": 0.0, "quiet": [{"start": 2.0, "end": 5.0}]}
 
 
 def test_voice_loudness_route_unknown_clip(client):

@@ -21,7 +21,8 @@ def sfx(sfx_id: str, start: float, **fields) -> dict:
 
 
 def music(**fields) -> dict:
-    return {"asset_id": "m1", "start": 0.0, "end": None, "offset": 3.0, "fade_in": 0.5, "fade_out": 1.5, **fields}
+    return {"asset_id": "m1", "start": 0.0, "end": None, "offset": 3.0, "fade_in": 0.5, "fade_out": 1.5,
+            "auto_level": False, **fields}
 
 
 def pieces(*spans: tuple[float, float], project: str = "p") -> list[Piece]:
@@ -87,7 +88,7 @@ def test_defaults_and_has_edits():
 @pytest.mark.parametrize("bad", [
     {"voice_volume": 101}, {"voice_volume": -1}, {"voice_volume": 50.5}, {"voice_volume": True}, {"x": 1}, [], "audio",
     {"music": music(fade_in=5.1)}, {"music": music(offset=-1)}, {"music": music(asset_id="")},
-    {"music": music(start=float("inf"))}, {"music": music(start=True)},
+    {"music": music(start=float("inf"))}, {"music": music(start=True)}, {"music": music(auto_level="ya")},
     {"sfx": [sfx("a", 1), sfx("a", 2)]}, {"sfx": [sfx(str(i), 1) for i in range(61)]},
     {"sfx": [sfx("a", float("nan"))]}, {"sfx": [sfx("a", 1, source="web")]}, {"sfx": [sfx("a", 1, volume=101)]},
     {"sfx": [sfx("", 1)]}, {"sfx": "banyak"},
@@ -128,3 +129,9 @@ def test_next_clip_audio_returns_the_stored_value_when_nothing_changed():
 def test_remap_sfx_never_jumps_into_another_piece(old, new, start, expected):
     out = remap({"sfx": [sfx("a", start)]}, pieces(*new), pieces(*old))
     assert [item["start"] for item in out["sfx"]] == ([] if expected is None else [expected])
+
+
+def test_auto_level_is_off_for_old_documents_and_survives_a_trim():
+    old = {"music": {"asset_id": "lagu"}}
+    assert normalize_audio(old)["music"]["auto_level"] is False
+    assert remap({"music": music(start=2.0, end=20.0, auto_level=True)}, pieces((100, 108)))["music"]["auto_level"]

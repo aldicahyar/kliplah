@@ -29,6 +29,19 @@ def measured(monkeypatch):
         return -20.0
     monkeypatch.setattr(clip_sound, "measure_voice_lufs", fake)
     monkeypatch.setattr(clip_sound, "all_mono", lambda pieces: False)
+    monkeypatch.setattr(clip_sound, "measure_levels", lambda pieces: [])
+    return calls
+
+
+@pytest.fixture
+def levels(monkeypatch, measured):
+    """2 s of speech, 3 s of quiet, then speech; collects the pieces that were measured."""
+    calls: list[list[PieceInput]] = []
+
+    def fake(pieces):
+        calls.append(list(pieces))
+        return [-20.0] * 20 + [-50.0] * 30 + [-20.0] * 70
+    monkeypatch.setattr(clip_sound, "measure_levels", fake)
     return calls
 
 
@@ -82,6 +95,27 @@ def test_resolve_music_and_deduped_files(resolve, measured, add_sound, settings)
     assert [(s.file_index, s.start, s.gain) for s in mix.sfx] == [(1, 1, 0.5), (2, 2, 0.25), (1, 3, 0.5)]
 
 
+def test_music_follows_the_quiet_parts_of_the_proxy(resolve, levels, add_sound, tmp_path):
+    (tmp_path / "proxy.mp4").write_bytes(b"p")
+    song = add_sound("music")
+    music = resolve({"music_volume": 80, "music": {"asset_id": song, "auto_level": True}}).music
+    assert (music.quiet, music.boost, music.clip_duration) == (((2.0, 5.0),), 1.25, 12.0)
+    assert [p.path.name for p in levels[0]] == ["proxy.mp4"]
+
+
+def test_quiet_parts_are_not_measured_when_they_are_not_used(resolve, levels, add_sound):
+    song = add_sound("music")
+    flat = resolve({"music": {"asset_id": song}}).music
+    muted = resolve({"voice_volume": 0, "music": {"asset_id": song, "auto_level": True}}).music
+    full = resolve({"music_volume": 100, "music": {"asset_id": song, "auto_level": True}}).music
+    assert flat.quiet == muted.quiet == full.quiet == () and levels == []
+
+
+def test_a_clip_too_quiet_to_measure_stays_level_like_in_the_editor(resolve, levels, add_sound, monkeypatch):
+    monkeypatch.setattr(clip_sound, "measure_voice_lufs", lambda pieces: None)
+    assert resolve({"music": {"asset_id": add_sound("music"), "auto_level": True}}).music.quiet == ()
+
+
 def test_missing_file_message(resolve, measured, add_sound):
     gone = add_sound("music", on_disk=False)
     for audio in ({"music": {"asset_id": gone}}, {"music": {"asset_id": "tidak-ada"}},
@@ -104,15 +138,19 @@ def source_dir(settings, ready_project, monkeypatch):
 
 def test_loudness_uses_the_proxy_when_there_is_one(engine, settings, make_clip, source_dir, measured):
     clip = make_clip(12.0, 24.0)
-    assert voice_loudness(engine, settings, clip.id) == (-20.0, 6.0)
+    assert voice_loudness(engine, settings, clip.id) == (-20.0, 6.0, [])
     (source_dir / "proxy.mp4").write_bytes(b"p")
     voice_loudness(engine, settings, clip.id)
     assert [(p[0].path.name, p[0].start, p[0].end) for p in measured] == [("source.mp4", 12, 24), ("proxy.mp4", 12, 24)]
 
 
+def test_quiet_parts_come_with_the_loudness(engine, settings, make_clip, source_dir, levels):
+    assert voice_loudness(engine, settings, make_clip(12.0, 24.0).id).quiet == [(2.0, 5.0)]
+
+
 def test_silent_clip(engine, settings, make_clip, source_dir, monkeypatch):
     monkeypatch.setattr(clip_sound, "measure_voice_lufs", lambda pieces: None)
-    assert voice_loudness(engine, settings, make_clip().id) == (None, 0.0)
+    assert voice_loudness(engine, settings, make_clip().id) == (None, 0.0, [])
 
 
 def test_mono_voice_is_corrected_for_the_browser(engine, settings, make_clip, source_dir, measured, monkeypatch):

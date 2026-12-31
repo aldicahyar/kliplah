@@ -37,6 +37,8 @@ class ClipMusic(BaseModel):
     offset: _Seconds = 0.0  # second of the song where the music starts
     fade_in: _Fade = float(_DEFAULTS["fade_in"])
     fade_out: _Fade = float(_DEFAULTS["fade_out"])
+    # Louder where the clip's own sound is quiet. Off for documents from before V24b, so old clips keep their sound.
+    auto_level: StrictBool = False
 
 
 class ClipSfx(BaseModel):

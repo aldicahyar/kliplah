@@ -22,6 +22,7 @@ from app.api.schemas import (
     ClipWithStyleOut,
     DuplicateClipIn,
     PlatformUploadPatchIn,
+    QuietPartOut,
     RejectBelowIn,
     RejectBelowOut,
     StyleTemplateOut,
@@ -139,8 +140,10 @@ def patch_clip(clip_id: str, patch: dict[str, Any], engine: Engine = Depends(get
 @router.get("/{clip_id}/voice-loudness", response_model=VoiceLoudnessOut,
             summary="Keras suara asli klip dan penguatannya di editor")
 def voice_loudness(clip_id: str, engine: Engine = Depends(get_engine_dep),
-                   settings: Settings = Depends(get_settings_dep)) -> dict[str, float | None]:
-    return clip_sound.voice_loudness(engine, settings, clip_id)._asdict()
+                   settings: Settings = Depends(get_settings_dep)) -> VoiceLoudnessOut:
+    result = clip_sound.voice_loudness(engine, settings, clip_id)
+    return VoiceLoudnessOut(lufs=result.lufs, gain_db=result.gain_db,
+                            quiet=[QuietPartOut(start=start, end=end) for start, end in result.quiet])
 
 
 @router.post("/{clip_id}/ready", response_model=ClipOut)

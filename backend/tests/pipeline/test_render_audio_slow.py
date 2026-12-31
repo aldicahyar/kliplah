@@ -6,8 +6,9 @@ import numpy as np
 import pytest
 
 from app.domain.audio_mix import db_to_gain, voice_gain_db
+from app.domain.auto_level import auto_level_gain
 from app.domain.video_effects import effective_transitions
-from app.pipeline.audio_mix import AudioMix, MusicInput, SfxInput
+from app.pipeline.audio_mix import AudioMix, MusicInput, SfxInput, audio_mix_filters
 from app.pipeline.command_file import MAX_COMMAND_CHARS
 from app.pipeline.loudness import measure_voice_lufs, parse_loudness
 from app.pipeline.render_v2 import (
@@ -169,3 +170,41 @@ def test_measured_gain_brings_the_voice_to_the_target(tmp_path, channels):
     result = loudness(render_clip_v2(spec, tmp_path / "out"))
     assert result is not None and result.lufs == pytest.approx(-14.0, abs=1.0)
     assert result.peak_db is not None and result.peak_db <= -1.0
+
+
+@pytest.mark.parametrize("start", [0.0, 2.0])
+def test_auto_level_matches_the_shared_formula(tmp_path, start):
+    """A constant as the song, so that the output is the level itself; the limiter is left out."""
+    quiet, length = ((0.0, 1.5), (4.0, 5.0), (6.2, 9.0), (10.5, DURATION)), DURATION - start
+    song = make_sound(tmp_path / "rata.wav", "0.2", DURATION)
+    music = MusicInput(0, start, DURATION, 0.0, 1.0, 0.0, 0.0, quiet=quiet, boost=2.25, clip_duration=DURATION)
+    graph = audio_mix_filters(AudioMix(1.0, (song,), music, ()), 0, "ac", "ao")[1]
+    raw = ffmpeg("-i", str(song), "-filter_complex", graph, "-map", "[amm]", "-ac", "1", "-f", "f32le", "-").stdout
+    samples = np.frombuffer(raw, np.float32)
+    assert len(samples) / RATE == pytest.approx(start + length, abs=0.01)
+    for t in np.arange(start + 0.01, DURATION - 0.02, 0.013):
+        assert samples[int(t * RATE)] / 0.2 == pytest.approx(auto_level_gain(t, quiet, DURATION, 2.25), abs=0.02)
+
+
+def test_music_rises_only_in_the_quiet_part_of_a_render(tmp_path):
+    source = make_source(tmp_path / "a.mp4", "0.3*sin(2*PI*300*t)*(lt(t,4)+gt(t,8))")
+    song = make_sound(tmp_path / "lagu.wav", "0.3*sin(2*PI*440*t)", DURATION)
+    music = MusicInput(0, 0.0, DURATION, 0.0, 0.2, 0.0, 0.0, quiet=((4.0, 8.0),), boost=2.25, clip_duration=DURATION)
+    out = decode(render_clip_v2(one_part(source, audio_mix=AudioMix(1.0, (song,), music, ())), tmp_path / "out"))
+    speaking, quiet = level(out, 2.0, 440), level(out, 6.0, 440)
+    assert 20 * np.log10(quiet / speaking) == pytest.approx(7.0, abs=0.5)
+    assert level(out, 8.05, 440) == pytest.approx(speaking, rel=0.1)
+
+
+def test_many_quiet_parts_render(tmp_path):
+    """In one expression ffmpeg refuses this many."""
+    song = make_sound(tmp_path / "lagu.wav", "0.2", 5.0)
+    quiet = tuple((float(i), i + 1.2) for i in range(1, 241, 2))
+    music = MusicInput(0, 0.0, 245.0, 0.0, 1.0, 0.0, 0.0, quiet=quiet, boost=2.25, clip_duration=245.0)
+    graph = tmp_path / "graph.txt"
+    graph.write_text(audio_mix_filters(AudioMix(1.0, (song,), music, ()), 0, "ac", "ao")[1], encoding="utf-8")
+    raw = ffmpeg("-i", str(song), "-/filter_complex", str(graph), "-map", "[amm]", "-ac", "1", "-ar", "1000", "-f",
+                 "f32le", "-").stdout
+    samples = np.frombuffer(raw, np.float32)
+    for t in (0.5, 1.8, 2.5, 239.8, 241.0):
+        assert samples[int(t * 1000)] / 0.2 == pytest.approx(auto_level_gain(t, quiet, 245.0, 2.25), abs=0.03)
