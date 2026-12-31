@@ -7,7 +7,15 @@ from app.domain import style_presets
 from app.domain.emphasis import emphasis_active, emphasis_supported
 from app.domain.fonts import selectable_families
 from app.domain.style import deep_merge, default_style, effective_style
-from app.domain.style_presets import PRESET_KEYS, PRESETS_PATH, apply_preset, load_presets
+from app.domain.style_presets import (
+    OPTIONAL_PRESET_KEYS,
+    PRESET_KEYS,
+    PRESETS_PATH,
+    apply_preset,
+    load_presets,
+    preset_style_from_clip,
+    read_preset_style,
+)
 
 PRESET_IDS = [
     "podcast-kuning",
@@ -32,7 +40,13 @@ PRESET_IDS = [
     "elegan",
     "komik",
     "ceria",
+    "kunci-kuning",
+    "kunci-miring",
+    "kunci-sempit",
+    "kunci-tebal",
+    "klip-siaran",
 ]
+KEYWORD_PRESET_IDS = ["kunci-kuning", "kunci-miring", "kunci-sempit", "kunci-tebal"]
 
 
 def _preset(preset_id: str) -> style_presets.StylePreset:
@@ -49,7 +63,7 @@ def presets_file(tmp_path, monkeypatch):
     style_presets._load.cache_clear()
 
 
-def test_twenty_two_presets_in_order():
+def test_presets_in_order():
     assert [p.id for p in load_presets()] == PRESET_IDS
 
 
@@ -85,7 +99,7 @@ def test_v19b_preset_values():
     sorot = _preset("kotak-sorot").style["subtitle"]
     assert sorot["highlight_color"] == "#1C1D14"
     assert sorot["highlight_box"] == {
-        "enabled": True, "color": "#FFD21F", "opacity": 1.0, "radius": 12, "padding": 10,
+        "enabled": True, "color": "#FFD21F", "opacity": 1.0, "radius": 12, "padding": 10, "colors": [],
     }
     assert (sorot["uppercase"], sorot["words_per_line"]) == (True, 3)
 
@@ -164,6 +178,8 @@ def test_emphasis_presets_use_a_supported_animation():
     emphasized = []
     for preset in load_presets():
         subtitle = preset.style["subtitle"]
+        if subtitle["mode"] == "keyword":  # marked words may be combined with every animation
+            continue
         if (
             subtitle["highlight_scale"] > 1
             or subtitle["highlight_box"]["enabled"]
@@ -192,7 +208,8 @@ def test_raw_presets_only_whitelisted_keys():
         style = entry["style"]
         assert set(style) <= {"font_family", "subtitle", "hook"}, entry["id"]
         for section in ("subtitle", "hook"):
-            assert set(style.get(section, {})) <= set(PRESET_KEYS[section]), entry["id"]
+            allowed = {*PRESET_KEYS[section], *OPTIONAL_PRESET_KEYS.get(section, ())}
+            assert set(style.get(section, {})) <= allowed, entry["id"]
 
 
 def test_whitelist_leaves_out_user_choices():
@@ -223,7 +240,8 @@ def test_resolved_style_covers_whole_whitelist(preset_id):
     style = _preset(preset_id).style
     assert set(style) == set(PRESET_KEYS)
     for section in ("subtitle", "hook"):
-        assert set(style[section]) == set(PRESET_KEYS[section])
+        optional = set(OPTIONAL_PRESET_KEYS.get(section, ())) if preset_id == "kunci-kuning" else set()
+        assert set(style[section]) == {*PRESET_KEYS[section], *optional}
         assert set(style[section]["box"]) == {
             "enabled",
             "color",
@@ -304,3 +322,79 @@ def test_boxes_are_opaque_except_translucent_v19a_presets(region):
         if preset.id in translucent_allowed:
             continue
         assert not box["enabled"] or box["opacity"] == 1.0, preset.id
+
+
+def test_keyword_presets():
+    yellow, italic, narrow, bold = (_preset(preset_id).style for preset_id in KEYWORD_PRESET_IDS)
+    for style in (yellow, italic, narrow, bold):
+        assert style["subtitle"]["mode"] == "keyword"
+    assert (yellow["font_family"], yellow["subtitle"]["highlight_font"]) == ("Montserrat ExtraBold", None)
+    assert (yellow["subtitle"]["highlight_color"], yellow["subtitle"]["highlight_scale"]) == ("#FFE14D", 1.25)
+    assert yellow["subtitle"]["animation"] == {"mode": "word", "type": "fade"}
+    assert (yellow["hook"]["color"], yellow["hook"]["mark_color"]) == ("#000000", "#E53935")
+    assert (yellow["hook"]["box"]["enabled"], yellow["hook"]["box"]["color"]) == (True, "#FFFFFF")
+    assert (italic["subtitle"]["highlight_font"], italic["subtitle"]["highlight_scale"]) == ("DM Serif Display Italic", 2.0)
+    assert (italic["subtitle"]["highlight_color"], italic["hook"]["mark_color"]) == ("#FFE14D", "#FFE14D")
+    assert italic["subtitle"]["shadow"]["enabled"] is True
+    assert (narrow["subtitle"]["highlight_font"], narrow["subtitle"]["highlight_scale"]) == ("Anton", 2.0)
+    assert (narrow["subtitle"]["highlight_color"], narrow["hook"]["mark_color"]) == ("#FF7A1A", "#FF7A1A")
+    for style in (italic, narrow):
+        assert style["subtitle"]["animation"] == {"mode": "word", "type": "blur"}
+    assert (bold["font_family"], bold["subtitle"]["highlight_font"]) == ("Rubik Bold", "Archivo Black")
+    assert (bold["subtitle"]["highlight_color"], bold["subtitle"]["highlight_scale"]) == ("#FFFFFF", 1.5)
+    assert (bold["subtitle"]["animation"]["mode"], bold["hook"]["mark_color"]) == ("none", None)
+
+
+def test_broadcast_preset_has_no_keywords_and_a_title_that_matches():
+    style = _preset("klip-siaran").style
+    subtitle, hook = style["subtitle"], style["hook"]
+    assert (style["font_family"], subtitle["mode"], subtitle["size"]) == ("Anton", "line", 120)
+    assert (subtitle["uppercase"], subtitle["words_per_line"], subtitle["position"]["anchor"]) == (True, 3, "middle")
+    assert subtitle["animation"]["mode"] == "none"
+    for key in ("color", "outline_color", "outline_width"):
+        assert hook[key] == subtitle[key]
+    assert hook["mark_color"] is None
+
+
+def test_only_the_yellow_preset_sets_how_long_the_title_stays():
+    assert {p.id: p.style["hook"]["duration"] for p in load_presets() if "duration" in p.style["hook"]} == {
+        "kunci-kuning": "full"
+    }
+
+
+def test_no_preset_changes_the_box_color_per_keyword():
+    assert all(p.style["subtitle"]["highlight_box"]["colors"] == [] for p in load_presets())
+
+
+@pytest.mark.parametrize("preset_id", PRESET_IDS[:22])
+def test_an_older_preset_keeps_the_title_length_and_clears_the_keyword_look(preset_id):
+    base = apply_preset(default_style(), _preset("kunci-kuning").style)
+    base["subtitle"]["highlight_box"]["colors"] = ["#FF0000", "#00FF00"]
+
+    result = apply_preset(base, _preset(preset_id).style)
+
+    assert result["hook"]["duration"] == "full"
+    assert result["hook"]["mark_color"] is None
+    assert result["subtitle"]["highlight_box"]["colors"] == []
+
+
+def test_own_preset_from_before_keywords_can_still_be_read():
+    stored = preset_style_from_clip(default_style())
+    del stored["hook"]["mark_color"]
+    del stored["subtitle"]["highlight_box"]["colors"]
+
+    style, problem = read_preset_style(stored)
+
+    assert problem is None
+    assert style["hook"]["mark_color"] is None
+    assert style["subtitle"]["highlight_box"]["colors"] == []
+
+
+def test_own_preset_keeps_the_keyword_mode_but_not_the_title_length():
+    clip_style = apply_preset(default_style(), _preset("kunci-kuning").style)
+
+    style = preset_style_from_clip(clip_style)
+
+    assert (style["subtitle"]["mode"], style["subtitle"]["highlight_scale"]) == ("keyword", 1.25)
+    assert style["hook"]["mark_color"] == "#E53935"
+    assert "duration" not in style["hook"]

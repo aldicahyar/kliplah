@@ -27,8 +27,15 @@ PRESET_KEYS: dict[str, tuple[str, ...] | None] = {
         "words_per_line", "highlight_scale", "highlight_box", "highlight_font", "box", "shadow", "glow",
         "position", "animation",
     ),
-    "hook": ("size", "color", "outline_color", "outline_width", "box", "shadow", "glow", "position", "animation"),
+    "hook": (
+        "size", "color", "outline_color", "outline_width", "mark_color", "box", "shadow", "glow", "position",
+        "animation",
+    ),
 }
+
+# Keys a built-in preset may set but does not have to. Without them the choice of the user stays, and a preset made
+# from a clip never takes them along.
+OPTIONAL_PRESET_KEYS: dict[str, tuple[str, ...]] = {"hook": ("duration",)}
 
 
 class StylePreset(BaseModel):
@@ -57,7 +64,7 @@ def _check_keys(preset_id: str, style: dict) -> None:
         if not isinstance(value, dict):
             raise _invalid(preset_id, f"'{key}' harus berupa objek.")
         for sub_key in value:
-            if sub_key not in allowed:
+            if sub_key not in allowed and sub_key not in OPTIONAL_PRESET_KEYS.get(key, ()):
                 raise _invalid(preset_id, f"kunci '{key}.{sub_key}' tidak boleh diatur preset.")
 
 
@@ -126,7 +133,11 @@ def _resolve(preset: StylePreset) -> StylePreset:
         full = apply_preset(default_style(), preset.style)
     except AppError as exc:
         raise _invalid(preset.id, exc.message) from exc
-    return preset.model_copy(update={"style": _pick_preset_keys(full)})
+    style = _pick_preset_keys(full)
+    for section, optional in OPTIONAL_PRESET_KEYS.items():
+        named = preset.style.get(section, {})
+        style[section].update({key: full[section][key] for key in optional if key in named})
+    return preset.model_copy(update={"style": style})
 
 
 @lru_cache

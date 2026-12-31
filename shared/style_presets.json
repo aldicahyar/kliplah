@@ -356,5 +356,103 @@
         "animation": {"in": "pop", "out": "fade"}
       }
     }
+  },
+  {
+    "id": "kunci-kuning",
+    "name": "Kunci Kuning",
+    "description": "Kata kunci kuning besar, judul dua warna di kotak putih sepanjang klip.",
+    "style": {
+      "font_family": "Montserrat ExtraBold",
+      "subtitle": {
+        "mode": "keyword", "size": 88,
+        "color": "#FFFFFF", "highlight_color": "#FFE14D", "highlight_scale": 1.25,
+        "outline_width": 8, "words_per_line": 4,
+        "animation": {"mode": "word", "type": "fade"}
+      },
+      "hook": {
+        "color": "#000000", "outline_color": "#FFFFFF", "outline_width": 0, "mark_color": "#E53935",
+        "duration": "full",
+        "box": {"enabled": true, "color": "#FFFFFF", "opacity": 1.0, "radius": 12},
+        "animation": {"in": "fade", "out": "fade"}
+      }
+    }
+  },
+  {
+    "id": "kunci-miring",
+    "name": "Kunci Miring",
+    "description": "Kata kunci dua kali lebih besar dengan huruf miring berkait kuning.",
+    "style": {
+      "font_family": "Montserrat ExtraBold",
+      "subtitle": {
+        "mode": "keyword", "size": 64,
+        "color": "#FFFFFF", "highlight_color": "#FFE14D", "highlight_scale": 2.0,
+        "highlight_font": "DM Serif Display Italic",
+        "outline_width": 0, "words_per_line": 4,
+        "shadow": {"enabled": true, "color": "#000000", "opacity": 0.7, "distance": 4, "softness": 10},
+        "animation": {"mode": "word", "type": "blur"}
+      },
+      "hook": {
+        "color": "#FFFFFF", "outline_width": 0, "mark_color": "#FFE14D",
+        "shadow": {"enabled": true, "color": "#000000", "opacity": 0.7, "distance": 4, "softness": 10},
+        "animation": {"in": "fade", "out": "fade"}
+      }
+    }
+  },
+  {
+    "id": "kunci-sempit",
+    "name": "Kunci Sempit",
+    "description": "Kata kunci oranye tinggi dan rapat di antara teks putih kecil.",
+    "style": {
+      "font_family": "Montserrat ExtraBold",
+      "subtitle": {
+        "mode": "keyword", "size": 64,
+        "color": "#FFFFFF", "highlight_color": "#FF7A1A", "highlight_scale": 2.0,
+        "highlight_font": "Anton",
+        "outline_width": 4, "words_per_line": 4,
+        "animation": {"mode": "word", "type": "blur"}
+      },
+      "hook": {
+        "color": "#FFFFFF", "outline_width": 6, "mark_color": "#FF7A1A",
+        "animation": {"in": "fade", "out": "fade"}
+      }
+    }
+  },
+  {
+    "id": "kunci-tebal",
+    "name": "Kunci Tebal",
+    "description": "Semua putih tanpa animasi, kata kunci lebih besar dan lebih tebal.",
+    "style": {
+      "font_family": "Rubik Bold",
+      "subtitle": {
+        "mode": "keyword", "size": 60,
+        "color": "#FFFFFF", "highlight_color": "#FFFFFF", "highlight_scale": 1.5,
+        "highlight_font": "Archivo Black",
+        "outline_width": 5, "words_per_line": 4,
+        "animation": {"mode": "none", "type": "pop"}
+      },
+      "hook": {
+        "color": "#FFFFFF", "outline_width": 6,
+        "animation": {"in": "none", "out": "none"}
+      }
+    }
+  },
+  {
+    "id": "klip-siaran",
+    "name": "Klip Siaran",
+    "description": "Huruf kapital besar di tengah layar; beri warna per baris untuk tiap pembicara.",
+    "style": {
+      "font_family": "Anton",
+      "subtitle": {
+        "mode": "line", "size": 120,
+        "color": "#FFFFFF", "outline_color": "#000000", "outline_width": 12,
+        "uppercase": true, "words_per_line": 3,
+        "position": {"anchor": "middle", "offset_y": 0},
+        "animation": {"mode": "none", "type": "pop"}
+      },
+      "hook": {
+        "color": "#FFFFFF", "outline_color": "#000000", "outline_width": 12,
+        "animation": {"in": "none", "out": "none"}
+      }
+    }
   }
 ]

@@ -962,6 +962,35 @@ def test_preview_key_depends_on_aspect_but_old_portrait_previews_stay_valid(engi
     assert len(set(keys.values())) == len(CANVASES)
 
 
+@pytest.mark.parametrize("override", [
+    {"hook": {"mark_color": "#FF0000"}},
+    {"subtitle": {"highlight_box": {"colors": ["#FF0000", "#00FF00"]}}},
+])
+def test_filled_keyword_style_keys_change_the_key(engine, settings, monkeypatch, override):
+    """The empty V25a keys are left out of the key; set ones must not be, in the base style or in the clip."""
+    base = {"value": {}}
+    monkeypatch.setattr(preview_svc, "clip_base_style", lambda session, clip: base["value"])
+    window = preview_window(0.0, 25.0)
+    clip = _portable_clip("9:16")
+    with Session(engine) as s:
+        plain = preview_key(clip, s, settings, window)
+        base["value"] = override
+        in_base = preview_key(clip, s, settings, window)
+        base["value"], clip.style_override = {}, override
+        in_clip = preview_key(clip, s, settings, window)
+    assert len({plain, in_base, in_clip}) == 3
+
+
+def test_title_marks_change_the_key_only_when_set(engine, settings):
+    clip = _portable_clip("9:16")
+    window = preview_window(0.0, 25.0)
+    with Session(engine) as s:
+        clip.hook_marks = []
+        assert preview_key(clip, s, settings, window) == "6c3ac2f6e6bf7c58"  # the key from before V25a
+        clip.hook_marks = [{"i": 0, "by": "user"}]
+        assert preview_key(clip, s, settings, window) != "6c3ac2f6e6bf7c58"
+
+
 def test_key_follows_the_source_name_only_while_the_label_shows(engine, settings):
     pid, cid = _seed(engine, settings)
 

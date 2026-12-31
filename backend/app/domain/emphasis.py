@@ -14,8 +14,14 @@ def _load_emphasis() -> dict[str, Any]:
 
 
 SCALE_MIN = float(_load_emphasis()["scale_min"])
-SCALE_MAX = float(_load_emphasis()["scale_max"])
+SCALE_MAX = float(_load_emphasis()["scale_max"])  # the spoken word
+KEYWORD_SCALE_MAX = float(_load_emphasis()["keyword_scale_max"])  # a marked word, also the stored limit
 SUPPORTED_ACTIVE_TYPES: tuple[str, ...] = tuple(_load_emphasis()["supported_active_types"])
+
+
+def active_scale(sub_cfg: dict[str, Any]) -> float:
+    """Size factor of the spoken word; a larger value left over from keyword mode is kept but not drawn."""
+    return min(float(sub_cfg.get("highlight_scale", SCALE_MIN)), SCALE_MAX)
 
 
 def emphasis_supported(sub_cfg: dict[str, Any]) -> bool:

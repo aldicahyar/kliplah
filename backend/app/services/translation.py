@@ -15,6 +15,7 @@ from app.db.tables import Clip, Project, utcnow
 from app.domain.languages import language_name, safe_normalize_language
 from app.domain.style import effective_style
 from app.domain.subtitle_groups import mark_split_groups
+from app.domain.text_marks import carry_line_looks
 from app.domain.translation import (
     Translation,
     load_translation,
@@ -26,6 +27,7 @@ from app.pipeline.llm_json import parse_llm_json
 from app.pipeline.subtitle_lines import clip_subtitle_lines, resolve_subtitle_source
 from app.pipeline.subtitles import EPS
 from app.services._common import err, fetch
+from app.services.clip_marks import clip_languages, marks_for_new_lines
 from app.worker.process import transcript_dir
 
 PART_LINES = 300
@@ -326,7 +328,10 @@ def refresh_clip_subtitles(
             if words_per_line < project_words:
                 longer = _rebuild_clip_subtitles(t, tr, project_id, pieces, project_words, source)
                 new_subs = mark_split_groups(new_subs, longer, first_group=1)
+            languages = clip_languages(session, clip)
+            new_subs = carry_line_looks(old_subs, new_subs, languages)
             if not _subs_equal(old_subs, new_subs):
+                clip.hook_marks = marks_for_new_lines(clip.hook_text, clip.hook_marks, old_subs, new_subs, languages)
                 clip.subtitles = new_subs
                 if clip.status == "rendered":
                     clip.needs_rerender = True

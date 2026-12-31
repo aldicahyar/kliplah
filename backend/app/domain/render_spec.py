@@ -19,7 +19,7 @@ from app.db.engine import get_engine, session_scope
 from app.db.tables import Clip, Project
 from app.domain.bumper import footage_label_text
 from app.domain.canvas import canvas_for, style_for_canvas
-from app.domain.caption_language import CaptionLanguages
+from app.domain.caption_language import CaptionLanguages, title_language
 from app.domain.clip_doc import Overlay, _m1_lines, validate_effects
 from app.domain.fonts import FONTS_DIR
 from app.domain.layouts import (
@@ -34,6 +34,8 @@ from app.domain.color_filter import resolve_filter
 from app.domain.style import effective_style
 from app.domain.timeline import Piece, output_duration
 from app.domain.video_effects import effective_transitions
+from app.pipeline.ass_keyword import keyword_block_tops
+from app.pipeline.ass_recolor import title_char_ranges
 from app.pipeline.ass_v2 import build_ass_v2
 from app.pipeline.hdr import hdr_transfer_of
 from app.pipeline.layout_filters import _validate_facecam_box
@@ -92,6 +94,11 @@ def cover_dir(clip: Clip, settings: Settings) -> Path:
 def bumper_dir(clip: Clip, settings: Settings) -> Path:
     """Folder with the pictures and videos of the clip's intro and outro."""
     return clip_output_dir(clip, settings) / "bumper"
+
+
+def keywords_path(clip: Clip, settings: Settings) -> Path:
+    """Keywords the AI suggested for the clip, until the user takes or discards them."""
+    return clip_output_dir(clip, settings) / "keywords.json"
 
 
 @dataclass(frozen=True)
@@ -420,6 +427,8 @@ def compose_render_spec(
         canvas=canvas,
         source_label_text=footage_label_text(
             clip, _get_project(db, clip.project_id) if clip.project_id else None, style["source_label"]["timing"]),
+        hook_mark_ranges=title_char_ranges(
+            clip.hook_text, clip.hook_marks, title_language(clip.subtitles, languages)),
     )
     png_overlays = overlay_pngs(
         overlays,
@@ -429,6 +438,7 @@ def compose_render_spec(
         settings=settings,
         resolver=resolver,
         canvas=canvas,
+        block_tops=keyword_block_tops(subtitles, style, canvas),
     )
     logo = _resolve_logo_input(style, resolver, settings, db)
     video_fx = _build_video_fx(clip.effects, split_segs, clip_dur)

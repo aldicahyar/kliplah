@@ -22,6 +22,11 @@ def text_language(line_source: str, languages: CaptionLanguages) -> str | None:
     return languages.source or languages.target
 
 
+def title_language(subtitles: list[dict], languages: CaptionLanguages) -> str | None:
+    """A title has no language of its own: it is split into words like the first subtitle line."""
+    return text_language(subtitles[0].get("source") or "whisper", languages) if subtitles else None
+
+
 def shown_language(
     line_source: str,
     text_original: str | None,

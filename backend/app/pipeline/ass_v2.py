@@ -1,4 +1,5 @@
 """ASS v2 subtitle, hook, and label/arrow overlay builder (S4)."""
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from app.core.errors import AppError
@@ -13,9 +14,10 @@ from app.pipeline.ass_caption_anim import (
     _anim_table,
     _state_tags,
     animated_caption_events,
-    resolve_line_animation,
 )
 from app.pipeline.ass_emphasis import EmphasisLayers, emphasis_caption_events
+from app.pipeline.ass_keyword import keyword_caption_events, line_style, shows_keywords
+from app.pipeline.ass_recolor import color_title_events, tint_line_events
 from app.pipeline.ass_shadow import (
     ass_alpha,
     edge_alpha_tags,
@@ -541,11 +543,13 @@ def build_ass_v2(
     language: str | None = None,
     canvas: Canvas = DEFAULT_CANVAS,
     source_label_text: str = "",
+    hook_mark_ranges: Sequence[tuple[int, int]] = (),
 ) -> str:
     """Build complete v2 ASS script from effective style, subtitle lines, hook, and label/arrow/shape overlays.
 
     ``language`` only applies to subtitle lines that carry no ``language`` of their own.
     Offsets in ``style`` must already be in ``canvas`` px (``style_for_canvas``); nothing is converted here.
+    ``hook_mark_ranges`` are the title letters in ``hook.mark_color`` (``title_char_ranges``).
     """
     ass_family, ass_bold = ass_font_spec(style["font_family"])
     hook_cfg, sub_cfg = style["hook"], style["subtitle"]
@@ -581,11 +585,10 @@ def build_ass_v2(
         and label_box_style(ov.style or {}) is not None
         for ov in parsed_overlays
     )
-    line_cfgs = [
-        {**sub_cfg, "animation": resolve_line_animation(line, sub_cfg.get("animation") or {})} for line in lines
-    ]
+    line_cfgs = [line_style(line, sub_cfg) for line in lines]
     has_word_box = bool((sub_cfg.get("highlight_box") or {}).get("enabled")) and any(
-        emphasis_active(line_cfg, style["font_family"]) for line_cfg in line_cfgs
+        shows_keywords(line, line_cfg) or emphasis_active(line_cfg, style["font_family"])
+        for line, line_cfg in zip(lines, line_cfgs, strict=True)
     )
     use_vector_layers = (
         sub_box_enabled or hook_box_enabled or has_label_box_cfg or has_word_box or bool(sub_looks) or bool(hook_looks)
@@ -616,7 +619,6 @@ def build_ass_v2(
                 canvas,
             )
             has_hook_box_event = any(",HookBox," in ev for ev in h_evs)
-            events.extend(_expand_copy_events(h_evs, "Hook", hook_looks, layers.hook_copies))
         else:
             hook_anim = hook_cfg.get("animation") or {}
             h_in = hook_anim.get("in", "none")
@@ -645,7 +647,8 @@ def build_ass_v2(
                     base_box_opacity=1.0,
                     base_shadow_opacity=shadow_opacity(hook_cfg),
                 )
-            events.extend(_expand_copy_events(h_evs, "Hook", hook_looks, layers.hook_copies))
+        h_evs = _expand_copy_events(h_evs, "Hook", hook_looks, layers.hook_copies)
+        events.extend(color_title_events(h_evs, hook_mark_ranges, hook_cfg))
 
     if sub_cfg.get("enabled", True):
         hl = sub_cfg["highlight_color"] if sub_cfg["mode"] == "highlight_word" else None
@@ -654,8 +657,11 @@ def build_ass_v2(
         for line, line_cfg in zip(lines, line_cfgs, strict=True):
             line_language = line.language or language
             eff_anim = line_cfg["animation"]
-            if emphasis_active(line_cfg, style["font_family"]):
-                evs = emphasis_caption_events(
+            line_first = len(sub_events)
+            is_keyword_line = shows_keywords(line, line_cfg)
+            if is_keyword_line or emphasis_active(line_cfg, style["font_family"]):
+                draw_words = keyword_caption_events if is_keyword_line else emphasis_caption_events
+                evs = draw_words(
                     line, line_cfg, style["font_family"], line_language, emphasis_layers, canvas
                 )
                 has_sub_box_event = has_sub_box_event or any(",SubBox," in ev for ev in evs)
@@ -664,7 +670,7 @@ def build_ass_v2(
                 if sub_box_enabled:
                     evs = boxed_subtitle_static_events(
                         line,
-                        sub_cfg,
+                        line_cfg,
                         style["font_family"],
                         hl,
                         _word_glue(line_language),
@@ -691,7 +697,7 @@ def build_ass_v2(
                 evs = animated_caption_events(
                     line,
                     eff_anim,
-                    sub_cfg,
+                    line_cfg,
                     style["font_family"],
                     hl_ass,
                     sub_prefix,
@@ -704,6 +710,8 @@ def build_ass_v2(
                 if sub_box_enabled and any(",SubBox," in ev for ev in evs):
                     has_sub_box_event = True
                 sub_events.extend(evs)
+            if line.color:
+                sub_events[line_first:] = tint_line_events(sub_events[line_first:], line.color)
         events.extend(_expand_copy_events(sub_events, "Sub", sub_looks, layers.sub_copies))
     if has_hook_box_event:
         styles.append(box_style_line("HookBox", ass_family))

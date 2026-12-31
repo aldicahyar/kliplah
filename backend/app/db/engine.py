@@ -13,7 +13,7 @@ from app.core.config import Settings
 from app.core.errors import AppError
 
 DB_FILENAME = "kliplah.db"
-SCHEMA_VERSION = 21
+SCHEMA_VERSION = 22
 
 # Statements that bring a database from version ``v - 1`` to ``v``. Fresh databases are created
 # directly at SCHEMA_VERSION by ``create_all`` and never run these.
@@ -119,6 +119,7 @@ MIGRATIONS: dict[int, list[str]] = {
     ],
     20: ["ALTER TABLE clip ADD COLUMN cover TEXT"],  # V22: a clip has no cover until the user makes one
     21: ["ALTER TABLE clip ADD COLUMN bumpers TEXT"],  # V23: no intro or outro until the user adds one
+    22: ["ALTER TABLE clip ADD COLUMN hook_marks TEXT NOT NULL DEFAULT '[]'"],  # V25a
 }
 
 _ADD_COLUMN = re.compile(r"ALTER TABLE (\w+) ADD COLUMN (\w+)", re.IGNORECASE)

@@ -18,7 +18,7 @@ from app.services.clips import get_clip, patch_clip
 COPIED = ("project_id", "kind", "origin", "score", "llm_score", "heatmap_bonus", "signal_bonus", "category", "reason",
           "pieces", "layout_segments", "auto_layout_segments", "style_override", "style", "overlays", "effects",
           "audio", "hook_text", "hook_options", "subtitles", "captions", "generated_by_model", "materials_pieces",
-          "edited_fields", "source_label_on", "source_credit_on", "cover", "bumpers")
+          "edited_fields", "source_label_on", "source_credit_on", "cover", "bumpers", "hook_marks")
 
 
 @pytest.fixture
@@ -29,6 +29,7 @@ def rich_clip(make_clip) -> Clip:
         kind="single", style=default_style(), aspect="4:5",
         auto_layout_segments=[{"start": 0.0, "end": 12.0, "layout": "face_crop"}],
         style_override={"subtitle": {"size": 90}}, hook_text="Hook", hook_options=["Hook", "Lain"],
+        hook_marks=[{"i": 0, "by": "user"}],
         overlays=[{"id": "l1", "type": "label", "start": 0.0, "end": 2.0, "x": 0.5, "y": 0.5, "text": "Hai"}],
         effects=[{"id": "z1", "type": "zoom", "start": 1.0, "end": 3.0, "scale": 1.3, "x": 0.5, "y": 0.5}],
         audio={"voice_volume": 80}, captions={"tiktok": {"title": "T", "caption": "C", "hashtags": ["#a"]}},
@@ -71,6 +72,15 @@ def test_copy_has_all_edits_and_source_is_untouched(engine, settings, rich_clip)
     assert copy_.id != rich_clip.id
     assert get_clip(engine, copy_.id).model_dump() == copy_.model_dump()
     assert get_clip(engine, rich_clip.id).model_dump() == before
+
+
+def test_copy_keeps_line_marks_and_colors(engine, settings, make_clip):
+    clip = make_clip()
+    lines = [{**line, "marks": [{"i": 0, "by": "user"}], "color": "#FF7AC6"} for line in clip.subtitles]
+    patch_clip(engine, clip.id, {"subtitles": lines}, settings=settings)
+    copied = duplicate_clip(engine, clip.id, "16:9", settings=settings)
+    assert copied.subtitles and copied.subtitles == get_clip(engine, clip.id).subtitles
+    assert all(line["marks"] == [{"i": 0, "by": "user"}] and line["color"] == "#FF7AC6" for line in copied.subtitles)
 
 
 @pytest.mark.parametrize("status, expected", [("proposed", "proposed"), ("ready", "ready"), ("approved", "ready"),

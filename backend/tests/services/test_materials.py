@@ -338,6 +338,19 @@ def test_start_materials_replaces_ai_hook(engine, settings, make_clip):
         assert saved.hook_text == "Opsi baru 1"
 
 
+@pytest.mark.parametrize("new_title, edited, expected", [
+    ("Opsi baru 1", [], []),
+    ("Opsi baru 1", ["hook_text"], [{"i": 1, "by": "user"}]),
+    ("Opsi lama 2", [], [{"i": 1, "by": "user"}]),
+])
+def test_title_marks_go_only_with_a_replaced_title(engine, settings, make_clip, new_title, edited, expected):
+    clip = make_clip(hook_text="Opsi lama 2", hook_marks=[{"i": 1, "by": "user"}], edited_fields=edited)
+    llm = FakeLLM([_new_materials_json(new_title, "Opsi baru 2")])
+    materials_service.start_materials(engine, clip.id, settings=settings, llm=llm, runner=lambda f: f())
+    with Session(engine) as s:
+        assert s.get(Clip, clip.id).hook_marks == expected
+
+
 def test_start_materials_rejects_when_running(engine, settings, make_clip):
     clip = make_clip(materials_status="running")
     with pytest.raises(AppError) as exc_info:

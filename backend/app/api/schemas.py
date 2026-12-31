@@ -9,6 +9,7 @@ from app.domain.clip_audio import ClipAudio, normalize_audio
 from app.domain.bumper import Bumpers, BumperState, bumper_state
 from app.domain.cover import CoverSpec, CoverState, cover_state
 from app.domain.source_label import source_info
+from app.domain.text_marks import TextMark
 from app.pipeline.ingest import resolution_class
 
 
@@ -382,6 +383,7 @@ class ClipOut(BaseModel):
     effects: list[dict[str, Any]] = Field(default_factory=list)
     audio: ClipAudio = Field(default_factory=ClipAudio)
     hook_text: str
+    hook_marks: list[TextMark]
     hook_options: list[str]
     subtitles: list[dict[str, Any]]
     captions: dict[str, Any]

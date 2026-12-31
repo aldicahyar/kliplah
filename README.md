@@ -157,6 +157,14 @@ Daftar rasio ada di `shared/canvas_aspects.json`. Untuk menambah rasio, tambahka
 
 Versi klip disimpan di skema basis data 18. Sesudah basis data dibuka versi ini, versi Kliplah sebelumnya menolak membukanya.
 
+## Kata kunci berwarna
+
+Mode subtitel **Kata kunci** menampilkan beberapa kata terpenting dalam warna, ukuran, atau huruf yang berbeda sepanjang baris tampil. Pilih salah satu preset kata kunci (misalnya Kunci Kuning) atau opsi "Kata kunci" di menu Gaya: baris yang belum bertanda langsung ditandai oleh aturan lokal, tanpa AI. Klik kata di daftar subtitel untuk menandai atau melepasnya. Judul memakai tanda yang sama dengan warna sendiri, dan tiap baris subtitel bisa diberi warna di mode apa pun.
+
+Tombol **Cari dengan AI** meminta usulan dari AI yang dipakai project itu (Ollama lokal atau yang diatur di pengaturan). Pencarian berjalan di latar dan bisa beberapa menit di CPU. Klip baru berubah sesudah "Pakai" ditekan, dan baris yang ditandai sendiri tidak pernah diganti. Usulan terakhir disimpan sebagai berkas di folder klip.
+
+Tanda kata disimpan di skema basis data 22. Sesudah basis data dibuka versi ini, versi Kliplah sebelumnya menolak membukanya.
+
 ## Batas yang diketahui
 
 - **Transkrip campuran bahasa:** satu project memakai satu bahasa sumber (`source_language`), misalnya video berbahasa Indonesia yang menyelipkan frasa atau kalimat Inggris. Perbaikan kata/baris lewat kamus koreksi dan editor subtitle di browser ditunda ke W2.

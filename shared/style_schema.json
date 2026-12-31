@@ -206,6 +206,15 @@
           "minimum": 0,
           "title": "Padding",
           "type": "integer"
+        },
+        "colors": {
+          "items": {
+            "pattern": "^#[0-9A-Fa-f]{6}$",
+            "type": "string"
+          },
+          "maxItems": 6,
+          "title": "Colors",
+          "type": "array"
         }
       },
       "title": "HighlightBox",
@@ -256,6 +265,19 @@
           "minimum": 0,
           "title": "Outline Width",
           "type": "integer"
+        },
+        "mark_color": {
+          "anyOf": [
+            {
+              "pattern": "^#[0-9A-Fa-f]{6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mark Color"
         },
         "position": {
           "$ref": "#/$defs/Position"
@@ -652,7 +674,8 @@
           "default": "line",
           "enum": [
             "line",
-            "highlight_word"
+            "highlight_word",
+            "keyword"
           ],
           "title": "Mode",
           "type": "string"
@@ -689,7 +712,7 @@
         },
         "highlight_scale": {
           "default": 1.0,
-          "maximum": 1.6,
+          "maximum": 2.4,
           "minimum": 1.0,
           "title": "Highlight Scale",
           "type": "number"

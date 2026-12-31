@@ -1,3 +1,4 @@
+import re
 import struct
 import zlib
 from pathlib import Path
@@ -15,10 +16,12 @@ from app.domain.clip_doc import subtitles_from_m1, to_clip_plan
 from app.domain.fonts import FONTS_DIR
 from app.domain.render_spec import DiskSourceResolver, clip_output_dir, compose_render_spec
 from app.domain.style import deep_merge, default_style
-from app.pipeline.overlays import EMOJI_DIR
+from app.pipeline.caption_layout import line_height
+from app.pipeline.overlays import EMOJI_DIR, SPEAKER_EMOJI_DISTANCE_FACTOR, SPEAKER_EMOJI_SIZE
 from app.pipeline.render import _layout, build_render_command
 from app.pipeline.render_v2 import LogoInput, PieceInput, PngOverlay, SecondaryInput, build_render_command_v2
 from app.pipeline.subtitles import build_ass, load_presets
+from tests.pipeline.ass_helpers import dialogues, drawing_bounds, plain_text, position
 
 M1_LINES = [
     SubtitleLine(
@@ -818,3 +821,83 @@ def test_the_resolver_recognizes_hdr_sources(engine, settings, transfer, expecte
         resolver = DiskSourceResolver(s, settings, probe=lambda _path: {"streams": [video]})
         assert resolver.piece("p1", 0.0, 5.0).hdr_transfer == expected
         assert resolver.secondary("p1", 0.0).hdr_transfer == expected
+
+
+KEYWORD_LINE = {
+    "id": 1, "start": 0.0, "end": 2.0, "text": "kami rugi dua miliar rupiah dalam sebulan", "words": [],
+    "source": "translated", "text_original": "we lost two billion", "speaker_emoji": "\U0001F602",
+    "marks": [{"i": 0, "by": "user"}, {"i": 3, "by": "user"}],
+}
+EMOJI_TO_TEXT_PX = SPEAKER_EMOJI_DISTANCE_FACTOR * SPEAKER_EMOJI_SIZE
+
+
+def _emoji_scene(tmp_path, settings, sub: dict, lines: list[dict]) -> tuple[str, list[float]]:
+    """Return the ASS text and the centre of every speaker emoji in canvas px."""
+    override = {"subtitle": {"mode": "keyword", "size": 90, "highlight_scale": 2.4, "speaker_emoji": True, **sub},
+                "hook": {"enabled": False}}
+    clip = _make_clip(style_override=override, subtitles=lines)
+    spec = compose_render_spec(clip, default_style(), FakeResolver(), settings, ass_path=tmp_path / "subs.ass")
+    ass = (tmp_path / "subs.ass").read_text(encoding="utf-8")
+    return ass, [png.y * spec.canvas.height for png in spec.png_overlays]
+
+
+@pytest.mark.parametrize("anchor, offset_y", [("bottom", 420), ("middle", 0), ("top", 500)])
+@pytest.mark.parametrize("language_mode", ["target", "bilingual"])
+@pytest.mark.parametrize("boxes", [
+    {}, {"highlight_box": {"enabled": True, "padding": 30}}, {"box": {"enabled": True, "padding": 40}},
+    {"box": {"enabled": True, "padding": 40, "width": "full"}},
+], ids=["no-box", "keyword-box", "line-box", "full-box"])
+def test_speaker_emoji_stays_above_a_keyword_line(tmp_path, settings, anchor, offset_y, language_mode, boxes):
+    sub = {"position": {"anchor": anchor, "offset_y": offset_y}, "language_mode": language_mode, **boxes}
+    ass, [emoji_y] = _emoji_scene(tmp_path, settings, sub, [KEYWORD_LINE])
+    family = default_style()["font_family"]
+    texts = {plain_text(row): position(row)[1] for row in dialogues(ass, "Sub")}
+    assert len({y for word, y in texts.items() if word in ("kami", "miliar")}) == 2  # two screen rows
+    # Highest thing drawn: the enlarged first word, the original above it, or a box around them.
+    tops = [texts["kami"] - line_height(family, 90 * 2.4) / 2]
+    if language_mode == "bilingual":
+        tops.append(texts["we lost two billion"] - line_height(family, round(90 * 0.72)) / 2)
+    tops += [drawing_bounds(row)[1] for row in dialogues(ass, "SubBox")]
+    assert emoji_y == pytest.approx(min(tops) - EMOJI_TO_TEXT_PX, abs=1.5)
+
+
+def test_speaker_emoji_of_other_lines_does_not_move(tmp_path, settings):
+    plain = {**KEYWORD_LINE, "id": 2, "start": 3.0, "end": 4.0, "marks": []}
+    usual = 1920 - 420 - 90 - EMOJI_TO_TEXT_PX
+    _, [plain_y, keyword_y] = _emoji_scene(tmp_path, settings, {}, [plain, KEYWORD_LINE])
+    assert plain_y == pytest.approx(usual) and keyword_y < usual - 100
+    # The original text is shown, or another mode: the marks are not drawn, so nothing moves.
+    for sub in ({"language_mode": "original"}, {"mode": "line"}, {"mode": "highlight_word"}):
+        assert _emoji_scene(tmp_path, settings, sub, [KEYWORD_LINE])[1] == [pytest.approx(usual)]
+
+
+def test_speaker_emoji_stays_on_screen_above_a_high_keyword_line(tmp_path, settings):
+    sub = {"position": {"anchor": "top", "offset_y": 20}}
+    assert _emoji_scene(tmp_path, settings, sub, [KEYWORD_LINE])[1] == [pytest.approx(SPEAKER_EMOJI_SIZE / 2)]
+
+
+@pytest.mark.parametrize("title, marks, subtitles, colored", [
+    ("Harga {} naik lagi", [2], [{"source": "whisper"}], "naik"),
+    # A title is split like the first line: letters in Japanese, words in the translation.
+    ("\u5024\u6bb5\u304c \u4e0a", [2], [{"source": "whisper"}], "\u304c"),
+    ("\u5024\u6bb5\u304c \u4e0a", [1], [{"source": "translated"}, {"source": "whisper"}], "\u4e0a"),
+    # Without lines the language is unknown: marks behind the last word wait.
+    ("\u5024\u6bb5\u304c \u4e0a", [2, 3], [], ""),
+])
+@pytest.mark.parametrize("subtitles_on", [True, False])
+def test_marked_title_words_take_the_second_color(
+    engine, settings, tmp_path, title, marks, subtitles, colored, subtitles_on
+):
+    lines = [{"id": i, "start": i, "end": i + 1.0, "text": "satu", "words": [], **line}
+             for i, line in enumerate(subtitles)]
+    language = "ja" if "\u5024" in title else "id"
+    override = {"hook": {"mark_color": "#E11D48"}, "subtitle": {"enabled": subtitles_on}}
+    with Session(engine) as s:
+        s.add(Project(id="p1", source_language=language, target_language="id", status="ready"))
+        s.commit()
+        clip = _make_clip(hook_text=title, hook_marks=[{"i": i, "by": "user"} for i in marks], subtitles=lines,
+                          style_override=override)
+        compose_render_spec(clip, default_style(), FakeResolver(), settings, session=s, ass_path=tmp_path / "subs.ass")
+    [row] = dialogues((tmp_path / "subs.ass").read_text(encoding="utf-8"), "Hook")
+    marked = re.findall(r"\{\\1c&H00481DE1&\}(.*?)(?:\{|$)", row[9])
+    assert "".join(marked).replace("\\N", "").strip() == colored

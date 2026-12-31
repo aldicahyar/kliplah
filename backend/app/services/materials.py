@@ -90,8 +90,10 @@ def merge_materials(clip: Clip, mats: Materials, started_pieces: list, model: st
         clip.generated_by_model = model
     if clip.status != "rendering" and "hook_text" not in edited and new_options:
         clip.hook_text = new_options[0]
-    if clip.status == "rendered" and clip.hook_text != old_hook_text:
-        clip.needs_rerender = True
+    if clip.hook_text != old_hook_text:
+        clip.hook_marks = []  # they were chosen for the words of the old title
+        if clip.status == "rendered":
+            clip.needs_rerender = True
     clip.materials_pieces = copy.deepcopy(started_pieces)
     clip.materials_status = "idle"
     clip.materials_error = None

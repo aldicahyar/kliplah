@@ -17,6 +17,7 @@ from app.api import (
     routes_bumper,
     routes_bumper_presets,
     routes_cover,
+    routes_keywords,
     routes_projects,
     routes_style_presets,
     routes_styles,
@@ -27,6 +28,7 @@ from app.core.errors import AppError
 from app.db.engine import get_engine, init_db
 from app.services._common import STATUS
 from app.services.cover_jobs import CoverJobs
+from app.services.keyword_jobs import KeywordJobs
 from app.services.materials import reset_running_materials
 from app.services.styles import ensure_default_template
 
@@ -126,6 +128,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.engine = engine
     app.state.cover_jobs = CoverJobs()
+    app.state.keyword_jobs = KeywordJobs()
 
     app.add_middleware(_CatchUnexpected)  # added first = runs inside CORS
     app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"],
@@ -150,6 +153,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         routes_system,
         routes_assets,
         routes_compilations,
+        routes_keywords,
     ):
         app.include_router(module.router, prefix="/api")
     return app

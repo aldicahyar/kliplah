@@ -14,7 +14,8 @@
       "color": "#FFD21F",
       "opacity": 1.0,
       "radius": 12,
-      "padding": 10
+      "padding": 10,
+      "colors": []
     },
     "highlight_font": null,
     "uppercase": false,
@@ -60,6 +61,7 @@
     "color": "#FFFFFF",
     "outline_color": "#000000",
     "outline_width": 7,
+    "mark_color": null,
     "position": {
       "anchor": "top",
       "offset_y": 260

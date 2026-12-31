@@ -13,6 +13,7 @@ from app.domain.style import (
     effective_style,
     style_diff,
     validate_style_patch,
+    without_unset_keyword_keys,
 )
 
 
@@ -217,7 +218,7 @@ def test_emphasis_and_shadow_defaults():
     sub = eff["subtitle"]
     assert sub["highlight_scale"] == 1.0
     assert sub["highlight_box"] == {
-        "enabled": False, "color": "#FFD21F", "opacity": 1.0, "radius": 12, "padding": 10,
+        "enabled": False, "color": "#FFD21F", "opacity": 1.0, "radius": 12, "padding": 10, "colors": [],
     }
     shadow = {"enabled": False, "color": "#000000", "opacity": 0.6, "distance": 6, "softness": 0}
     assert sub["shadow"] == shadow
@@ -234,7 +235,7 @@ def test_emphasis_and_shadow_defaults():
     "override",
     [
         {"subtitle": {"highlight_scale": 0.9}},
-        {"subtitle": {"highlight_scale": 1.7}},
+        {"subtitle": {"highlight_scale": 2.5}},
         {"subtitle": {"shadow": {"distance": 21}}},
         {"hook": {"shadow": {"distance": -1}}},
         {"subtitle": {"highlight_box": {"radius": 201}}},
@@ -355,3 +356,38 @@ def test_source_label_window_must_be_a_real_time(bound, value):
 def test_source_label_keeps_a_window_only_for_custom_timing(timing):
     label = effective_style(default_style(), {"source_label": {"timing": timing, "start": 2.0, "end": 5.0}})["source_label"]
     assert (label["timing"], label["start"], label["end"]) == (timing, None, None)
+
+
+def test_keyword_settings_accepted():
+    patch = {"subtitle": {"mode": "keyword", "highlight_scale": 2.4,
+                          "highlight_box": {"colors": ["#FFE14D", "#E53935"]}},
+             "hook": {"mark_color": "#FF7A1A"}}
+    eff = effective_style(default_style(), patch)
+    assert eff["subtitle"]["mode"] == "keyword"
+    assert eff["subtitle"]["highlight_scale"] == 2.4
+    assert eff["subtitle"]["highlight_box"]["colors"] == ["#FFE14D", "#E53935"]
+    assert eff["hook"]["mark_color"] == "#FF7A1A"
+
+
+def test_style_saved_before_keyword_settings_stays_valid():
+    old_style = default_style()
+    del old_style["subtitle"]["highlight_box"]["colors"]
+    del old_style["hook"]["mark_color"]
+    eff = effective_style(old_style, {})
+    assert eff["subtitle"]["highlight_box"]["colors"] == []
+    assert eff["hook"]["mark_color"] is None
+
+
+@pytest.mark.parametrize("colors", [["#FFE14D"], ["#FFE14D"] * 7, ["#FFE14D", "red"]])
+def test_box_color_list_is_empty_or_two_to_six(colors):
+    with pytest.raises(AppError) as exc:
+        effective_style(default_style(), {"subtitle": {"highlight_box": {"colors": colors}}})
+    assert exc.value.code == "VALIDATION"
+
+
+def test_cache_key_form_drops_only_the_empty_keyword_keys():
+    plain = without_unset_keyword_keys(default_style())
+    assert "colors" not in plain["subtitle"]["highlight_box"] and "mark_color" not in plain["hook"]
+    chosen = deep_merge(default_style(), {"hook": {"mark_color": "#FF7A1A"},
+                                          "subtitle": {"highlight_box": {"colors": ["#FFE14D", "#E53935"]}}})
+    assert without_unset_keyword_keys(chosen) == chosen

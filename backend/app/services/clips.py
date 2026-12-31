@@ -20,7 +20,7 @@ from app.db.engine import begin_immediate, session_scope
 from app.db.tables import Clip, Job, Project, utcnow
 from app.domain.bumper import normalize_bumpers, read_bumpers
 from app.domain.canvas import canvas_for
-from app.domain.caption_language import CaptionLanguages, text_language
+from app.domain.caption_language import text_language
 from app.domain.clip_audio import next_clip_audio, normalize_audio
 from app.domain.clip_doc import (
     MAX_SHAPES,
@@ -52,6 +52,7 @@ from app.pipeline.subtitle_lines import clip_subtitle_lines, resolve_subtitle_so
 from app.services._common import domain_errors, err, fetch, is_uploaded_image
 from app.services.bumper_refs import NOT_FOR_COMPILATIONS, check_bumper_refs, check_card_pictures
 from app.services.clip_delete import cancel_queued_renders
+from app.services.clip_marks import check_line_marks, clip_languages, next_hook_marks
 from app.services.clip_sound import check_audio_refs
 from app.services.clip_versions import check_aspect_free, check_rejectable, groups_for, in_version_group, paginate_clip_rows
 from app.services.styles import clip_base_style
@@ -60,9 +61,9 @@ from app.worker import queue
 from app.worker.process import transcript_dir
 
 PATCHABLE = ("pieces", "layout_segments", "style_override", "overlays", "subtitles", "hook_text", "captions", "effects",
-             "audio", "aspect", "source_label_on", "source_credit_on", "cover", "bumpers")
+             "audio", "aspect", "source_label_on", "source_credit_on", "cover", "bumpers", "hook_marks")
 RERENDER_FIELDS = ("pieces", "layout_segments", "style_override", "overlays", "subtitles", "hook_text", "effects",
-                   "audio", "aspect", "source_label_on", "bumpers")
+                   "audio", "aspect", "source_label_on", "bumpers", "hook_marks")
 PLATFORMS = ("tiktok", "reels", "shorts")
 CAPTION_FIELDS = ("title", "caption", "hashtags")
 VALID_CLIP_STATUSES = ("proposed", "ready", "approved", "rejected", "rendering", "rendered", "render_failed")
@@ -621,9 +622,9 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
         for field in ("subtitles", "overlays"):
             if pieces_changed or field in patch:
                 new[field] = _fit_items(new[field], duration)
+        languages = clip_languages(s, clip)
         if "subtitles" in patch:
-            proj = s.get(Project, clip.project_id)
-            languages = CaptionLanguages(proj.source_language, proj.target_language) if proj else CaptionLanguages()
+            check_line_marks(new["subtitles"], languages)
             old_by_id = {line["id"]: line for line in before["subtitles"]}
             new["subtitles"] = [
                 sync_line_words(line, old_by_id.get(line["id"]), text_language(line.get("source", "whisper"), languages))
@@ -654,6 +655,7 @@ def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings 
             new["subtitles"] = _fill_subtitles(
                 new["subtitles"], new_p, _transcript_loader(s, settings), max_words, old_pieces=old_p
             )
+        new["hook_marks"] = next_hook_marks(before, new, patch, languages)
 
         changed = [f for f in PATCHABLE if new[f] != before[f]]
         if not changed:

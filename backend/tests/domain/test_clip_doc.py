@@ -5,7 +5,7 @@ import pytest
 from app.core.errors import AppError
 from app.core.models import SubtitleLine, Word
 from app.db.tables import Clip
-from app.domain.clip_doc import Overlay, SubtitleLineV2, WordV2, _m1_line, subtitles_from_m1, to_clip_plan
+from app.domain.clip_doc import Overlay, SubtitleLineV2, WordV2, _m1_line, _m1_lines, subtitles_from_m1, to_clip_plan
 from app.domain.style import deep_merge, default_style
 from app.domain.timeline import Piece, output_duration
 from app.pipeline.subtitles import build_ass, load_presets
@@ -358,6 +358,36 @@ def test_m1_line_carries_animation():
     assert m1.animation.type == "zoom"
 
 
+def _translated(line_id: int, start: float, marks: list[int]) -> dict:
+    return {
+        "id": line_id, "start": start, "end": start + 1.0, "text": "rugi dua miliar sebulan", "source": "translated",
+        "text_original": "lost two billion", "color": "#FF8FB1", "marks": [{"i": i, "by": "user"} for i in marks],
+    }
+
+
+def test_m1_line_carries_marks_with_the_text_they_belong_to():
+    line = SubtitleLineV2.model_validate(_translated(1, 0.0, [1, 3]))
+    shown = {mode: _m1_line(line, True, mode) for mode in ("target", "bilingual", "original")}
+    assert {mode: m1.marks for mode, m1 in shown.items()} == {"target": [1, 3], "bilingual": [1, 3], "original": []}
+    assert all(m1.color == "#FF8FB1" for m1 in shown.values())
+    # Without an original text, "original" shows ``text`` itself, marks included.
+    own = line.model_copy(update={"text_original": None, "source": "whisper"})
+    assert _m1_line(own, False, "original").marks == [1, 3]
+
+
+def test_m1_line_drops_marks_behind_the_text():
+    assert _m1_line(SubtitleLineV2.model_validate(_translated(1, 0.0, [1, 4])), False, "target").marks == [1]
+
+
+def test_m1_lines_count_the_keywords_before_each_line_in_time_order():
+    # Two phrases, none, one phrase, one phrase; the first stored line plays last.
+    stored = [_translated(4, 6.0, [0]), _translated(1, 0.0, [0, 1, 3]), _translated(2, 2.0, []),
+              _translated(3, 4.0, [2])]
+    assert {line.id: line.keywords_before for line in _m1_lines(stored, False)} == {1: 0, 2: 2, 3: 2, 4: 3}
+    assert [line.id for line in _m1_lines(stored, False)] == [4, 1, 2, 3]
+    assert {line.keywords_before for line in _m1_lines(stored, False, "original")} == {0}
+
+
 def test_label_animation_invalid_rejected_in_model():
     ok = Overlay(
         id="o1",
@@ -554,3 +584,14 @@ def test_legacy_overlay_dump_omits_source_key():
         dumped = Overlay.model_validate(ov_data).model_dump()
         assert "source" not in dumped
         assert dumped == ov_data
+
+
+def test_render_line_starts_without_keyword_fields():
+    line = SubtitleLine(id=1, start=0.0, end=1.0, text="a", words=[])
+    assert (line.marks, line.color, line.keywords_before) == ([], None, 0)
+
+
+def test_keyword_mode_uses_the_line_preset_of_the_old_renderer():
+    plan, presets = to_clip_plan(make_clip(style_override={"subtitle": {"mode": "keyword"}}), default_style())
+    assert plan.caption_preset == "klasik"
+    assert presets["presets"]["klasik"]["highlight"] is None

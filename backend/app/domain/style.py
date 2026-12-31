@@ -12,7 +12,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationErr
 from pydantic_core import PydanticCustomError
 
 from app.core.errors import AppError
-from app.domain.emphasis import SCALE_MAX, SCALE_MIN
+from app.domain.emphasis import KEYWORD_SCALE_MAX, SCALE_MIN
 from app.domain.fonts import selectable_families
 from app.domain.text_animation import ACTIVE_TYPES, IN_TYPES, OUT_TYPES, WORD_TYPES
 from app.domain.text_glow import SIZE_MAX, SIZE_MIN, SOFTNESS_MAX
@@ -57,6 +57,15 @@ class BoxStyle(_StyleModel):
     outline_width: Annotated[int, Field(ge=1, le=20)] = 4
 
 
+def _validate_box_colors(value: list[str]) -> list[str]:
+    if len(value) == 1:
+        raise PydanticCustomError("box_colors", "Warna kotak berganti perlu paling sedikit 2 warna.")
+    return value
+
+
+BoxColors = Annotated[list[Color], Field(max_length=6), AfterValidator(_validate_box_colors)]
+
+
 class HighlightBox(_StyleModel):
     """Box behind the word being spoken; ignored in caption modes that do not support emphasis."""
 
@@ -65,6 +74,8 @@ class HighlightBox(_StyleModel):
     opacity: Opacity = 1.0
     radius: Annotated[int, Field(ge=0, le=200)] = 12
     padding: Annotated[int, Field(ge=0)] = 10
+    # Keyword mode only: the n-th keyword of the clip takes the n-th colour; empty = ``color``.
+    colors: BoxColors = Field(default_factory=list)
 
 
 class ShadowStyle(_StyleModel):
@@ -118,13 +129,13 @@ class InOutAnimation(_StyleModel):
 
 class SubtitleStyle(_StyleModel):
     enabled: bool = True
-    mode: Literal["line", "highlight_word"] = "line"
+    mode: Literal["line", "highlight_word", "keyword"] = "line"
     size: Annotated[int, Field(gt=0)] = 104
     color: Color = "#FFFFFF"
     outline_color: Color = "#000000"
     outline_width: Annotated[int, Field(ge=0)] = 8
     highlight_color: Color = "#FFE14D"
-    highlight_scale: Annotated[float, Field(ge=SCALE_MIN, le=SCALE_MAX)] = SCALE_MIN
+    highlight_scale: Annotated[float, Field(ge=SCALE_MIN, le=KEYWORD_SCALE_MAX)] = SCALE_MIN
     highlight_box: HighlightBox = Field(default_factory=HighlightBox)
     highlight_font: FontFamily | None = None
     uppercase: bool = False
@@ -145,6 +156,7 @@ class HookStyle(_StyleModel):
     color: Color = "#FFFFFF"
     outline_color: Color = "#000000"
     outline_width: Annotated[int, Field(ge=0)] = 7
+    mark_color: Color | None = None  # colour of marked title words; None = one colour
     position: Position = Field(default_factory=lambda: Position(anchor="top", offset_y=260))
     box: BoxStyle = Field(default_factory=BoxStyle)
     shadow: ShadowStyle = Field(default_factory=ShadowStyle)
@@ -236,6 +248,21 @@ class Style(_StyleModel):
 def default_style() -> dict:
     """Full default style as a plain dict (fresh copy on every call)."""
     return Style().model_dump(by_alias=True)
+
+
+def without_unset_keyword_keys(style: dict) -> dict:
+    """A full ``style`` without the V25a keys that are still empty, as it was shaped before they existed.
+
+    For cache keys only, and only for complete styles: in an override an empty value replaces the base one.
+    """
+    result = copy.deepcopy(style)
+    box = (result.get("subtitle") or {}).get("highlight_box")
+    if isinstance(box, dict) and not box.get("colors"):
+        box.pop("colors", None)
+    hook = result.get("hook")
+    if isinstance(hook, dict) and hook.get("mark_color") is None:
+        hook.pop("mark_color", None)
+    return result
 
 
 def deep_merge(base: dict, override: dict) -> dict:

@@ -24,6 +24,7 @@ COPIED_FIELDS = (
     "pieces", "layout_segments", "auto_layout_segments", "style_override", "style", "overlays", "effects", "audio",
     "hook_text", "hook_options", "subtitles", "captions", "generated_by_model", "materials_pieces", "edited_fields",
     "source_label_on", "source_credit_on", "cover", "bumpers",
+    "hook_marks",
 )
 
 # Finished covers stay behind: they are made for one ratio.

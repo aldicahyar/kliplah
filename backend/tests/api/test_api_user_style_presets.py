@@ -87,7 +87,7 @@ def test_built_in_and_templates_are_separate(tmp_path):
     with _client(tmp_path) as client:
         assert client.post("/api/style-presets", json={"name": "Milikku", "style": default_style()}).status_code == 201
         builtins = client.get("/api/system/style-presets").json()["presets"]
-        assert len(builtins) == 22
+        assert len(builtins) == 27
         templates = client.get("/api/style-templates").json()
         assert all(t["name"] != "Milikku" for t in templates)
 

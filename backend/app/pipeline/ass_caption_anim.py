@@ -269,7 +269,7 @@ def _layer1_word_events(
         body = typewriter_body(word_text, dur_ms, base_shadow_opacity)
         return [
             f"Dialogue: {word_layer},{ass_timestamp(t_start)},{ass_timestamp(t_end)},Sub,,0,0,0,,"
-            f"{{\\an5\\pos({_fmt_pos(cx)},{_fmt_pos(cy)}){event_style.hl_tag}}}{body}"
+            f"{{\\an5\\pos({_fmt_pos(cx)},{_fmt_pos(cy)}){event_style.hl_tag}{word_scale_tag(base_scale)}}}{body}"
         ]
     kfs = _anim_table()[kind][anim_type].get("keyframes") or []
     if any("dx" in kf or "dy" in kf for kf in kfs):

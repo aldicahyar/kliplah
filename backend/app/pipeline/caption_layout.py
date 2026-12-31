@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -145,6 +146,31 @@ def break_lines(
     return lines
 
 
+def _can_move_down[T](
+    upper: list[T], lower: list[T], width_of: Callable[[list[T]], float], max_width: float, tolerance: float
+) -> bool:
+    """True when the last word of ``upper`` fits in ``lower`` without making it the wider row."""
+    if len(upper) < 2:
+        return False
+    return width_of([upper[-1], *lower]) <= min(width_of(upper[:-1]), max_width) + tolerance
+
+
+def balance_rows[T](
+    rows: list[list[T]], width_of: Callable[[list[T]], float], max_width: float, tolerance: float = 0.0
+) -> list[list[T]]:
+    """Shift trailing words down while the lower row still fits and stays no wider than the upper one."""
+    rows = list(rows)
+    changed = True
+    while changed:
+        changed = False
+        for i in range(len(rows) - 1, 0, -1):
+            while _can_move_down(rows[i - 1], rows[i], width_of, max_width, tolerance):
+                rows[i] = [rows[i - 1][-1], *rows[i]]
+                rows[i - 1] = rows[i - 1][:-1]
+                changed = True
+    return rows
+
+
 def balance_break_lines(
     tokens: list[str],
     family: str,
@@ -156,22 +182,7 @@ def balance_break_lines(
     if not tokens:
         return []
     rows = [[tokens[i] for i in row] for row in break_lines(tokens, family, size, max_width, glue)]
-    changed = True
-    while changed:
-        changed = False
-        for i in range(len(rows) - 1, 0, -1):
-            while len(rows[i - 1]) > 1:
-                cand_bot = [rows[i - 1][-1], *rows[i]]
-                cand_top = rows[i - 1][:-1]
-                w_bot = text_width(glue.join(cand_bot), family, size)
-                w_top = text_width(glue.join(cand_top), family, size)
-                if w_bot <= w_top and w_bot <= max_width:
-                    rows[i - 1] = cand_top
-                    rows[i] = cand_bot
-                    changed = True
-                else:
-                    break
-    return rows
+    return balance_rows(rows, lambda row: text_width(glue.join(row), family, size), max_width)
 
 
 def row_center_ys(

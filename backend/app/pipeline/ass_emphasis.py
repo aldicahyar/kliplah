@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from app.core.models import SubtitleLine
 from app.domain.canvas import Canvas
-from app.domain.emphasis import highlight_family
+from app.domain.emphasis import active_scale, highlight_family
 from app.domain.fonts import ass_font_spec
 from app.domain.shapes import _round_half_up
 from app.domain.text_animation import duration
@@ -63,7 +63,7 @@ class _Caption:
 
     @property
     def scale(self) -> float:
-        return float(self.cfg["highlight_scale"])
+        return active_scale(self.cfg)
 
     @property
     def highlight_font(self) -> str | None:

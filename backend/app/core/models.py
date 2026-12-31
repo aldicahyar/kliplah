@@ -107,6 +107,9 @@ class SubtitleLine(BaseModel):
     original: str | None = None
     animation: CaptionAnimation | None = None
     language: str | None = None  # language of ``text``; None = unknown
+    marks: list[int] = []  # V25a: keyword positions in ``text``
+    color: str | None = None
+    keywords_before: int = 0  # keywords in earlier lines; picks the rotating box colour
 
 
 class ReframeSegment(BaseModel):

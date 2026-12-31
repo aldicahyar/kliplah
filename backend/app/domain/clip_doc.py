@@ -40,8 +40,9 @@ from app.domain.sticker_keyframes import (
     MIN_GAP_S as KF_MIN_GAP_S,
 )
 from app.domain.style import CaptionAnimation, InOutAnimation, effective_style
-from app.domain.subtitle_words import words_match_text
+from app.domain.subtitle_words import tokenize_text, words_match_text
 from app.domain.text_animation import IN_TYPES, OUT_TYPES
+from app.domain.text_marks import TextMark, checked_marks, keyword_phrases
 from app.domain.video_effects import CANVAS as FX_CANVAS, TABLE as FX_TABLE, ZOOM_MOTIONS
 
 CANVAS = {"width": FX_CANVAS[0], "height": FX_CANVAS[1]}
@@ -58,6 +59,9 @@ class WordV2(BaseModel):
     approx: bool = False
 
 
+_ColorHex = Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")]
+
+
 class SubtitleLineV2(BaseModel):
     id: int
     start: float
@@ -71,6 +75,17 @@ class SubtitleLineV2(BaseModel):
     animation: CaptionAnimation | None = None
     # Shared by the parts a style preset cut out of one line; see app/domain/subtitle_groups.py.
     split_group: int | None = None
+    marks: Annotated[list[TextMark], AfterValidator(checked_marks)] = []  # V25a: keywords of ``text``
+    color: _ColorHex | None = None  # V25a: own text colour of this line
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Leave the empty V25a fields out, so lines stored before them do not look changed."""
+        data = handler(self)
+        for key in ("marks", "color"):
+            if not data.get(key):
+                data.pop(key, None)
+        return data
 
 
 MAX_STICKERS = 20
@@ -78,7 +93,6 @@ MAX_SHAPES = 30
 MAX_ZOOM_EFFECTS = int(FX_TABLE["zoom"]["max_per_clip"])
 MIN_ZOOM_SEC = float(FX_TABLE["zoom"]["min_len"])
 NEW_IN_TYPES: tuple[str, ...] = tuple(t for t in IN_TYPES if t != "typewriter")
-_ColorHex = Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")]
 
 
 _FxNum = Annotated[float, BeforeValidator(strict_num)]
@@ -409,7 +423,11 @@ def _m1_line(
         if (has_approx or language_mode != "target")
         else [Word(w=up(w.w), start=w.start, end=w.end, approx=w.approx, prob=w.prob) for w in line.words]
     )
-    edited = False if words_match_text(line.words, line.text, text_language(line.source, languages)) else line.edited
+    own_language = text_language(line.source, languages)
+    edited = False if words_match_text(line.words, line.text, own_language) else line.edited
+    # Marks count the words of ``text``, so they mean nothing while the original text is the one shown.
+    shows_text = language_mode != "original" or orig_src is None
+    word_count = len(tokenize_text(line.text, own_language))
     return SubtitleLine(
         id=line.id,
         start=line.start,
@@ -420,6 +438,8 @@ def _m1_line(
         original=orig,
         animation=line.animation,
         language=shown_language(line.source, line.text_original, language_mode, languages),
+        marks=[mark.i for mark in line.marks if mark.i < word_count] if shows_text else [],
+        color=line.color,
     )
 
 
@@ -429,7 +449,13 @@ def _m1_lines(
     language_mode: str = "target",
     languages: CaptionLanguages = CaptionLanguages(),
 ) -> list[SubtitleLine]:
-    return [_m1_line(SubtitleLineV2.model_validate(s), uppercase, language_mode, languages) for s in subtitles]
+    lines = [_m1_line(SubtitleLineV2.model_validate(s), uppercase, language_mode, languages) for s in subtitles]
+    # Counted over the whole clip: a preview of a few seconds then gives every keyword box its final colour.
+    keywords = 0
+    for line in sorted(lines, key=lambda line: line.start):
+        line.keywords_before = keywords
+        keywords += len(keyword_phrases(line.marks))
+    return lines
 
 
 def _caption(captions: dict, key: str) -> PlatformCaption:

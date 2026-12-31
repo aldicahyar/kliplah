@@ -1,5 +1,6 @@
 """Bundled Twemoji PNG lookup, emoji/speaker-emoji overlay conversion, and logo asset resolution (S4)."""
 import math
+from collections.abc import Sequence
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -44,13 +45,18 @@ def emoji_png(emoji: str) -> Path:
     return path
 
 
-def _speaker_emoji_y(sub_cfg: dict, canvas: Canvas) -> float:
-    """Centre of the emoji above the subtitle, as a fraction of the canvas; offsets are already canvas px."""
+def _speaker_emoji_y(sub_cfg: dict, canvas: Canvas, block_top: float | None) -> float:
+    """Centre of the emoji above the subtitle, as a fraction of the canvas; offsets are already canvas px.
+
+    ``block_top`` is the measured top of a line with keywords; without it the text counts as one row.
+    """
     pos = sub_cfg.get("position") or {}
     anchor = pos.get("anchor", "bottom")
     offset_y = _finite_float(pos.get("offset_y", 420), "subtitle.position.offset_y")
     sub_size = _positive_int(sub_cfg.get("size", 104), "subtitle.size")
-    if anchor == "bottom":
+    if block_top is not None:
+        sub_top = block_top
+    elif anchor == "bottom":
         sub_top = canvas.height - offset_y - sub_size
     elif anchor == "middle":
         sub_top = (canvas.height / 2) + offset_y - (sub_size / 2)
@@ -115,8 +121,12 @@ def overlay_pngs(
     settings: Settings | None = None,
     resolver: object | None = None,
     canvas: Canvas = DEFAULT_CANVAS,
+    block_tops: Sequence[float | None] | None = None,
 ) -> list[PngOverlay]:
-    """Build ``PngOverlay`` inputs from legacy emoji overlays, speaker emojis, and V15c stickers."""
+    """Build ``PngOverlay`` inputs from legacy emoji overlays, speaker emojis, and V15c stickers.
+
+    ``block_tops`` belongs to ``lines`` one by one: see ``ass_keyword.keyword_block_tops``.
+    """
     out: list[PngOverlay] = []
     parsed: list[Overlay] = [
         raw_ov if isinstance(raw_ov, Overlay) else Overlay.model_validate(raw_ov)
@@ -194,8 +204,7 @@ def overlay_pngs(
 
     sub_cfg = (style or {}).get("subtitle") or {}
     if sub_cfg.get("enabled", True) and sub_cfg.get("speaker_emoji"):
-        speaker_y: float | None = None
-        for line in lines:
+        for line, block_top in zip(lines, block_tops or [None] * len(lines), strict=True):
             if isinstance(line, SubtitleLineV2):
                 emoji = line.speaker_emoji
                 raw_start, raw_end = line.start, line.end
@@ -208,13 +217,11 @@ def overlay_pngs(
             end = _finite_float(raw_end, "line.end")
             if end <= start:
                 continue
-            if speaker_y is None:
-                speaker_y = _speaker_emoji_y(sub_cfg, canvas)
             out.append(
                 PngOverlay(
                     path=emoji_png(emoji),
                     x=0.5,
-                    y=speaker_y,
+                    y=_speaker_emoji_y(sub_cfg, canvas, block_top),
                     size=SPEAKER_EMOJI_SIZE,
                     start=start,
                     end=end,

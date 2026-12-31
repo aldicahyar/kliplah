@@ -49,6 +49,15 @@ def test_same_joined_lines_ignores_only_the_splitting():
     assert not same_joined_lines([{**WHOLE, "end": 1.9}], [WHOLE])
 
 
+def test_marks_and_colors_are_not_an_edit_of_the_text():
+    """Coloring one part of a preset split takes it out of the join, but its text is still the old text."""
+    looks = [{**PARTS[0], "color": "#FF7AC6", "edited": True}, {**PARTS[1], "marks": [{"i": 0, "by": "user"}]}]
+    assert len(group_lines(looks)) == 2
+    assert same_joined_lines(looks, PARTS) and same_joined_lines(looks, [WHOLE])
+    assert [line["edited"] for line in keep_edited_flags(looks, PARTS)] == [False, False]
+    assert keep_edited_flags(looks, PARTS)[0]["color"] == "#FF7AC6"
+
+
 def test_mark_split_groups_marks_only_parts_of_one_longer_line():
     lines = [_line(1, 0.0, 0.4, "a"), _line(2, 0.6, 1.0, "b"), _line(3, 1.0, 2.0, "c"), _line(4, 2.5, 3.5, "d e")]
     longer = [_line(1, 0.0, 1.0, "a b"), _line(2, 1.0, 2.0, "c"), _line(3, 2.5, 3.0, "d"), _line(4, 3.0, 3.5, "e")]

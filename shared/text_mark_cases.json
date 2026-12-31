@@ -1,0 +1,20 @@
+{
+  "carry": [
+    {"name": "same word count keeps the position", "old": "dua milyar rupiah", "new": "dua miliar rupiah", "language": "id", "marks": [{"i": 1, "by": "user"}], "expected": [{"i": 1, "by": "user"}]},
+    {"name": "a removed word moves the marks behind it", "old": "aku punya dua miliar", "new": "punya dua miliar", "language": "id", "marks": [{"i": 2, "by": "auto"}, {"i": 3, "by": "user"}], "expected": [{"i": 1, "by": "auto"}, {"i": 2, "by": "user"}]},
+    {"name": "a removed word loses its mark", "old": "harga naik lagi", "new": "harga lagi", "language": "id", "marks": [{"i": 1, "by": "user"}], "expected": []},
+    {"name": "a word behind a repeated word", "old": "ya ya mahal", "new": "ya mahal", "language": "id", "marks": [{"i": 2, "by": "user"}], "expected": [{"i": 1, "by": "user"}]},
+    {"name": "the first of two equal words is paired first", "old": "ya ya mahal", "new": "ya mahal", "language": "id", "marks": [{"i": 0, "by": "user"}], "expected": [{"i": 0, "by": "user"}]},
+    {"name": "on a tie the old word is skipped", "old": "naik turun", "new": "turun naik lagi", "language": "id", "marks": [{"i": 0, "by": "user"}, {"i": 1, "by": "auto"}], "expected": [{"i": 0, "by": "auto"}]},
+    {"name": "capitals and punctuation do not matter", "old": "Harga, naik!", "new": "wah harga NAIK", "language": "id", "marks": [{"i": 0, "by": "auto"}, {"i": 1, "by": "user"}], "expected": [{"i": 1, "by": "auto"}, {"i": 2, "by": "user"}]},
+    {"name": "empty text has no marks", "old": "a b", "new": "", "language": "id", "marks": [{"i": 0, "by": "user"}], "expected": []},
+    {"name": "every letter is a word without spaces", "old": "東京都", "new": "新東京都", "language": "ja", "marks": [{"i": 1, "by": "user"}], "expected": [{"i": 2, "by": "user"}]}
+  ],
+  "ranges": [
+    {"name": "neighbours form one range", "text": "Rugi dua miliar", "language": "id", "marks": [1, 2], "expected": [[4, 13]]},
+    {"name": "separate words stay apart", "text": "Rugi dua miliar", "language": "id", "marks": [0, 2], "expected": [[0, 4], [7, 13]]},
+    {"name": "extra spaces do not count", "text": "  Rugi   dua ", "language": null, "marks": [1], "expected": [[4, 7]]},
+    {"name": "letters of a language without spaces", "text": "東京 都", "language": "ja", "marks": [1, 2], "expected": [[1, 3]]},
+    {"name": "no marks", "text": "Rugi", "language": "id", "marks": [], "expected": []}
+  ]
+}

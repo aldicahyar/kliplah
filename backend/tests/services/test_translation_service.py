@@ -592,3 +592,79 @@ def test_refresh_keeps_preset_split_lines_joinable(engine, settings):
         lines = s.get(Clip, cid).subtitles
     assert [line["text"] for line in lines] == ["terjemahan", "nol"]
     assert lines[0]["split_group"] == lines[1]["split_group"] is not None
+
+
+SENTENCE = "rugi dua miliar rupiah"
+
+
+def _translated_clip(engine, settings, max_words: int, lines: dict[str, str], *, source="en", **fields) -> str:
+    """A clip over two sentences whose lines were built from ``lines`` with ``max_words`` words a line."""
+    t = _english_transcript(2, each=6.0).model_copy(update={"language": source})
+    pid, tdir = _setup_project(engine, settings, t)
+    tr = Translation(language="id", source_language=source, lines=lines)
+    save_translation(tdir, tr)
+    cid = _add_clip(engine, pid, [{"project_id": pid, "start": 0.0, "end": 12.0}],
+                    clip_subtitle_lines(t, tr, 0.0, 12.0, max_words=max_words), status="rendered")
+    with Session(engine) as s:
+        clip = s.get(Clip, cid)
+        for name, value in fields.items():
+            setattr(clip, name, value)
+        s.add(clip)
+        s.commit()
+    return cid
+
+
+def _refreshed(engine, settings, cid: str, lines: dict[str, str] | None = None) -> Clip:
+    with Session(engine, expire_on_commit=False) as s:
+        project = s.get(Project, s.get(Clip, cid).project_id)
+    if lines is not None:
+        tdir = settings.data_dir / "projects" / project.id / "transcripts" / "small"
+        save_translation(tdir, Translation(language="id", source_language=project.source_language, lines=lines))
+    assert refresh_clip_subtitles(engine, project.id, settings=settings) == ([cid], [])
+    with Session(engine, expire_on_commit=False) as s:
+        return s.get(Clip, cid)
+
+
+def _set_line(engine, cid: str, index: int, **values) -> None:
+    with Session(engine) as s:
+        clip = s.get(Clip, cid)
+        clip.subtitles = [{**line, **(values if i == index else {})} for i, line in enumerate(clip.subtitles)]
+        s.add(clip)
+        s.commit()
+
+
+def test_refresh_keeps_marks_and_color_when_lines_are_cut_elsewhere(engine, settings):
+    cid = _translated_clip(engine, settings, 3, {"0": SENTENCE},
+                           style_override={"subtitle": {"words_per_line": 2}})
+    _set_line(engine, cid, 0, marks=[{"i": 1, "by": "user"}, {"i": 2, "by": "auto"}], color="#FF7AC6")
+    first, second, *rest = _refreshed(engine, settings, cid).subtitles
+    assert (first["text"], first["marks"], first["color"]) == ("rugi dua", [{"i": 1, "by": "user"}], "#FF7AC6")
+    assert (second["text"], second["marks"]) == ("miliar rupiah", [{"i": 0, "by": "auto"}])
+    assert all("marks" not in line and "color" not in line for line in [*rest])
+
+
+def test_refresh_drops_only_the_mark_of_a_word_translated_anew(engine, settings):
+    cid = _translated_clip(engine, settings, 4, {"0": SENTENCE})
+    _set_line(engine, cid, 0, marks=[{"i": 1, "by": "user"}, {"i": 3, "by": "user"}])
+    line = _refreshed(engine, settings, cid, {"0": "rugi tiga miliar rupiah"}).subtitles[0]
+    assert (line["text"], line["marks"]) == ("rugi tiga miliar rupiah", [{"i": 3, "by": "user"}])
+
+
+def test_refresh_with_marks_and_the_same_text_needs_no_render(engine, settings):
+    cid = _translated_clip(engine, settings, 4, {"0": SENTENCE})
+    _refreshed(engine, settings, cid)
+    _set_line(engine, cid, 0, marks=[{"i": 1, "by": "user"}], color="#FF7AC6")
+    with Session(engine, expire_on_commit=False) as s:
+        clip = s.get(Clip, cid)
+        clip.needs_rerender = False
+        s.add(clip)
+        s.commit()
+        before = clip.model_dump()
+    assert _refreshed(engine, settings, cid).model_dump() == before
+
+
+def test_refresh_keeps_title_marks_when_the_first_line_changes_language(engine, settings):
+    """Title words follow the language of the first line: letters in Japanese, words once it is translated."""
+    cid = _translated_clip(engine, settings, 4, {}, source="ja", hook_text="dua miliar",
+                           hook_marks=[{"i": 4, "by": "user"}])
+    assert _refreshed(engine, settings, cid, {"0": SENTENCE}).hook_marks == [{"i": 1, "by": "user"}]

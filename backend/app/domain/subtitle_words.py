@@ -31,7 +31,8 @@ def words_match_text(words: list[dict] | list, text: str, language: str | None =
     return True
 
 
-def _spread_approx(tokens: list[str], start: float, end: float) -> list[dict]:
+def spread_words(tokens: list[str], start: float, end: float) -> list[dict]:
+    """Words of ``tokens`` with equal, estimated times between ``start`` and ``end``."""
     if not tokens:
         return []
     n = len(tokens)
@@ -114,7 +115,7 @@ def _sync_unchanged_text_words(
         return normalized
     source_words = old.get("words") or out.get("words") or []
     clamped = _clamp_words(source_words, None, line_start, line_end)
-    return clamped if clamped else _spread_approx(tokens, line_start, line_end)
+    return clamped if clamped else spread_words(tokens, line_start, line_end)
 
 
 def _reuse_old_exact_words(
@@ -157,5 +158,5 @@ def sync_line_words(line: dict, old: dict | None, language: str | None = None) -
             out["words"] = reused
             return out
 
-    out["words"] = _spread_approx(tokens, line_start, line_end)
+    out["words"] = spread_words(tokens, line_start, line_end)
     return out

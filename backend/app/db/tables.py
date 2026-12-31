@@ -121,6 +121,7 @@ class Clip(SQLModel, table=True):
     effects: list = Field(default_factory=list, sa_column=_json(nullable=False))
     audio: dict = Field(default_factory=dict, sa_column=_json(nullable=False))
     hook_text: str = ""
+    hook_marks: list = Field(default_factory=list, sa_column=_json(nullable=False))  # V25a: marked title words
     hook_options: list = Field(default_factory=list, sa_column=_json(nullable=False))
     subtitles: list = Field(default_factory=list, sa_column=_json(nullable=False))
     captions: dict = Field(default_factory=dict, sa_column=_json(nullable=False))
