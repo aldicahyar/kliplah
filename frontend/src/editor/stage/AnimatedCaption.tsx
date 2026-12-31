@@ -1,5 +1,6 @@
 import { Fragment, type CSSProperties, type ReactNode } from "react";
 import type { CaptionAnimation, SubtitleLine } from "../../api/clips";
+import type { SubtitleMode } from "../../lib/clipPreview";
 import { useOutputCanvas } from "../CanvasContext";
 import { DEFAULT_CANVAS, captionMaxWidth } from "../canvas";
 import {
@@ -94,7 +95,7 @@ export interface AnimatedCaptionProps {
     size: number;
     color: string;
     highlightColor: string;
-    mode: "line" | "highlight_word";
+    mode: SubtitleMode;
     uppercase: boolean;
     languageMode: "target" | "bilingual" | "original";
   };

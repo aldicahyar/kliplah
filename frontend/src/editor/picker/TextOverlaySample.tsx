@@ -5,6 +5,7 @@ import { hookMaxWidth, wrapText } from "../../lib/wrapText";
 import { CanvasProvider } from "../CanvasContext";
 import { DEFAULT_CANVAS } from "../canvas";
 import { fontMetrics, textWidth } from "../captionLayout";
+import type { MarkedRanges } from "../keyword/titleMarks";
 import {
   sourceLabelDisplayText,
   sourceLabelLayout,
@@ -42,6 +43,7 @@ interface TextOverlaySampleProps extends SampleMotion {
   fontFamily: string;
   size: number;
   box: PreviewBoxStyle | null;
+  marks?: MarkedRanges | null;
   effects?: TextEffectStyle | null;
 }
 
@@ -55,6 +57,7 @@ function TextOverlaySample({
   fontFamily,
   size,
   box,
+  marks = null,
   effects = null,
 }: TextOverlaySampleProps) {
   const charCount = typedCharCount(text);
@@ -71,6 +74,7 @@ function TextOverlaySample({
       <div className="anim-sample-text" style={textStyle}>
         <AnimatedTextOverlay
           text={text}
+          marks={marks}
           charCount={charCount}
           inType={direction === "in" ? type : "none"}
           outType={direction === "out" ? type : "none"}
@@ -89,13 +93,15 @@ function TextOverlaySample({
 export function HookSample({
   docStyle,
   text,
+  marks,
   ...motion
-}: SampleMotion & { docStyle: Record<string, unknown> }) {
+}: SampleMotion & { docStyle: Record<string, unknown>; marks: MarkedRanges | null }) {
   const { hook, fontFamily } = useSamplePreview(docStyle);
   return (
     <TextOverlaySample
       {...motion}
       text={wrapText(text, hookMaxWidth(hook.assSize))}
+      marks={marks}
       textStyle={hookTextStyle(hook, fontFamily)}
       fontPct={hook.fontPct}
       fontFamily={fontFamily}
@@ -153,6 +159,7 @@ export function SourceLabelSample({
         <div className="anim-sample-text" style={textStyle}>
           <AnimatedTextOverlay
             text={shown}
+            marks={null}
             charCount={charCount}
             inType={direction === "in" ? type : "none"}
             outType={direction === "out" ? type : "none"}

@@ -18,13 +18,17 @@ import {
 } from "../stage/textOverlayStyle";
 import { CANVAS_H } from "../stageGeometry";
 import { CANVAS_WIDTH_PX, centeredBoxRects } from "../textBox";
-import { resolveEmphasis } from "../emphasis";
+import { resolveCaptionLook } from "../keyword/captionLook";
+import { titleMarks } from "../keyword/titleMarks";
+import type { TextMark } from "../keyword/textMarks";
 import { presetWordsPerLine } from "../stylePresets";
 import { useReducedMotion } from "../useReducedMotion";
 
 const SAMPLE_HOOK = "JUDUL HOOK";
 const SAMPLE_CAPTION_WORDS = ["Ini", "contoh", "kata", "subtitle"];
 const SAMPLE_LANGUAGE = "id";
+/** "contoh" and "HOOK" stand out in styles that color words. */
+const SAMPLE_MARKS: TextMark[] = [{ i: 1, by: "auto" }];
 /** Last word already spoken, so every word is visible in a still tile. */
 const STILL_CAPTION_S = SAMPLE_LINE_END_S - 0.1;
 /** Between the in and out motion of the hook. */
@@ -57,6 +61,7 @@ function HookSample({ preset, preview, timeS }: SampleProps) {
     >
       <AnimatedTextOverlay
         text={wrapped}
+        marks={titleMarks(SAMPLE_HOOK, SAMPLE_MARKS, hook.markColor, SAMPLE_LANGUAGE)}
         charCount={SAMPLE_HOOK.length}
         inType={animation.in}
         outType={animation.out}
@@ -74,10 +79,11 @@ function HookSample({ preset, preview, timeS }: SampleProps) {
 function CaptionSample({ preset, preview, timeS }: SampleProps) {
   const { subtitle, fontFamily } = preview;
   const wordCount = presetWordsPerLine(preset.style) ?? SAMPLE_CAPTION_WORDS.length;
-  const sampleLine = buildSampleLine(SAMPLE_CAPTION_WORDS.slice(0, wordCount).join(" "), SAMPLE_LANGUAGE);
+  const sampleText = SAMPLE_CAPTION_WORDS.slice(0, wordCount).join(" ");
+  const sampleLine = { ...buildSampleLine(sampleText, SAMPLE_LANGUAGE), marks: SAMPLE_MARKS };
   const { animation } = readCaptionStyle(preset.style);
-  const emphasis = resolveEmphasis(subtitle, animation);
-  const subBoxInfo = resolveStageSubtitleBox(sampleLine, preview, "target", SAMPLE_LANGUAGE, emphasis);
+  const look = resolveCaptionLook(preview, sampleLine, 0, "target");
+  const subBoxInfo = resolveStageSubtitleBox(sampleLine, look, "target", SAMPLE_LANGUAGE);
 
   return (
     <>
@@ -113,7 +119,8 @@ function CaptionSample({ preset, preview, timeS }: SampleProps) {
           }}
           language={SAMPLE_LANGUAGE}
           boxed={subBoxInfo !== null}
-          emphasis={emphasis}
+          emphasis={look.emphasis}
+          keyword={look.keyword}
           effects={toTextEffectStyle(subtitle)}
         />
       </span>

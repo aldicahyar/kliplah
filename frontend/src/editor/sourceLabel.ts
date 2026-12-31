@@ -5,6 +5,7 @@ import { readBox, readShadow, type PreviewBoxStyle, type PreviewShadowStyle } fr
 import { isRecord, readInOutAnimation, type NewInOutAnimation } from "../lib/overlayEdit";
 import { roundHalfUp, type OutputCanvas } from "./canvas";
 import { lineHeight, textWidth } from "./captionLayout";
+import { sanitizeAssText } from "../lib/assText";
 import { applyPresetToStyle } from "./stylePresets";
 import type { BoxRect } from "./textBox";
 
@@ -92,9 +93,8 @@ export function readSourceLabel(
   };
 }
 
-/** Same cleaning as `sanitize_ass_text` in backend/app/pipeline/subtitles.py, so the width matches the video. */
 export function sourceLabelDisplayText(text: string): string {
-  return text.replace(/[{}]/g, "").replace(/\\/g, "/").replace(/[\r\n]/g, " ").trim();
+  return sanitizeAssText(text).trim();
 }
 
 function fittedSize(text: string, family: string, size: number, maxTextWidth: number): number {

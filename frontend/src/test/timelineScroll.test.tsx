@@ -18,6 +18,7 @@ function makeDoc(): EditDoc {
     aspect: "9:16",
     pieces: [{ project_id: "p1", start: 0, end: 60 }],
     hook_text: "Judul hook",
+    hook_marks: [],
     subtitles: [{ id: 1, start: 0.5, end: 3.0, text: "Baris satu" }],
     overlays: [
       { id: "lbl-1", type: "label", start: 1, end: 6, x: 0.5, y: 0.3, rotation: 0, text: "A", style: {} },

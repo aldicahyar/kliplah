@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { readInOutAnimation } from "../../lib/overlayEdit";
 import type { EditAction, EditDoc } from "../doc";
+import { titleMarks } from "../keyword/titleMarks";
+import type { KeywordStyleControls } from "../keyword/useKeywordStyle";
+import { useTitleTyping } from "../keyword/useTitleTyping";
 import { InOutAnimationPickers } from "../picker/InOutAnimationPickers";
 import { HookSample } from "../picker/TextOverlaySample";
 import { sampleOverlayText } from "../picker/animationSample";
@@ -10,14 +13,18 @@ import {
   readBoxControlValues,
 } from "./BoxControls";
 import { GlowControls, readGlowValues } from "./GlowControls";
+import { HookMarkColor } from "./HookMarkColor";
 import { ShadowControls, readShadowValues } from "./ShadowControls";
 
 export interface HookPropsView {
   doc: EditDoc;
   hookOptions: string[];
   language: string | null;
+  /** Language that splits the title into words. */
+  titleLanguage: string | null;
   locked: boolean;
   dispatch: (a: EditAction) => void;
+  keywords: KeywordStyleControls;
   preview: (a: EditAction) => void;
   commit: () => void;
 }
@@ -28,8 +35,10 @@ export function HookProps({
   doc,
   hookOptions,
   language,
+  titleLanguage,
   locked,
   dispatch,
+  keywords,
   preview,
   commit,
 }: HookPropsView) {
@@ -40,12 +49,14 @@ export function HookProps({
   const isFullDuration = hook.duration === "full";
   const durationNum = typeof hook.duration === "number" ? hook.duration : 3;
   const hookSize = typeof hook.size === "number" ? hook.size : 64;
+  const markColor = typeof hook.mark_color === "string" ? hook.mark_color : null;
   const offsetY = typeof pos.offset_y === "number" ? pos.offset_y : 120;
 
   const [durDraft, setDurDraft] = useState(String(durationNum));
   const [sizeDraft, setSizeDraft] = useState(String(hookSize));
   const [offsetDraft, setOffsetDraft] = useState(String(offsetY));
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const titleTyping = useTitleTyping(doc, titleLanguage);
   const commitRef = useRef(commit);
   commitRef.current = commit;
 
@@ -101,14 +112,17 @@ export function HookProps({
           disabled={locked}
           onChange={(e) => {
             if (locked) return;
-            preview({ type: "setHookText", text: e.target.value });
+            preview(titleTyping.typed(e.target.value));
             if (timerRef.current !== null) clearTimeout(timerRef.current);
             timerRef.current = setTimeout(() => {
               timerRef.current = null;
               commitRef.current();
             }, DEBOUNCE_MS);
           }}
-          onBlur={flushCommit}
+          onBlur={() => {
+            titleTyping.end();
+            flushCommit();
+          }}
         />
       </label>
 
@@ -222,6 +236,17 @@ export function HookProps({
           onBlur={flushCommit}
         />
       </label>
+
+      <HookMarkColor
+        doc={doc}
+        color={markColor}
+        language={titleLanguage}
+        locked={locked}
+        dispatch={dispatch}
+        keywords={keywords}
+        onColor={previewStyle}
+        onColorDone={flushCommit}
+      />
 
       <label className="editor-field">
         <span>Warna garis tepi</span>
@@ -342,6 +367,7 @@ export function HookProps({
           <HookSample
             docStyle={doc.style}
             text={sampleOverlayText(doc.hook_text, language, "Contoh hook")}
+            marks={titleMarks(doc.hook_text, doc.hook_marks, markColor, titleLanguage)}
             direction={direction}
             type={type}
             timeS={timeS}

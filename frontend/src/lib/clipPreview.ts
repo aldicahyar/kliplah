@@ -1,4 +1,5 @@
 import type { CaptionAnimation } from "../api/clips";
+import type { TextMark } from "../editor/keyword/textMarks";
 import {
   DEFAULT_CANVAS,
   captionMaxWidth,
@@ -42,6 +43,8 @@ export interface HookOverlayStyle {
   outlineWidthPx: number;
   topPct: number;
   durationSec: number | "full";
+  /** Color of the marked words; null leaves the title in one color. */
+  markColor: string | null;
 }
 
 const SPAN_TOLERANCE = 0.05;
@@ -210,10 +213,12 @@ export function resolveHookOverlayStyle(
     : isValidDuration(projHook.duration)
       ? projHook.duration
       : 3;
+  const markColor = "mark_color" in clipHook ? clipHook.mark_color : projHook.mark_color;
 
   return {
     enabled,
     color,
+    markColor: typeof markColor === "string" ? markColor : null,
     outlineColor,
     outlineWidthPx,
     topPct,
@@ -418,6 +423,13 @@ export interface TextEffectStyle {
   assOutlinePx: number;
 }
 
+export interface PreviewHighlightBoxStyle extends PreviewBoxStyle {
+  /** Colors that keywords take in turn; empty means every box has `color`. */
+  colors: string[];
+}
+
+export type SubtitleMode = "line" | "highlight_word" | "keyword";
+
 export interface EffectiveHookPreviewStyle extends HookOverlayStyle, TextEffectStyle {
   anchor: PreviewAnchor;
   offsetPct: number;
@@ -429,7 +441,7 @@ export interface EffectiveHookPreviewStyle extends HookOverlayStyle, TextEffectS
 }
 
 export interface EffectiveSubtitlePreviewStyle extends SubtitleOverlayStyle, TextEffectStyle {
-  mode: "line" | "highlight_word";
+  mode: SubtitleMode;
   highlightColor: string;
   anchor: PreviewAnchor;
   offsetPct: number;
@@ -438,7 +450,7 @@ export interface EffectiveSubtitlePreviewStyle extends SubtitleOverlayStyle, Tex
   assSize: number;
   box: PreviewBoxStyle;
   highlightScale: number;
-  highlightBox: PreviewBoxStyle;
+  highlightBox: PreviewHighlightBoxStyle;
   highlightFont: string | null;
   animation: CaptionAnimation;
 }
@@ -507,6 +519,7 @@ export interface SubtitleWordLike {
 }
 
 export interface ActiveSubtitleLine extends SubtitleLineLike {
+  id?: number;
   words?: SubtitleWordLike[];
   /** Only kept for translated lines, whose text is in the target language. */
   source?: "translated";
@@ -514,6 +527,8 @@ export interface ActiveSubtitleLine extends SubtitleLineLike {
   edited?: boolean;
   /** Animation of this line only; the clip animation applies without it. */
   animation?: CaptionAnimation;
+  marks?: TextMark[];
+  color?: string;
 }
 
 function asAnchor(v: unknown, fallback: PreviewAnchor): PreviewAnchor {
@@ -541,8 +556,9 @@ export function readBox(raw: unknown): PreviewBoxStyle {
 }
 
 /** Defaults match `HighlightBox` in backend/app/domain/style.py. */
-function readHighlightBox(raw: unknown): PreviewBoxStyle {
-  return readBox({
+export function readHighlightBox(raw: unknown): PreviewHighlightBoxStyle {
+  const { colors } = toRecord(raw);
+  const box = readBox({
     color: "#FFD21F",
     opacity: 1,
     radius: 12,
@@ -551,6 +567,11 @@ function readHighlightBox(raw: unknown): PreviewBoxStyle {
     width: "text",
     filled: true,
   });
+  return { ...box, colors: Array.isArray(colors) ? colors.filter(isStr) : [] };
+}
+
+export function readSubtitleMode(raw: unknown): SubtitleMode {
+  return raw === "highlight_word" || raw === "keyword" ? raw : "line";
 }
 
 /** Defaults match `ShadowStyle` in backend/app/domain/style.py. */
@@ -656,10 +677,11 @@ export function previewStyleFromEffective(
       shadow: readShadow(hk.shadow),
       glow: readGlow(hk.glow),
       assOutlinePx: assOutlineWidthPx(hkOutline, hkBox),
+      markColor: isStr(hk.mark_color) ? hk.mark_color : null,
     },
     subtitle: {
       enabled: isBool(sub.enabled) ? sub.enabled : true,
-      mode: sub.mode === "highlight_word" ? "highlight_word" : "line",
+      mode: readSubtitleMode(sub.mode),
       color: isStr(sub.color) ? sub.color : "#FFFFFF",
       outlineColor: isStr(sub.outline_color) ? sub.outline_color : "#000000",
       outlineWidthPx: previewOutlineWidthPx(subOutline, subBox),
@@ -684,24 +706,37 @@ export function previewStyleFromEffective(
   };
 }
 
+function readMarks(raw: unknown): TextMark[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw.flatMap((item: unknown): TextMark[] => {
+    const { i, by } = toRecord(item);
+    return isNum(i) ? [{ i, by: by === "user" ? "user" : "auto" }] : [];
+  });
+}
+
+function readSubtitleLine(raw: unknown): ActiveSubtitleLine | null {
+  const line = toRecord(raw);
+  if (!isNum(line.start) || !isNum(line.end) || !isStr(line.text)) return null;
+  return {
+    id: isNum(line.id) ? line.id : undefined,
+    start: line.start,
+    end: line.end,
+    text: line.text,
+    words: Array.isArray(line.words) ? (line.words as SubtitleWordLike[]) : undefined,
+    source: line.source === "translated" ? "translated" : undefined,
+    text_original: isStr(line.text_original) ? line.text_original : undefined,
+    edited: isBool(line.edited) ? line.edited : undefined,
+    animation: line.animation ? readCaptionAnimation(line.animation) : undefined,
+    marks: readMarks(line.marks),
+    color: isStr(line.color) ? line.color : undefined,
+  };
+}
+
+/** Lines of a stored clip, without the ones that cannot be shown. */
+export function readSubtitleLines(subtitles: unknown): ActiveSubtitleLine[] {
+  return Array.isArray(subtitles) ? subtitles.map(readSubtitleLine).filter((line) => line !== null) : [];
+}
+
 export function activeSubtitleLineAt(subtitles: unknown, t: number): ActiveSubtitleLine | null {
-  if (!Array.isArray(subtitles)) return null;
-  for (const raw of subtitles) {
-    if (!raw || typeof raw !== "object") continue;
-    const line = raw as Record<string, unknown>;
-    if (typeof line.start !== "number" || typeof line.end !== "number" || typeof line.text !== "string") continue;
-    if (t >= line.start && t < line.end) {
-      return {
-        start: line.start,
-        end: line.end,
-        text: line.text,
-        words: Array.isArray(line.words) ? (line.words as SubtitleWordLike[]) : undefined,
-        source: line.source === "translated" ? "translated" : undefined,
-        text_original: isStr(line.text_original) ? line.text_original : undefined,
-        edited: isBool(line.edited) ? line.edited : undefined,
-        animation: line.animation ? readCaptionAnimation(line.animation) : undefined,
-      };
-    }
-  }
-  return null;
+  return readSubtitleLines(subtitles).find((line) => t >= line.start && t < line.end) ?? null;
 }

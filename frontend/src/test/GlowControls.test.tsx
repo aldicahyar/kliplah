@@ -6,6 +6,7 @@ import { StyleLibrary } from "../editor/library/StyleLibrary";
 import { HookProps } from "../editor/properties/HookProps";
 import { useEditorDoc } from "../editor/useEditorDoc";
 import { NO_COVER, NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
+import { keywordControls } from "./keywordControls";
 
 type StyleRecord = Record<string, unknown>;
 
@@ -73,9 +74,9 @@ function Harness({ panel, locked }: { panel: "subtitle" | "hook"; locked: boolea
   return (
     <>
       {panel === "subtitle" ? (
-        <StyleLibrary {...shared} clipId="clip-1" sampleLine={null} projectStyle={{}} />
+        <StyleLibrary ctx={ed.ctx} keywords={keywordControls(shared.dispatch)} {...shared} clipId="clip-1" sampleLine={null} projectStyle={{}} />
       ) : (
-        <HookProps {...shared} hookOptions={[]} />
+        <HookProps keywords={keywordControls(shared.dispatch)} titleLanguage="id" {...shared} hookOptions={[]} />
       )}
       <button type="button" onClick={ed.undo}>
         Urungkan

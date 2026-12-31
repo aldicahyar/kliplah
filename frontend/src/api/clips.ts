@@ -59,6 +59,10 @@ export interface SubtitleLine {
   animation?: CaptionAnimation | null;
   /** Shared by the parts a style preset cut out of one line. */
   split_group?: number | null;
+  /** Words that stand out in keyword mode; the key is missing when there are none. */
+  marks?: components["schemas"]["TextMark"][];
+  /** Text color of this line only; the key is missing when the line follows the style. */
+  color?: string;
   [key: string]: unknown;
 }
 
@@ -68,6 +72,7 @@ export type ClipPatch = Partial<{
   style_override: Record<string, unknown>;
   pieces: ClipPiece[];
   hook_text: string;
+  hook_marks: components["schemas"]["TextMark"][];
   layout_segments: unknown[];
   overlays: unknown[];
   effects: ZoomEffect[];

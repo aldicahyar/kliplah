@@ -11,7 +11,10 @@ import { CanvasProvider } from "../CanvasContext";
 import type { OutputCanvas } from "../canvas";
 import { lineCaptionLanguage, readLanguageMode } from "../captionLanguage";
 import type { DocContext, EditDoc } from "../doc";
-import { resolveEmphasis } from "../emphasis";
+import { titleLanguage } from "../keyword/keywordDoc";
+import { titleMarks } from "../keyword/titleMarks";
+import { MarkedText } from "../stage/MarkedText";
+import { keywordsBefore, resolveCaptionLook } from "../keyword/captionLook";
 import { StageCaption } from "../stage/StageCaption";
 import { TextBoxLayer, resolveStageSubtitleBox } from "../stage/TextBoxLayer";
 import { toTextEffectStyle } from "../stage/TextEffects";
@@ -141,6 +144,8 @@ export function AspectTile({
   const wrappedHook = hookText
     ? wrapText(hookText, hookMaxWidth(effPreview.hook.assSize, outputCanvas))
     : "";
+  const hookLanguage = ctx ? titleLanguage(doc, ctx) : null;
+  const hookMarks = titleMarks(doc.hook_text, doc.hook_marks, effPreview.hook.markColor, hookLanguage);
   const hookRects =
     wrappedHook && effPreview.hook.box.enabled
       ? centeredBoxRects(
@@ -168,12 +173,12 @@ export function AspectTile({
         : subLine.text.trim() || (subLangMode === "bilingual" && subLine.text_original?.trim())),
   );
   const subLang = subLine && ctx ? lineCaptionLanguage(subLine, effectiveStyle, ctx) : null;
-  const subEmphasis = subLine
-    ? resolveEmphasis(effPreview.subtitle, subLine.animation ?? effPreview.subtitle.animation)
+  const look = subLine
+    ? resolveCaptionLook(effPreview, subLine, keywordsBefore(doc.subtitles, subLine.id, subLangMode), subLangMode)
     : null;
   const subBoxInfo =
-    subLine && hasVisibleSub
-      ? resolveStageSubtitleBox(subLine, effPreview, subLangMode, subLang, subEmphasis, outputCanvas)
+    subLine && look && hasVisibleSub
+      ? resolveStageSubtitleBox(subLine, look, subLangMode, subLang, outputCanvas)
       : null;
   const hasSubBoxRects = Boolean(subBoxInfo && subBoxInfo.rects.length > 0);
   const subMargin = subtitleMarginPct(outputCanvas);
@@ -204,11 +209,13 @@ export function AspectTile({
               {hookRects.length > 0 ? (
                 <TextBoxLayer rects={hookRects} box={effPreview.hook.box} local />
               ) : null}
-              <span style={{ position: "relative", zIndex: 1 }}>{wrappedHook}</span>
+              <span style={{ position: "relative", zIndex: 1 }}>
+                <MarkedText text={wrappedHook} marks={hookMarks} />
+              </span>
             </div>
           ) : null}
 
-          {subLine && hasVisibleSub ? (
+          {subLine && look && hasVisibleSub ? (
             <>
               {subBoxInfo && hasSubBoxRects ? (
                 <TextBoxLayer
@@ -235,17 +242,17 @@ export function AspectTile({
                         left: `${subMargin}%`,
                         right: `${subMargin}%`,
                       }),
-                  ...subtitleTextStyle(effPreview, outputCanvas),
+                  ...subtitleTextStyle(look.preview, outputCanvas),
                 }}
               >
                 <StageCaption
                   line={subLine}
-                  clipAnimation={subLine.animation ?? effPreview.subtitle.animation}
+                  clipAnimation={effPreview.subtitle.animation}
                   outTime={playerTime}
                   style={{
                     fontFamily: effPreview.fontFamily,
                     size: effPreview.subtitle.assSize,
-                    color: effPreview.subtitle.color,
+                    color: look.preview.subtitle.color,
                     highlightColor: effPreview.subtitle.highlightColor,
                     mode: effPreview.subtitle.mode,
                     uppercase: effPreview.subtitle.uppercase,
@@ -254,7 +261,8 @@ export function AspectTile({
                   language={subLang}
                   reducedMotion={true}
                   boxed={hasSubBoxRects}
-                  emphasis={subEmphasis}
+                  emphasis={look.emphasis}
+                  keyword={look.keyword}
                   effects={toTextEffectStyle(effPreview.subtitle)}
                 />
               </div>

@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSaveClipAsTemplate, type SubtitleLine } from "../../api/clips";
 import { ApiError } from "../../api/client";
 import { useFonts, useStyleTemplates } from "../../api/system";
-import type { EditAction, EditDoc } from "../doc";
+import type { DocContext, EditAction, EditDoc } from "../doc";
+import { isKeywordStyle } from "../keyword/keywordDoc";
+import type { KeywordStyleControls } from "../keyword/useKeywordStyle";
 import { SubtitleAnimationPickers } from "../picker/CaptionAnimationPickers";
 import {
   FontPickerButton,
@@ -17,6 +19,8 @@ import {
 import { EmphasisControls } from "../properties/EmphasisControls";
 import { GlowControls, readGlowValues } from "../properties/GlowControls";
 import { ShadowControls, readShadowValues } from "../properties/ShadowControls";
+import { KeywordAi } from "./keyword/KeywordAi";
+import { KeywordPanel } from "./keyword/KeywordPanel";
 import { StylePresetGallery } from "./StylePresetGallery";
 import { useNotice } from "../../components/notice/NoticeProvider";
 import { keepSourceLabel } from "../sourceLabel";
@@ -24,11 +28,13 @@ import { keepSourceLabel } from "../sourceLabel";
 export interface StyleLibraryProps {
   clipId: string;
   doc: EditDoc;
+  ctx: DocContext;
   /** Line whose words the animation samples show. */
   sampleLine: SubtitleLine | null;
   language: string | null;
   locked: boolean;
   projectStyle: Record<string, unknown>;
+  keywords: KeywordStyleControls;
   dispatch: (action: EditAction) => void;
   preview: (action: EditAction) => void;
   commit: () => void;
@@ -72,10 +78,12 @@ function getBool(obj: Record<string, unknown>, path: string[], fallback: boolean
 export function StyleLibrary({
   clipId,
   doc,
+  ctx,
   sampleLine,
   language,
   locked,
   projectStyle,
+  keywords,
   dispatch,
   preview,
   commit,
@@ -177,7 +185,7 @@ export function StyleLibrary({
 
   return (
     <div className="editor-lib-section">
-      <StylePresetGallery docStyle={doc.style} locked={locked} dispatch={dispatch} />
+      <StylePresetGallery docStyle={doc.style} locked={locked} onApplyStyle={keywords.applyStyle} />
 
       <h2 className="editor-lib-heading caps">Huruf</h2>
       <FontPickerButton
@@ -213,8 +221,15 @@ export function StyleLibrary({
         sampleLine={sampleLine}
         language={language}
         locked={locked}
+        onApplyStyle={keywords.applyStyle}
         dispatch={dispatch}
       />
+      {isKeywordStyle(doc.style) ? (
+        <>
+          <KeywordPanel subtitles={doc.subtitles} locked={locked} keywords={keywords} />
+          <KeywordAi clipId={clipId} doc={doc} ctx={ctx} locked={locked} dispatch={dispatch} />
+        </>
+      ) : null}
       <label className="editor-field">
         <span>Ukuran subtitel</span>
         <input
@@ -256,6 +271,16 @@ export function StyleLibrary({
           onBlur={flushCommit}
         />
       </label>
+      {doc.subtitles.some((line) => line.color) ? (
+        <button
+          type="button"
+          className="editor-btn"
+          disabled={locked}
+          onClick={() => dispatch({ type: "clearLineColors" })}
+        >
+          Kosongkan warna semua baris
+        </button>
+      ) : null}
       <label className="editor-check-row">
         <input
           type="checkbox"

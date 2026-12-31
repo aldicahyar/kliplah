@@ -156,6 +156,7 @@ describe("TextEffects and hook/caption glow preview (V19c Task 7)", () => {
     });
     const { container } = render(
       <AnimatedTextOverlay
+        marks={null}
         text="Judul"
         charCount={5}
         inType="zoom"
@@ -189,6 +190,7 @@ describe("TextEffects and hook/caption glow preview (V19c Task 7)", () => {
     });
     const { container } = render(
       <AnimatedTextOverlay
+        marks={null}
         text="Judul"
         charCount={5}
         inType="fade"
@@ -238,7 +240,7 @@ describe("TextEffects and hook/caption glow preview (V19c Task 7)", () => {
         }}
         language="id"
         reducedMotion={false}
-        emphasis={resolveEmphasis(preview.subtitle, NONE)}
+        emphasis={resolveEmphasis(preview.subtitle, NONE)} keyword={null}
         effects={toTextEffectStyle(preview.subtitle)}
       />,
     );

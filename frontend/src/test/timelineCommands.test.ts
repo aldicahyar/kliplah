@@ -15,6 +15,7 @@ function makeDoc(): EditDoc {
       { project_id: "p1", start: 30, end: 40 },
     ],
     hook_text: "Judul hook",
+    hook_marks: [],
     subtitles: [
       {
         id: 1,

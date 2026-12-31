@@ -9,6 +9,7 @@ const DOC: EditDoc = {
   aspect: "9:16",
   pieces: [{ project_id: "p", start: 0, end: 12 }],
   hook_text: "",
+  hook_marks: [],
   subtitles: [],
   overlays: [],
   layout_segments: [],

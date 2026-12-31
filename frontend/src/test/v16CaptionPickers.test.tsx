@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CaptionAnimation, SubtitleLine } from "../api/clips";
 import {
@@ -33,7 +33,7 @@ describe("SubtitleAnimationPickers", () => {
   function setup(style: Record<string, unknown>, line: SubtitleLine | null = LINE, locked = false, language = "id") {
     const dispatch = vi.fn();
     renderWithClient(
-      <SubtitleAnimationPickers
+      <SubtitleAnimationPickers onApplyStyle={dispatch}
         docStyle={style}
         sampleLine={line}
         language={language}
@@ -52,6 +52,18 @@ describe("SubtitleAnimationPickers", () => {
       path: ["subtitle", "mode"],
       value: "highlight_word",
     });
+  });
+
+  it("offers Kata kunci, and no spoken word animation in that mode", () => {
+    const dispatch = setup(docStyle({ mode: "none", type: "pop" }));
+    pickAnimation("Mode subtitel: Per baris", "Kata kunci");
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({
+      type: "setStyle", path: ["subtitle", "mode"], value: "keyword",
+    });
+    cleanup();
+    setup(docStyle({ mode: "active", type: "wiggle" }, { mode: "keyword" }));
+    openPicker("Animasi subtitel: Tanpa animasi");
+    expect(tileNames()).toEqual(["Tanpa animasi", "Per kata"]);
   });
 
   it("Animasi subtitel keeps a valid type and coerces an invalid one", () => {

@@ -87,6 +87,7 @@ export function StageSourceLabel({
         >
           <AnimatedTextOverlay
             text={shown}
+            marks={null}
             charCount={typedCharCount(shown)}
             inType={style.animation.in}
             outType={style.animation.out}

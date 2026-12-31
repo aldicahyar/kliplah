@@ -18,6 +18,7 @@ function makeDoc(line: Partial<SubtitleLine> = {}, subtitle: Record<string, unkn
     aspect: "9:16",
     pieces: [{ project_id: "p", start: 0, end: 20 }],
     hook_text: "Hook",
+    hook_marks: [],
     effects: [],
     audio: DEFAULT_AUDIO,
     source_label_on: false,

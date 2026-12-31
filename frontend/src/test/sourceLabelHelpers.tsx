@@ -9,6 +9,7 @@ export function makeSourceDoc(label: Record<string, unknown> = {}, overrides: Pa
     aspect: "9:16",
     pieces: [{ project_id: "proj-1", start: 0, end: 12 }],
     hook_text: "",
+    hook_marks: [],
     subtitles: [],
     overlays: [],
     effects: [],

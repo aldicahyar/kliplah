@@ -13,12 +13,14 @@ import { LabelProps } from "../editor/properties/LabelProps";
 import { LineProps } from "../editor/properties/LineProps";
 import { EditorTimeline } from "../editor/timeline/EditorTimeline";
 import { openPicker, pickAnimation, renderWithClient } from "./animationPickerHelpers";
+import { keywordControls } from "./keywordControls";
 
 function makeDoc(): EditDoc {
   return {
     aspect: "9:16",
     pieces: [{ project_id: "p1", start: 0, end: 10 }],
     hook_text: "Hook Uji",
+    hook_marks: [],
     subtitles: [
       {
         id: 0,
@@ -132,7 +134,7 @@ describe("V15a panels and timeline", () => {
   it("style panel switching mode from word/fade to active coerces type to pop", () => {
     const dispatch = vi.fn();
     renderWithClient(
-      <StyleLibrary
+      <StyleLibrary ctx={makeCtx()} keywords={keywordControls(dispatch)}
         clipId="c1"
         doc={makeDoc()}
         sampleLine={null}
@@ -156,7 +158,7 @@ describe("V15a panels and timeline", () => {
     const dispatch = vi.fn();
     const doc = makeDoc();
     renderWithClient(
-      <LineProps
+      <LineProps number={1} textLanguage="id"
         line={doc.subtitles[0]}
         docStyle={doc.style}
         language="id"
@@ -178,7 +180,7 @@ describe("V15a panels and timeline", () => {
   it("hook panel in/out selects dispatch setStyle and respect locked", () => {
     const dispatch = vi.fn();
     const { rerender } = renderWithClient(
-      <HookProps
+      <HookProps keywords={keywordControls(dispatch)} titleLanguage="id"
         doc={makeDoc()}
         hookOptions={[]}
         language="id"
@@ -202,7 +204,7 @@ describe("V15a panels and timeline", () => {
     });
 
     rerender(
-      <HookProps
+      <HookProps keywords={keywordControls(dispatch)} titleLanguage="id"
         doc={makeDoc()}
         hookOptions={[]}
         language="id"

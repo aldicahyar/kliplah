@@ -7,6 +7,7 @@ import { duration, typedCharCount } from "../editor/textAnimation";
 it("applies the in state and inner box", () => {
   render(
     <AnimatedTextOverlay
+      marks={null}
       text="Halo"
       charCount={4}
       inType="rise"
@@ -28,6 +29,7 @@ it("typewriter hides the rest of the letters", () => {
   const half = duration("in", "typewriter", { chars: 4 }) / 2;
   render(
     <AnimatedTextOverlay
+      marks={null}
       text="Halo"
       charCount={4}
       inType="typewriter"
@@ -50,6 +52,7 @@ it("typewriter shows an emoji whole or not at all", () => {
   const hiddenAfter = (letters: number) => {
     const { container, unmount } = render(
       <AnimatedTextOverlay
+        marks={null}
         text={text}
         charCount={chars}
         inType="typewriter"

@@ -45,15 +45,16 @@ function renderGallery(locked = false) {
   function Editor() {
     const [docStyle, setDocStyle] = useState(DOC_STYLE);
     const [isLocked, setIsLocked] = useState(locked);
-    const handleDispatch = (action: EditAction) => {
+    const handleDispatch = (action: EditAction, onApplied?: () => void) => {
       dispatch(action);
+      onApplied?.();
       if (action.type === "applyStylePreset") {
         setDocStyle((prev) => applyPresetToStyle(prev, action.presetStyle));
       }
     };
     return (
       <QueryClientProvider client={qc}>
-        <StylePresetGallery docStyle={docStyle} locked={isLocked} dispatch={handleDispatch} />
+        <StylePresetGallery docStyle={docStyle} locked={isLocked} onApplyStyle={handleDispatch} />
         <button type="button" onClick={() => setDocStyle(DOC_STYLE)}>
           Urungkan
         </button>
@@ -122,8 +123,8 @@ describe("StylePresetGallery", () => {
     expect(shadowed.querySelectorAll("[data-text-shadow]")).toHaveLength(2);
   });
 
-  it("bundled gallery has 22 presets and draws v19c glow, soft shadow, and second fonts", async () => {
-    expect(bundledPresets).toHaveLength(22);
+  it("bundled gallery has 27 presets and draws v19c glow, soft shadow, and second fonts", async () => {
+    expect(bundledPresets).toHaveLength(27);
     const wanted = ["neon-hijau", "neon-biru", "elegan", "komik", "ceria"];
     const presets = bundledPresets.filter((p) => wanted.includes(p.id));
     expect(presets.map((p) => p.id)).toEqual(wanted);

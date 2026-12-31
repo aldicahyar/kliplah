@@ -3,6 +3,8 @@ import type { SubtitleLine } from "../../api/clips";
 import type { SourceInfo } from "../../api/projectSource";
 import { lineCaptionLanguage } from "../captionLanguage";
 import type { DocContext, EditAction, EditDoc } from "../doc";
+import { isKeywordStyle } from "../keyword/keywordDoc";
+import type { KeywordStyleControls } from "../keyword/useKeywordStyle";
 import type { Selection } from "../selection";
 import type { SoundCatalog } from "../audio/soundCatalog";
 import type { SoundAudition } from "../audio/useSoundAudition";
@@ -85,6 +87,7 @@ export interface EditorLibraryProps {
   onSelect: (sel: Selection) => void;
   seek: (t: number) => void;
   dispatch: (action: EditAction) => void;
+  keywords: KeywordStyleControls;
   preview: (action: EditAction) => void;
   commit: () => void;
   projectStyle: Record<string, unknown>;
@@ -111,6 +114,7 @@ function libraryPropsEqual(prev: EditorLibraryProps, next: EditorLibraryProps): 
     prev.onSelect !== next.onSelect ||
     prev.seek !== next.seek ||
     prev.dispatch !== next.dispatch ||
+    prev.keywords !== next.keywords ||
     prev.preview !== next.preview ||
     prev.commit !== next.commit ||
     prev.projectStyle !== next.projectStyle ||
@@ -141,7 +145,7 @@ function libraryPropsEqual(prev: EditorLibraryProps, next: EditorLibraryProps): 
         prev.doc.layout_segments === next.doc.layout_segments
       );
     case "subtitel":
-      return prev.doc.subtitles === next.doc.subtitles;
+      return prev.doc.subtitles === next.doc.subtitles && prev.doc.style === next.doc.style;
     case "logo":
       return prev.doc.style === next.doc.style;
     case "sumber":
@@ -176,6 +180,7 @@ function libraryPropsEqual(prev: EditorLibraryProps, next: EditorLibraryProps): 
       return (
         prev.doc.style === next.doc.style &&
         prev.doc.hook_text === next.doc.hook_text &&
+        prev.doc.hook_marks === next.doc.hook_marks &&
         prev.doc.subtitles === next.doc.subtitles
       );
   }
@@ -202,6 +207,7 @@ export const EditorLibrary = memo(function EditorLibrary({
   onSelect,
   seek,
   dispatch,
+  keywords,
   preview,
   commit,
   projectStyle,
@@ -266,6 +272,8 @@ export const EditorLibrary = memo(function EditorLibrary({
         ) : category === "subtitel" ? (
           <SubtitleScript
             subtitles={doc.subtitles}
+            keywordMode={isKeywordStyle(doc.style)}
+            ctx={ctx}
             locked={locked}
             playerTime={playerTime}
             playerPlaying={playerPlaying}
@@ -343,8 +351,10 @@ export const EditorLibrary = memo(function EditorLibrary({
           />
         ) : (
           <StyleLibrary
+            keywords={keywords}
             clipId={clipId}
             doc={doc}
+            ctx={ctx}
             sampleLine={sampleLine}
             language={lineCaptionLanguage(sampleLine, doc.style, ctx)}
             locked={locked}

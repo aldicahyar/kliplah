@@ -14,6 +14,7 @@ import { PropertiesPanel } from "../editor/properties/PropertiesPanel";
 import { SfxProps } from "../editor/properties/SfxProps";
 import type { Selection } from "../editor/selection";
 import { NO_COVER, NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
+import { keywordControls } from "./keywordControls";
 
 function makeClip(): ClipWithStyleOut {
   return {
@@ -64,6 +65,7 @@ function makeDoc(audio: ClipAudio): EditDoc {
     bumpers: null,
     pieces: [{ project_id: "proj-1", start: 0, end: 20 }],
     hook_text: "Judul",
+    hook_marks: [],
     subtitles: [],
     overlays: [],
     effects: [],
@@ -179,7 +181,7 @@ describe("audio properties panels", () => {
           <button type="button" onClick={undo}>
             Undo
           </button>
-          <PropertiesPanel
+          <PropertiesPanel keywords={keywordControls(dispatch)}
             clip={makeClip()}
             doc={doc}
             ctx={CTX}
@@ -261,7 +263,7 @@ describe("audio properties panels", () => {
     const dispatch = vi.fn();
     const retryLoudness = vi.fn();
     const { rerender } = render(
-      <PropertiesPanel
+      <PropertiesPanel keywords={keywordControls(dispatch)}
         clip={makeClip()}
         doc={makeDoc({ ...DEFAULT_AUDIO })}
         ctx={CTX}
@@ -294,7 +296,7 @@ describe("audio properties panels", () => {
       music: { asset_id: "m1", start: 1, end: 15, offset: 0, fade_in: 0.5, fade_out: 1.5, auto_level: false },
     });
     rerender(
-      <PropertiesPanel
+      <PropertiesPanel keywords={keywordControls(dispatch)}
         clip={makeClip()}
         doc={musicDoc}
         ctx={CTX}
@@ -320,7 +322,7 @@ describe("audio properties panels", () => {
 
     // Short music does not loop
     rerender(
-      <PropertiesPanel
+      <PropertiesPanel keywords={keywordControls(dispatch)}
         clip={makeClip()}
         doc={makeDoc({
           ...DEFAULT_AUDIO,
@@ -347,7 +349,7 @@ describe("audio properties panels", () => {
 
     // Missing sound: only Hapus is enabled
     rerender(
-      <PropertiesPanel
+      <PropertiesPanel keywords={keywordControls(dispatch)}
         clip={makeClip()}
         doc={makeDoc({
           ...DEFAULT_AUDIO,
@@ -401,7 +403,7 @@ describe("audio properties panels", () => {
     function Wrapper({ ea, tick }: { ea: EditorAudioState; tick: number }) {
       void tick;
       return (
-        <PropertiesPanel
+        <PropertiesPanel keywords={keywordControls(stableDispatch)}
           clip={stableClip}
           doc={doc}
           ctx={CTX}

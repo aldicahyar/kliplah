@@ -16,7 +16,9 @@ import type {
   SubtitleLine,
 } from "../api/clips";
 import { wholeClipLayout } from "../lib/clipPreview";
-import { type CaptionLanguages, readLanguageMode, textLanguage } from "./captionLanguage";
+import { type CaptionLanguages, readLanguageMode } from "./captionLanguage";
+import { applyKeywordAction, lineLanguage, withHookText, withLineText, type KeywordAction } from "./keyword/keywordDoc";
+import type { TextMark } from "./keyword/textMarks";
 import {
   LAYOUT_PARAM_RANGES,
   carryTransitionsByTime,
@@ -91,6 +93,7 @@ export interface EditDoc {
   aspect: string;
   pieces: ClipPiece[];
   hook_text: string;
+  hook_marks: TextMark[];
   subtitles: SubtitleLine[];
   overlays: Overlay[];
   layout_segments: LayoutSegment[];
@@ -118,7 +121,8 @@ export interface DocContext {
 
 export type EditAction =
   | { type: "setAspect"; aspect: string }
-  | { type: "setHookText"; text: string }
+  /** Without `marks`, those of the title on screen follow its words. */
+  | { type: "setHookText"; text: string; marks?: TextMark[] }
   | { type: "setStyle"; path: string[]; value: unknown }
   | { type: "replaceStyle"; style: Record<string, unknown> }
   | { type: "applyStylePreset"; presetStyle: Record<string, unknown> }
@@ -174,6 +178,7 @@ export type EditAction =
   | AudioAction
   | CoverAction
   | BumperAction
+  | KeywordAction
   | { type: "replaceDoc"; doc: EditDoc };
 
 export function r3(n: number): number {
@@ -244,8 +249,7 @@ function setAtPath(
 }
 
 function lineTextLanguage(doc: EditDoc, id: number, ctx: DocContext): string | null {
-  const line = doc.subtitles.find((l) => l.id === id);
-  return line && ctx.captionLanguages ? textLanguage(line, ctx.captionLanguages) : ctx.language;
+  return lineLanguage(doc.subtitles.find((l) => l.id === id), ctx);
 }
 
 function cursorBeforeToken(text: string, tokenIndex: number, language: string | null): number {
@@ -449,6 +453,7 @@ export function docFromClip(clip: ClipWithStyleOut): EditDoc {
     aspect: canvasFor(clip.aspect).id,
     pieces,
     hook_text: clip.hook_text ?? "",
+    hook_marks: clip.hook_marks,
     subtitles,
     overlays: parseOverlays(clip.overlays ?? []),
     layout_segments: parseLayoutSegments(clip.layout_segments ?? []),
@@ -486,7 +491,7 @@ function applyAction(doc: EditDoc, action: EditAction, ctx: DocContext): EditDoc
     }
     case "setHookText": {
       if (action.text === doc.hook_text) return doc;
-      return { ...doc, hook_text: action.text };
+      return withHookText(doc, action.text, ctx, action.marks);
     }
     case "setStyle": {
       const nextStyle = setAtPath(doc.style, action.path, action.value);
@@ -530,10 +535,9 @@ function applyAction(doc: EditDoc, action: EditAction, ctx: DocContext): EditDoc
       if (action.end !== undefined) {
         nextLines = setLineTime(nextLines, action.id, "end", action.end, ctx.duration);
       }
-      if (action.text !== undefined && action.text !== nextLines[idx].text) {
-        nextLines = nextLines.map((l, i) =>
-          i === idx ? { ...l, text: action.text!, edited: true } : l,
-        );
+      const { text } = action;
+      if (text !== undefined && text !== nextLines[idx].text) {
+        nextLines = nextLines.map((l, i) => (i === idx ? withLineText(l, text, ctx) : l));
       }
       if (deepEqual(nextLines[idx], doc.subtitles[idx])) return doc;
       return { ...doc, subtitles: nextLines };
@@ -615,6 +619,7 @@ function applyAction(doc: EditDoc, action: EditAction, ctx: DocContext): EditDoc
         doc.subtitles,
         action.id,
         lineTextLanguage(doc, action.id, ctx),
+        lineLanguage(doc.subtitles[doc.subtitles.findIndex((l) => l.id === action.id) + 1], ctx),
       );
       if (nextLines === doc.subtitles) return doc;
       return { ...doc, subtitles: nextLines };
@@ -625,7 +630,9 @@ function applyAction(doc: EditDoc, action: EditAction, ctx: DocContext): EditDoc
       return { ...doc, subtitles: lines };
     }
     case "replaceAllText": {
-      const { lines, changed } = replaceAll(doc.subtitles, action.find, action.replace);
+      const { lines, changed } = replaceAll(doc.subtitles, action.find, action.replace, (line) =>
+        lineLanguage(line, ctx),
+      );
       if (changed === 0) return doc;
       return { ...doc, subtitles: lines };
     }
@@ -1139,6 +1146,14 @@ function applyAction(doc: EditDoc, action: EditAction, ctx: DocContext): EditDoc
       const bumpers = applyBumperAction(doc.bumpers, action);
       return deepEqual(doc.bumpers, bumpers) ? doc : { ...doc, bumpers };
     }
+    case "toggleLineWord":
+    case "toggleHookWord":
+    case "setLineColor":
+    case "clearLineColors":
+    case "useAiKeywords":
+      return applyKeywordAction(doc, action, ctx);
+    case "suggestKeywords":
+      return applyKeywordAction(action.style ? applyAction(doc, action.style, ctx) : doc, action, ctx);
     case "replaceDoc": {
       return action.doc;
     }
@@ -1210,6 +1225,13 @@ export function diffDocToPatch(base: EditDoc, doc: EditDoc): ClipPatch | null {
 
   if (base.hook_text !== doc.hook_text) {
     patch.hook_text = doc.hook_text;
+    hasChanges = true;
+  }
+
+  // With a new title alone, the server would work the marks out again and drop the ones just made.
+  const hasNewMarkedTitle = base.hook_text !== doc.hook_text && doc.hook_marks.length > 0;
+  if (hasNewMarkedTitle || !deepEqual(base.hook_marks, doc.hook_marks)) {
+    patch.hook_marks = doc.hook_marks;
     hasChanges = true;
   }
 

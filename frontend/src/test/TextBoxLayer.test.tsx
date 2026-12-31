@@ -114,6 +114,7 @@ describe("TextBoxLayer and boxed stage preview", () => {
       aspect: "9:16",
       pieces: [{ project_id: "p1", start: 0, end: 10 }],
       hook_text: "Hook Bulat",
+      hook_marks: [],
       subtitles: [
         {
           id: 1,
@@ -230,7 +231,7 @@ describe("TextBoxLayer and boxed stage preview", () => {
       expect(textWidth(row, style.fontFamily, 75)).toBeLessThanOrEqual(CAPTION_MAX_WIDTH);
     }
 
-    const info = resolveStageSubtitleBox(line, style, "bilingual", "id");
+    const info = resolveStageSubtitleBox(line, { preview: style, emphasis: null, keyword: null }, "bilingual", "id");
     const top = 1920 - 420 - 104 - rows.length * 75;
     expect(info?.topPct).toBeCloseTo((top / 1920) * 100, 3);
     expect(info?.rects).toHaveLength(width === "full" ? 1 : rows.length + 1);
@@ -243,6 +244,7 @@ describe("TextBoxLayer and boxed stage preview", () => {
       aspect: "9:16",
       pieces: [{ project_id: "p1", start: 0, end: 10 }],
       hook_text: "",
+      hook_marks: [],
       subtitles: [],
       overlays: [
         {

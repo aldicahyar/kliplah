@@ -7,6 +7,7 @@ import { PropertiesPanel } from "../editor/properties/PropertiesPanel";
 import type { Selection } from "../editor/selection";
 import { openPicker, renderWithClient } from "./animationPickerHelpers";
 import { NO_COVER, NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
+import { keywordControls } from "./keywordControls";
 
 function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
   return {
@@ -53,6 +54,7 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
     aspect: "9:16",
     pieces: [{ project_id: "proj-1", start: 10, end: 30 }],
     hook_text: "Judul hook",
+    hook_marks: [],
     effects: [],
     audio: DEFAULT_AUDIO,
     source_label_on: false,
@@ -166,7 +168,7 @@ function renderProps(
     onOpenStyle,
     onSelect,
     ...render(
-      <PropertiesPanel
+      <PropertiesPanel keywords={keywordControls(dispatch)}
         clip={makeClip()}
         doc={opts.doc ?? makeDoc()}
         ctx={opts.ctx ?? defaultCtx}
@@ -194,7 +196,7 @@ it("line picker samples split the line by its own language", () => {
     style: { subtitle: { language_mode: "original" } },
   });
   renderWithClient(
-    <PropertiesPanel
+    <PropertiesPanel keywords={keywordControls()}
       clip={makeClip()}
       doc={doc}
       ctx={{ ...defaultCtx, language: "ja", captionLanguages: { source: "ja", target: "id" } }}
@@ -428,7 +430,7 @@ describe("editor/PropertiesPanel", () => {
 
 it("opens the source label panel for the selected label", () => {
   renderWithClient(
-    <PropertiesPanel
+    <PropertiesPanel keywords={keywordControls()}
       clip={makeClip()}
       doc={makeDoc()}
       ctx={defaultCtx}

@@ -56,6 +56,22 @@ describe("isPresetActive", () => {
   });
 });
 
+describe("isPresetActive with keys that older styles lack", () => {
+  const preset = { hook: { mark_color: null }, subtitle: { highlight_box: { colors: [] } } };
+
+  it("treats a missing key like null and an empty list", () => {
+    expect(isPresetActive({ hook: {}, subtitle: { highlight_box: {} } }, preset)).toBe(true);
+    expect(isPresetActive({ hook: { mark_color: "#E53935" }, subtitle: { highlight_box: {} } }, preset)).toBe(false);
+  });
+
+  it("compares lists by content", () => {
+    const colored = { colors: ["#FFD21F", "#FF8FC7"] };
+    expect(isPresetActive({ colors: ["#FFD21F", "#FF8FC7"] }, colored)).toBe(true);
+    expect(isPresetActive({ colors: ["#FF8FC7", "#FFD21F"] }, colored)).toBe(false);
+    expect(isPresetActive({}, colored)).toBe(false);
+  });
+});
+
 describe("presetWordsPerLine", () => {
   it.each([
     [3, 3],

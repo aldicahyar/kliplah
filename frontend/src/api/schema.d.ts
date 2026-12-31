@@ -1804,6 +1804,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/clips/{clip_id}/keywords/suggest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Usulkan kata kunci tanpa AI, tanpa menyimpan */
+        post: operations["suggest_api_clips__clip_id__keywords_suggest_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clips/{clip_id}/keywords/ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Kemajuan dan hasil pencarian kata kunci dengan AI */
+        get: operations["get_ai_api_clips__clip_id__keywords_ai_get"];
+        put?: never;
+        /** Cari kata kunci dengan AI di latar */
+        post: operations["start_ai_api_clips__clip_id__keywords_ai_post"];
+        /** Batalkan pencarian kata kunci, atau buang hasilnya bila sudah selesai */
+        delete: operations["cancel_ai_api_clips__clip_id__keywords_ai_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2489,6 +2525,8 @@ export interface components {
             audio?: components["schemas"]["ClipAudio"];
             /** Hook Text */
             hook_text: string;
+            /** Hook Marks */
+            hook_marks: components["schemas"]["TextMark"][];
             /** Hook Options */
             hook_options: string[];
             /** Subtitles */
@@ -2675,6 +2713,8 @@ export interface components {
             audio?: components["schemas"]["ClipAudio"];
             /** Hook Text */
             hook_text: string;
+            /** Hook Marks */
+            hook_marks: components["schemas"]["TextMark"][];
             /** Hook Options */
             hook_options: string[];
             /** Subtitles */
@@ -2850,6 +2890,8 @@ export interface components {
             audio?: components["schemas"]["ClipAudio"];
             /** Hook Text */
             hook_text: string;
+            /** Hook Marks */
+            hook_marks: components["schemas"]["TextMark"][];
             /** Hook Options */
             hook_options: string[];
             /** Subtitles */
@@ -3283,6 +3325,81 @@ export interface components {
             detail?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /**
+         * KeywordAiOut
+         * @description ``checked`` and ``total`` count the lines of the search that runs or failed; ``result`` is the last usable one.
+         */
+        KeywordAiOut: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "idle" | "running" | "failed";
+            /** Checked */
+            checked: number;
+            /** Total */
+            total: number;
+            /** Message */
+            message: string | null;
+            result: components["schemas"]["KeywordAiResultOut"] | null;
+        };
+        /**
+         * KeywordAiResultOut
+         * @description ``lines`` holds every line the AI checked, also those it chose nothing from.
+         */
+        KeywordAiResultOut: {
+            /** Lines */
+            lines: components["schemas"]["KeywordLineOut"][];
+            /** Hook Marks */
+            hook_marks: number[];
+            /** Hook Text */
+            hook_text: string;
+            /** Checked */
+            checked: number;
+            /** Total */
+            total: number;
+        };
+        /**
+         * KeywordLineIn
+         * @description ``language`` is the language of ``text``, which decides how it is split into words.
+         */
+        KeywordLineIn: {
+            /** Id */
+            id: number;
+            /** Text */
+            text: string;
+            /** Language */
+            language: string | null;
+        };
+        /**
+         * KeywordLineOut
+         * @description ``text`` is the text the word positions in ``marks`` belong to.
+         */
+        KeywordLineOut: {
+            /** Id */
+            id: number;
+            /** Text */
+            text: string;
+            /** Marks */
+            marks: number[];
+        };
+        /** KeywordSuggestionOut */
+        KeywordSuggestionOut: {
+            /** Lines */
+            lines: components["schemas"]["KeywordLineOut"][];
+            /** Hook Marks */
+            hook_marks: number[];
+        };
+        /**
+         * KeywordTextsIn
+         * @description The texts as they are in the editor now, saved or not.
+         */
+        KeywordTextsIn: {
+            /** Lines */
+            lines: components["schemas"]["KeywordLineIn"][];
+            /** Hook Text */
+            hook_text: string;
         };
         /** LanguageItemOut */
         LanguageItemOut: {
@@ -4432,6 +4549,20 @@ export interface components {
             style?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /**
+         * TextMark
+         * @description One marked word: its position in the tokenized text, and who marked it.
+         */
+        TextMark: {
+            /** I */
+            i: number;
+            /**
+             * By
+             * @default auto
+             * @enum {string}
+             */
+            by: "auto" | "user";
         };
         /** TranslationImportOut */
         TranslationImportOut: {
@@ -12650,6 +12781,282 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    suggest_api_clips__clip_id__keywords_suggest_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeywordTextsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeywordSuggestionOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    get_ai_api_clips__clip_id__keywords_ai_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeywordAiOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    start_ai_api_clips__clip_id__keywords_ai_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeywordTextsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeywordAiOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+        };
+    };
+    cancel_ai_api_clips__clip_id__keywords_ai_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeywordAiOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeOut"];
                 };
             };
         };

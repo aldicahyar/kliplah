@@ -115,6 +115,16 @@ const samplePreset: TextPreset = {
   },
 };
 
+describe("title marks", () => {
+  it("reads and saves the marked words of the title", () => {
+    const marks = [{ i: 1, by: "auto" as const }];
+    const base = docFromClip(makeClip({ hook_marks: marks }));
+    expect(base.hook_marks).toEqual(marks);
+    expect(diffDocToPatch(base, docFromClip(makeClip({ hook_marks: marks })))).toBeNull();
+    expect(diffDocToPatch(base, { ...base, hook_marks: [] })).toEqual({ hook_marks: [] });
+  });
+});
+
 describe("editor/doc", () => {
   it("docFromClip uses effective_style as style and preserves arrow/emoji overlays", () => {
     const clip = makeClip({
@@ -356,6 +366,15 @@ describe("editor/doc", () => {
     );
     const stylePatch = diffDocToPatch(base, styleEdited);
     expect(stylePatch).toEqual({ style_override: styleEdited.style });
+  });
+
+  it("sends the title marks with a new title, also when they look like the saved ones", () => {
+    const base = { ...docFromClip(makeClip()), hook_marks: [{ i: 1, by: "user" as const }] };
+    const doc = { ...base, hook_text: "Ini judul yang baru" };
+    expect(diffDocToPatch(base, doc)).toEqual({
+      hook_text: "Ini judul yang baru",
+      hook_marks: [{ i: 1, by: "user" }],
+    });
   });
 
   it("diffDocToPatch with changed pieces includes pieces, subtitles, overlays and layout_segments", () => {

@@ -128,6 +128,7 @@ describe("clipPreview helpers", () => {
       outlineWidthPx: 2,
       topPct: 20,
       durationSec: 3,
+      markColor: null,
     });
   });
 });

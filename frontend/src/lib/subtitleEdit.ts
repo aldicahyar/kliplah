@@ -1,27 +1,14 @@
 import type { SubtitleLine, SubtitleWord } from "../api/clips";
+import { carryMarks, remarkForLanguage, withMarks } from "../editor/keyword/textMarks";
+import { isNoSpaceLanguage, tokenizeSubtitle } from "./subtitleTokens";
+
+export { isNoSpaceLanguage, tokenizeSubtitle };
 
 export const MIN_LINE_SEC = 0.2;
 export const NUDGE_SEC = 0.1;
 
-const NO_SPACE_LANGS = new Set(["ja", "zh", "th"]);
-
 function r3(n: number): number {
   return Math.round(n * 1000) / 1000;
-}
-
-function baseLang(language: string | null | undefined): string {
-  return (language ?? "").trim().toLowerCase().replace(/_/g, "-").split("-")[0];
-}
-
-export function isNoSpaceLanguage(language: string | null | undefined): boolean {
-  return NO_SPACE_LANGS.has(baseLang(language));
-}
-
-export function tokenizeSubtitle(text: string, language?: string | null): string[] {
-  if (isNoSpaceLanguage(language)) {
-    return Array.from(text).filter((ch) => !/\s/.test(ch));
-  }
-  return text.trim().split(/\s+/).filter(Boolean);
 }
 
 export function formatClock(sec: number): string {
@@ -115,15 +102,23 @@ export function splitLine(
     splitTime = r3(Math.max(line.start + 0.001, Math.min(splitTime, line.end - 0.001)));
   }
 
+  // A cut inside a word leaves a piece of it on both sides, and both keep its mark.
+  const marks = line.marks ?? [];
+  const firstRight = fullTokens.length - rightTokens.length;
+  const leftMarks = marks.filter((mark) => mark.i < leftTokens.length);
+  const rightMarks = marks.flatMap((mark) =>
+    mark.i >= firstRight ? [{ ...mark, i: mark.i - firstRight }] : [],
+  );
+
   const leftLine: SubtitleLine = {
-    ...line,
+    ...withMarks(line, leftMarks),
     end: splitTime,
     text: leftText,
     edited: true,
     words: leftWords,
   };
   const rightLine: SubtitleLine = {
-    ...line,
+    ...withMarks(line, rightMarks),
     id: nextId,
     start: splitTime,
     text: rightText,
@@ -134,10 +129,12 @@ export function splitLine(
   return [...lines.slice(0, idx), leftLine, rightLine, ...lines.slice(idx + 1)];
 }
 
+/** The merged line counts as `language`, the one of the first line; the next one may be in the other language. */
 export function mergeWithNext(
   lines: SubtitleLine[],
   id: number,
   language: string | null,
+  nextLanguage: string | null = language,
 ): SubtitleLine[] {
   const idx = lines.findIndex((l) => l.id === id);
   if (idx === -1 || idx >= lines.length - 1) return lines;
@@ -146,8 +143,13 @@ export function mergeWithNext(
   const glue = isNoSpaceLanguage(language) ? "" : " ";
   const text = [a.text.trim(), b.text.trim()].filter(Boolean).join(glue);
   const words = [...(a.words ?? []), ...(b.words ?? [])];
+  const firstWords = tokenizeSubtitle(a.text, language).length;
+  const nextMarks = remarkForLanguage(b.text, b.marks ?? [], nextLanguage, language).map((mark) => ({
+    ...mark,
+    i: mark.i + firstWords,
+  }));
   const merged: SubtitleLine = {
-    ...a,
+    ...withMarks(a, [...(a.marks ?? []), ...nextMarks]),
     end: b.end,
     text,
     edited: true,
@@ -205,6 +207,7 @@ export function replaceAll(
   lines: SubtitleLine[],
   needle: string,
   replacement: string,
+  languageOf: (line: SubtitleLine) => string | null,
 ): { lines: SubtitleLine[]; changed: number } {
   const re = wordRegex(needle);
   if (!re) return { lines, changed: 0 };
@@ -213,7 +216,8 @@ export function replaceAll(
     const nextText = line.text.replace(re, replacement);
     if (nextText !== line.text) {
       changed += 1;
-      return { ...line, text: nextText, edited: true };
+      const marks = carryMarks(line.text, nextText, line.marks ?? [], languageOf(line));
+      return { ...withMarks(line, marks), text: nextText, edited: true };
     }
     return line;
   });

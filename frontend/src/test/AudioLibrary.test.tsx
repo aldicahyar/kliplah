@@ -52,6 +52,7 @@ function makeDoc(audio: ClipAudio = DEFAULT_AUDIO): EditDoc {
     bumpers: null,
     pieces: [{ project_id: "p1", start: 0, end: 20 }],
     hook_text: "Hook",
+    hook_marks: [],
     subtitles: [],
     overlays: [],
     layout_segments: [{ piece_index: 0, user_override: false, start: 0, end: 20, layout: "fit_blur", params: {} }],

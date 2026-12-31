@@ -16,12 +16,14 @@ import { ColorSliders } from "../editor/properties/ColorSliders";
 import { PartProps } from "../editor/properties/PartProps";
 import type { Selection } from "../editor/selection";
 import { EditorTimeline } from "../editor/timeline/EditorTimeline";
+import { keywordControls } from "./keywordControls";
 
 function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
   return {
     aspect: "9:16",
     pieces: [{ project_id: "p1", start: 0, end: 20 }],
     hook_text: "Hook",
+    hook_marks: [],
     subtitles: [
       { id: 0, start: 0.5, end: 2.5, text: "baris satu", edited: false, words: [] },
     ],
@@ -564,7 +566,7 @@ describe("V15b FilterLibrary, ColorSliders, PartProps, EditorTimeline", () => {
     const dispatch = vi.fn();
     const doc = makeDoc();
     render(
-      <EditorLibrary
+      <EditorLibrary keywords={keywordControls(dispatch)}
         category={"filter" as EditorCategory}
         onCategory={vi.fn()}
         projectId="proj-1"

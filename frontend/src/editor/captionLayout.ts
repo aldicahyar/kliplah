@@ -209,6 +209,23 @@ export function breakLines(
   return lines;
 }
 
+/** Moves the last words of a row down for as long as `canMoveDown` allows it, so that rows get more even. */
+export function balanceRows<T>(greedy: T[][], canMoveDown: (upper: T[], lower: T[]) => boolean): T[][] {
+  const rows = [...greedy];
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let i = rows.length - 1; i > 0; i -= 1) {
+      while (rows[i - 1].length > 1 && canMoveDown(rows[i - 1], rows[i])) {
+        rows[i] = [rows[i - 1][rows[i - 1].length - 1], ...rows[i]];
+        rows[i - 1] = rows[i - 1].slice(0, -1);
+        changed = true;
+      }
+    }
+  }
+  return rows;
+}
+
 export function balanceBreakLines(
   tokens: string[],
   family: string,
@@ -220,24 +237,9 @@ export function balanceBreakLines(
   const rows = breakLines(tokens, family, size, maxWidth, glue).map((row) =>
     row.map((i) => tokens[i]),
   );
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (let i = rows.length - 1; i > 0; i -= 1) {
-      while (rows[i - 1].length > 1) {
-        const candBot = [rows[i - 1][rows[i - 1].length - 1], ...rows[i]];
-        const candTop = rows[i - 1].slice(0, -1);
-        const wBot = textWidth(candBot.join(glue), family, size);
-        const wTop = textWidth(candTop.join(glue), family, size);
-        if (wBot <= wTop && wBot <= maxWidth) {
-          rows[i - 1] = candTop;
-          rows[i] = candBot;
-          changed = true;
-        } else {
-          break;
-        }
-      }
-    }
-  }
-  return rows;
+  return balanceRows(rows, (upper, lower) => {
+    const lowerWidth = textWidth([upper[upper.length - 1], ...lower].join(glue), family, size);
+    const upperWidth = textWidth(upper.slice(0, -1).join(glue), family, size);
+    return lowerWidth <= upperWidth && lowerWidth <= maxWidth;
+  });
 }

@@ -6,6 +6,7 @@ import { StyleLibrary } from "../editor/library/StyleLibrary";
 import { HookProps } from "../editor/properties/HookProps";
 import { useEditorDoc } from "../editor/useEditorDoc";
 import { NO_COVER, NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
+import { keywordControls } from "./keywordControls";
 
 const HINT = "Hanya untuk subtitel tanpa animasi atau Kata aktif (pop, bounce, zoom, rise, wiggle).";
 const ACTIVE_COLOR = "Warna kata aktif";
@@ -71,9 +72,9 @@ function PanelHarness({ panel, locked }: { panel: "subtitle" | "hook"; locked: b
   return (
     <>
       {panel === "subtitle" ? (
-        <StyleLibrary {...shared} clipId="clip-1" sampleLine={null} projectStyle={{}} />
+        <StyleLibrary ctx={ed.ctx} keywords={keywordControls(shared.dispatch)} {...shared} clipId="clip-1" sampleLine={null} projectStyle={{}} />
       ) : (
-        <HookProps {...shared} hookOptions={[]} />
+        <HookProps keywords={keywordControls(shared.dispatch)} titleLanguage="id" {...shared} hookOptions={[]} />
       )}
       <button type="button" onClick={ed.undo}>
         Urungkan
@@ -133,6 +134,36 @@ describe("emphasis and shadow controls", () => {
     cleanup();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it("names the keyword and goes up to 240% in keyword mode, whatever the animation", async () => {
+    await renderPanel({
+      subtitle: { mode: "keyword", highlight_scale: 2.4, animation: { mode: "word", type: "fade" } },
+    });
+    const group = within(screen.getByRole("group", { name: "Penekanan kata kunci" }));
+    expect(group.getByLabelText("Warna kata kunci")).toBeEnabled();
+    expect(group.getByRole("slider", { name: "Ukuran kata kunci" })).toHaveAttribute("max", "240");
+    expect(group.getByRole("slider", { name: "Ukuran kata kunci" })).toHaveValue("240");
+    expect(group.getByRole("checkbox", { name: "Kotak kata kunci" })).toBeInTheDocument();
+    expect(group.getByRole("button", { name: /Huruf kata kunci/ })).toBeEnabled();
+    expect(screen.queryByText(HINT)).toBeNull();
+  });
+
+  it("turning on several box colors is one undo step, and they need the box itself", async () => {
+    await renderPanel({ subtitle: { mode: "keyword" } });
+    expect(screen.queryByRole("checkbox", { name: "Ganti warna tiap kata kunci" })).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Kotak kata kunci" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Ganti warna tiap kata kunci" }));
+    expect(docStyle().subtitle.highlight_box).toEqual({
+      enabled: true, colors: ["#FFD21F", "#FF8FC7", "#8FD3FF"],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Urungkan" }));
+    expect(docStyle().subtitle.highlight_box).toEqual({ enabled: true });
+  });
+
+  it("shows a size left over from keyword mode at the limit of the spoken word", async () => {
+    await renderPanel(highlightWord({ highlight_scale: 2.4 }));
+    expect(screen.getByRole("slider", SCALE_SLIDER)).toHaveValue("160");
   });
 
   it("emphasis controls disabled with hint in Per kata mode", async () => {

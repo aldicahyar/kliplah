@@ -32,6 +32,7 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
     aspect: "9:16",
     pieces: [{ project_id: "proj-1", start: 0, end: 15 }],
     hook_text: "Hook",
+    hook_marks: [],
     subtitles: [],
     overlays: [kfSticker],
     effects: [],

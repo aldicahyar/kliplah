@@ -24,7 +24,7 @@ export const PREVIEW: BumperPreview = {
 
 export function bumperDocument(changes: Partial<EditDoc> = {}): EditDoc {
   return {
-    aspect: "9:16", pieces: PIECES, hook_text: "", subtitles: [], overlays: [], layout_segments: [], effects: [],
+    aspect: "9:16", pieces: PIECES, hook_text: "", hook_marks: [], subtitles: [], overlays: [], layout_segments: [], effects: [],
     audio: DEFAULT_AUDIO, source_label_on: false, source_credit_on: false, cover: null, bumpers: null, style: {},
     ...changes,
   };

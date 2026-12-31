@@ -7,6 +7,7 @@ import { DEFAULT_AUDIO } from "../editor/audio/clipAudio";
 import { createPlayheadStore } from "../editor/playheadStore";
 import { PartProps } from "../editor/properties/PartProps";
 import { PropertiesPanel } from "../editor/properties/PropertiesPanel";
+import { keywordControls } from "./keywordControls";
 
 const HD = { width: 1920, height: 1080 };
 
@@ -107,6 +108,7 @@ describe("editor/properties/PartProps", () => {
     const doc: EditDoc = {
       aspect: "16:9",
       hook_text: "",
+      hook_marks: [],
       pieces: [
         { project_id: "p1", start: 0, end: 5 },
         { project_id: "p2", start: 0, end: 5 },
@@ -135,7 +137,7 @@ describe("editor/properties/PartProps", () => {
       autoLayout: null,
     };
     render(
-      <PropertiesPanel
+      <PropertiesPanel keywords={keywordControls()}
         clip={{ id: "c1", project_id: "p1" } as ClipWithStyleOut}
         doc={doc}
         ctx={ctx}

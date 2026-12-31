@@ -5,9 +5,13 @@ import type { PlatformLimits } from "../api/system";
 import type { CaptionLanguages } from "../editor/captionLanguage";
 import { bumperLength } from "../editor/bumper/bumperDoc";
 import { canvasFor } from "../editor/canvas";
+import { titleLanguage } from "../editor/keyword/keywordDoc";
+import { titleMarks } from "../editor/keyword/titleMarks";
+import { MarkedText } from "../editor/stage/MarkedText";
 import { formatModelLabel } from "../lib/aiReport";
 import {
   buildHookTextShadow,
+  readSubtitleLines,
   resolveHookOverlayStyle,
   resolveSubtitleOverlayStyle,
   type NormalizedPiece,
@@ -205,6 +209,15 @@ export function ClipEntry({
     (clip.style_override as Record<string, unknown> | undefined) ?? null,
     clipCanvas,
   );
+  const markedTitle = titleMarks(
+    clip.hook_text ?? "",
+    clip.hook_marks ?? [],
+    hookStyle.markColor,
+    titleLanguage(
+      { subtitles: readSubtitleLines(clip.subtitles) },
+      { language: null, captionLanguages: projectLanguages ?? undefined },
+    ),
+  );
   const showHookOverlay = previewEnabled && hookStyle.enabled && Boolean(clip.hook_text?.trim());
 
   return (
@@ -287,7 +300,7 @@ export function ClipEntry({
                           ),
                         }}
                       >
-                        {clip.hook_text}
+                        <MarkedText text={clip.hook_text} marks={markedTitle} />
                       </span>
                     ) : null}
                   </div>
@@ -396,6 +409,7 @@ export function ClipEntry({
             pieces={effectivePieces}
             projectRanges={projectRanges}
             hookText={clip.hook_text}
+            hookMarks={clip.hook_marks}
             hookStyle={hookStyle}
             layoutSegments={clip.layout_segments}
             autoLayoutSegments={(clip as { auto_layout_segments?: unknown }).auto_layout_segments}

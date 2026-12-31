@@ -61,6 +61,7 @@ function renderCaption(patch: Record<string, unknown>, outTime: number, animatio
       language="id"
       reducedMotion={false}
       emphasis={resolveEmphasis(sub, animation)}
+      keyword={null}
       effects={toTextEffectStyle(sub)}
     />,
   );
@@ -133,15 +134,15 @@ describe("EmphasisCaption", () => {
     const patch = { highlight_scale: 1.4, position: { anchor: "bottom", offset_y: 420 } };
     const boxed = previewStyleFromEffective(subtitle({ ...patch, box: { enabled: true, padding: 16 } }));
     const emphasis = resolveEmphasis(boxed.subtitle, NONE);
-    const info = resolveStageSubtitleBox(LINE, boxed, "target", "id", emphasis);
+    const info = resolveStageSubtitleBox(LINE, { preview: boxed, emphasis, keyword: null }, "target", "id");
     const widest = widestActiveRow(["satu", "dua", "tiga"], "Montserrat ExtraBold", 104, " ", 1.4);
     expect(info?.rects[0].w).toBeCloseTo(widest + 32, 2);
 
     const plain = previewStyleFromEffective(subtitle(patch));
-    const plainInfo = resolveStageSubtitleBox(LINE, plain, "target", "id", emphasis);
+    const plainInfo = resolveStageSubtitleBox(LINE, { preview: plain, emphasis, keyword: null }, "target", "id");
     expect(plainInfo?.rects).toEqual([]);
     expect(plainInfo?.topPct).toBeCloseTo(((1920 - 420 - 104) / 1920) * 100, 3);
-    expect(resolveStageSubtitleBox(LINE, plain, "target", "id", null)).toBeNull();
+    expect(resolveStageSubtitleBox(LINE, { preview: plain, emphasis: null, keyword: null }, "target", "id")).toBeNull();
   });
 
   it.each(["text", "full"])("a long bilingual original wraps upwards, box width %s", (width) => {
@@ -150,7 +151,7 @@ describe("EmphasisCaption", () => {
     const patch = { highlight_scale: 1.2, box: { enabled: true, width, padding: 0 } };
     const preview = previewStyleFromEffective(subtitle(patch));
     const emphasis = resolveEmphasis(preview.subtitle, NONE);
-    const info = resolveStageSubtitleBox(line, preview, "bilingual", "id", emphasis);
+    const info = resolveStageSubtitleBox(line, { preview, emphasis, keyword: null }, "bilingual", "id");
     const top = 1920 - 420 - 104 - 2 * 75;
     expect(info?.topPct).toBeCloseTo((top / 1920) * 100, 3);
     expect(info?.rects).toHaveLength(width === "full" ? 1 : 3);
@@ -162,7 +163,7 @@ describe("EmphasisCaption", () => {
           fontFamily: preview.fontFamily, size: 104, color: "#FFFFFF", highlightColor: "#FFE14D",
           mode: "highlight_word", uppercase: false, languageMode: "bilingual",
         }}
-        emphasis={emphasis} effects={null}
+        emphasis={emphasis} keyword={null} effects={null}
       />
     );
     const { container } = render(caption);
@@ -197,7 +198,7 @@ describe("EmphasisCaption", () => {
           fontFamily, size: sub.assSize, color: sub.color, highlightColor: sub.highlightColor,
           mode: sub.mode, uppercase: false, languageMode: "target",
         }}
-        emphasis={resolveEmphasis(sub, NONE)} effects={toTextEffectStyle(sub)}
+        emphasis={resolveEmphasis(sub, NONE)} keyword={null} effects={toTextEffectStyle(sub)}
       />
     );
     render(element);
@@ -277,6 +278,7 @@ describe("text shadow preview", () => {
     const { hook } = previewStyleFromEffective({ hook: { shadow: SHADOW } });
     const { container } = render(
       <AnimatedTextOverlay
+        marks={null}
         text="Judul" charCount={5} inType="fade" outType="none" elapsed={0} total={3}
         reducedMotion={false} innerBoxStyle={null} boxLayer={<svg data-testid="box" />} effects={toTextEffectStyle(hook)}
       />,
@@ -312,6 +314,7 @@ describe("review player", () => {
             outlineWidthPx: 2,
             topPct: 14,
             durationSec: 3,
+            markColor: null,
           }}
           subtitles={[{ ...LINE, start: 0, words: LINE.words?.map((w, i) => (i === 0 ? { ...w, start: 0 } : w)) }]}
           effectiveStyle={{

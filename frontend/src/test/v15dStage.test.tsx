@@ -13,6 +13,7 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
     aspect: "9:16",
     pieces: [{ project_id: "proj-1", start: 0, end: 15 }],
     hook_text: "Judul hook aktif",
+    hook_marks: [],
     subtitles: [{ id: 1, start: 0.5, end: 5.0, text: "Subtitel aktif" }],
     overlays: [
       {

@@ -105,6 +105,7 @@ describe("HookSample and LabelSample", () => {
   const hook = (type: string, timeS: number | null, direction: "in" | "out" = "in") =>
     draw(
       <HookSample
+        marks={null}
         docStyle={DOC_STYLE}
         text="Judul"
         direction={direction}

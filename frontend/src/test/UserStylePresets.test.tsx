@@ -117,8 +117,9 @@ function renderGallery(options?: { locked?: boolean; initialStyle?: Record<strin
   function Editor() {
     const [docStyle, setDocStyle] = useState(options?.initialStyle ?? INITIAL_DOC_STYLE);
     setStyleExternal = setDocStyle;
-    const handleDispatch = (action: EditAction) => {
+    const handleDispatch = (action: EditAction, onApplied?: () => void) => {
       dispatch(action);
+      onApplied?.();
       if (action.type === "applyStylePreset") {
         setDocStyle((prev) => applyPresetToStyle(prev, action.presetStyle));
       }
@@ -128,7 +129,7 @@ function renderGallery(options?: { locked?: boolean; initialStyle?: Record<strin
         <StylePresetGallery
           docStyle={docStyle}
           locked={options?.locked ?? false}
-          dispatch={handleDispatch}
+          onApplyStyle={handleDispatch}
         />
       </QueryClientProvider>
     );

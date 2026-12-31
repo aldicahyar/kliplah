@@ -1,4 +1,5 @@
 import type { CaptionAnimation } from "../api/clips";
+import type { SubtitleMode } from "../lib/clipPreview";
 import {
   ACTIVE_TYPES,
   IN_TYPES,
@@ -38,17 +39,26 @@ export const CAPTION_MODE_OPTIONS: ReadonlyArray<{
 ];
 
 export const SUBTITLE_MODE_OPTIONS: ReadonlyArray<{
-  value: "line" | "highlight_word";
+  value: SubtitleMode;
   label: string;
 }> = [
   { value: "line", label: "Per baris" },
   { value: "highlight_word", label: "Sorot kata" },
+  { value: "keyword", label: "Kata kunci" },
 ];
 
 export const LINE_ANIMATION_OPTIONS: ReadonlyArray<{
   value: "inherit" | "none" | "word" | "active";
   label: string;
 }> = [{ value: "inherit", label: "Ikuti klip" }, ...CAPTION_MODE_OPTIONS];
+
+/** Keywords stay in place, so no word can get the motion of the spoken one. */
+export function animationOptionsFor<T extends { value: string }>(
+  options: readonly T[],
+  mode: SubtitleMode,
+): readonly T[] {
+  return mode === "keyword" ? options.filter((option) => option.value !== "active") : options;
+}
 
 export const WORD_TYPE_OPTIONS = WORD_TYPES.map((value) => ({
   value,

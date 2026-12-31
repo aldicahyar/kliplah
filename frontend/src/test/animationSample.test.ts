@@ -111,7 +111,7 @@ describe("animation sample data", () => {
   });
 
   it("option lists come from one place", () => {
-    expect(SUBTITLE_MODE_OPTIONS.map((o) => o.label)).toEqual(["Per baris", "Sorot kata"]);
+    expect(SUBTITLE_MODE_OPTIONS.map((o) => o.label)).toEqual(["Per baris", "Sorot kata", "Kata kunci"]);
     expect(LINE_ANIMATION_OPTIONS[0]).toEqual({ value: "inherit", label: "Ikuti klip" });
     expect(LINE_ANIMATION_OPTIONS.slice(1)).toEqual(CAPTION_MODE_OPTIONS);
   });

@@ -1,18 +1,19 @@
 import emphasisTable from "../../../shared/emphasis.json";
 import textBoxTable from "../../../shared/text_box.json";
 import type { CaptionAnimation } from "../api/clips";
-import type { EffectiveSubtitlePreviewStyle, PreviewBoxStyle } from "../lib/clipPreview";
+import type { EffectiveSubtitlePreviewStyle, PreviewBoxStyle, SubtitleMode } from "../lib/clipPreview";
 import { DEFAULT_CANVAS, captionMaxWidth, type OutputCanvas } from "./canvas";
 import { CAPTION_MAX_WIDTH, fontMetrics, lineHeight, textWidth, type TimedWord } from "./captionLayout";
 import { rowCenterYs, textBoxRects, type BoxRect } from "./textBox";
 
 export const HIGHLIGHT_SCALE_MIN = emphasisTable.scale_min;
 export const HIGHLIGHT_SCALE_MAX = emphasisTable.scale_max;
+export const KEYWORD_SCALE_MAX = emphasisTable.keyword_scale_max;
 const SUPPORTED_ACTIVE_TYPES = new Set(emphasisTable.supported_active_types);
 
 /** Same rule as `emphasis_supported` in backend/app/domain/emphasis.py. */
 export function emphasisSupported(
-  mode: "line" | "highlight_word",
+  mode: SubtitleMode,
   animation: CaptionAnimation,
 ): boolean {
   if (mode !== "highlight_word") return false;
@@ -30,10 +31,9 @@ export interface Emphasis {
 
 /** What the active word gets, or null when the style or the caption mode asks for nothing. */
 export function resolveEmphasis(
-  subtitle: Pick<
-    EffectiveSubtitlePreviewStyle,
-    "mode" | "highlightScale" | "highlightBox" | "highlightFont"
-  >,
+  subtitle: Pick<EffectiveSubtitlePreviewStyle, "mode" | "highlightScale" | "highlightFont"> & {
+    highlightBox: PreviewBoxStyle;
+  },
   animation: CaptionAnimation,
 ): Emphasis | null {
   const wanted =
@@ -41,7 +41,12 @@ export function resolveEmphasis(
     subtitle.highlightBox.enabled ||
     subtitle.highlightFont !== null;
   if (!wanted || !emphasisSupported(subtitle.mode, animation)) return null;
-  return { scale: subtitle.highlightScale, box: subtitle.highlightBox, font: subtitle.highlightFont };
+  return {
+    // A larger scale can be left over from keyword mode.
+    scale: Math.min(subtitle.highlightScale, HIGHLIGHT_SCALE_MAX),
+    box: subtitle.highlightBox,
+    font: subtitle.highlightFont,
+  };
 }
 
 /** Highlight-box rect for `word`, keeping height and vertical center tied to the main font. */
@@ -90,7 +95,8 @@ function winSpan(family: string): number {
   return m.win_ascent + m.win_descent;
 }
 
-function baselineOffset(family: string): number {
+/** How far the baseline sits below the middle of a row, in font sizes. */
+export function baselineOffset(family: string): number {
   const m = fontMetrics(family);
   return m.win_ascent / (m.win_ascent + m.win_descent) - 0.5;
 }

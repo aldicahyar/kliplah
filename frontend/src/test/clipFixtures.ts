@@ -14,8 +14,9 @@ export function soloGroup(
 /** A clip as it was before source labels: both switches off. */
 export const NO_SOURCE_LABEL = { source_label_on: false, source_credit_on: false, source: null };
 
-/** A clip as it was before covers. */
+/** A clip as it was before covers, bumpers and keywords. */
 export const NO_COVER = {
+  hook_marks: [],
   cover: null, cover_state: "none" as const,
   bumpers: null, bumper_states: { intro: "none" as const, outro: "none" as const },
 };

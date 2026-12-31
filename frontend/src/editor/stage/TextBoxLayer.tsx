@@ -1,10 +1,12 @@
 import { useMemo, type CSSProperties } from "react";
 import type { SubtitleLine } from "../../api/clips";
-import type { EffectivePreviewStyle, PreviewBoxStyle } from "../../lib/clipPreview";
+import type { PreviewBoxStyle } from "../../lib/clipPreview";
 import { useOutputCanvas } from "../CanvasContext";
 import { DEFAULT_CANVAS, captionMaxWidth, type OutputCanvas } from "../canvas";
 import { glueForLanguage, normalizeLine } from "../captionLayout";
-import { widenRowRects, type Emphasis } from "../emphasis";
+import { widenRowRects } from "../emphasis";
+import type { CaptionLook } from "../keyword/captionLook";
+import { keywordBlock, keywordLineBoxRects } from "../keyword/keywordBlock";
 import {
   boxSvgPath,
   boxedWrappedRows,
@@ -20,17 +22,25 @@ export interface StageSubtitleBoxInfo {
 
 /**
  * Shared subtitle box geometry and exact top-% anchor for both EditorStage and ClipSourcePlayer.
- * Captions with an emphasized word need the anchor too, so they get a result without rects when the line has no box.
+ * Captions with emphasized words or keywords need the anchor too, so they get a result without rects when the line
+ * has no box.
  */
 export function resolveStageSubtitleBox(
   line: SubtitleLine,
-  preview: EffectivePreviewStyle,
+  { preview, emphasis, keyword }: Pick<CaptionLook, "preview" | "emphasis" | "keyword">,
   languageMode: "target" | "bilingual" | "original",
   language: string | null,
-  emphasis: Emphasis | null = null,
   outputCanvas: OutputCanvas = DEFAULT_CANVAS,
 ): StageSubtitleBoxInfo | null {
   const { subtitle, fontFamily } = preview;
+  if (keyword) {
+    const text = { fontFamily, size: subtitle.assSize, uppercase: subtitle.uppercase, languageMode };
+    const block = keywordBlock(line, text, keyword, language, subtitle, outputCanvas);
+    return {
+      rects: keywordLineBoxRects(block, subtitle.box, outputCanvas),
+      topPct: (block.top / outputCanvas.height) * 100,
+    };
+  }
   if (!subtitle.box.enabled && !emphasis) return null;
   const norm = normalizeLine(line, {
     uppercase: subtitle.uppercase,

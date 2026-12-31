@@ -11,6 +11,7 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
     aspect: "9:16",
     pieces: [{ project_id: "p1", start: 0, end: 15 }],
     hook_text: "Hook",
+    hook_marks: [],
     subtitles: [],
     audio: DEFAULT_AUDIO,
     source_label_on: false,

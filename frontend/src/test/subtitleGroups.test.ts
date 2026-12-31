@@ -114,6 +114,33 @@ describe("resplitLines", () => {
     expect(resplitLines(triple, 3, ID_TARGET)).toBe(triple);
   });
 
+  it("keeps the marks on their words when a preset cuts the lines and another joins them", () => {
+    const marks = [{ i: 1, by: "auto" } as const, { i: 3, by: "user" } as const];
+    const line = timedLine(1, 0, "a b c d", { marks });
+    const three = resplitLines([line], 3, ID_TARGET);
+    expect(three.map((l) => l.marks)).toEqual([[{ i: 1, by: "auto" }], [{ i: 0, by: "user" }]]);
+    expect(resplitLines(three, 4, ID_TARGET)[0].marks).toEqual(marks);
+    const two = resplitLines([timedLine(1, 0, "a b c d", { marks: [marks[0]] })], 2, ID_TARGET);
+    expect(two.map((l) => "marks" in l)).toEqual([true, false]);
+  });
+
+  it("parts with their own color stay parts of one line, however they are cut", () => {
+    const parts = resplitLines([timedLine(1, 0, "a b c d")], 2, ID_TARGET);
+    const colored = [parts[0], { ...parts[1], color: "#FF8FC7" }];
+    const group = parts[0].split_group;
+    const single = resplitLines(colored, 1, ID_TARGET);
+    expect(single.map((l) => [l.text, l.color, l.split_group])).toEqual([
+      ["a", undefined, group],
+      ["b", undefined, group],
+      ["c", "#FF8FC7", group],
+      ["d", "#FF8FC7", group],
+    ]);
+    const wide = resplitLines(single, 4, ID_TARGET);
+    expect(wide.map((l) => [l.text, l.split_group])).toEqual([["a b", group], ["c d", group]]);
+    const cleared = wide.map((l) => ({ ...l, color: undefined }));
+    expect(resplitLines(cleared, 4, ID_TARGET)).toMatchObject([{ text: "a b c d", split_group: null }]);
+  });
+
   it("puts bilingual parts back into one line", () => {
     const single = resplitLines([timedLine(1, 0, "a b", { text_original: "x y" })], 1, ID_TARGET);
     const whole = resplitLines(single, 1, { languageOf: () => "id", languageMode: "bilingual" });

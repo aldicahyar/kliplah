@@ -1,13 +1,17 @@
 import type { CSSProperties, ReactNode } from "react";
 import type { TextEffectStyle } from "../../lib/clipPreview";
 import { useOutputCanvas } from "../CanvasContext";
+import type { MarkedRanges } from "../keyword/titleMarks";
 import { splitTyped } from "../textAnimation";
 import { animStyle, inOutAnimState } from "./AnimatedCaption";
+import { MarkedText } from "./MarkedText";
 import { hasAnyTextEffect, textCopySpecs } from "./TextEffects";
 import { shadowFilter } from "./textOverlayStyle";
 
 export interface AnimatedTextOverlayProps {
   text: string;
+  /** Words in the second color of a title. */
+  marks: MarkedRanges | null;
   /** Letters counted by the typewriter animation (line breaks added by wrapping do not count). */
   charCount: number;
   inType: string;
@@ -26,6 +30,7 @@ export interface AnimatedTextOverlayProps {
 /** Moving text of a hook or label, shared by the stage preview and the picker samples. */
 export function AnimatedTextOverlay({
   text,
+  marks,
   charCount,
   inType,
   outType,
@@ -42,11 +47,11 @@ export function AnimatedTextOverlay({
   const typed = state.chars !== null ? splitTyped(text, state.chars) : null;
   const letters = typed ? (
     <>
-      {typed[0]}
+      <MarkedText text={typed[0]} marks={marks} />
       <span style={{ opacity: 0 }}>{typed[1]}</span>
     </>
   ) : (
-    text
+    <MarkedText text={text} marks={marks} />
   );
   const hasTextOpacity = textOpacity < 1;
   const textContent = hasTextOpacity ? <span style={{ opacity: textOpacity }}>{letters}</span> : letters;

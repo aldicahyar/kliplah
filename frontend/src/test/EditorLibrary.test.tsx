@@ -13,12 +13,14 @@ import type { SourceInfo } from "../api/projectSource";
 import { YOUTUBE_SOURCE } from "./clipFixtures";
 import { FRAME_BASE, PREVIEW, coverServer } from "./coverHelpers";
 import { capsule } from "./noticeHarness";
+import { keywordControls } from "./keywordControls";
 
 function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
   return {
     aspect: "9:16",
     pieces: [{ project_id: "proj-1", start: 0, end: 20 }],
     hook_text: "Judul hook",
+    hook_marks: [],
     effects: [],
     audio: DEFAULT_AUDIO,
     source_label_on: false,
@@ -99,7 +101,7 @@ it("gaya samples show the selected line and follow edits to its text", () => {
   const projectStyle = {};
   const ui = (doc: EditDoc) => (
     <QueryClientProvider client={qc}>
-      <EditorLibrary
+      <EditorLibrary keywords={keywordControls()}
         {...handlers}
         category="gaya"
         projectId="proj-1"
@@ -156,7 +158,7 @@ function renderLibrary(
     seek,
     ...render(
       <QueryClientProvider client={qc}>
-        <EditorLibrary
+        <EditorLibrary keywords={keywordControls(dispatch)}
           category={category}
           onCategory={vi.fn()}
           projectId="proj-1"
@@ -459,7 +461,7 @@ it("Sumber category redraws when the source or a source switch changes", () => {
   const doc = makeDoc();
   const ui = (source: SourceInfo, nextDoc: EditDoc, projectId: string | null = "proj-1") => (
     <QueryClientProvider client={qc}>
-      <EditorLibrary {...fixed} category="sumber" projectId={projectId} source={source} doc={nextDoc} />
+      <EditorLibrary keywords={keywordControls()} {...fixed} category="sumber" projectId={projectId} source={source} doc={nextDoc} />
     </QueryClientProvider>
   );
   const { rerender } = render(ui(YOUTUBE_SOURCE, doc), { wrapper: NoticeProvider });
@@ -489,7 +491,7 @@ it("Sampul category redraws when the cover, what it depends on or its preview ch
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const ui = (nextDoc: EditDoc, nextLink = link) => (
     <QueryClientProvider client={client}>
-      <EditorLibrary {...fixed} category="sampul" doc={nextDoc} cover={nextLink} />
+      <EditorLibrary keywords={keywordControls()} {...fixed} category="sampul" doc={nextDoc} cover={nextLink} />
     </QueryClientProvider>
   );
   const { rerender } = render(ui(doc));

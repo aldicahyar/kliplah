@@ -41,7 +41,7 @@ function makeClip(aspect: string): ClipCrossItem {
   } as unknown as ClipCrossItem;
 }
 
-function renderEntry(clip: ClipCrossItem) {
+function renderEntry(clip: ClipCrossItem, previewEnabled = false) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
@@ -50,6 +50,7 @@ function renderEntry(clip: ClipCrossItem) {
         clip={clip}
         selected={false}
         onToggleSelect={vi.fn()}
+        previewEnabled={previewEnabled}
       />
     </QueryClientProvider>,
   );
@@ -103,4 +104,16 @@ describe("components/ClipEntry aspect ratio display", () => {
     expect(rule(".clip-thumb-media")).toContain("container-type: size");
     expect(rule(".clip-thumb-media .clip-hook-overlay")).toMatch(/font-size: clamp\([^)]*cqh[^)]*\)/);
   });
+});
+
+it("draws the title of a clip in two colors", () => {
+  const { container } = renderEntry({
+    ...makeClip("9:16"),
+    output_path: "out.mp4",
+    hook_marks: [{ i: 1, by: "user" }],
+    style_override: { hook: { mark_color: "#E53935" } },
+  }, true);
+  const word = container.querySelector<HTMLElement>(".clip-hook-overlay [data-marked]");
+  expect(word?.textContent?.trim()).toBe("klip");
+  expect(word?.style.color).toBe("rgb(229, 57, 53)");
 });

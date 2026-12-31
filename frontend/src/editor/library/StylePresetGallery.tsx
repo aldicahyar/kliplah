@@ -4,7 +4,7 @@ import { useUserStylePresets } from "../../api/stylePresets";
 import { useStylePresets, type StylePreset } from "../../api/system";
 import { isRecord } from "../../lib/overlayEdit";
 import { usePreviewFonts } from "../../lib/usePreviewFonts";
-import type { EditAction } from "../doc";
+import type { StyleAction } from "../keyword/keywordDoc";
 import { isPresetActive } from "../stylePresets";
 import { StylePresetTile } from "./StylePresetTile";
 import { UserPresetSection } from "./UserPresetSection";
@@ -12,7 +12,8 @@ import { UserPresetSection } from "./UserPresetSection";
 export interface StylePresetGalleryProps {
   docStyle: Record<string, unknown>;
   locked: boolean;
-  dispatch: (action: EditAction) => void;
+  /** `onApplied` runs once the style is on the clip, which can wait for the keywords. */
+  onApplyStyle: (action: StyleAction, onApplied?: () => void) => void;
 }
 
 function collectFontFamilies(styles: ReadonlyArray<Record<string, unknown>>): Array<string | null> {
@@ -29,7 +30,7 @@ function collectFontFamilies(styles: ReadonlyArray<Record<string, unknown>>): Ar
 export const StylePresetGallery = memo(function StylePresetGallery({
   docStyle,
   locked,
-  dispatch,
+  onApplyStyle,
 }: StylePresetGalleryProps) {
   const { data: presets, isPending, isError } = useStylePresets();
   const {
@@ -55,10 +56,11 @@ export const StylePresetGallery = memo(function StylePresetGallery({
 
   const handleApply = useCallback(
     (preset: StylePreset) => {
-      dispatch({ type: "applyStylePreset", presetStyle: preset.style });
-      pushNotice({ message: `Preset "${preset.name}" diterapkan.` });
+      onApplyStyle({ type: "applyStylePreset", presetStyle: preset.style }, () =>
+        pushNotice({ message: `Preset "${preset.name}" diterapkan.` }),
+      );
     },
-    [dispatch, pushNotice],
+    [onApplyStyle, pushNotice],
   );
 
   const showGroupHeadings =

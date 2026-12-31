@@ -29,6 +29,7 @@ function makeDoc(audio: ClipAudio, subtitles = [{ id: 1, start: 4, end: 6, text:
     bumpers: null,
     pieces: [{ project_id: "p1", start: 0, end: 20 }],
     hook_text: "Pesawat hebat",
+    hook_marks: [],
     subtitles,
     overlays: [],
     layout_segments: [{ piece_index: 0, user_override: false, start: 0, end: 20, layout: "fit_blur", params: {} }],

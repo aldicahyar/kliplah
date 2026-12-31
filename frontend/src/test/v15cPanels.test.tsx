@@ -15,12 +15,14 @@ import { SHAPE_LABELS } from "../editor/shapes";
 import { EditorTimeline } from "../editor/timeline/EditorTimeline";
 import type { Overlay } from "../lib/overlayEdit";
 import { openPicker } from "./animationPickerHelpers";
+import { keywordControls } from "./keywordControls";
 
 function makeDoc(overlays: Overlay[] = []): EditDoc {
   return {
     aspect: "9:16",
     pieces: [{ project_id: "p1", start: 0, end: 20 }],
     hook_text: "Judul",
+    hook_marks: [],
     subtitles: [],
     overlays,
     effects: [],
@@ -77,7 +79,7 @@ describe("V15c panels (StickerLibrary, ShapeProps, StickerProps, OtherOverlayPro
 
     const { rerender } = render(
       <QueryClientProvider client={qc}>
-        <EditorLibrary
+        <EditorLibrary keywords={keywordControls(dispatch)}
           category={"stiker" as never}
           onCategory={vi.fn()}
           projectId="proj-1"
@@ -175,7 +177,7 @@ describe("V15c panels (StickerLibrary, ShapeProps, StickerProps, OtherOverlayPro
     }));
     rerender(
       <QueryClientProvider client={qc}>
-        <EditorLibrary
+        <EditorLibrary keywords={keywordControls()}
           category={"stiker" as never}
           onCategory={vi.fn()}
           projectId="proj-1"
@@ -370,7 +372,7 @@ describe("V15c panels (StickerLibrary, ShapeProps, StickerProps, OtherOverlayPro
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const { rerender } = render(
       <QueryClientProvider client={qc}>
-        <EditorLibrary
+        <EditorLibrary keywords={keywordControls()}
           category={"stiker" as never}
           onCategory={vi.fn()}
           projectId="proj-1"
@@ -423,7 +425,7 @@ describe("V15c panels (StickerLibrary, ShapeProps, StickerProps, OtherOverlayPro
     // Locked disables dragging
     rerender(
       <QueryClientProvider client={qc}>
-        <EditorLibrary
+        <EditorLibrary keywords={keywordControls()}
           category={"stiker" as never}
           onCategory={vi.fn()}
           projectId="proj-1"
@@ -463,7 +465,7 @@ describe("V15c panels (StickerLibrary, ShapeProps, StickerProps, OtherOverlayPro
     }));
     rerender(
       <QueryClientProvider client={qc}>
-        <EditorLibrary
+        <EditorLibrary keywords={keywordControls()}
           category={"stiker" as never}
           onCategory={vi.fn()}
           projectId="proj-1"
@@ -502,7 +504,7 @@ describe("V15c panels (StickerLibrary, ShapeProps, StickerProps, OtherOverlayPro
     }));
     rerender(
       <QueryClientProvider client={qc}>
-        <EditorLibrary
+        <EditorLibrary keywords={keywordControls()}
           category={"stiker" as never}
           onCategory={vi.fn()}
           projectId="proj-1"
@@ -780,7 +782,7 @@ describe("V15c panels (StickerLibrary, ShapeProps, StickerProps, OtherOverlayPro
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const { rerender } = render(
       <QueryClientProvider client={qc}>
-        <EditorLibrary
+        <EditorLibrary keywords={keywordControls()}
           category={"stiker" as never}
           onCategory={vi.fn()}
           projectId="proj-1"
@@ -864,7 +866,7 @@ describe("V15c panels (StickerLibrary, ShapeProps, StickerProps, OtherOverlayPro
     }));
     rerender(
       <QueryClientProvider client={qc}>
-        <EditorLibrary
+        <EditorLibrary keywords={keywordControls()}
           category={"stiker" as never}
           onCategory={vi.fn()}
           projectId="proj-1"

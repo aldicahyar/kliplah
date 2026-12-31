@@ -1,21 +1,26 @@
 import type { ReactNode } from "react";
 import type { CaptionAnimation, SubtitleLine } from "../../api/clips";
+import { readSubtitleMode, type SubtitleMode } from "../../lib/clipPreview";
 import {
   ACTIVE_TYPE_OPTIONS,
   CAPTION_MODE_OPTIONS,
   LINE_ANIMATION_OPTIONS,
   SUBTITLE_MODE_OPTIONS,
   WORD_TYPE_OPTIONS,
+  animationOptionsFor,
   coerceCaptionAnimation,
 } from "../animationOptions";
 import type { EditAction } from "../doc";
+import { shownCaptionAnimation } from "../keyword/captionLook";
+import type { StyleAction } from "../keyword/keywordDoc";
 import { AnimationPickerButton } from "./AnimationPickerButton";
 import { CaptionSample } from "./CaptionSample";
 import { sampleSourceText, sampleText, type SubtitleLanguageMode } from "./animationSample";
 
 const SAMPLE_FALLBACK = "Contoh teks subtitel";
 const NO_ANIMATION: CaptionAnimation = { mode: "none", type: "pop" };
-const SUBTITLE_MODE_HELP = "Mewarnai kata yang sedang diucapkan atau tidak.";
+const SUBTITLE_MODE_HELP =
+  "Sorot kata mewarnai kata yang sedang diucapkan. Kata kunci mewarnai kata penting yang ditandai.";
 const MOVING_MODE_HELP: Record<"word" | "active", string> = {
   word: "Per kata: kata muncul satu per satu.",
   active: "Kata aktif: kata yang diucapkan diberi gerak.",
@@ -23,11 +28,10 @@ const MOVING_MODE_HELP: Record<"word" | "active", string> = {
 const CAPTION_MODE_HELP = `${MOVING_MODE_HELP.word} ${MOVING_MODE_HELP.active}`;
 const LINE_MODE_HELP = "Ikuti klip memakai animasi subtitel di tab Gaya.";
 
-type StyleMode = "line" | "highlight_word";
 type DrawCaption = (
   animation: CaptionAnimation,
   timeS: number | null,
-  styleMode?: StyleMode,
+  styleMode?: SubtitleMode,
 ) => ReactNode;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -35,7 +39,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 interface ClipCaptionStyle {
-  styleMode: StyleMode;
+  styleMode: SubtitleMode;
   languageMode: SubtitleLanguageMode;
   animation: CaptionAnimation;
 }
@@ -44,17 +48,18 @@ interface ClipCaptionStyle {
 export function readCaptionStyle(docStyle: Record<string, unknown>): ClipCaptionStyle {
   const subtitle = isRecord(docStyle.subtitle) ? docStyle.subtitle : {};
   const animation = isRecord(subtitle.animation) ? subtitle.animation : {};
+  const styleMode = readSubtitleMode(subtitle.mode);
   const mode = animation.mode === "word" || animation.mode === "active" ? animation.mode : "none";
   const languageMode =
     subtitle.language_mode === "bilingual" || subtitle.language_mode === "original"
       ? subtitle.language_mode
       : "target";
   return {
-    styleMode: subtitle.mode === "highlight_word" ? "highlight_word" : "line",
+    styleMode,
     languageMode,
-    animation: coerceCaptionAnimation(
-      mode,
-      typeof animation.type === "string" ? animation.type : "pop",
+    animation: shownCaptionAnimation(
+      styleMode,
+      coerceCaptionAnimation(mode, typeof animation.type === "string" ? animation.type : "pop"),
     ),
   };
 }
@@ -113,6 +118,7 @@ interface CaptionPickersProps {
 
 export interface SubtitleAnimationPickersProps extends CaptionPickersProps {
   sampleLine: SubtitleLine | null;
+  onApplyStyle: (action: StyleAction) => void;
 }
 
 export function SubtitleAnimationPickers({
@@ -120,6 +126,7 @@ export function SubtitleAnimationPickers({
   sampleLine,
   language,
   locked,
+  onApplyStyle,
   dispatch,
 }: SubtitleAnimationPickersProps) {
   const { styleMode, animation } = readCaptionStyle(docStyle);
@@ -136,12 +143,12 @@ export function SubtitleAnimationPickers({
         value={styleMode}
         locked={locked}
         renderSample={(mode, timeS) => draw(NO_ANIMATION, timeS, mode)}
-        onPick={(value) => dispatch({ type: "setStyle", path: ["subtitle", "mode"], value })}
+        onPick={(value) => onApplyStyle({ type: "setStyle", path: ["subtitle", "mode"], value })}
       />
       <AnimationPickerButton
         label="Animasi subtitel"
-        description={CAPTION_MODE_HELP}
-        options={CAPTION_MODE_OPTIONS}
+        description={styleMode === "keyword" ? MOVING_MODE_HELP.word : CAPTION_MODE_HELP}
+        options={animationOptionsFor(CAPTION_MODE_OPTIONS, styleMode)}
         value={animation.mode}
         locked={locked}
         renderSample={(mode, timeS) => draw(coerceCaptionAnimation(mode, animation.type), timeS)}
@@ -170,7 +177,10 @@ export function LineAnimationPickers({
   dispatch,
 }: LineAnimationPickersProps) {
   const draw = captionDrawer(docStyle, line, language);
-  const own = line.animation ? coerceCaptionAnimation(line.animation.mode, line.animation.type) : null;
+  const { styleMode } = readCaptionStyle(docStyle);
+  const own = line.animation
+    ? shownCaptionAnimation(styleMode, coerceCaptionAnimation(line.animation.mode, line.animation.type))
+    : null;
   const resolve = (choice: "inherit" | CaptionAnimation["mode"]): CaptionAnimation | null =>
     choice === "inherit" ? null : coerceCaptionAnimation(choice, own?.type ?? "pop");
   const setAnimation = (animation: CaptionAnimation | null) =>
@@ -181,7 +191,7 @@ export function LineAnimationPickers({
       <AnimationPickerButton
         label="Animasi baris"
         description={LINE_MODE_HELP}
-        options={LINE_ANIMATION_OPTIONS}
+        options={animationOptionsFor(LINE_ANIMATION_OPTIONS, styleMode)}
         value={own?.mode ?? "inherit"}
         locked={locked}
         renderSample={(choice, timeS) =>

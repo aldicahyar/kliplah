@@ -67,7 +67,9 @@ import { MonitorVolume } from "./MonitorVolume";
 import { RenderPreviewLayer } from "./RenderPreviewLayer";
 import { useRenderPreview } from "./useRenderPreview";
 import { AnimatedTextOverlay } from "./AnimatedTextOverlay";
-import { resolveEmphasis } from "../emphasis";
+import { keywordsBefore, resolveCaptionLook } from "../keyword/captionLook";
+import { titleLanguage } from "../keyword/keywordDoc";
+import { titleMarks } from "../keyword/titleMarks";
 import { StageCaption } from "./StageCaption";
 import { TextBoxLayer, resolveStageSubtitleBox } from "./TextBoxLayer";
 import { centeredBoxRects } from "../textBox";
@@ -1440,6 +1442,7 @@ export function EditorStage({
                 ) : (
                   <AnimatedTextOverlay
                     text={wrappedHook}
+                    marks={titleMarks(doc.hook_text, doc.hook_marks, effPreview.hook.markColor, titleLanguage(doc, ctx))}
                     charCount={typedCharCount(wrappedHook)}
                     inType={hIn}
                     outType={hOut}
@@ -1462,27 +1465,24 @@ export function EditorStage({
 
           {subtitleText ? (() => {
             const subCfg = (doc.style.subtitle as Record<string, unknown> | undefined) ?? {};
-            const clipAnim = (subCfg.animation as { mode?: "none" | "word" | "active"; type?: string } | undefined) ?? {
-              mode: "none",
-              type: "pop",
-            };
             const fullSubLine =
               currentLineId !== null
                 ? doc.subtitles.find((l) => l.id === currentLineId) ?? null
                 : null;
-            const effAnim = fullSubLine?.animation ?? clipAnim;
-            const isAnimatedSub = (effAnim.mode ?? "none") !== "none";
             const subAssSize = typeof subCfg.size === "number" ? subCfg.size : 104;
             const subLangMode =
               subCfg.language_mode === "bilingual" || subCfg.language_mode === "original"
                 ? subCfg.language_mode
                 : "target";
             const subLang = fullSubLine ? lineCaptionLanguage(fullSubLine, doc.style, ctx) : null;
-            const emphasis = fullSubLine
-              ? resolveEmphasis(effPreview.subtitle, fullSubLine.animation ?? effPreview.subtitle.animation)
+            const look = fullSubLine
+              ? resolveCaptionLook(
+                  effPreview, fullSubLine, keywordsBefore(doc.subtitles, fullSubLine.id, subLangMode), subLangMode,
+                )
               : null;
-            const subBoxInfo = fullSubLine
-              ? resolveStageSubtitleBox(fullSubLine, effPreview, subLangMode, subLang, emphasis, outputCanvas)
+            const isAnimatedSub = (look?.animation ?? effPreview.subtitle.animation).mode !== "none";
+            const subBoxInfo = fullSubLine && look
+              ? resolveStageSubtitleBox(fullSubLine, look, subLangMode, subLang, outputCanvas)
               : null;
             return (
               <>
@@ -1515,7 +1515,7 @@ export function EditorStage({
                           right: `${subtitleMarginPct(outputCanvas)}%`,
                           textWrap: isAnimatedSub ? undefined : "balance",
                         }),
-                    ...subtitleTextStyle(effPreview, outputCanvas),
+                    ...subtitleTextStyle(look?.preview ?? effPreview, outputCanvas),
                   }}
                   onKeyDown={(e) =>
                     handleElementKeyDown(
@@ -1536,30 +1536,28 @@ export function EditorStage({
                 >
                   {editing?.kind === "subtitle" && currentLineId !== null && editing.id === currentLineId ? (
                     renderInlineTextarea()
-                  ) : fullSubLine ? (
+                  ) : fullSubLine && look ? (
                     <StageCaption
                       line={fullSubLine}
-                      clipAnimation={{
-                        mode: clipAnim.mode ?? "none",
-                        type: clipAnim.type ?? "pop",
-                      }}
+                      clipAnimation={effPreview.subtitle.animation}
                       outTime={outTime}
                       style={{
                         fontFamily: effPreview.fontFamily,
                         size: subAssSize,
-                        color: effPreview.subtitle.color,
+                        color: look.preview.subtitle.color,
                         highlightColor:
                           typeof subCfg.highlight_color === "string"
                             ? subCfg.highlight_color
                             : "#FFE14D",
-                        mode: subCfg.mode === "highlight_word" ? "highlight_word" : "line",
+                        mode: effPreview.subtitle.mode,
                         uppercase: effPreview.subtitle.uppercase,
                         languageMode: subLangMode,
                       }}
                       language={subLang}
                       reducedMotion={reducedMotion}
                       boxed={subBoxInfo !== null}
-                      emphasis={emphasis}
+                      emphasis={look.emphasis}
+                      keyword={look.keyword}
                       effects={toTextEffectStyle(effPreview.subtitle)}
                     />
                   ) : (
@@ -1625,6 +1623,7 @@ export function EditorStage({
                   ) : (
                     <AnimatedTextOverlay
                       text={lblText}
+                      marks={null}
                       charCount={typedCharCount(lblText)}
                       inType={lIn}
                       outType={lOut}

@@ -8,6 +8,7 @@ import {
   activeLayoutAt,
   activeSubtitleAt,
   activeSubtitleLineAt,
+  readSubtitleLines,
   buildHookTextShadow,
   DEFAULT_ASS_EM_SCALE,
   extractClipSentences,
@@ -27,7 +28,11 @@ import { useStageFraming } from "../editor/stage/useStageFraming";
 import { TextBoxLayer, resolveStageSubtitleBox } from "../editor/stage/TextBoxLayer";
 import { StageCaption } from "../editor/stage/StageCaption";
 import { TextEffects, toTextEffectStyle } from "../editor/stage/TextEffects";
-import { resolveEmphasis } from "../editor/emphasis";
+import { titleLanguage } from "../editor/keyword/keywordDoc";
+import type { TextMark } from "../editor/keyword/textMarks";
+import { titleMarks } from "../editor/keyword/titleMarks";
+import { MarkedText } from "../editor/stage/MarkedText";
+import { keywordsBefore, resolveCaptionLook } from "../editor/keyword/captionLook";
 import {
   anchorPositionStyle,
   hookTextStyle,
@@ -63,6 +68,7 @@ export interface ClipSourcePlayerProps {
   pieces: unknown;
   projectRanges: number[][] | null | undefined;
   hookText: string;
+  hookMarks?: TextMark[];
   hookStyle: HookOverlayStyle;
   /** V2 P-16: per-time layout on the clip output timeline (fit_blur, face_crop, ...). */
   layoutSegments?: unknown;
@@ -103,6 +109,7 @@ export interface ClipSourcePlayerProps {
 
 const FACECAM_LAYOUT_SET = new Set(["facecam_gameplay", "gameplay_full", "facecam_full"]);
 const EMPTY_PARAMS: Record<string, unknown> = {};
+const NO_MARKS: TextMark[] = [];
 
 function clamp01(n: number): number {
   return Math.round(Math.max(0, Math.min(1, n)) * 10000) / 10000;
@@ -126,6 +133,7 @@ export function ClipSourcePlayer({
   pieces,
   projectRanges,
   hookText,
+  hookMarks = NO_MARKS,
   hookStyle,
   layoutSegments,
   autoLayoutSegments,
@@ -405,6 +413,11 @@ export function ClipSourcePlayer({
           />
 
           {hookVisibleAt(resolvedHookStyle, outTime) && hookText.trim() ? (() => {
+            const lines = readSubtitleLines(subtitles);
+            const languages = { language: null, captionLanguages: captionLanguages ?? undefined };
+            const markedTitle = titleMarks(
+              hookText, hookMarks, resolvedHookStyle.markColor, titleLanguage({ subtitles: lines }, languages),
+            );
             const wrapped = effPreview ? wrapText(hookText, hookMaxWidth(effPreview.hook.assSize, outputCanvas)) : hookText;
             const hkRects = effPreview?.hook.box.enabled
               ? centeredBoxRects(wrapped.split("\n"), effPreview.fontFamily, effPreview.hook.assSize, outputCanvas.width / 2, outputCanvas.height / 2, effPreview.hook.box, effPreview.hook.box.width, outputCanvas)
@@ -431,7 +444,9 @@ export function ClipSourcePlayer({
               >
                 {effPreview && hkRects.length > 0 ? <TextBoxLayer rects={hkRects} box={effPreview.hook.box} local /> : null}
                 <span style={{ position: "relative", zIndex: 1 }}>
-                  <TextEffects effects={effPreview ? toTextEffectStyle(effPreview.hook) : null}>{wrapped}</TextEffects>
+                  <TextEffects effects={effPreview ? toTextEffectStyle(effPreview.hook) : null}>
+                    <MarkedText text={wrapped} marks={markedTitle} />
+                  </TextEffects>
                 </span>
               </div>
             );
@@ -439,12 +454,18 @@ export function ClipSourcePlayer({
 
           {subtitleText && resolvedSubStyle ? (() => {
             const subLineObj = activeSubLine
-              ? { id: 0, start: activeSubLine.start, end: activeSubLine.end, text: activeSubLine.text, source: activeSubLine.source, text_original: activeSubLine.text_original, words: activeSubLine.words ?? [], edited: activeSubLine.edited }
+              ? { ...activeSubLine, id: activeSubLine.id ?? 0, words: activeSubLine.words ?? [] }
               : null;
-            const subAnimation = activeSubLine?.animation ?? effPreview?.subtitle.animation;
-            const emphasis = effPreview && subAnimation ? resolveEmphasis(effPreview.subtitle, subAnimation) : null;
-            const subBoxInfo = effPreview && subLineObj
-              ? resolveStageSubtitleBox(subLineObj, effPreview, languageMode, subtitleLanguage, emphasis, outputCanvas)
+            const look = effPreview && subLineObj
+              ? resolveCaptionLook(
+                  effPreview,
+                  subLineObj,
+                  keywordsBefore(readSubtitleLines(subtitles), subLineObj.id, languageMode),
+                  languageMode,
+                )
+              : null;
+            const subBoxInfo = look && subLineObj
+              ? resolveStageSubtitleBox(subLineObj, look, languageMode, subtitleLanguage, outputCanvas)
               : null;
             return (
               <>
@@ -466,7 +487,7 @@ export function ClipSourcePlayer({
                           textWrap: "balance",
                         }),
                     ...(effPreview ? { fontFamily: effPreview.fontFamily } : {}),
-                    color: resolvedSubStyle.color,
+                    color: activeSubLine?.color ?? resolvedSubStyle.color,
                     fontSize: `${resolvedSubStyle.fontPct}cqh`,
                     lineHeight: `${effPreview ? effPreview.subtitle.lineHeightPct : resolvedSubStyle.fontPct}cqh`,
                     textTransform: resolvedSubStyle.uppercase ? "uppercase" : undefined,
@@ -476,16 +497,16 @@ export function ClipSourcePlayer({
                         : undefined,
                   }}
                 >
-                  {effPreview && subLineObj ? (
+                  {effPreview && subLineObj && look ? (
                     <StageCaption
                       line={subLineObj}
                       // Drawn without motion, but animated captions wrap, place and color their text differently.
-                      clipAnimation={subAnimation ?? effPreview.subtitle.animation}
+                      clipAnimation={effPreview.subtitle.animation}
                       outTime={outTime}
                       style={{
                         fontFamily: effPreview.fontFamily,
                         size: effPreview.subtitle.assSize,
-                        color: effPreview.subtitle.color,
+                        color: look.preview.subtitle.color,
                         highlightColor: effPreview.subtitle.highlightColor,
                         mode: effPreview.subtitle.mode,
                         uppercase: effPreview.subtitle.uppercase,
@@ -494,7 +515,8 @@ export function ClipSourcePlayer({
                       language={subtitleLanguage}
                       reducedMotion={true}
                       boxed={subBoxInfo !== null}
-                      emphasis={emphasis}
+                      emphasis={look.emphasis}
+                      keyword={look.keyword}
                       effects={toTextEffectStyle(effPreview.subtitle)}
                     />
                   ) : (

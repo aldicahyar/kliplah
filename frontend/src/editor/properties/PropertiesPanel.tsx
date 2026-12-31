@@ -6,6 +6,8 @@ import type { LayoutSegment } from "../../lib/layoutEdit";
 import { DEFAULT_CANVAS, type OutputCanvas } from "../canvas";
 import type { DocContext, EditAction, EditDoc } from "../doc";
 import type { PlayheadStore } from "../playheadStore";
+import { lineLanguage, titleLanguage } from "../keyword/keywordDoc";
+import type { KeywordStyleControls } from "../keyword/useKeywordStyle";
 import { lineCaptionLanguage } from "../captionLanguage";
 import { readClipFilter } from "../colorFilter";
 import type { Selection } from "../selection";
@@ -38,6 +40,7 @@ export interface PropertiesPanelProps {
   selection: Selection;
   onSelect: (sel: Selection) => void;
   dispatch: (a: EditAction) => void;
+  keywords: KeywordStyleControls;
   preview: (a: EditAction) => void;
   commit: () => void;
   trim: (pieces: ClipPiece[]) => Promise<TrimResult>;
@@ -101,6 +104,7 @@ export const PropertiesPanel = memo(function PropertiesPanel({
   selection,
   onSelect,
   dispatch,
+  keywords,
   preview,
   commit,
   trim,
@@ -185,6 +189,8 @@ export const PropertiesPanel = memo(function PropertiesPanel({
         doc={doc}
         hookOptions={clip.hook_options ?? []}
         language={ctx.language}
+        titleLanguage={titleLanguage(doc, ctx)}
+        keywords={keywords}
         locked={locked}
         dispatch={dispatch}
         preview={preview}
@@ -200,7 +206,9 @@ export const PropertiesPanel = memo(function PropertiesPanel({
         <LineProps
           line={line}
           docStyle={doc.style}
+          number={doc.subtitles.indexOf(line) + 1}
           language={lineCaptionLanguage(line, doc.style, ctx)}
+          textLanguage={lineLanguage(line, ctx)}
           locked={locked}
           dispatch={dispatch}
           onOpenStyle={onOpenStyle}

@@ -1,11 +1,10 @@
 import type { CSSProperties } from "react";
-import { assSizeToCqh, type PreviewBoxStyle, type TextEffectStyle } from "../../lib/clipPreview";
+import type { PreviewBoxStyle, TextEffectStyle } from "../../lib/clipPreview";
 import { useOutputCanvas } from "../CanvasContext";
 import { captionMaxWidth, type OutputCanvas } from "../canvas";
 import {
   balanceBreakLines,
   effectiveWords,
-  fontMetrics,
   glueForLanguage,
   lineHeight,
   normalizeLine,
@@ -19,9 +18,11 @@ import {
   type Emphasis,
   type PlacedWord,
 } from "../emphasis";
-import { ORIGINAL_FONT_SCALE, originalRows, rowCenterYs } from "../textBox";
+import { originalRows, rowCenterYs } from "../textBox";
 import { stateAt } from "../textAnimation";
 import { animStyle, type AnimatedCaptionProps } from "./AnimatedCaption";
+import { PlacedOriginal } from "./PlacedOriginal";
+import { emphasizedWordStyle, pxToCqh, wordCenter, wordFontStyle } from "./placedWordStyle";
 import { TextBoxLayer } from "./TextBoxLayer";
 import { TextEffects } from "./TextEffects";
 
@@ -29,8 +30,6 @@ export interface EmphasisCaptionProps extends Omit<AnimatedCaptionProps, "boxed"
   emphasis: Emphasis;
   effects: TextEffectStyle | null;
 }
-
-const pxToCqh = (px: number, outputCanvas: OutputCanvas) => (px / outputCanvas.height) * 100;
 
 /** Row and position of the word at `flatIndex`, counted in reading order. */
 function locateWord(rows: string[][], flatIndex: number): { row: number; index: number } | null {
@@ -40,18 +39,6 @@ function locateWord(rows: string[][], flatIndex: number): { row: number; index: 
     index -= rows[row].length;
   }
   return null;
-}
-
-/** Center of a word inside the caption block, whose text rows start `topPx` below its top. */
-function wordCenter(
-  word: PlacedWord,
-  topPx: number,
-  outputCanvas: OutputCanvas,
-): Pick<CSSProperties, "left" | "top"> {
-  return {
-    left: `calc(50% + ${pxToCqh(word.cx - outputCanvas.width / 2, outputCanvas).toFixed(4)}cqh)`,
-    top: `${pxToCqh(topPx + word.cy, outputCanvas).toFixed(4)}cqh`,
-  };
 }
 
 function HighlightBoxLayer({
@@ -80,29 +67,6 @@ function HighlightBoxLayer({
       style={wordCenter({ ...word, cy: rowY }, topPx, outputCanvas)}
     />
   );
-}
-
-/** Size and family of a placed word; second-font words convert matched ASS size directly to cqh. */
-function wordFontStyle(word: PlacedWord, outputCanvas: OutputCanvas): CSSProperties {
-  if (!word.font) return { fontSize: `${word.scale}em` };
-  const emScale = fontMetrics(word.font.family).ass_em_scale;
-  return {
-    fontFamily: word.font.family,
-    fontSize: `${assSizeToCqh(word.font.size, emScale, outputCanvas) * word.scale}cqh`,
-  };
-}
-
-/** Style of the spoken word; it grows by font size, as in the render, so its outline keeps its width. */
-function activeWordStyle(
-  highlightColor: string,
-  box: PreviewBoxStyle,
-): CSSProperties & { "--copy-outline"?: string } {
-  return {
-    color: highlightColor,
-    zIndex: 1,
-    // On a highlight box the word has no outline, like text on a filled line box.
-    ...(box.enabled ? { textShadow: "none", "--copy-outline": "0cqh" } : {}),
-  };
 }
 
 /** Caption whose spoken word is larger or sits on a box; mirrors `ass_emphasis.py`. */
@@ -183,23 +147,7 @@ export function EmphasisCaption({
         />
       ) : null}
       <TextEffects effects={effects} block>
-        {original.rows.length > 0 ? (
-          <div
-            className="editor-caption-original"
-            style={{
-              position: "absolute",
-              left: "50%",
-              top: 0,
-              transform: "translateX(-50%)",
-              fontSize: `${ORIGINAL_FONT_SCALE}em`,
-              lineHeight: `${cqh(original.lineHeightPx)}cqh`,
-            }}
-          >
-            {original.rows.map((text, i) => (
-              <div key={i}>{text}</div>
-            ))}
-          </div>
-        ) : null}
+        <PlacedOriginal original={original} />
         {placed.map((word, i) => (
           <span
             key={i}
@@ -209,7 +157,7 @@ export function EmphasisCaption({
               ...wordCenter(word, originalHeightPx, outputCanvas),
               transform: "translate(-50%, -50%)",
               ...wordFontStyle(word, outputCanvas),
-              ...(i === activeIdx ? activeWordStyle(style.highlightColor, emphasis.box) : {}),
+              ...(i === activeIdx ? emphasizedWordStyle(style.highlightColor, emphasis.box.enabled) : {}),
             }}
           >
             {i === activeIdx ? (

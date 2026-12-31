@@ -1,11 +1,17 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { SubtitleLine } from "../../api/clips";
 import { activeLineId, countMatches, formatClock } from "../../lib/subtitleEdit";
-import type { EditAction } from "../doc";
+import type { DocContext, EditAction } from "../doc";
+import { lineLanguage } from "../keyword/keywordDoc";
 import type { Selection } from "../selection";
+import { LineColorButton } from "./keyword/LineColorButton";
+import { LineKeywords } from "./keyword/LineKeywords";
 
 export interface SubtitleScriptProps {
   subtitles: SubtitleLine[];
+  /** Shows the words of every line as buttons that mark them. */
+  keywordMode: boolean;
+  ctx: DocContext;
   locked: boolean;
   playerTime: number;
   playerPlaying?: boolean;
@@ -17,6 +23,8 @@ export interface SubtitleScriptProps {
 
 export const SubtitleScript = memo(function SubtitleScript({
   subtitles,
+  keywordMode,
+  ctx,
   locked,
   playerTime,
   playerPlaying = false,
@@ -163,7 +171,17 @@ export const SubtitleScript = memo(function SubtitleScript({
                 {line.edited ? <span className="editor-script-badge">DISUNTING</span> : null}
               </div>
 
-              {words.length > 0 ? (
+              {keywordMode ? (
+                <LineKeywords
+                  id={line.id}
+                  number={index + 1}
+                  text={line.text}
+                  language={lineLanguage(line, ctx)}
+                  marks={line.marks}
+                  locked={locked}
+                  dispatch={dispatch}
+                />
+              ) : words.length > 0 ? (
                 <div className="editor-script-words" aria-hidden="true">
                   {words.map((w, wi) => {
                     const nextStart = words[wi + 1]?.start ?? line.end;
@@ -258,6 +276,7 @@ export const SubtitleScript = memo(function SubtitleScript({
                 >
                   Hapus baris
                 </button>
+                <LineColorButton line={line} number={index + 1} locked={locked} dispatch={dispatch} />
               </div>
             </li>
           );

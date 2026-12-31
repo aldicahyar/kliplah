@@ -13,12 +13,14 @@ import { ShapeProps } from "../editor/properties/ShapeProps";
 import { StickerProps } from "../editor/properties/StickerProps";
 import { readInOutAnimation, type Overlay } from "../lib/overlayEdit";
 import { openPicker, pickAnimation, renderWithClient, tileNames } from "./animationPickerHelpers";
+import { keywordControls } from "./keywordControls";
 
 function makeDoc(hookText: string, animation: { in: string; out: string }): EditDoc {
   return {
     aspect: "9:16",
     pieces: [],
     hook_text: hookText,
+    hook_marks: [],
     subtitles: [],
     overlays: [],
     effects: [],
@@ -43,7 +45,7 @@ beforeEach(() => {
 function setupHook(text = "Rahasia sukses besar hari ini", locked = false) {
   const dispatch = vi.fn();
   renderWithClient(
-    <HookProps
+    <HookProps keywords={keywordControls(dispatch)} titleLanguage="id"
       doc={makeDoc(text, { in: "pop", out: "fade" })}
       hookOptions={[]}
       language="id"

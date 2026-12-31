@@ -12,6 +12,7 @@ import { ZoomProps } from "../editor/properties/ZoomProps";
 import { MAX_KEYFRAMES } from "../editor/stickerKeyframes";
 import type { ZoomEffect } from "../editor/videoEffects";
 import type { Overlay } from "../lib/overlayEdit";
+import { keywordControls } from "./keywordControls";
 
 const renderCounts = vi.hoisted(() => ({
   labelProps: 0,
@@ -422,6 +423,7 @@ function makeTestDoc(): EditDoc {
     aspect: "9:16",
     pieces: [{ project_id: "proj-1", start: 0, end: 10 }],
     hook_text: "Judul hook",
+    hook_marks: [],
     effects: [],
     audio: DEFAULT_AUDIO,
     source_label_on: false,
@@ -477,7 +479,7 @@ describe("V15e Item 7 PropertiesPanel playback re-render isolation", () => {
         playheadStore.set(outTime);
       }, [playheadStore, outTime]);
       return (
-        <PropertiesPanel
+        <PropertiesPanel keywords={keywordControls(noop)}
           clip={clip}
           doc={doc}
           ctx={testCtx}
@@ -524,7 +526,7 @@ describe("V15e Item 7 PropertiesPanel playback re-render isolation", () => {
           stickerProfilerCommits += 1;
         }}
       >
-        <PropertiesPanel
+        <PropertiesPanel keywords={keywordControls(noop)}
           clip={clip}
           doc={doc}
           ctx={testCtx}

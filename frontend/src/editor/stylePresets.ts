@@ -1,4 +1,5 @@
 import { isRecord } from "../lib/overlayEdit";
+import { deepEqual } from "./doc";
 
 /** Same rules as `deep_merge` in backend/app/domain/style.py: objects merge, anything else replaces. */
 export function applyPresetToStyle(
@@ -16,14 +17,19 @@ export function applyPresetToStyle(
   return result;
 }
 
-/** True while the style still holds every value the preset sets. */
+function isEmptyValue(value: unknown): boolean {
+  return value === undefined || value === null || (Array.isArray(value) && value.length === 0);
+}
+
+/** True while the style still holds every value the preset sets; an older style lacks keys that are empty now. */
 export function isPresetActive(
   style: Record<string, unknown>,
   presetStyle: Record<string, unknown>,
 ): boolean {
   return Object.entries(presetStyle).every(([key, value]) => {
     const current = style[key];
-    return isRecord(value) ? isRecord(current) && isPresetActive(current, value) : current === value;
+    if (isRecord(value)) return isRecord(current) && isPresetActive(current, value);
+    return isEmptyValue(value) ? isEmptyValue(current) : deepEqual(current, value);
   });
 }
 

@@ -77,7 +77,7 @@ describe("usePreviewFonts", () => {
     );
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <StylePresetGallery docStyle={{}} locked={false} dispatch={vi.fn()} />
+        <StylePresetGallery docStyle={{}} locked={false} onApplyStyle={vi.fn()} />
       </QueryClientProvider>,
     );
     await screen.findByRole("button", { name: /^Terapkan preset Ceria:/ });
@@ -117,7 +117,7 @@ describe("usePreviewFonts", () => {
     );
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <StylePresetGallery docStyle={{}} locked={false} dispatch={vi.fn()} />
+        <StylePresetGallery docStyle={{}} locked={false} onApplyStyle={vi.fn()} />
       </QueryClientProvider>,
     );
     await screen.findByRole("button", { name: "Terapkan preset Buatan: Preset buatan sendiri." });

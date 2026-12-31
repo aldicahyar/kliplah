@@ -9,6 +9,7 @@ import "./styles/clipGroup.css";
 import "./styles/sourceLabel.css";
 import "./styles/cover.css";
 import "./styles/bumper.css";
+import "./styles/keyword.css";
 import { App } from "./App";
 import {
   applyThemeClass,

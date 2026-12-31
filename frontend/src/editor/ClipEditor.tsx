@@ -22,6 +22,7 @@ import {
   parseEditorCategory,
   type EditorCategory,
 } from "./library/EditorLibrary";
+import { useKeywordStyle } from "./keyword/useKeywordStyle";
 import { PropertiesPanel } from "./properties/PropertiesPanel";
 import { createPlayheadStore } from "./playheadStore";
 import type { Selection } from "./selection";
@@ -562,6 +563,12 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
   const openClipEditor = useOpenClipEditor({ clipId: clip?.id ?? clipId, locked, flushNow });
   useAspectCreatedNotice({ clipId: clip?.id ?? clipId, created: aspectActions.created, locked, flushNow });
 
+  const docRef = useRef(doc);
+  docRef.current = doc;
+  const keywords = useKeywordStyle({
+    clipId, docRef, ctx: editor.ctx, blocked: locked || trimPending, dispatch: editor.dispatch,
+  });
+
   if (isLoading) {
     return (
       <div className="theme-dark editor-root editor-empty">
@@ -735,6 +742,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             onSelect={setSelection}
             seek={seek}
             dispatch={editor.dispatch}
+            keywords={keywords}
             preview={editor.preview}
             commit={editor.commit}
             projectStyle={projectStyle}
@@ -822,6 +830,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             selection={selection}
             onSelect={setSelection}
             dispatch={editor.dispatch}
+            keywords={keywords}
             preview={editor.preview}
             commit={editor.commit}
             trim={editor.trim}

@@ -227,6 +227,7 @@ describe("ClipSourcePlayer", () => {
             outlineWidthPx: 2,
             topPct: 14,
             durationSec: 3,
+            markColor: null,
           }}
           subtitles={[{ id: 0, start: 0, end: 5, text: "Subtitel tengah" }]}
           effectiveStyle={{
@@ -557,6 +558,7 @@ describe("ClipSourcePlayer", () => {
               outlineWidthPx: 2,
               topPct: 14,
               durationSec: 3,
+              markColor: null,
             }}
             subtitles={[{ id: 0, start: 0, end: 5, text: "Subtitel uji" }]}
             overlays={[

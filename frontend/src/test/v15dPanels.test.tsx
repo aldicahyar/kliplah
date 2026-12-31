@@ -19,6 +19,7 @@ import type { Selection } from "../editor/selection";
 import { PREVIEW_SECOND_SHOT_TRANSFORM, type EffectPreviewTarget } from "../editor/effectPreview";
 import type { ZoomEffect } from "../editor/videoEffects";
 import { NO_COVER, NO_SOURCE_LABEL, soloGroup } from "./clipFixtures";
+import { keywordControls } from "./keywordControls";
 
 function makeClip(overrides: Partial<ClipWithStyleOut> = {}): ClipWithStyleOut {
   return {
@@ -68,6 +69,7 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
     aspect: "9:16",
     pieces: [{ project_id: "proj-1", start: 0, end: 20 }],
     hook_text: "Judul",
+    hook_marks: [],
     subtitles: [],
     overlays: [],
     effects: [],
@@ -112,7 +114,7 @@ function renderLibrary(
   const onSelect = opts.onSelect ?? vi.fn();
   const res = render(
     <QueryClientProvider client={qc}>
-      <EditorLibrary
+      <EditorLibrary keywords={keywordControls(dispatch)}
         category={opts.cat ?? "efek"}
         onCategory={vi.fn()}
         projectId="proj-1"
@@ -156,7 +158,7 @@ function renderProps(
   const onSelect = opts.onSelect ?? vi.fn();
   const res = render(
     <QueryClientProvider client={qc}>
-      <PropertiesPanel
+      <PropertiesPanel keywords={keywordControls(dispatch)}
         clip={makeClip()}
         doc={doc}
         ctx={defaultCtx}
@@ -373,7 +375,7 @@ describe("V15d EffectLibrary, ZoomProps, and TransitionProps", () => {
       return (
         <div>
           <span data-testid="hist-count">{hist.past.length}</span>
-          <PropertiesPanel
+          <PropertiesPanel keywords={keywordControls()}
             clip={makeClip()}
             doc={doc}
             ctx={defaultCtx}
@@ -512,7 +514,7 @@ describe("V15d EffectLibrary, ZoomProps, and TransitionProps", () => {
           <button type="button" onClick={() => setSel({ kind: "effect", id: "z2" })}>
             Switch z2
           </button>
-          <PropertiesPanel
+          <PropertiesPanel keywords={keywordControls()}
             clip={makeClip()}
             doc={doc}
             ctx={defaultCtx}
@@ -627,7 +629,7 @@ describe("V15d EffectLibrary, ZoomProps, and TransitionProps", () => {
           <button type="button" onClick={() => setSel({ kind: "transition", index: 2 })}>
             Switch tr2
           </button>
-          <PropertiesPanel
+          <PropertiesPanel keywords={keywordControls()}
             clip={makeClip()}
             doc={doc}
             ctx={defaultCtx}
@@ -763,7 +765,7 @@ describe("V15d EffectLibrary, ZoomProps, and TransitionProps", () => {
           >
             Undo tr
           </button>
-          <PropertiesPanel
+          <PropertiesPanel keywords={keywordControls()}
             clip={makeClip()}
             doc={doc}
             ctx={defaultCtx}
@@ -975,7 +977,7 @@ describe("Effect preview cards and wide library", () => {
 
     const { rerender } = render(
       <QueryClientProvider client={qc}>
-        <EditorLibrary {...commonProps} category="efek" />
+        <EditorLibrary keywords={keywordControls()} {...commonProps} category="efek" />
       </QueryClientProvider>,
     );
 
@@ -988,7 +990,7 @@ describe("Effect preview cards and wide library", () => {
 
     rerender(
       <QueryClientProvider client={qc}>
-        <EditorLibrary {...commonProps} category="teks" />
+        <EditorLibrary keywords={keywordControls()} {...commonProps} category="teks" />
       </QueryClientProvider>,
     );
     expect(onPreviewEffect).toHaveBeenLastCalledWith(null);
@@ -1104,7 +1106,7 @@ describe("Effect preview cards and wide library", () => {
 
     const { rerender } = render(
       <QueryClientProvider client={qc}>
-        <EditorLibrary {...commonProps} clipId="clip-1" />
+        <EditorLibrary keywords={keywordControls()} {...commonProps} clipId="clip-1" />
       </QueryClientProvider>,
     );
     const wrap = screen.getByRole("button", { name: "Strobo" }).closest(".editor-fx-tile-wrap");
@@ -1115,7 +1117,7 @@ describe("Effect preview cards and wide library", () => {
 
     rerender(
       <QueryClientProvider client={qc}>
-        <EditorLibrary {...commonProps} clipId="clip-2" />
+        <EditorLibrary keywords={keywordControls()} {...commonProps} clipId="clip-2" />
       </QueryClientProvider>,
     );
     expect(onPreviewEffect).toHaveBeenLastCalledWith(null);

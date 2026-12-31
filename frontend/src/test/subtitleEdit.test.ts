@@ -78,6 +78,51 @@ describe("subtitleEdit", () => {
     expect(jaMerged[0].text).toBe("今日");
   });
 
+  it("splitLine divides the marks, and a cut inside a marked word marks both pieces", () => {
+    const marked = {
+      ...line(0, 0, 3, "rugi dua miliar rupiah"),
+      marks: [{ i: 1, by: "auto" } as const, { i: 2, by: "user" } as const],
+      color: "#FF8FC7",
+    };
+    const between = splitLine([marked], 0, 8, 1, "id");
+    expect(between.map((l) => [l.text, l.marks, l.color])).toEqual([
+      ["rugi dua", [{ i: 1, by: "auto" }], "#FF8FC7"],
+      ["miliar rupiah", [{ i: 0, by: "user" }], "#FF8FC7"],
+    ]);
+    const inside = splitLine([marked], 0, 12, 1, "id");
+    expect(inside.map((l) => [l.text, l.marks])).toEqual([
+      ["rugi dua mil", [{ i: 1, by: "auto" }, { i: 2, by: "user" }]],
+      ["iar rupiah", [{ i: 0, by: "user" }]],
+    ]);
+    expect("marks" in splitLine([marked], 0, 4, 1, "id")[0]).toBe(false);
+  });
+
+  it("mergeWithNext moves the marks of the second line and keeps the color of the first", () => {
+    const lines = [
+      { ...line(0, 0, 1, "rugi dua"), marks: [{ i: 1, by: "user" } as const], color: "#FF8FC7" },
+      { ...line(1, 1, 2, "miliar rupiah"), marks: [{ i: 0, by: "auto" } as const], color: "#8FD3FF" },
+    ];
+    expect(mergeWithNext(lines, 0, "id")).toMatchObject([
+      { marks: [{ i: 1, by: "user" }, { i: 2, by: "auto" }], color: "#FF8FC7" },
+    ]);
+    const colorless = [line(0, 0, 1, "a"), lines[1]];
+    expect("color" in mergeWithNext(colorless, 0, "id")[0]).toBe(false);
+  });
+
+  it("mergeWithNext keeps the same letters marked when the next line is in a language without spaces", () => {
+    const lines = [line(0, 0, 1, "halo dunia"), { ...line(1, 1, 2, "東京"), marks: [{ i: 1, by: "user" } as const] }];
+    expect(mergeWithNext(lines, 0, "id", "ja")[0]).toMatchObject({
+      text: "halo dunia 東京",
+      marks: [{ i: 2, by: "user" }],
+    });
+  });
+
+  it("replaceAll keeps the marks on their words", () => {
+    const marked = { ...line(0, 0, 1, "harga beras naik"), marks: [{ i: 2, by: "user" } as const] };
+    const { lines } = replaceAll([marked], "beras", "beras merah", () => "id");
+    expect(lines[0]).toMatchObject({ text: "harga beras merah naik", marks: [{ i: 3, by: "user" }] });
+  });
+
   it("removeLine and restoreLine round-trip", () => {
     const lines = [line(0, 0, 1, "a"), line(1, 1, 2, "b"), line(2, 2, 3, "c")];
     const res = removeLine(lines, 1);
@@ -95,12 +140,12 @@ describe("subtitleEdit", () => {
     expect(countMatches(lines, "ada")).toBe(2);
     expect(countMatches(lines, "")).toBe(0);
 
-    const { lines: replaced, changed } = replaceAll(lines, "ada", "Ada");
+    const { lines: replaced, changed } = replaceAll(lines, "ada", "Ada", () => "id");
     expect(changed).toBe(1);
     expect(replaced[0].text).toBe("Ada yang tahu");
     expect(replaced[1].text).toBe("adalah kata lain, bukan Ada.");
 
-    const { changed: changedBoth } = replaceAll(lines, "ada", "baru");
+    const { changed: changedBoth } = replaceAll(lines, "ada", "baru", () => "id");
     expect(changedBoth).toBe(2);
   });
 

@@ -7,6 +7,7 @@ import { EditorLibrary } from "../editor/library/EditorLibrary";
 import { EditorStage } from "../editor/stage/EditorStage";
 import type { UseClipPlaybackResult } from "../lib/useClipPlayback";
 import { openPicker, renderWithClient } from "./animationPickerHelpers";
+import { keywordControls } from "./keywordControls";
 
 type LanguageMode = "target" | "bilingual" | "original";
 
@@ -37,6 +38,7 @@ function makeDoc(line: SubtitleLine, languageMode: LanguageMode, animation: "non
     aspect: "9:16",
     pieces: [{ project_id: "p1", start: 0, end: 10 }],
     hook_text: "",
+    hook_marks: [],
     subtitles: [line],
     overlays: [],
     effects: [],
@@ -138,7 +140,7 @@ describe("stage preview splits a line by its own language", () => {
 
 it("style picker samples split the sample line by its own language", () => {
   renderWithClient(
-    <EditorLibrary
+    <EditorLibrary keywords={keywordControls()}
       category="gaya"
       projectId="proj-1"
       source={null}

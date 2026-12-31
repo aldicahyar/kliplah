@@ -45,6 +45,7 @@ describe("splitting and merging lines of a project spoken in Japanese", () => {
     return {
       aspect: "9:16",
       hook_text: "",
+      hook_marks: [],
       pieces: [],
       subtitles,
       overlays: [],
