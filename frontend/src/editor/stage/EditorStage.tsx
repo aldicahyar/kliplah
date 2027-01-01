@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import type { FontOption } from "../../api/system";
+import { assetFileUrl, type FontOption } from "../../api/system";
 import {
   activeLayoutAt,
   activeSubtitleAt,
@@ -317,7 +317,7 @@ export function EditorStage({
     rawLogo.enabled !== false &&
     (typeof rawLogo.url === "string" || typeof rawLogo.asset_id === "string")
       ? {
-          url: typeof rawLogo.url === "string" ? rawLogo.url : `/api/assets/${String(rawLogo.asset_id)}`,
+          url: typeof rawLogo.url === "string" ? rawLogo.url : assetFileUrl(String(rawLogo.asset_id)),
           anchor: typeof rawLogo.anchor === "string" ? rawLogo.anchor : "top-right",
           size: typeof rawLogo.size === "number" ? rawLogo.size : 160,
           opacity: typeof rawLogo.opacity === "number" ? rawLogo.opacity : 0.9,
@@ -1060,6 +1060,11 @@ export function EditorStage({
     }
   };
 
+  const previewNamePlace = (x: number, y: number) => {
+    previewRef.current?.({ type: "setStyle", path: ["name_label", "x"], value: x });
+    previewRef.current?.({ type: "setStyle", path: ["name_label", "y"], value: y });
+  };
+
   const isStageKeySelected = (stageKey: string): boolean => {
     if (!selection) return false;
     if (stageKey === "hook" || stageKey === "source") return selection.kind === stageKey;
@@ -1429,9 +1434,13 @@ export function EditorStage({
             selected={selection?.kind === "nameLabel" && !previewVisible} interactive={!locked && !trimPending}
             onSelect={() => onSelect({ kind: "nameLabel" })}
             onDrag={(x, y, done) => {
-              previewRef.current?.({ type: "setStyle", path: ["name_label", "x"], value: x });
-              previewRef.current?.({ type: "setStyle", path: ["name_label", "y"], value: y });
+              previewNamePlace(x, y);
               if (done) commitRef.current?.();
+            }}
+            onDragCancel={() => cancelRef.current?.()}
+            onNudge={(x, y) => {
+              previewNamePlace(x, y);
+              scheduleKbdCommit();
             }}
           />
 
@@ -1928,6 +1937,7 @@ export function EditorStage({
             dragging={draggingZoomCenter}
             locked={locked}
             trimPending={trimPending}
+            area={panelScene.area}
             canvasRef={canvasRef}
             previewRef={previewRef}
             scheduleKbdCommit={scheduleKbdCommit}

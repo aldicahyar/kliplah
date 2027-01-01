@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.core.config import REPO_DIR  # noqa: E402
 from app.domain.canvas import CANVASES, picture_canvas  # noqa: E402
-from app.domain.corner_places import CornerInput, corner_places  # noqa: E402
+from app.domain.corner_places import CornerInput, CornerPlaces, corner_places, name_floor  # noqa: E402
 from app.domain.framing import PixelRect, area_cut  # noqa: E402
 from app.domain.name_label import name_label_layout, named_spans  # noqa: E402
 from app.domain.person_name import PersonName  # noqa: E402
@@ -139,6 +139,28 @@ def _build_corners() -> list[dict]:
     return out
 
 
+def _build_name_floors() -> list[dict]:
+    """Labels next to, touching, and under the automatic source label."""
+    cases = [
+        ((786.0, 489.0), (240.0, 60.0), [(54.0, 489.0, 400.0, 130.0)]),
+        ((786.0, 489.0), (240.0, 60.0), [(54.0, 489.0, 400.0, 130.0), (54.0, 489.0, 900.0, 130.0)]),
+        ((786.0, 489.0), (240.0, 60.0), [(54.0, 489.0, 720.0, 130.0)]),
+        ((786.0, 700.0), (240.0, 60.0), [(54.0, 489.0, 900.0, 130.0)]),
+        ((786.0, 489.0), (240.0, 60.0), []),
+        (None, None, [(54.0, 489.0, 900.0, 130.0)]),
+    ]
+    return [
+        {
+            "source": list(source) if source is not None else None,
+            "source_size": list(size) if size is not None else None,
+            "first_name_min_y": 489.0,
+            "labels": [{"x": x, "y": y, "w": w, "h": h} for x, y, w, h in labels],
+            "expected": name_floor(CornerPlaces(414, source, 489.0), size, [BoxRect(*label) for label in labels]),
+        }
+        for source, size, labels in cases
+    ]
+
+
 def _build_spans() -> list[dict]:
     canvas = CANVASES["9:16"]
     area = picture_canvas(canvas, 400)
@@ -183,6 +205,7 @@ def main() -> None:
         "cuts": _build_cuts(),
         "labels": _build_labels(),
         "corners": _build_corners(),
+        "name_floors": _build_name_floors(),
         "spans": _build_spans(),
     }
     path = REPO_DIR / "shared" / "title_panel_cases.json"

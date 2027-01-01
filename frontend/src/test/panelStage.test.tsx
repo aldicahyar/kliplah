@@ -9,6 +9,7 @@ import { docFromClip, type DocContext, type EditDoc } from "../editor/doc";
 import type { Selection } from "../editor/selection";
 import { withPanelLook } from "../editor/panelStyle";
 import { EditorStage } from "../editor/stage/EditorStage";
+import { NAME_TABLE } from "../lib/titlePanel";
 import { resolveHookOverlayStyle } from "../lib/clipPreview";
 import { useClipPlayback } from "../lib/useClipPlayback";
 import { editorClip } from "./splitHelpers";
@@ -59,6 +60,7 @@ function setupStage(
   const preview = vi.fn();
   const commit = vi.fn();
   const onSelect = vi.fn();
+  const cancel = vi.fn();
   const seekTo = { current: (_t: number) => {} };
   function Stage() {
     const playback = useClipPlayback({ projectId: "proj-1", pieces: doc.pieces, projectRanges: null, durationSec: 20 });
@@ -77,7 +79,7 @@ function setupStage(
           dispatch={vi.fn()}
           preview={preview}
           commit={commit}
-          cancel={vi.fn()}
+          cancel={cancel}
           locked={locked}
         />
       </CanvasProvider>
@@ -90,7 +92,7 @@ function setupStage(
   loadFakeVideo(video, videoSize);
   fireEvent.loadedMetadata(video);
   vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 360, 640));
-  return { container, canvas, preview, commit, onSelect, seek: (t: number) => seekTo.current(t) };
+  return { container, canvas, preview, commit, cancel, onSelect, seek: (t: number) => seekTo.current(t) };
 }
 
 function drag(target: Element, from: [number, number], to: [number, number]) {
@@ -100,6 +102,26 @@ function drag(target: Element, from: [number, number], to: [number, number]) {
   fireEvent(window, new MouseEvent("pointerup", at(to)));
 }
 
+function labelGroup(container: Element): Element {
+  const svg = container.querySelector('[data-testid="name-label-layer"]');
+  const group = container.querySelector('[data-stage-key="nameLabel"]');
+  if (!svg || !group) throw new Error("missing nameLabel");
+  vi.spyOn(svg, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 360, 640));
+  return group;
+}
+
+/** jsdom never loads pictures: report one as loaded with this size as soon as its address is set. */
+function stubImageSize(width: number, height: number) {
+  vi.stubGlobal("Image", class {
+    naturalWidth = width;
+    naturalHeight = height;
+    onload: (() => void) | null = null;
+    set src(_value: string) {
+      this.onload?.();
+    }
+  });
+}
+
 beforeEach(() => {
   vi.spyOn(globalThis, "fetch").mockImplementation(() => Promise.resolve(new Response("{}", { status: 200 })));
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
@@ -107,6 +129,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -176,6 +199,93 @@ describe("title panel and name labels on stages", () => {
     if (!lockedGrp) throw new Error("missing locked nameLabel");
     drag(lockedGrp, [60, 190], [120, 250]);
     expect(lockedStage.preview).not.toHaveBeenCalled();
+  });
+
+  it("keeps the automatic position when a name label is only clicked", () => {
+    mockCanvas2d();
+    const { container, preview, commit, onSelect } = setupStage(panelDoc());
+    const grp = labelGroup(container);
+    drag(grp, [60, 190], [61, 190]);
+    expect(onSelect).toHaveBeenCalledWith({ kind: "nameLabel" });
+    expect(preview).not.toHaveBeenCalled();
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Escape", () => fireEvent.keyDown(window, { key: "Escape" })],
+    ["pointercancel", () => fireEvent(window, new MouseEvent("pointercancel", { bubbles: true }))],
+  ])("puts a name label back when its drag is stopped by %s", (_name, stop) => {
+    mockCanvas2d();
+    const { container, preview, commit, cancel } = setupStage(panelDoc(), { selection: { kind: "nameLabel" } });
+    const grp = labelGroup(container);
+    fireEvent(grp, new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 60, clientY: 190 }));
+    fireEvent(window, new MouseEvent("pointermove", { bubbles: true, clientX: 120, clientY: 250 }));
+    expect(preview).toHaveBeenCalled();
+    stop();
+    expect(cancel).toHaveBeenCalledTimes(1);
+    fireEvent(window, new MouseEvent("pointerup", { bubbles: true, clientX: 120, clientY: 250 }));
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  it("moves a selected name label with the arrow keys and saves once", () => {
+    vi.useFakeTimers();
+    try {
+      mockCanvas2d();
+      const { container, preview, commit } = setupStage(panelDoc(), { selection: { kind: "nameLabel" } });
+      fireEvent.keyDown(labelGroup(container), { key: "ArrowRight" });
+      // 5% of the picture area is the automatic place; one step is 1% of the canvas.
+      expect(preview).toHaveBeenCalledWith({ type: "setStyle", path: ["name_label", "x"], value: 0.06 });
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(commit).toHaveBeenCalledTimes(1);
+
+      const other = setupStage(panelDoc(), { selection: { kind: "hook" } });
+      fireEvent.keyDown(labelGroup(other.container), { key: "ArrowRight" });
+      expect(other.preview).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("moves a long name below the automatic source label", () => {
+    mockCanvas2d();
+    const person = { name: "Prof. Dr. Muhammad Budi Santoso Wijaya", role: "" };
+    const base = panelDoc({ source_label_on: true });
+    const long = { ...base, layout_segments: base.layout_segments.map((seg, i) => (i === 0 ? { ...seg, person } : seg)) };
+    const labelY = (doc: EditDoc) => {
+      const { container } = setupStage(doc, { sourceLabelText: "Kanal Uji" });
+      return Number(labelGroup(container).querySelector('[data-name-part="box"]')?.getAttribute("y"));
+    };
+    expect(labelY(long)).toBeGreaterThan(labelY(base) + NAME_TABLE.gap_px);
+  });
+
+  it("places the zoom center inside the picture area and drags it in that area", () => {
+    mockCanvas2d();
+    const zoom = { id: "z1", type: "zoom" as const, start: 1, end: 4, scale: 1.5, motion: "instant" as const, x: 0.5, y: 0.5 };
+    const { preview } = setupStage(panelDoc({ effects: [zoom] }), { selection: { kind: "effect", id: "z1" } });
+    const topPct = parseFloat(screen.getByTestId("picture-area").style.top);
+    const marker = screen.getByTestId("zoom-center-marker");
+    expect(parseFloat(marker.style.top)).toBeCloseTo(topPct + (100 - topPct) / 2, 3);
+
+    const areaPx = (640 * (100 - topPct)) / 100;
+    drag(marker, [180, 300], [180, 300 + areaPx * 0.1]);
+    expect(preview).toHaveBeenLastCalledWith({
+      type: "updateZoom", id: "z1", patch: { x: 0.5, y: expect.closeTo(0.6, 4) },
+    });
+  });
+
+  it("stacks the name label under the real height of a tall logo", () => {
+    mockCanvas2d();
+    stubImageSize(600, 900);
+    const withLogo = (logo: Record<string, unknown>) =>
+      panelDoc({ style: { ...panelDoc().style, logo: { enabled: true, anchor: "top-left", size: 160, opacity: 1, ...logo } } });
+    const { container } = setupStage(withLogo({ asset_id: "asset-1" }));
+    expect(screen.getByAltText("Logo klip")).toHaveAttribute("src", "/api/assets/asset-1/file");
+    const box = labelGroup(container).querySelector('[data-name-part="box"]');
+    const panelPx = (parseFloat(screen.getByTestId("picture-area").style.top) / 100) * 1920;
+    // Logo margin 48, height 160 * 900 / 600 = 240, then the gap of the shared table.
+    expect(Number(box?.getAttribute("y"))).toBeCloseTo(panelPx + 48 + 240 + NAME_TABLE.gap_px, 1);
   });
 
   it("hits the right person when dragging a split part under a title panel", () => {

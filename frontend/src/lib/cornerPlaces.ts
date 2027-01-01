@@ -1,5 +1,6 @@
 import sourceLabelTable from "../../../shared/source_label.json";
 import type { OutputCanvas } from "../editor/canvas";
+import type { BoxRect } from "../editor/textBox";
 import { NAME_TABLE } from "./titlePanel";
 
 export interface CornerInput {
@@ -68,4 +69,27 @@ export function cornerPlaces(info: CornerInput): CornerPlaces {
     firstNameMinY = Math.max(firstNameMinY, info.titleBottom + GAP_PX);
   }
   return { logoTop, source, firstNameMinY };
+}
+
+/**
+ * Top of the top-most names: below the automatic source label when any of `labels` would meet it.
+ * Mirrors `name_floor` in backend/app/domain/corner_places.py; shared cases keep both equal.
+ */
+export function nameFloor(
+  places: CornerPlaces,
+  sourceSize: readonly [number, number] | null,
+  labels: ReadonlyArray<BoxRect>,
+): number {
+  const floor = places.firstNameMinY;
+  if (places.source === null || sourceSize === null) return floor;
+  const [srcX, srcY] = places.source;
+  const [srcW, srcH] = sourceSize;
+  const meetsSource = labels.some(
+    (rect) =>
+      rect.x < srcX + srcW + GAP_PX &&
+      rect.x + rect.w + GAP_PX > srcX &&
+      rect.y < srcY + srcH + GAP_PX &&
+      rect.y + rect.h + GAP_PX > srcY,
+  );
+  return meetsSource ? Math.max(floor, srcY + srcH + GAP_PX) : floor;
 }

@@ -1,10 +1,12 @@
-import { useId, useRef } from "react";
+import { useId, useRef, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { sanitizeAssText } from "../../lib/assText";
 import { measureNameLabel, nameLabelLayout, type NameLabelStyle, type NameSpan } from "../../lib/nameLabel";
 import { TITLE_PANEL_LOOKS } from "../../lib/titlePanel";
 import type { OutputCanvas } from "../canvas";
 import { fontMetrics } from "../captionLayout";
-import { useNameLabelDrag, type NameLabelDragCallback } from "./useNameLabelDrag";
+import type { BoxRect } from "../textBox";
+import { arrowDelta } from "./sourceLabelGesture";
+import { movedLabelPosition, useNameLabelDrag, type NameLabelDragCallback } from "./useNameLabelDrag";
 
 export interface NameLabelLayerProps {
   spans: NameSpan[];
@@ -16,6 +18,9 @@ export interface NameLabelLayerProps {
   interactive?: boolean;
   onSelect?: () => void;
   onDrag?: NameLabelDragCallback;
+  onDragCancel?: () => void;
+  /** New position after an arrow key on the selected label; repeated presses are saved together. */
+  onNudge?: (x: number, y: number) => void;
 }
 
 const ROLE_OPACITY = 0.85;
@@ -32,11 +37,21 @@ export function NameLabelLayer({
   interactive = false,
   onSelect,
   onDrag,
+  onDragCancel,
+  onNudge,
 }: NameLabelLayerProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const rawId = useId();
   const shadowId = `name-shadow-${rawId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
-  const beginDrag = useNameLabelDrag(svgRef, canvas, interactive, onDrag, onSelect);
+  const beginDrag = useNameLabelDrag(svgRef, canvas, interactive, { onDrag, onDragCancel, onSelect });
+  const nudge = (e: ReactKeyboardEvent<SVGGElement>, rect: BoxRect, region: BoxRect) => {
+    const delta = selected && onNudge ? arrowDelta(e.key, e.shiftKey, canvas) : null;
+    if (!delta) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const next = movedLabelPosition(rect, region, delta[0], delta[1]);
+    onNudge?.(next.x, next.y);
+  };
   const active = spans.filter((span) => time >= span.start && time < span.end);
   if (active.length === 0) return null;
 
@@ -85,6 +100,7 @@ export function NameLabelLayer({
             transform={tilt !== 0 ? `rotate(${tilt} ${cx} ${cy})` : undefined}
             style={{ pointerEvents: interactive ? "auto" : "none", cursor: interactive && onDrag ? "grab" : undefined }}
             onPointerDown={interactive ? (e) => beginDrag(e, rect, span.region) : undefined}
+            onKeyDown={interactive ? (e) => nudge(e, rect, span.region) : undefined}
           >
             {hasBg && style.background ? (
               <rect

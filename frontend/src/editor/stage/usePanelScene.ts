@@ -1,9 +1,10 @@
 import { useMemo } from "react";
 import textBoxTable from "../../../../shared/text_box.json";
 import { previewStyleFromEffective } from "../../lib/clipPreview";
-import { cornerPlaces, type CornerPlaces } from "../../lib/cornerPlaces";
-import { namedSpans, readNameLabel, type NameLabelStyle, type NameSpan } from "../../lib/nameLabel";
+import { cornerPlaces, nameFloor, type CornerPlaces } from "../../lib/cornerPlaces";
+import { namedSpans, nameLabelLayout, readNameLabel, type NameLabelStyle, type NameSpan } from "../../lib/nameLabel";
 import { readTitlePanel, titlePanelLayout, type PanelLayout, type TitlePanelStyle } from "../../lib/titlePanel";
+import { useImageRatio } from "../../lib/useImageRatio";
 import { hookMaxWidth, wrapText } from "../../lib/wrapText";
 import { pictureCanvas, type OutputCanvas } from "../canvas";
 import { lineHeight } from "../captionLayout";
@@ -18,7 +19,7 @@ export interface PanelSceneInput {
   segments: ReadonlyArray<Record<string, unknown>>;
   canvas: OutputCanvas;
   sourceLabel: string;
-  logo: { anchor: string; size: number; height?: number } | null;
+  logo: { url: string; anchor: string; size: number } | null;
   projectStyle?: Record<string, unknown>;
 }
 
@@ -61,6 +62,10 @@ export function usePanelScene({
   logo,
   projectStyle,
 }: PanelSceneInput): PanelScene {
+  // Callers build `logo` on every render, so the scene depends on its values and not on the object.
+  const logoAnchor = logo ? logo.anchor : null;
+  const logoRatio = useImageRatio(logo ? logo.url : null) ?? 1;
+  const logoHeight = logo ? Math.round(logo.size * logoRatio) : 0;
   return useMemo(() => {
     const preview = previewStyleFromEffective(style, undefined, canvas);
     const panelStyle = readTitlePanel(style);
@@ -81,15 +86,20 @@ export function usePanelScene({
     const isAutoSource = srcStyle.x === null && srcStyle.y === null;
     const srcRect =
       cleanSource && isAutoSource ? sourceLabelLayout(cleanSource, srcStyle, canvas).rect : null;
-    const corners = cornerPlaces({
+    const sourceSize = srcRect ? ([srcRect.w, srcRect.h] as const) : null;
+    const places = cornerPlaces({
       canvas,
       panelHeight: top,
       hasNames: spans.length > 0,
       titleBottom: top === 0 ? titleBottom(hookText, style, canvas) : null,
-      sourceSize: srcRect ? [srcRect.w, srcRect.h] : null,
-      logoAnchor: logo ? logo.anchor : null,
-      logoHeight: logo ? (logo.height ?? logo.size) : 0,
+      sourceSize,
+      logoAnchor,
+      logoHeight,
     });
+    const firstLabels = spans
+      .filter((span) => span.isFirst)
+      .map((span) => nameLabelLayout(span.person, nameLabelStyle, span.region, places.firstNameMinY).rect);
+    const corners = { ...places, firstNameMinY: nameFloor(places, sourceSize, firstLabels) };
     return {
       panel,
       panelStyle,
@@ -101,5 +111,5 @@ export function usePanelScene({
       markRanges,
       fonts: [panel ? panelStyle.fontFamily : null, spans.length > 0 ? nameLabelStyle.fontFamily : null],
     };
-  }, [title, marks, language, style, segments, canvas, sourceLabel, logo, projectStyle]);
+  }, [title, marks, language, style, segments, canvas, sourceLabel, logoAnchor, logoHeight, projectStyle]);
 }

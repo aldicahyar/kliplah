@@ -298,6 +298,39 @@ describe("ClipSourcePlayer", () => {
     expect(screen.getByRole("button", { name: "Wajah" })).toBeDisabled();
   });
 
+  it("layout buttons keep person names and their times from the latest clip", async () => {
+    const person = { name: "Budi", role: "Host" };
+    const named = { start: 2, end: 5, layout: "face_crop", params: {}, piece_index: 0, person };
+    const latestClip = {
+      project_id: "proj-a",
+      pieces: [{ project_id: "proj-a", start: 0, end: 7 }],
+      layout_segments: [
+        { start: 0, end: 2, layout: "face_crop", params: {}, piece_index: 0 },
+        named,
+        { start: 5, end: 7, layout: "face_crop", params: {}, piece_index: 0 },
+      ],
+      auto_layout_segments: [{ start: 0, end: 7, layout: "fit_blur", params: {}, piece_index: 0 }],
+    } as unknown as ClipWithStyleOut;
+    const saveLayoutVia = vi.fn(async (build: (latest: ClipWithStyleOut) => unknown[] | null) => build(latestClip));
+    renderPlayer({
+      saveLayoutVia,
+      layoutSegments: [{ ...named, user_override: true }],
+      autoLayoutSegments: latestClip.auto_layout_segments,
+    });
+
+    for (const button of [screen.getByRole("button", { name: "Penuh" }), screen.getByRole("button", { name: /otomatis/i })]) {
+      fireEvent.click(button);
+      await act(async () => {});
+      const built = await saveLayoutVia.mock.results[saveLayoutVia.mock.results.length - 1].value;
+      expect(built).toEqual([
+        expect.objectContaining({ start: 0, end: 2, layout: "fit_blur" }),
+        expect.objectContaining({ start: 2, end: 5, layout: "fit_blur", person }),
+        expect.objectContaining({ start: 5, end: 7, layout: "fit_blur" }),
+      ]);
+      expect(built?.[0]).not.toHaveProperty("person");
+    }
+  });
+
   it("fit_blur applies y and scale via sourceBox", () => {
     const { container } = renderPlayer({
       layoutSegments: [{ start: 0, end: 10, layout: "fit_blur", params: { y: -0.2, scale: 1.2 } }],

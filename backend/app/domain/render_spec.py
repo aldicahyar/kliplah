@@ -23,7 +23,7 @@ from app.domain.canvas import Canvas, canvas_for, hook_max_chars, picture_canvas
 from app.domain.caption_language import CaptionLanguages, title_language
 from app.domain.clip_doc import Overlay, _m1_lines, validate_effects
 from app.domain.color_filter import resolve_filter
-from app.domain.corner_places import CornerInput, corner_places
+from app.domain.corner_places import CornerInput, corner_places, name_floor
 from app.domain.fonts import FONTS_DIR
 from app.domain.layouts import (
     FACECAM_LAYOUTS,
@@ -32,7 +32,7 @@ from app.domain.layouts import (
     split_segments_at_pieces,
     validate_layout_params,
 )
-from app.domain.name_label import named_spans
+from app.domain.name_label import name_label_layout, named_spans
 from app.domain.ranges import RangeFile, SourceMap
 from app.domain.style import effective_style
 from app.domain.timeline import Piece, output_duration
@@ -477,12 +477,13 @@ def compose_render_spec(
     clean_source = sanitize_ass_text(source_label_text).strip()
     is_auto_source = style["source_label"]["x"] is None and style["source_label"]["y"] is None
     src_rect = source_label_layout(clean_source, style["source_label"], canvas).rect if clean_source and is_auto_source else None
+    source_size = (src_rect.w, src_rect.h) if src_rect is not None else None
     corners = corner_places(CornerInput(
         canvas=canvas,
         panel_height=panel_h,
         has_names=bool(spans),
         title_bottom=_title_bottom(hook_text, style, canvas) if panel_h == 0 else None,
-        source_size=(src_rect.w, src_rect.h) if src_rect is not None else None,
+        source_size=source_size,
         logo_anchor=logo.anchor if logo is not None else None,
         logo_height=_logo_height(logo),
     ))
@@ -526,7 +527,11 @@ def compose_render_spec(
         if panel_layout is not None
         else ([], [])
     )
-    names_part = name_labels_ass(spans, style["name_label"], corners.first_name_min_y, canvas)
+    first_labels = [
+        name_label_layout(span.person, style["name_label"], span.region, corners.first_name_min_y).rect
+        for span in spans if span.is_first
+    ]
+    names_part = name_labels_ass(spans, style["name_label"], name_floor(corners, source_size, first_labels), canvas)
     panel_ass_text = backdrop_ass(panel_part, names_part, canvas)
     panel_path = _panel_ass_path(target_ass)
     backdrop: Backdrop | None = None

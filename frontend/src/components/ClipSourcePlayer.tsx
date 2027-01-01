@@ -24,6 +24,7 @@ import {
 } from "../lib/clipPreview";
 import { canvasFor } from "../editor/canvas";
 import { CanvasProvider } from "../editor/CanvasContext";
+import { keepSavedNames } from "../lib/nameApply";
 import { logoAnchorStyle } from "../editor/stageGeometry";
 import { useStageFraming } from "../editor/stage/useStageFraming";
 import { TextBoxLayer, resolveStageSubtitleBox } from "../editor/stage/TextBoxLayer";
@@ -286,10 +287,10 @@ export function ClipSourcePlayer({
         await saveLayoutVia((latest) => {
           const latestPieces = normalizeClipPieces(latest.pieces, latest.project_id ?? "");
           const latestDuration = latestPieces.reduce((acc, p) => acc + Math.max(0, p.end - p.start), 0);
-          return wholeClipLayout(kind, latest.layout_segments, latestDuration);
+          return keepSavedNames(latest.layout_segments, wholeClipLayout(kind, latest.layout_segments, latestDuration));
         });
       } else {
-        const nextSegments = wholeClipLayout(kind, layoutSegments, totalDuration);
+        const nextSegments = keepSavedNames(layoutSegments, wholeClipLayout(kind, layoutSegments, totalDuration));
         await layoutMutation.mutateAsync({
           clipId,
           layoutSegments: nextSegments,
@@ -317,12 +318,12 @@ export function ClipSourcePlayer({
       if (saveLayoutVia) {
         await saveLayoutVia((latest) => {
           const auto = latest.auto_layout_segments;
-          return Array.isArray(auto) && auto.length > 0 ? auto : null;
+          return Array.isArray(auto) && auto.length > 0 ? keepSavedNames(latest.layout_segments, auto) : null;
         });
       } else {
         await layoutMutation.mutateAsync({
           clipId,
-          layoutSegments: autoLayoutSegments,
+          layoutSegments: keepSavedNames(layoutSegments, autoLayoutSegments),
         });
       }
     } catch (err) {

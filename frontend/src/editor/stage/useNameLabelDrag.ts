@@ -5,13 +5,23 @@ import type { BoxRect } from "../textBox";
 
 export type NameLabelDragCallback = (x: number, y: number, done: boolean) => void;
 
-export interface NameLabelDragSession {
-  startX: number;
-  startY: number;
-  startRect: BoxRect;
-  region: BoxRect;
-  canvasRect: DOMRect;
-  cleanup: () => void;
+const DRAG_THRESHOLD_PX = 3;
+
+export interface NameLabelDragHandlers {
+  onDrag?: NameLabelDragCallback;
+  /** The drag was stopped (Escape or a lost pointer): what it showed must be undone. */
+  onDragCancel?: () => void;
+  onSelect?: () => void;
+}
+
+/** Position of a label moved by `(dx, dy)` canvas pixels, as 0..1 fractions of the person's region it stays in. */
+export function movedLabelPosition(rect: BoxRect, region: BoxRect, dx: number, dy: number): { x: number; y: number } {
+  const maxX = Math.max(region.x, region.x + region.w - rect.w);
+  const maxY = Math.max(region.y, region.y + region.h - rect.h);
+  return {
+    x: r4(clamp((clamp(rect.x + dx, region.x, maxX) - region.x) / Math.max(1, region.w), 0, 1)),
+    y: r4(clamp((clamp(rect.y + dy, region.y, maxY) - region.y) / Math.max(1, region.h), 0, 1)),
+  };
 }
 
 /** Drag handler keeping a person-name label clamped inside its own region as 0..1 fractions. */
@@ -19,18 +29,15 @@ export function useNameLabelDrag(
   svgRef: RefObject<SVGSVGElement | null>,
   canvas: OutputCanvas,
   enabled: boolean,
-  onDrag: NameLabelDragCallback | undefined,
-  onSelect: (() => void) | undefined,
+  handlers: NameLabelDragHandlers,
 ) {
-  const sessionRef = useRef<NameLabelDragSession | null>(null);
-  const latestRef = useRef({ canvas, enabled, onDrag, onSelect });
-  latestRef.current = { canvas, enabled, onDrag, onSelect };
+  const cleanupRef = useRef<(() => void) | null>(null);
+  const latestRef = useRef({ canvas, enabled, ...handlers });
+  latestRef.current = { canvas, enabled, ...handlers };
 
   const stop = useCallback(() => {
-    const active = sessionRef.current;
-    if (!active) return;
-    sessionRef.current = null;
-    active.cleanup();
+    cleanupRef.current?.();
+    cleanupRef.current = null;
   }, []);
 
   useEffect(() => stop, [stop]);
@@ -53,42 +60,42 @@ export function useNameLabelDrag(
         const curCanvas = latestRef.current.canvas;
         const dx = (clientX - startX) * (curCanvas.width / canvasRect.width);
         const dy = (clientY - startY) * (curCanvas.height / canvasRect.height);
-        const maxX = Math.max(region.x, region.x + region.w - startRect.w);
-        const maxY = Math.max(region.y, region.y + region.h - startRect.h);
-        const clampedX = clamp(startRect.x + dx, region.x, maxX);
-        const clampedY = clamp(startRect.y + dy, region.y, maxY);
-        return {
-          x: r4(clamp((clampedX - region.x) / Math.max(1, region.w), 0, 1)),
-          y: r4(clamp((clampedY - region.y) / Math.max(1, region.h), 0, 1)),
-        };
+        return movedLabelPosition(startRect, region, dx, dy);
       };
 
+      // A plain click only selects: writing a position would end the automatic placement.
+      let moved = false;
       const onMove = (ev: PointerEvent) => {
+        if (!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) < DRAG_THRESHOLD_PX) return;
+        moved = true;
         const pos = compute(ev.clientX, ev.clientY);
         latestRef.current.onDrag?.(pos.x, pos.y, false);
       };
       const onUp = (ev: PointerEvent) => {
-        const pos = compute(ev.clientX, ev.clientY);
         stop();
+        if (!moved) return;
+        const pos = compute(ev.clientX, ev.clientY);
         latestRef.current.onDrag?.(pos.x, pos.y, true);
       };
       const onCancel = () => {
         stop();
+        if (moved) latestRef.current.onDragCancel?.();
+      };
+      const onEscape = (ev: KeyboardEvent) => {
+        if (ev.key !== "Escape") return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        onCancel();
       };
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", onUp);
       window.addEventListener("pointercancel", onCancel);
-      sessionRef.current = {
-        startX,
-        startY,
-        startRect,
-        region,
-        canvasRect,
-        cleanup: () => {
-          window.removeEventListener("pointermove", onMove);
-          window.removeEventListener("pointerup", onUp);
-          window.removeEventListener("pointercancel", onCancel);
-        },
+      window.addEventListener("keydown", onEscape, { capture: true });
+      cleanupRef.current = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onCancel);
+        window.removeEventListener("keydown", onEscape, { capture: true });
       };
     },
     [svgRef, stop],

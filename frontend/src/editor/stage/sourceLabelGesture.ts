@@ -35,16 +35,22 @@ export function dragPatch(
   };
 }
 
+/** Canvas pixels one press of an arrow key moves a label, or null for any other key. */
+export function arrowDelta(key: string, shift: boolean, canvas: OutputCanvas): readonly [number, number] | null {
+  const direction = ARROWS.get(key);
+  if (!direction) return null;
+  const step = shift ? ARROW_STEP_SHIFT : ARROW_STEP;
+  return [direction[0] * step * canvas.width, direction[1] * step * canvas.height];
+}
+
 export function arrowPatch(
   rect: BoxRect,
   key: string,
   shift: boolean,
   canvas: OutputCanvas,
 ): SourceLabelPosition | null {
-  const direction = ARROWS.get(key);
-  if (!direction) return null;
-  const step = shift ? ARROW_STEP_SHIFT : ARROW_STEP;
-  return dragPatch(rect, direction[0] * step * canvas.width, direction[1] * step * canvas.height, canvas);
+  const delta = arrowDelta(key, shift, canvas);
+  return delta ? dragPatch(rect, delta[0], delta[1], canvas) : null;
 }
 
 export interface SourceLabelDrag {

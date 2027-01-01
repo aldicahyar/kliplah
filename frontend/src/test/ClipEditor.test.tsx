@@ -334,7 +334,10 @@ describe("editor/ClipEditor", () => {
     });
     renderAtEdit();
     await screen.findByText(/Klip #2/i);
-    await waitFor(() => expect(loaded).toEqual(["Rubik Bold url(/fonts/rubik)"]));
+    // Anton belongs to the title panel gallery that is open with the editor.
+    await waitFor(() =>
+      expect([...loaded].sort()).toEqual(["Anton url(/fonts/anton)", "Rubik Bold url(/fonts/rubik)"]),
+    );
     Reflect.deleteProperty(document, "fonts");
   });
 

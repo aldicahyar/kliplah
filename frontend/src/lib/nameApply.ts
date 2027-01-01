@@ -1,4 +1,4 @@
-import type { LayoutSegment } from "./layoutEdit";
+import { parseLayoutSegments, type LayoutSegment } from "./layoutEdit";
 import type { PersonName } from "./nameLabel";
 import { readPeople, type SplitPerson } from "./peopleSplit";
 import { changeRanges, type TimeRange } from "./splitApply";
@@ -86,4 +86,10 @@ export function carryNames(prev: LayoutSegment[], next: LayoutSegment[]): Layout
     }));
   }
   return out;
+}
+
+/** `carryNames` for callers that hold saved segments; without names `next` stays exactly as it was. */
+export function keepSavedNames(saved: unknown, next: unknown[]): unknown[] {
+  const previous = Array.isArray(saved) ? parseLayoutSegments(saved) : [];
+  return previous.some((seg) => seg.person) ? carryNames(previous, parseLayoutSegments(next)) : next;
 }

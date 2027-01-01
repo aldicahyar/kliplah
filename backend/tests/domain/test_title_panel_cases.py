@@ -6,7 +6,7 @@ import pytest
 
 from app.core.config import REPO_DIR
 from app.domain.canvas import CANVASES, picture_canvas
-from app.domain.corner_places import CornerInput, corner_places
+from app.domain.corner_places import CornerInput, CornerPlaces, corner_places, name_floor
 from app.domain.framing import PixelRect, area_cut
 from app.domain.name_label import name_label_layout, named_spans
 from app.domain.person_name import PersonName
@@ -74,6 +74,15 @@ def test_corners_cases_match() -> None:
         else:
             assert got.source is not None
             assert list(got.source) == pytest.approx(exp["source"], abs=1e-6)
+
+
+def test_name_floor_cases_match() -> None:
+    for case in _cases()["name_floors"]:
+        source = tuple(case["source"]) if case["source"] is not None else None
+        size = tuple(case["source_size"]) if case["source_size"] is not None else None
+        places = CornerPlaces(logo_top=414, source=source, first_name_min_y=case["first_name_min_y"])
+        got = name_floor(places, size, [BoxRect(**label) for label in case["labels"]])
+        assert got == pytest.approx(case["expected"], abs=1e-6)
 
 
 def test_spans_cases_match() -> None:

@@ -1,10 +1,12 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_AUDIO } from "../editor/audio/clipAudio";
 import type { EditDoc } from "../editor/doc";
 import { withPanelLook } from "../editor/panelStyle";
 import { TITLE_PANEL_LOOK_LIST } from "../lib/titlePanel";
 import { TitlePanelLibrary } from "../editor/library/TitlePanelLibrary";
+import * as previewFonts from "../lib/usePreviewFonts";
+import { renderWithQuery as render } from "./renderWithQuery";
 
 function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
   return {
@@ -27,6 +29,13 @@ function makeDoc(overrides: Partial<EditDoc> = {}): EditDoc {
 }
 
 describe("editor/library/TitlePanelLibrary", () => {
+  it("loads the font of every look so the tiles show their real letters", () => {
+    const spy = vi.spyOn(previewFonts, "usePreviewFonts").mockImplementation(() => {});
+    render(<TitlePanelLibrary doc={makeDoc()} language="id" locked={false} dispatch={vi.fn()} />);
+    expect(spy).toHaveBeenCalledWith(TITLE_PANEL_LOOK_LIST.map((look) => look.panel.font_family));
+    spy.mockRestore();
+  });
+
   it("lists Tanpa panel and all 10 looks with aria-pressed and note, using clip title or fallback", () => {
     const dispatch = vi.fn();
     const { rerender } = render(

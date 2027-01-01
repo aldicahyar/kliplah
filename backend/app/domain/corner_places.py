@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from app.domain.canvas import Canvas
 from app.domain.source_label import TABLE as SOURCE_LABEL_TABLE
 from app.domain.title_panel import NAME_TABLE
+from app.pipeline.text_box import BoxRect
 
 LOGO_MARGIN_PX = 48
 GAP_PX: float = float(NAME_TABLE["gap_px"])
@@ -77,3 +78,23 @@ def corner_places(info: CornerInput) -> CornerPlaces:
     if info.panel_height == 0 and info.title_bottom is not None:
         first_name_min_y = max(first_name_min_y, info.title_bottom + GAP_PX)
     return CornerPlaces(logo_top=logo_top, source=source_pos, first_name_min_y=first_name_min_y)
+
+
+def name_floor(places: CornerPlaces, source_size: tuple[float, float] | None, labels: list[BoxRect]) -> float:
+    """Top of the top-most names: below the automatic source label when any of ``labels`` would meet it.
+
+    One floor serves the whole clip, so that names do not jump between parts.
+    """
+    floor = places.first_name_min_y
+    if places.source is None or source_size is None:
+        return floor
+    src_x, src_y = places.source
+    src_w, src_h = source_size
+    meets_source = any(
+        rect.x < src_x + src_w + GAP_PX
+        and rect.x + rect.w + GAP_PX > src_x
+        and rect.y < src_y + src_h + GAP_PX
+        and rect.y + rect.h + GAP_PX > src_y
+        for rect in labels
+    )
+    return max(floor, src_y + src_h + GAP_PX) if meets_source else floor

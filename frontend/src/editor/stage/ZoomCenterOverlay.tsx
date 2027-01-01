@@ -90,6 +90,8 @@ export interface ZoomCenterOverlayProps {
   dragging: boolean;
   locked: boolean;
   trimPending: boolean;
+  /** The part of the canvas the picture and its zoom fill: all of it, or what is left below a title panel. */
+  area: OutputCanvas;
   canvasRef: RefObject<HTMLDivElement | null>;
   previewRef: MutableRefObject<((action: EditAction) => void) | undefined>;
   scheduleKbdCommit: () => void;
@@ -114,6 +116,7 @@ export function ZoomCenterOverlay({
   dragging,
   locked,
   trimPending,
+  area,
   canvasRef,
   previewRef,
   scheduleKbdCommit,
@@ -130,10 +133,13 @@ export function ZoomCenterOverlay({
 
   if (!selectedZoom) return null;
 
+  const areaTop = outputCanvas.height - area.height;
+  const areaShare = area.height / outputCanvas.height;
+  const topPct = (y: number) => ((areaTop + y * area.height) / outputCanvas.height) * 100;
   const panOn = hasZoomPan(selectedZoom);
   const toVis = (px: number, py: number): [number, number] => [
-    !dragging && fxScale > 1 ? (px - fxX0 / outputCanvas.width) * fxScale : px,
-    !dragging && fxScale > 1 ? (py - fxY0 / outputCanvas.height) * fxScale : py,
+    !dragging && fxScale > 1 ? (px - fxX0 / area.width) * fxScale : px,
+    !dragging && fxScale > 1 ? (py - fxY0 / area.height) * fxScale : py,
   ];
   const [visAX, visAY] = toVis(selectedZoom.x, selectedZoom.y);
   const [visBX, visBY] = panOn
@@ -144,7 +150,7 @@ export function ZoomCenterOverlay({
   const outlineCx = activePoint === "end" ? (selectedZoom.end_x ?? selectedZoom.x) : selectedZoom.x;
   const outlineCy = activePoint === "end" ? (selectedZoom.end_y ?? selectedZoom.y) : selectedZoom.y;
   const [wx0, wy0] = dragging
-    ? zoomWindow(selectedZoom.scale, outlineCx, outlineCy, outputCanvas)
+    ? zoomWindow(selectedZoom.scale, outlineCx, outlineCy, area)
     : [0, 0];
 
   const handleMarkerKeyDown = (
@@ -201,7 +207,7 @@ export function ZoomCenterOverlay({
       (px, py) => {
         onDragChange(true);
         const nx = clamp01(startX + (px - downClientX) / canvasBox.width);
-        const ny = clamp01(startY + (py - downClientY) / canvasBox.height);
+        const ny = clamp01(startY + (py - downClientY) / (canvasBox.height * areaShare));
         previewRef.current?.({
           type: "updateZoom",
           id: targetId,
@@ -220,10 +226,10 @@ export function ZoomCenterOverlay({
           data-testid="zoom-window-outline"
           className="editor-stage-zoom-outline"
           style={{
-            left: `${((wx0 / outputCanvas.width) * 100).toFixed(4)}%`,
-            top: `${((wy0 / outputCanvas.height) * 100).toFixed(4)}%`,
+            left: `${((wx0 / area.width) * 100).toFixed(4)}%`,
+            top: `${topPct(wy0 / area.height).toFixed(4)}%`,
             width: `${(100 / selectedZoom.scale).toFixed(4)}%`,
-            height: `${(100 / selectedZoom.scale).toFixed(4)}%`,
+            height: `${((100 * areaShare) / selectedZoom.scale).toFixed(4)}%`,
           }}
           aria-hidden="true"
         />
@@ -238,9 +244,9 @@ export function ZoomCenterOverlay({
         >
           <line
             x1={visAX * outputCanvas.width}
-            y1={visAY * outputCanvas.height}
+            y1={areaTop + visAY * area.height}
             x2={visBX * outputCanvas.width}
-            y2={visBY * outputCanvas.height}
+            y2={areaTop + visBY * area.height}
             stroke="var(--ink-soft)"
             strokeWidth="3"
           />
@@ -252,7 +258,7 @@ export function ZoomCenterOverlay({
         className="editor-stage-zoom-marker"
         aria-label={panOn ? "Pusat awal" : "Pusat zoom"}
         disabled={locked || trimPending}
-        style={{ left: `${visAX * 100}%`, top: `${visAY * 100}%` }}
+        style={{ left: `${visAX * 100}%`, top: `${topPct(visAY)}%` }}
         onBlur={() => {
           delete kbdCacheRef.current[`${selectedZoom.id}:start`];
         }}
@@ -268,7 +274,7 @@ export function ZoomCenterOverlay({
           className="editor-stage-zoom-marker"
           aria-label="Pusat akhir"
           disabled={locked || trimPending}
-          style={{ left: `${visBX * 100}%`, top: `${visBY * 100}%` }}
+          style={{ left: `${visBX * 100}%`, top: `${topPct(visBY)}%` }}
           onBlur={() => {
             delete kbdCacheRef.current[`${selectedZoom.id}:end`];
           }}

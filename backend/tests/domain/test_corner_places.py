@@ -1,6 +1,7 @@
 """V25c: automatic corner stacking order (logo -> source label -> person name)."""
 from app.domain.canvas import CANVASES
-from app.domain.corner_places import CornerInput, corner_places
+from app.domain.corner_places import CornerInput, CornerPlaces, corner_places, name_floor
+from app.pipeline.text_box import BoxRect
 
 
 def test_without_panel_and_without_names_keeps_legacy_values() -> None:
@@ -52,3 +53,17 @@ def test_top_left_logo_source_and_name_stack_without_overlap() -> None:
     assert out.source[1] >= logo_bottom + 16
     src_bottom = out.source[1] + 60.0
     assert out.first_name_min_y >= max(src_bottom + 16, 400.0 + 16)
+
+
+def test_names_drop_below_the_source_label_only_when_one_meets_it() -> None:
+    places = CornerPlaces(logo_top=414, source=(786.0, 489.0), first_name_min_y=489.0)
+    short = BoxRect(x=54.0, y=489.0, w=400.0, h=130.0)
+    long_label = BoxRect(x=54.0, y=489.0, w=900.0, h=130.0)
+    assert name_floor(places, (240.0, 60.0), [short]) == 489.0
+    # Every first label moves, so that names do not jump between parts of one clip.
+    assert name_floor(places, (240.0, 60.0), [short, long_label]) == 489.0 + 60.0 + 16.0
+
+
+def test_names_keep_their_place_when_the_source_label_is_not_automatic() -> None:
+    places = CornerPlaces(logo_top=414, source=None, first_name_min_y=489.0)
+    assert name_floor(places, None, [BoxRect(x=54.0, y=489.0, w=900.0, h=130.0)]) == 489.0

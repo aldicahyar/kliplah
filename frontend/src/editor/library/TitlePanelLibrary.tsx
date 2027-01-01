@@ -4,6 +4,7 @@ import {
   titlePanelLayout,
   type TitlePanelStyle,
 } from "../../lib/titlePanel";
+import { usePreviewFonts } from "../../lib/usePreviewFonts";
 import { canvasFor } from "../canvas";
 import type { EditAction, EditDoc } from "../doc";
 import { markCharRanges } from "../keyword/textMarks";
@@ -18,9 +19,11 @@ export interface TitlePanelLibraryProps {
 }
 
 const FALLBACK_TITLE = "Judul klip";
+const LOOK_FONTS = TITLE_PANEL_LOOK_LIST.map((look) => look.panel.font_family);
 
 /** Title-panel gallery: "Tanpa panel" plus the ten paired panel looks. */
 export function TitlePanelLibrary({ doc, language, locked, dispatch }: TitlePanelLibraryProps) {
+  usePreviewFonts(LOOK_FONTS);
   const current = readTitlePanel(doc.style);
   const canvas = canvasFor(doc.aspect);
   const titleText = doc.hook_text.trim() ? doc.hook_text : FALLBACK_TITLE;
