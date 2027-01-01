@@ -96,6 +96,11 @@ def bumper_dir(clip: Clip, settings: Settings) -> Path:
     return clip_output_dir(clip, settings) / "bumper"
 
 
+def split_dir(clip: Clip, settings: Settings) -> Path:
+    """Camera pictures of the clip, found for the split screen picker."""
+    return clip_output_dir(clip, settings) / "split"
+
+
 def keywords_path(clip: Clip, settings: Settings) -> Path:
     """Keywords the AI suggested for the clip, until the user takes or discards them."""
     return clip_output_dir(clip, settings) / "keywords.json"

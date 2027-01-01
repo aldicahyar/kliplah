@@ -7,6 +7,7 @@ import pytest
 
 from app.core.errors import AppError
 from app.core.models import ReframeSegment
+from app.domain.canvas import CANVASES
 from app.domain.layouts import FACECAM_LAYOUTS
 from app.pipeline.layout_filters import OUT_H, OUT_W, SegmentGeometry, layout_filter
 from app.pipeline.render import _layout
@@ -338,3 +339,22 @@ def test_layouts_render_to_1080x1920_real_ffmpeg(synthetic_video: Path, tmp_path
         ).stdout)
         stream = probe["streams"][0]
         assert (stream["width"], stream["height"]) == (OUT_W, OUT_H), f"{layout} sar"
+
+
+PEOPLE_3 = [{"x": 0.1, "y": 0.5, "zoom": 1.0}, {"x": 0.5, "y": 0.45, "zoom": 2.5}, {"x": 0.93, "y": 0.6, "zoom": 3.0}]
+
+
+def test_split_chain_reads_one_source():
+    chain = layout_filter(SegmentGeometry("people_split", {"people": PEOPLE_3}, 1280, 720), "in", "out", uid="4")
+    assert chain.startswith("[in]split=3[") and "vstack=inputs=3[out]" in chain
+
+
+def test_split_chain_is_side_by_side_on_a_wide_canvas():
+    geo = SegmentGeometry("people_split", {"people": PEOPLE_3[:2]}, 1920, 1080)
+    chain = layout_filter(geo, "in", "out", uid="0", canvas=CANVASES["16:9"])
+    assert chain == (
+        "[in]split=2[p0_0][p0_1];"
+        "[p0_0]crop=960:1080:0:0,scale=960:1080,setsar=1[q0_0];"
+        "[p0_1]crop=384:432:768:270,scale=960:1080,setsar=1[q0_1];"
+        "[q0_0][q0_1]hstack=inputs=2[out]"
+    )

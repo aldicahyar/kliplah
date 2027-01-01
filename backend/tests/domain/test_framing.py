@@ -1,10 +1,11 @@
 """V20: crop window and fitted box in canvas pixels."""
 from dataclasses import astuple
+from itertools import product
 
 import pytest
 
 from app.domain.canvas import CANVASES
-from app.domain.framing import crop_window, fit_box, split_first_size
+from app.domain.framing import centre_window, crop_window, fit_box, split_first_size, split_part_sizes
 
 SOURCES = [(1920, 1080), (1280, 719), (1283, 719), (1080, 1920), (607, 1081), (1440, 1080)]
 
@@ -75,3 +76,23 @@ def test_fit_box_never_cuts_a_picture_that_fits_nor_leaves_a_gap_beside_one_that
     (0.34, 1920, 652), (0.34, 1080, 368), (0.45, 1920, 864), (0.5, 2580, 1290), (1.0, 1080, 1078)])
 def test_split_first_size(split, total, expected):
     assert split_first_size(split, total) == expected
+
+
+def test_three_people_fill_the_canvas_without_gaps():
+    assert split_part_sizes(3, CANVASES["9:16"]) == [(1080, 640)] * 3
+    assert split_part_sizes(3, CANVASES["16:9"]) == [(640, 1080)] * 3
+    for canvas, count in product(CANVASES.values(), (2, 3)):
+        sizes = split_part_sizes(count, canvas)
+        axis = 0 if canvas.is_wide else 1
+        assert sum(size[axis] for size in sizes) == (canvas.width, canvas.height)[axis]
+        assert {size[1 - axis] for size in sizes} == {(canvas.width, canvas.height)[1 - axis]}
+
+
+def test_window_near_the_edge_stays_inside_the_source():
+    win = centre_window(1280, 720, 1080, 960, 1.0, 0.0, 2.0)
+    assert (win.x + win.w, win.y) == (1280, 0)
+
+
+def test_window_is_centred_on_the_point():
+    # Zoom 1 is the full 1080 px height: 1215 wide, rounded to 1216; zoom 2 halves both.
+    assert astuple(centre_window(1920, 1080, 1080, 960, 0.5, 0.5, 2.0)) == (608, 540, 656, 270)

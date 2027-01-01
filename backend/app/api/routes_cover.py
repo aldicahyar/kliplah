@@ -30,9 +30,9 @@ from app.services.cover_jobs import CoverJobs, JobKind
 router = APIRouter(prefix="/clips/{clip_id}/cover", tags=["cover"], responses=ERROR_RESPONSES)
 
 _PICTURE_NAME = re.compile(r"[0-9a-f]{16}")
-_JPEG = "image/jpeg"
+JPEG = "image/jpeg"
 _PNG = "image/png"
-_JPEG_RESPONSE = {200: {"content": {_JPEG: {"schema": {"type": "string", "format": "binary"}}}}}
+JPEG_RESPONSE = {200: {"content": {JPEG: {"schema": {"type": "string", "format": "binary"}}}}}
 _PNG_RESPONSE = {200: {"content": {_PNG: {"schema": {"type": "string", "format": "binary"}}}}}
 _ALWAYS_ASK = {"Cache-Control": "no-cache"}  # the picture may change while its address stays the same
 
@@ -43,7 +43,7 @@ def job_part(jobs: CoverJobs, kind: JobKind, clip_id: str, path: Path) -> dict:
     return {"state": status.state, "message": status.message, "updated_at": cover_materials.written_at(path)}
 
 
-def _check_name(name: str) -> None:
+def check_picture_name(name: str) -> None:
     if not _PICTURE_NAME.fullmatch(name):
         raise AppError("NOT_FOUND", "Gambar sampul tidak ditemukan.", status=404)
 
@@ -161,7 +161,7 @@ def source_frame_picture(
     engine: Engine = Depends(get_engine_dep),
     settings: Settings = Depends(get_settings_dep),
 ):
-    _check_name(key)
+    check_picture_name(key)
     clip = clips.get_clip(engine, clip_id)
     path = cover_materials.source_picture(clip, settings, key)
     return file_or_404(path, "frame asli sampul", media_type=_PNG)
@@ -212,20 +212,20 @@ def make_preview(
     }
 
 
-@router.get("/preview/{key}", response_class=FileResponse, responses=_JPEG_RESPONSE, summary="Gambar pratinjau sampul")
+@router.get("/preview/{key}", response_class=FileResponse, responses=JPEG_RESPONSE, summary="Gambar pratinjau sampul")
 def preview_picture(
     clip_id: str,
     key: str,
     engine: Engine = Depends(get_engine_dep),
     settings: Settings = Depends(get_settings_dep),
 ):
-    _check_name(key)
+    check_picture_name(key)
     folder = cover_dir(clips.get_clip(engine, clip_id), settings)
-    return file_or_404(folder / f"preview_{key}.jpg", "pratinjau sampul", media_type=_JPEG)
+    return file_or_404(folder / f"preview_{key}.jpg", "pratinjau sampul", media_type=JPEG)
 
 
 @router.get(
-    "/candidates/{candidate_id}", response_class=FileResponse, responses=_JPEG_RESPONSE,
+    "/candidates/{candidate_id}", response_class=FileResponse, responses=JPEG_RESPONSE,
     summary="Gambar kandidat frame sampul")
 def candidate_picture(
     clip_id: str,
@@ -233,13 +233,13 @@ def candidate_picture(
     engine: Engine = Depends(get_engine_dep),
     settings: Settings = Depends(get_settings_dep),
 ):
-    _check_name(candidate_id)
+    check_picture_name(candidate_id)
     folder = cover_dir(clips.get_clip(engine, clip_id), settings)
     path = cover_materials.candidate_picture(folder, candidate_id)
-    return file_or_404(path, "kandidat sampul", media_type=_JPEG, headers=_ALWAYS_ASK)
+    return file_or_404(path, "kandidat sampul", media_type=JPEG, headers=_ALWAYS_ASK)
 
 
-@router.get("/image", response_class=FileResponse, responses=_JPEG_RESPONSE, summary="Unduh sampul ukuran penuh")
+@router.get("/image", response_class=FileResponse, responses=JPEG_RESPONSE, summary="Unduh sampul ukuran penuh")
 def download_cover(
     clip_id: str,
     engine: Engine = Depends(get_engine_dep),
@@ -248,4 +248,4 @@ def download_cover(
     image = cover.saved_cover(engine, settings, clip_id)
     clip = clips.get_clip(engine, clip_id)
     return file_or_404(
-        image.path, "sampul", media_type=_JPEG, filename=f"{clip.rank}_{clip.id}_sampul.jpg", headers=_ALWAYS_ASK)
+        image.path, "sampul", media_type=JPEG, filename=f"{clip.rank}_{clip.id}_sampul.jpg", headers=_ALWAYS_ASK)

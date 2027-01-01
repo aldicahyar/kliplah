@@ -1,11 +1,21 @@
-"""Pure ffmpeg filtergraph geometry builders for all seven v2 clip layouts."""
+"""Pure ffmpeg filtergraph geometry builders for all v2 clip layouts."""
 import math
 import re
 from dataclasses import dataclass, field
 
 from app.core.errors import AppError
 from app.domain.canvas import DEFAULT_CANVAS, Canvas
-from app.domain.framing import PixelRect, clamp_pos, crop_window, even, fit_box, max_even, split_first_size
+from app.domain.framing import (
+    PixelRect,
+    centre_window,
+    clamp_pos,
+    crop_window,
+    even,
+    fit_box,
+    max_even,
+    split_first_size,
+    split_part_sizes,
+)
 from app.domain.layouts import FACECAM_LAYOUTS, validate_layout_params
 from app.pipeline.reframe import crop_x_px
 
@@ -288,6 +298,23 @@ def _stack_chain(
     )
 
 
+def _people_split_chain(
+    in_name: str, out_name: str, geo: SegmentGeometry, params: dict, canvas: Canvas, uid: str
+) -> str:
+    people = params["people"]
+    count = len(people)
+    cuts = []
+    for index, (person, (part_w, part_h)) in enumerate(zip(people, split_part_sizes(count, canvas), strict=True)):
+        win = centre_window(geo.src_w, geo.src_h, part_w, part_h, person["x"], person["y"], person["zoom"])
+        cuts.append(
+            f"[p{uid}_{index}]crop={win.w}:{win.h}:{win.x}:{win.y},scale={part_w}:{part_h},setsar=1[q{uid}_{index}];"
+        )
+    inputs = "".join(f"[p{uid}_{index}]" for index in range(count))
+    parts = "".join(f"[q{uid}_{index}]" for index in range(count))
+    join = "hstack" if canvas.is_wide else "vstack"
+    return f"[{in_name}]split={count}{inputs};{''.join(cuts)}{parts}{join}=inputs={count}[{out_name}]"
+
+
 def layout_filter(
     geo: SegmentGeometry,
     in_label: str,
@@ -324,5 +351,7 @@ def layout_filter(
         return f"[{in_name}]{_facecam_full_body(geo, canvas, tag, fast_blur=fast_blur)}[{out_name}]"
     if geo.layout == "stack":
         return _stack_chain(in_name, out_name, geo, params, secondary_label, secondary_size, canvas, tag)
+    if geo.layout == "people_split":
+        return _people_split_chain(in_name, out_name, geo, params, canvas, tag)
 
     raise AppError("VALIDATION", f"Layout '{geo.layout}' tidak dikenal.", status=422)

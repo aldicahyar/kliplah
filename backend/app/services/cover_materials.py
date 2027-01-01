@@ -246,19 +246,20 @@ def _candidate_thumbnail(picture: "np.ndarray", crop: CropRect | None) -> "np.nd
     return picture[rect.y : rect.y + rect.h, rect.x : rect.x + rect.w]
 
 
-def _encode_candidate_picture(picture: "np.ndarray") -> "np.ndarray":
+def encode_small_picture(picture: "np.ndarray", new_width: int) -> "np.ndarray":
+    """JPEG data of ``picture`` scaled to ``new_width``."""
     import cv2
 
     height, width = picture.shape[:2]
-    size = (CANDIDATE_WIDTH, max(1, round(CANDIDATE_WIDTH * height / width)))
+    size = (new_width, max(1, round(new_width * height / width)))
     small = cv2.resize(picture, size, interpolation=cv2.INTER_AREA)
     ok, encoded = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, CANDIDATE_JPEG_QUALITY])
     if not ok:
-        raise AppError("UNKNOWN", "Gambar kandidat sampul gagal dibuat. Coba lagi.", status=500)
+        raise AppError("UNKNOWN", "Gambar kecil gagal dibuat. Coba lagi.", status=500)
     return encoded
 
 
-def _save_encoded_picture(path: Path, encoded: "np.ndarray") -> None:
+def save_encoded_picture(path: Path, encoded: "np.ndarray") -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f"tmp_{uuid4().hex}.jpg")
     try:
@@ -269,7 +270,7 @@ def _save_encoded_picture(path: Path, encoded: "np.ndarray") -> None:
 
 
 def _write_candidate_picture(path: Path, picture: "np.ndarray") -> None:
-    _save_encoded_picture(path, _encode_candidate_picture(picture))
+    save_encoded_picture(path, encode_small_picture(picture, CANDIDATE_WIDTH))
 
 
 def _frame_base(sample: FrameSample) -> FrameBase:
@@ -493,7 +494,7 @@ def save_frame(engine: Engine, settings: Settings, clip_id: str, base: FrameBase
     encoded = (
         None
         if thumb_path.is_file()
-        else _encode_candidate_picture(_candidate_thumbnail(read_picture(base_path), normalized.crop))
+        else encode_small_picture(_candidate_thumbnail(read_picture(base_path), normalized.crop), CANDIDATE_WIDTH)
     )
     with _LOCKS.hold(str(inputs.folder)):
         # Check and write inside the folder lock so concurrent ``_store_candidates`` cannot unlink it before save.
@@ -501,9 +502,9 @@ def save_frame(engine: Engine, settings: Settings, clip_id: str, base: FrameBase
             data = (
                 encoded
                 if encoded is not None
-                else _encode_candidate_picture(_candidate_thumbnail(read_picture(base_path), normalized.crop))
+                else encode_small_picture(_candidate_thumbnail(read_picture(base_path), normalized.crop), CANDIDATE_WIDTH)
             )
-            _save_encoded_picture(thumb_path, data)
+            save_encoded_picture(thumb_path, data)
         stored = stored_candidates(inputs.folder)
         existing = next((item for item in stored if item.id == candidate_id), None)
         pinned = existing.pinned if existing is not None else False

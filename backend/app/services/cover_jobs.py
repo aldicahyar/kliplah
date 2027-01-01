@@ -1,4 +1,4 @@
-"""Background work for covers and for the prompts of video bumpers. States live in memory: after a restart nothing is running and results stay on disk."""
+"""Background work for covers, the prompts of video bumpers and camera pictures. States live in memory: after a restart nothing is running and results stay on disk."""
 import logging
 import threading
 from collections.abc import Callable
@@ -22,11 +22,14 @@ from app.services.clip_delete import remove_clip_folder
 from app.services.cover_materials import find_frames
 from app.services.cover_texts import write_image_prompt, write_texts
 from app.services.materials import _fetch_editable_clip
+from app.services.split_shots import FAILED as SHOTS_FAILED
+from app.services.split_shots import find_clip_shots
 from app.services.storage import remove_project_folders
 
 log = logging.getLogger(__name__)
 
-JobKind = Literal["frames", "texts", "image_prompt", "intro_video_prompt", "outro_video_prompt"]
+JobKind = Literal["frames", "texts", "image_prompt", "intro_video_prompt", "outro_video_prompt", "camera_shots"]
+_SEARCHES: frozenset[JobKind] = frozenset({"frames", "camera_shots"})  # these read the whole clip
 Runner = Callable[[Callable[[], None]], None]
 
 
@@ -45,6 +48,7 @@ WORK: dict[JobKind, tuple[Callable[[Engine, Settings, str], None], str]] = {
     "image_prompt": (write_image_prompt, "Prompt gambar gagal dibuat. Coba lagi."),
     "intro_video_prompt": (partial(write_video_prompt, position="intro"), VIDEO_PROMPT_FAILED),
     "outro_video_prompt": (partial(write_video_prompt, position="outro"), VIDEO_PROMPT_FAILED),
+    "camera_shots": (find_clip_shots, SHOTS_FAILED),
 }
 
 
@@ -74,7 +78,7 @@ class CoverJobs:
     def _run(self, kind: JobKind, clip_id: str, work: Callable[[], None], failure: str) -> None:
         message: str | None = None
         try:
-            with self._search_turn if kind == "frames" else nullcontext():
+            with self._search_turn if kind in _SEARCHES else nullcontext():
                 work()
         except AppError as exc:
             log.warning("Pekerjaan sampul %s untuk klip %s gagal: %s", kind, clip_id, exc.message)

@@ -36,6 +36,16 @@ def clamp_pos(value: int, max_offset: int) -> int:
     return max(0, min(value, max(0, max_offset)))
 
 
+def _window_size(src_w: int, src_h: int, out_w: int, out_h: int, zoom: float) -> tuple[int, int]:
+    """Largest even window of the output's shape that fits in the source, divided by ``zoom``."""
+    out_ratio = out_w / out_h
+    if src_w * out_h >= src_h * out_w:
+        base_w, base_h = src_h * out_ratio, float(src_h)
+    else:
+        base_w, base_h = float(src_w), src_w / out_ratio
+    return min(even(base_w / zoom), max_even(src_w)), min(even(base_h / zoom), max_even(src_h))
+
+
 def crop_window(
     src_w: int,
     src_h: int,
@@ -50,20 +60,27 @@ def crop_window(
     ``focus_y`` places the window in the spare height (0 = top of the source). Unset, a source narrower than the
     output keeps more of its top, where heads are; spare height that only comes from zoom is split evenly.
     """
-    out_ratio = out_w / out_h
-    narrow = src_w / src_h < out_ratio * (1 - NARROW_TOLERANCE)
-    if src_w * out_h >= src_h * out_w:
-        base_w, base_h = src_h * out_ratio, float(src_h)
-    else:
-        base_w, base_h = float(src_w), src_w / out_ratio
-    w = min(even(base_w / zoom), max_even(src_w))
-    h = min(even(base_h / zoom), max_even(src_h))
+    narrow = src_w / src_h < out_w / out_h * (1 - NARROW_TOLERANCE)
+    w, h = _window_size(src_w, src_h, out_w, out_h, zoom)
     focus = focus_y if focus_y is not None else (NARROW_FOCUS_Y if narrow else 0.5)
     return PixelRect(
         w,
         h,
         clamp_pos(round(x * src_w - w / 2), src_w - w),
         clamp_pos(round(focus * (src_h - h)), src_h - h),
+    )
+
+
+def centre_window(
+    src_w: int, src_h: int, out_w: int, out_h: int, x: float, y: float, zoom: float
+) -> PixelRect:
+    """Part of the source that fills ``out_w`` x ``out_h`` with its middle at ``x``, ``y``, moved inside the source."""
+    w, h = _window_size(src_w, src_h, out_w, out_h, zoom)
+    return PixelRect(
+        w,
+        h,
+        clamp_pos(round(x * src_w - w / 2), src_w - w),
+        clamp_pos(round(y * src_h - h / 2), src_h - h),
     )
 
 
@@ -82,3 +99,11 @@ def fit_box(src_w: int, src_h: int, canvas: Canvas, y: float, scale: float) -> P
 def split_first_size(split: float, total: int) -> int:
     """Even size of the first (top or left) part of a split canvas; the second part keeps at least 2 px."""
     return min(total - 2, even(round(split * total)))
+
+
+def split_part_sizes(count: int, canvas: Canvas) -> list[tuple[int, int]]:
+    """Sizes of ``count`` equal parts, top to bottom or left to right; the last one takes the rounding difference."""
+    total = canvas.width if canvas.is_wide else canvas.height
+    side = even(total / count)
+    lengths = [side] * (count - 1) + [total - side * (count - 1)]
+    return [(length, canvas.height) if canvas.is_wide else (canvas.width, length) for length in lengths]

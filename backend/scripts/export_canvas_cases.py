@@ -44,9 +44,16 @@ NEAR_TIE_FRAMING = (
     ("21:9", "face_crop", {"x": 0.4, "zoom": 2.0}, 1078, 1920),
 )
 
+SPLIT_SOURCES = ((1920, 1080), (1280, 720), (1080, 1920))
+SPLIT_PEOPLE = (
+    ((0.25, 0.4, 1.5), (1.0, 0.0, 6.0)),
+    ((0.1, 0.5, 1.0), (0.5, 0.45, 2.5), (0.93, 0.6, 3.0)),
+)
+
 _CROP_RE = re.compile(r"crop=(\d+):(\d+):(\d+):(\d+),scale=\d+:\d+")
 _FIT_RE = re.compile(r"scale=(\d+):(-?\d+)(?:,setsar=1)?\[fgs0\]")
 _OVERLAY_RE = re.compile(r"overlay=([^:\[]+):([^:\[]+)")
+_PART_RE = re.compile(r"crop=(\d+):(\d+):(\d+):(\d+),scale=(\d+):(\d+)")
 _CENTRED_RE = re.compile(r"\((?:W-w|H-h)\)/2([+-]\d+)?")
 
 
@@ -137,6 +144,27 @@ def _sticker_cases() -> list[dict]:
     return out
 
 
+def _split_parts(canvas: Canvas, people: list[dict], src_w: int, src_h: int) -> list[dict]:
+    """Canvas box and source window of every person, read back from the filter string the renderer uses."""
+    chain = layout_filter(SegmentGeometry("people_split", {"people": people}, src_w, src_h), "in", "out", canvas=canvas)
+    parts, offset = [], 0
+    for found in _PART_RE.finditer(chain):
+        cw, ch, cx, cy, part_w, part_h = (int(group) for group in found.groups())
+        corner = [offset, 0] if canvas.is_wide else [0, offset]
+        parts.append({"part": [*corner, part_w, part_h], "crop": [cx, cy, cw, ch]})
+        offset += part_w if canvas.is_wide else part_h
+    return parts
+
+
+def _people_split_cases() -> list[dict]:
+    out = []
+    for canvas, (src_w, src_h), rows in product(CANVASES.values(), SPLIT_SOURCES, SPLIT_PEOPLE):
+        people = [{"x": x, "y": y, "zoom": zoom} for x, y, zoom in rows]
+        out.append({"aspect": canvas.id, "people": people, "src_w": src_w, "src_h": src_h,
+                    "expected": _split_parts(canvas, people, src_w, src_h)})
+    return out
+
+
 def build_cases() -> dict[str, list[dict]]:
     return {
         "offset_y": _offset_cases(),
@@ -144,6 +172,7 @@ def build_cases() -> dict[str, list[dict]]:
         "framing": _framing_cases(),
         "zoom_window": _zoom_cases(),
         "sticker_center": _sticker_cases(),
+        "people_split": _people_split_cases(),
     }
 
 

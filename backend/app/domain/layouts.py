@@ -22,10 +22,13 @@ from pydantic import (
 
 from app.core.errors import AppError
 from app.core.models import ReframeSegment
+from app.domain.people_split import PeopleSplitParams
 from app.domain.timeline import Piece, output_duration, piece_offsets, round_ms, strict_num
 from app.domain.video_effects import TABLE, TRANSITION_TYPES
 
-Layout = Literal["face_crop", "fit_blur", "fit_solid", "facecam_gameplay", "gameplay_full", "facecam_full", "stack"]
+Layout = Literal[
+    "face_crop", "fit_blur", "fit_solid", "facecam_gameplay", "gameplay_full", "facecam_full", "stack", "people_split"
+]
 LAYOUTS: tuple[str, ...] = get_args(Layout)
 FACECAM_LAYOUTS = frozenset({"facecam_gameplay", "gameplay_full", "facecam_full"})
 MIN_SEGMENT_SEC = 0.05
@@ -117,6 +120,7 @@ LAYOUT_PARAM_MODELS: dict[str, type[BaseModel]] = {
     "gameplay_full": GameplayFullParams,
     "facecam_full": FacecamFullParams,
     "stack": StackParams,
+    "people_split": PeopleSplitParams,
 }
 
 
@@ -226,7 +230,7 @@ def to_reframe_segments(segs: list[LayoutSegment]) -> list[ReframeSegment]:
         if s.layout in ("face_crop", "gameplay_full"):
             out.append(ReframeSegment(start=s.start, end=s.end, mode="track", x=s.params.get("x", 0.5),
                                       zoom=s.params.get("zoom", 1.0), user_override=s.user_override))
-        elif s.layout in ("fit_blur", "fit_solid", "facecam_gameplay", "facecam_full", "stack"):
+        elif s.layout in ("fit_blur", "fit_solid", "facecam_gameplay", "facecam_full", "stack", "people_split"):
             out.append(ReframeSegment(start=s.start, end=s.end, mode="wide", x=0.5, user_override=s.user_override))
         else:
             raise AppError("VALIDATION", f"Layout '{s.layout}' tidak dikenal.", status=422)

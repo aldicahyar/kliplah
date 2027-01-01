@@ -88,7 +88,7 @@ def _run_two(kind_of_second: str) -> list[str]:
     jobs.start("frames", "c1", first, "Gagal.")
     jobs.start(kind_of_second, "c2", second, "Gagal.")
     assert jobs.status(kind_of_second, "c2").state in ("running", "idle")
-    if kind_of_second == "frames":
+    if kind_of_second in ("frames", "camera_shots"):
         release.set()
     for thread in threads:
         thread.join(10)
@@ -97,6 +97,10 @@ def _run_two(kind_of_second: str) -> list[str]:
 
 def test_searches_for_frames_wait_for_each_other():
     assert _run_two("frames") == ["first starts", "first ends", "second"]
+
+
+def test_searches_for_frames_and_cameras_take_turns():
+    assert _run_two("camera_shots") == ["first starts", "first ends", "second"]
 
 
 def test_other_work_does_not_wait_for_a_search():

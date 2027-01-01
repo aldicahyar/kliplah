@@ -16,7 +16,7 @@ def test_stored_cases_are_current():
         assert STORED[group] == cases, f"{group}: jalankan scripts/export_canvas_cases.py"
 
 
-@pytest.mark.parametrize("group", ["offset_y", "hook_max_chars", "framing", "zoom_window", "sticker_center"])
+@pytest.mark.parametrize("group", ["offset_y", "hook_max_chars", "framing", "zoom_window", "sticker_center", "people_split"])
 def test_aspects_are_covered(group):
     aspects = {case["aspect"] for case in STORED[group]}
     assert aspects == ({"1:1", "16:9", "2.39:1"} if group in ("zoom_window", "sticker_center") else set(CANVASES))
@@ -43,3 +43,12 @@ def test_portrait_cases_cover_the_old_fallback_to_blur():
 ])
 def test_picture_placement(aspect, layout, params, src, expected):
     assert picture_placement(CANVASES[aspect], layout, params, *src) == expected
+
+
+def test_split_cases_cover_two_and_three_people_from_every_source():
+    cases = STORED["people_split"]
+    assert len(cases) == len(CANVASES) * 3 * 2
+    assert {len(case["people"]) for case in cases} == {2, 3}
+    for case in cases:
+        canvas = CANVASES[case["aspect"]]
+        assert sum(w * h for _, _, w, h in (row["part"] for row in case["expected"])) == canvas.width * canvas.height
