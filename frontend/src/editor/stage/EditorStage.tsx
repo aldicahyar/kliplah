@@ -10,6 +10,7 @@ import {
 } from "../../lib/clipPreview";
 import { usePreviewFonts } from "../../lib/usePreviewFonts";
 import { LAYOUT_PARAM_RANGES } from "../../lib/layoutEdit";
+import { shownPeople } from "../../lib/peopleSplit";
 import {
   MAX_SHAPES,
   MAX_STICKERS,
@@ -55,6 +56,8 @@ import {
   type StageElementKind,
 } from "../stageGeometry";
 import { useStageFraming } from "./useStageFraming";
+import { PeopleSplitLayer } from "./PeopleSplitLayer";
+import { usePeopleSplitGestures } from "./usePeopleSplitGestures";
 import {
   IconPause,
   IconPlay,
@@ -450,6 +453,8 @@ export function EditorStage({
   const isFitLayout = layoutName === "fit_blur" || layoutName === "fit_solid";
   const isFacecamLayout = FACECAM_LAYOUT_SET.has(layoutName);
   const activeParams = activeLayout?.params ?? EMPTY_PARAMS;
+  const splitPeople = useMemo(() => shownPeople(layoutName, activeParams), [layoutName, activeParams]);
+  const isSplit = splitPeople.length > 0;
   const framing = useStageFraming({
     layout: layoutName,
     params: activeParams,
@@ -477,19 +482,32 @@ export function EditorStage({
     typeof activeParams.zoom === "number" && activeParams.zoom > 1 ? activeParams.zoom : 1;
 
   useEffect(() => {
-    if (!playing && !isCrop) drawBlurBackdrop(blurCanvasRef.current, videoRef.current);
-  }, [playing, isCrop, outputCanvas.width, outputCanvas.height, blurCanvasRef, videoRef]);
+    if (!playing && !isCrop && !isSplit) drawBlurBackdrop(blurCanvasRef.current, videoRef.current);
+  }, [playing, isCrop, isSplit, outputCanvas.width, outputCanvas.height, blurCanvasRef, videoRef]);
 
   const wheelTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wheelZoomCacheRef = useRef<number | null>(null);
+  const split = usePeopleSplitGestures({
+    canvasRef,
+    active:
+      isSplit && !locked && !trimPending && selection?.kind === "part" && selection.index === activePartIndex,
+    index: activePartIndex,
+    people: splitPeople,
+    sourceSize: playback.sourceSize,
+    outputCanvas,
+    preview,
+    commit,
+  });
+  const flushSplitWheel = split.flush;
   const flushWheelCommit = useCallback(() => {
+    flushSplitWheel();
     if (wheelTimerRef.current !== null) {
       clearTimeout(wheelTimerRef.current);
       wheelTimerRef.current = null;
       wheelZoomCacheRef.current = null;
       commitRef.current?.();
     }
-  }, []);
+  }, [flushSplitWheel]);
   const wheelCtxRef = useRef({
     locked,
     trimPending,
@@ -894,7 +912,9 @@ export function EditorStage({
       lastClickRef.current = null;
       if (selection?.kind === "part") {
         if (activePartIndex >= 0) onSelect({ kind: "part", index: activePartIndex });
-        if (
+        if (split.active) {
+          startPointerSession(e.pointerId, e.clientX, e.clientY, split.beginDrag(e.clientX, e.clientY));
+        } else if (
           !locked &&
           !trimPending &&
           selection.index === activePartIndex &&
@@ -1347,7 +1367,7 @@ export function EditorStage({
           }}
         >
           <div data-testid="stage-video-fx" className="editor-stage-video-fx" style={effectiveWrapStyle}>
-            {!isCrop ? (
+            {!isCrop && !isSplit ? (
               <canvas
                 ref={blurCanvasRef}
                 className={`clip-source-backdrop${layoutName === "fit_solid" ? " is-solid" : ""}`}
@@ -1377,6 +1397,16 @@ export function EditorStage({
                 preload="metadata"
                 playsInline
                 {...videoProps}
+              />
+            ) : null}
+            {activeSegment && isSplit ? (
+              <PeopleSplitLayer
+                videoRef={videoRef}
+                people={splitPeople}
+                sourceSize={playback.sourceSize}
+                outputCanvas={outputCanvas}
+                playing={playing}
+                filter={svgFilterUrl}
               />
             ) : null}
           </div>

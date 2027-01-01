@@ -12,6 +12,7 @@ import { DEFAULT_CANVAS, type OutputCanvas } from "../canvas";
 import { NEUTRAL, type ColorValues } from "../colorFilter";
 import type { EditAction } from "../doc";
 import { ColorSliders } from "./ColorSliders";
+import { SplitPeopleProps } from "./SplitPeopleProps";
 
 export interface PartPropsView {
   index: number;
@@ -24,6 +25,8 @@ export interface PartPropsView {
   dispatch: (a: EditAction) => void;
   preview: (a: EditAction) => void;
   commit: () => void;
+  /** Opens the split window; absent while the clip cannot be changed. */
+  onEditPeople?: () => void;
 }
 
 const DEBOUNCE_MS = 400;
@@ -49,6 +52,7 @@ export function PartProps({
   dispatch,
   preview,
   commit,
+  onEditPeople,
 }: PartPropsView) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const commitRef = useRef(commit);
@@ -71,15 +75,18 @@ export function PartProps({
     };
   }, []);
 
-  const previewParam = (key: string, value: unknown) => {
+  const previewAndSaveSoon = (action: EditAction) => {
     if (locked) return;
-    preview({ type: "setPartParam", index, key, value });
+    preview(action);
     if (timerRef.current !== null) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
       timerRef.current = null;
       commit();
     }, DEBOUNCE_MS);
   };
+
+  const previewParam = (key: string, value: unknown) =>
+    previewAndSaveSoon({ type: "setPartParam", index, key, value });
 
   const flushCommit = () => {
     if (timerRef.current !== null) {
@@ -123,6 +130,18 @@ export function PartProps({
           ))}
         </select>
       </label>
+
+      {segment.layout === "people_split" ? (
+        <SplitPeopleProps
+          index={index}
+          segment={segment}
+          locked={locked}
+          dispatch={dispatch}
+          onPreview={previewAndSaveSoon}
+          onFlush={flushCommit}
+          onEditPeople={onEditPeople}
+        />
+      ) : null}
 
       {Object.entries(ranges).map(([key, spec]) => {
         const rawVal = segment.params?.[key];

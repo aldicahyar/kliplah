@@ -197,6 +197,7 @@ describe("layout-aware preview helpers", () => {
   it("labels layouts in Indonesian", () => {
     expect(layoutLabel("fit_blur")).toBe("Penuh + latar blur");
     expect(layoutLabel("face_crop")).toBe("Wajah");
+    expect(layoutLabel("people_split")).toBe("Bagi layar");
     expect(layoutLabel("stack")).toBe("Tata letak khusus (pratinjau disederhanakan)");
   });
 

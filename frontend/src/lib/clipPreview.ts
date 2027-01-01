@@ -372,6 +372,7 @@ const LAYOUT_LABELS: Record<string, string> = {
   fit_blur: "Penuh + latar blur",
   fit_solid: "Penuh + latar polos",
   face_crop: "Wajah",
+  people_split: "Bagi layar",
 };
 
 export function layoutLabel(layout: string | null | undefined): string {

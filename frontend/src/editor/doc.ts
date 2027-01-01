@@ -31,10 +31,10 @@ import {
   splitSegmentAt,
   splitSegmentsAtBoundaries,
   canSplitAt,
-  type EditableLayout,
   type Layout,
   type LayoutSegment,
 } from "../lib/layoutEdit";
+import { applySplitAction, type SplitAction } from "../lib/splitApply";
 import {
   applyStickerKeyframeAction,
   applyZoomPanPatch,
@@ -179,6 +179,7 @@ export type EditAction =
   | CoverAction
   | BumperAction
   | KeywordAction
+  | SplitAction
   | { type: "replaceDoc"; doc: EditDoc };
 
 export function r3(n: number): number {
@@ -784,15 +785,21 @@ function applyAction(doc: EditDoc, action: EditAction, ctx: DocContext): EditDoc
       return { ...doc, layout_segments: nextSegs };
     }
     case "setPartLayout": {
-      if (action.layout === "stack") return doc;
+      if (action.layout === "stack" || action.layout === "people_split") return doc;
       if (!(action.layout in LAYOUT_PARAM_RANGES)) return doc;
       const seg = doc.layout_segments[action.index];
       if (!seg || seg.layout === action.layout) return doc;
-      const updated = setSegmentLayout(seg, action.layout as EditableLayout);
+      const updated = setSegmentLayout(seg, action.layout);
       const nextSegs = doc.layout_segments.map((s, i) =>
         i === action.index ? updated : s,
       );
       return { ...doc, layout_segments: nextSegs };
+    }
+    case "applyPeopleSplit":
+    case "setSplitPerson":
+    case "moveSplitPerson": {
+      const nextSegs = applySplitAction(doc.layout_segments, action);
+      return nextSegs === doc.layout_segments ? doc : { ...doc, layout_segments: nextSegs };
     }
     case "setPartParam": {
       const seg = doc.layout_segments[action.index];

@@ -165,6 +165,10 @@ Tombol **Cari dengan AI** meminta usulan dari AI yang dipakai project itu (Ollam
 
 Tanda kata disimpan di skema basis data 22. Sesudah basis data dibuka versi ini, versi Kliplah sebelumnya menolak membukanya.
 
+## Bagi layar
+
+Tombol **Bagi layar** di menu Bingkai menampilkan dua atau tiga orang dari gambar yang sama: bertumpuk di klip tegak dan persegi, berdampingan di klip lebar. Klik orangnya di gambar sumber (urutan klik = urutan di layar), lalu pilih gambar kamera lain yang serupa. Pencarian pergantian kamera dan orang berjalan lokal tanpa AI berbayar; pencarian pertama memakai kira-kira seperenam sampai seperlima lama klip, dan hasilnya disimpan di folder klip. Kemiripan gambar hanya usulan, jadi periksa centangnya sebelum menekan "Pakai".
+
 ## Batas yang diketahui
 
 - **Transkrip campuran bahasa:** satu project memakai satu bahasa sumber (`source_language`), misalnya video berbahasa Indonesia yang menyelipkan frasa atau kalimat Inggris. Perbaikan kata/baris lewat kamus koreksi dan editor subtitle di browser ditunda ke W2.

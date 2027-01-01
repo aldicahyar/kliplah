@@ -5,6 +5,7 @@ import {
   canMergeWithNext,
   canSplitAt,
   defaultParamsForLayout,
+  findSegmentIndexAt,
   LAYOUT_LABELS,
   LAYOUT_PARAM_RANGES,
   mergeSegmentWithNext,
@@ -26,6 +27,7 @@ describe("layoutEdit", () => {
     expect(ZOOM_RANGE).toEqual([1, 3]);
     expect(LAYOUT_LABELS.face_crop).toBe("Wajah");
     expect(LAYOUT_LABELS.stack).toContain("Tumpuk dua sumber");
+    expect(LAYOUT_LABELS.people_split).toBe("Bagi layar");
   });
 
   it("computes pieceBoundaries on output timeline", () => {
@@ -151,6 +153,7 @@ describe("layoutEdit", () => {
     expect(withoutFacecam).not.toContain("stack");
 
     const withFacecam = availableLayouts(true);
+    expect(withFacecam).not.toContain("people_split");
     expect(withFacecam).toEqual([
       "face_crop",
       "fit_blur",
@@ -221,5 +224,17 @@ describe("layoutEdit", () => {
     });
     expect(defaultParamsForLayout("face_crop")).toEqual({ x: 0.5, zoom: 1 });
     expect(defaultParamsForLayout("gameplay_full")).toEqual({ x: 0.5, zoom: 1 });
+  });
+});
+
+describe("findSegmentIndexAt", () => {
+  const part = (start: number, end: number): LayoutSegment => ({
+    start, end, layout: "fit_blur", params: {}, piece_index: 0, user_override: false,
+  });
+
+  it("gives a boundary to the part that starts there, as the stage shows it", () => {
+    const parts = [part(0, 6), part(6, 10)];
+    expect([0, 5.9, 6, 10].map((t) => findSegmentIndexAt(parts, t))).toEqual([0, 0, 1, 1]);
+    expect(findSegmentIndexAt(parts, 11)).toBe(-1);
   });
 });

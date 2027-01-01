@@ -10,6 +10,7 @@ import "./styles/sourceLabel.css";
 import "./styles/cover.css";
 import "./styles/bumper.css";
 import "./styles/keyword.css";
+import "./styles/split.css";
 import { App } from "./App";
 import {
   applyThemeClass,

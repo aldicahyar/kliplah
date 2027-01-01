@@ -1475,6 +1475,17 @@ input[type="radio"]:checked::before {
   background: #0f100a;
 }
 
+/* Covers the playing video: the people of a split part are cut from it. */
+.people-split-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  background: #0f100a;
+  pointer-events: none;
+}
+
 .clip-source-video-wrap .clip-source-video {
   position: relative;
   z-index: 1;

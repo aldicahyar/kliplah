@@ -63,6 +63,8 @@ import { useBumperStage } from "./bumper/useBumperStage";
 import { CoverStage } from "./cover/CoverStage";
 import { useCoverStage } from "./cover/useCoverStage";
 import { readSourceLabel } from "./sourceLabel";
+import { SplitPicker } from "./split/SplitPicker";
+import { useSplitPicker } from "./split/useSplitPicker";
 import { useOpenClipEditor } from "./useOpenClipEditor";
 
 export interface ClipEditorProps {
@@ -568,6 +570,11 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
   const keywords = useKeywordStyle({
     clipId, docRef, ctx: editor.ctx, blocked: locked || trimPending, dispatch: editor.dispatch,
   });
+  // The server cuts its pictures from the saved pieces.
+  const { open: openSplit, picker: splitPicker } = useSplitPicker({
+    clipId, doc, blocked: locked || trimPending || editor.piecesUnsaved,
+    dispatch: editor.dispatch, onSelect: setSelection, pause: playback.pause,
+  });
 
   if (isLoading) {
     return (
@@ -753,6 +760,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             audition={audition}
             cover={coverStage.link}
             bumper={bumperStage.link}
+            onOpenSplit={openSplit}
           />
         </aside>
 
@@ -854,6 +862,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             audition={audition}
             voiceLoudnessError={voiceLoudnessQuery.isError}
             onRetryVoiceLoudness={quiet.retry}
+            onOpenSplit={openSplit}
           />
         </aside>
       </div>
@@ -925,6 +934,20 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
         audio={doc.audio}
         songName={song?.name ?? "Musik"}
       />
+
+      {splitPicker ? (
+        <SplitPicker
+          key={splitPicker.key}
+          clipId={clip.id}
+          pieces={doc.pieces}
+          segment={splitPicker.segment}
+          segments={doc.layout_segments}
+          at={splitPicker.at}
+          outputCanvas={outputCanvas}
+          onApply={splitPicker.onApply}
+          onClose={splitPicker.onClose}
+        />
+      ) : null}
 
       {shortcutsOpen ? (
         <div

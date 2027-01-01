@@ -4,6 +4,7 @@ import { LoadingRule } from "./LoadingRule";
 import { useUpdateClipLayout, type ClipWithStyleOut } from "../api/clips";
 import { useBurnedSubtitles, useProjectTranscript, useSetSubtitleOffset } from "../api/projects";
 import { useFonts } from "../api/system";
+import { shownPeople } from "../lib/peopleSplit";
 import {
   activeLayoutAt,
   activeSubtitleAt,
@@ -52,6 +53,7 @@ import { PLAYBACK_RATES } from "../lib/playerPrefs";
 import { drawBlurBackdrop, useClipPlayback } from "../lib/useClipPlayback";
 import { hookMaxWidth, wrapText } from "../lib/wrapText";
 import { readSourceLabel } from "../editor/sourceLabel";
+import { PeopleSplitLayer } from "../editor/stage/PeopleSplitLayer";
 import { StageSourceLabel } from "../editor/stage/StageSourceLabel";
 
 export interface PlayerCommand {
@@ -209,11 +211,14 @@ export function ClipSourcePlayer({
   const layoutName = activeLayout?.layout ?? "fit_blur";
   const isCrop = layoutName === "face_crop" || layoutName === "gameplay_full";
 
-  useEffect(() => {
-    if (!isPlaying && !isCrop) drawBlurBackdrop(blurCanvasRef.current, videoRef.current);
-  }, [isPlaying, isCrop, outputCanvas.width, outputCanvas.height, blurCanvasRef, videoRef]);
-  const isFacecamLayout = FACECAM_LAYOUT_SET.has(layoutName);
   const activeParams = activeLayout?.params ?? EMPTY_PARAMS;
+  const splitPeople = useMemo(() => shownPeople(layoutName, activeParams), [layoutName, activeParams]);
+  const isSplit = splitPeople.length > 0;
+
+  useEffect(() => {
+    if (!isPlaying && !isCrop && !isSplit) drawBlurBackdrop(blurCanvasRef.current, videoRef.current);
+  }, [isPlaying, isCrop, isSplit, outputCanvas.width, outputCanvas.height, blurCanvasRef, videoRef]);
+  const isFacecamLayout = FACECAM_LAYOUT_SET.has(layoutName);
   const framing = useStageFraming({
     layout: layoutName,
     params: activeParams,
@@ -393,7 +398,7 @@ export function ClipSourcePlayer({
           style={wrapStyle}
           data-layout={layoutName}
         >
-          {!isCrop ? (
+          {!isCrop && !isSplit ? (
             <canvas
               ref={blurCanvasRef}
               className={`clip-source-backdrop${layoutName === "fit_solid" ? " is-solid" : ""}`}
@@ -411,6 +416,16 @@ export function ClipSourcePlayer({
             playsInline
             {...videoProps}
           />
+          {isSplit ? (
+            <PeopleSplitLayer
+              videoRef={videoRef}
+              people={splitPeople}
+              sourceSize={playback.sourceSize}
+              outputCanvas={outputCanvas}
+              playing={isPlaying}
+              filter={null}
+            />
+          ) : null}
 
           {hookVisibleAt(resolvedHookStyle, outTime) && hookText.trim() ? (() => {
             const lines = readSubtitleLines(subtitles);

@@ -98,6 +98,7 @@ export interface EditorLibraryProps {
   audition?: SoundAudition;
   cover?: CoverLink;
   bumper?: BumperLink;
+  onOpenSplit?: (index: number, playerTime: number) => void;
 }
 
 function libraryPropsEqual(prev: EditorLibraryProps, next: EditorLibraryProps): boolean {
@@ -123,7 +124,8 @@ function libraryPropsEqual(prev: EditorLibraryProps, next: EditorLibraryProps): 
     prev.onShowOriginal !== next.onShowOriginal ||
     prev.onPreviewEffect !== next.onPreviewEffect ||
     prev.sounds !== next.sounds ||
-    prev.audition !== next.audition
+    prev.audition !== next.audition ||
+    prev.onOpenSplit !== next.onOpenSplit
   ) {
     return false;
   }
@@ -218,6 +220,7 @@ export const EditorLibrary = memo(function EditorLibrary({
   audition,
   cover,
   bumper,
+  onOpenSplit,
 }: EditorLibraryProps) {
   const sampleLine = sampleLineFor(doc, selection);
   return (
@@ -334,6 +337,7 @@ export const EditorLibrary = memo(function EditorLibrary({
             playerTime={playerTime}
             selection={selection}
             dispatch={dispatch}
+            onOpenSplit={onOpenSplit}
           />
         ) : category === "filter" ? (
           <FilterLibrary

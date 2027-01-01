@@ -40,11 +40,11 @@ function r3(value: number): number {
   return Math.round(value * 1000) / 1000;
 }
 
-function r4(value: number): number {
+export function r4(value: number): number {
   return Math.round(value * 10000) / 10000;
 }
 
-function even(value: number): number {
+export function even(value: number): number {
   return Math.max(2, roundHalfToEven(value / 2) * 2);
 }
 
@@ -52,7 +52,7 @@ function maxEven(limit: number): number {
   return Math.max(2, Math.floor(limit / 2) * 2);
 }
 
-function clampPos(value: number, maxOffset: number): number {
+export function clampPos(value: number, maxOffset: number): number {
   return Math.max(0, Math.min(value, Math.max(0, maxOffset)));
 }
 
@@ -151,6 +151,24 @@ function fitBox(
   };
 }
 
+/** Largest window of the shape of `out` that fits in the source, before rounding. */
+export function windowBase(src: SourceSize, out: SourceSize): SourceSize {
+  const outRatio = out.width / out.height;
+  const wideEnough = src.width * out.height >= src.height * out.width;
+  return wideEnough
+    ? { width: src.height * outRatio, height: src.height }
+    : { width: src.width, height: src.width / outRatio };
+}
+
+/** `windowBase` divided by `zoom`, in even pixels like the render cuts it. */
+export function windowSize(src: SourceSize, out: SourceSize, zoom: number): SourceSize {
+  const base = windowBase(src, out);
+  return {
+    width: Math.min(even(base.width / zoom), maxEven(src.width)),
+    height: Math.min(even(base.height / zoom), maxEven(src.height)),
+  };
+}
+
 function computeCropRect(
   params: Record<string, unknown>,
   src: SourceSize,
@@ -159,10 +177,10 @@ function computeCropRect(
   const x = readNum(params, "x", 0.5);
   const zoom = Math.max(1, readNum(params, "zoom", 1));
   const focusY = readOptionalFocusY(params);
-  const maxW = maxEven(src.width);
-  const maxH = maxEven(src.height);
 
   if (outputCanvas.legacyFraming) {
+    const maxW = maxEven(src.width);
+    const maxH = maxEven(src.height);
     const cw = even(((src.height * 9) / 16) / zoom);
     const ch = zoom === 1 && src.height % 2 === 0 ? src.height : Math.min(even(src.height / zoom), maxH);
     if (cw > maxW || ch > maxH) return null;
@@ -175,12 +193,7 @@ function computeCropRect(
     return { w: cw, h: ch, cx, cy };
   }
 
-  const outRatio = outputCanvas.width / outputCanvas.height;
-  const wideEnough = src.width * outputCanvas.height >= src.height * outputCanvas.width;
-  const baseW = wideEnough ? src.height * outRatio : src.width;
-  const baseH = wideEnough ? src.height : src.width / outRatio;
-  const w = Math.min(even(baseW / zoom), maxW);
-  const h = Math.min(even(baseH / zoom), maxH);
+  const { width: w, height: h } = windowSize(src, outputCanvas, zoom);
   const focus = focusY ?? (isNarrowSource(src, outputCanvas) ? NARROW_FOCUS_Y : 0.5);
   return {
     w,

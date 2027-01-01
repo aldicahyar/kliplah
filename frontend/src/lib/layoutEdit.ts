@@ -12,9 +12,10 @@ export type Layout =
   | "facecam_gameplay"
   | "gameplay_full"
   | "facecam_full"
-  | "stack";
+  | "stack"
+  | "people_split";
 
-export type EditableLayout = Exclude<Layout, "stack">;
+export type EditableLayout = Exclude<Layout, "stack" | "people_split">;
 
 export interface LayoutSegment {
   start: number;
@@ -64,6 +65,7 @@ export const LAYOUT_PARAM_RANGES: Record<Layout, Record<string, ParamRange>> = {
   },
   facecam_full: {},
   stack: {},
+  people_split: {},
 };
 
 export const LAYOUT_LABELS: Record<Layout, string> = {
@@ -74,6 +76,7 @@ export const LAYOUT_LABELS: Record<Layout, string> = {
   gameplay_full: "Permainan penuh",
   facecam_full: "Facecam penuh",
   stack: "Tumpuk dua sumber (tidak bisa disunting di sini)",
+  people_split: "Bagi layar",
 };
 
 const BASE_LAYOUTS: readonly EditableLayout[] = ["face_crop", "fit_blur", "fit_solid"];
@@ -91,6 +94,7 @@ const KNOWN_LAYOUTS = new Set<string>([
   "gameplay_full",
   "facecam_full",
   "stack",
+  "people_split",
 ]);
 
 function r3(n: number): number {
@@ -178,8 +182,11 @@ export function pieceBoundaries(
   return boundaries;
 }
 
+/** A boundary belongs to the part that starts there, as on the stage; the end of the clip to the last part. */
 function findSegmentIndexAt(segments: LayoutSegment[], t: number): number {
-  return segments.findIndex((seg) => t >= seg.start - 1e-6 && t <= seg.end + 1e-6);
+  const index = segments.findIndex((seg) => t >= seg.start && t < seg.end);
+  if (index !== -1) return index;
+  return segments.findIndex((seg) => Math.abs(t - seg.end) <= 1e-6);
 }
 
 export function canSplitAt(segments: LayoutSegment[], t: number, boundaries: number[]): boolean {

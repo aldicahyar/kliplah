@@ -6,6 +6,7 @@ import {
   subtitleMarginPct,
 } from "../../lib/clipPreview";
 import { sourceBox, type SourceSize } from "../../lib/framing";
+import { shownPeople, type SplitPerson } from "../../lib/peopleSplit";
 import { hookMaxWidth, wrapText } from "../../lib/wrapText";
 import { CanvasProvider } from "../CanvasContext";
 import type { OutputCanvas } from "../canvas";
@@ -14,6 +15,7 @@ import type { DocContext, EditDoc } from "../doc";
 import { titleLanguage } from "../keyword/keywordDoc";
 import { titleMarks } from "../keyword/titleMarks";
 import { MarkedText } from "../stage/MarkedText";
+import { drawPeopleSplit } from "../stage/peopleSplitDraw";
 import { keywordsBefore, resolveCaptionLook } from "../keyword/captionLook";
 import { StageCaption } from "../stage/StageCaption";
 import { TextBoxLayer, resolveStageSubtitleBox } from "../stage/TextBoxLayer";
@@ -53,6 +55,21 @@ function tileCanvasSize(outputCanvas: OutputCanvas): { width: number; height: nu
   };
 }
 
+function drawTileSplit(
+  ctx: CanvasRenderingContext2D,
+  video: HTMLVideoElement,
+  people: SplitPerson[],
+  srcSize: SourceSize,
+  outputCanvas: OutputCanvas,
+): void {
+  const picture = { source: video, width: video.videoWidth, height: video.videoHeight };
+  try {
+    drawPeopleSplit(ctx, picture, people, srcSize, outputCanvas, tileCanvasSize(outputCanvas));
+  } catch (err) {
+    console.warn("Gagal menggambar pratinjau rasio %s.", outputCanvas.id, err);
+  }
+}
+
 function drawTileFrame(
   canvasEl: HTMLCanvasElement,
   video: HTMLVideoElement | null,
@@ -73,6 +90,11 @@ function drawTileFrame(
   }
 
   const srcSize = sourceSize ?? { width: video.videoWidth, height: video.videoHeight };
+  const people = shownPeople(layoutName, params);
+  if (people.length > 0) {
+    drawTileSplit(ctx, video, people, srcSize, outputCanvas);
+    return;
+  }
   if (layoutName === "fit_blur") {
     const coverScale = Math.max(canvasEl.width / srcSize.width, canvasEl.height / srcSize.height);
     const bgW = srcSize.width * coverScale;

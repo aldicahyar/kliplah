@@ -13,6 +13,8 @@ export interface LayoutLibraryProps {
   playerTime: number;
   selection: Selection;
   dispatch: (action: EditAction) => void;
+  /** Absent while the clip cannot be changed. */
+  onOpenSplit?: (index: number, playerTime: number) => void;
 }
 
 export function LayoutLibrary({
@@ -22,6 +24,7 @@ export function LayoutLibrary({
   playerTime,
   selection,
   dispatch,
+  onOpenSplit,
 }: LayoutLibraryProps) {
   const layouts = availableLayouts(ctx.hasFacecam);
   const targetIndex =
@@ -52,6 +55,15 @@ export function LayoutLibrary({
             </button>
           );
         })}
+        <button
+          type="button"
+          className={`editor-preset-btn${activeSeg?.layout === "people_split" ? " is-active" : ""}`}
+          aria-pressed={activeSeg?.layout === "people_split"}
+          disabled={locked || !onOpenSplit || !activeSeg || activeSeg.layout === "stack"}
+          onClick={() => onOpenSplit?.(targetIndex, playerTime)}
+        >
+          {LAYOUT_LABELS.people_split}
+        </button>
       </div>
 
       <h3 className="editor-lib-subheading caps">Seluruh klip</h3>

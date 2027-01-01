@@ -1,0 +1,284 @@
+/* Split-screen window and the list of people. */
+.split-dialog {
+  width: min(1080px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  /* Fixed at the top: a centred window would move the picture with every person added. */
+  margin: 16px auto auto;
+  padding: 0;
+  border: 1px solid var(--rule-strong);
+  background: var(--surface-main);
+  color: var(--ink);
+  font-family: var(--font-ui);
+}
+
+.split-dialog::backdrop {
+  background-color: rgba(15, 15, 10, 0.65);
+}
+
+.split-shell {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 34px);
+  overflow-y: auto;
+}
+
+.split-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 20px 10px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.split-head h2 {
+  font-size: 22px;
+}
+
+.split-wait {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 160px;
+  padding: 16px 20px;
+}
+
+.split-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 200px;
+  gap: 20px;
+  padding: 14px 20px;
+}
+
+.split-main {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.split-picture {
+  position: relative;
+  /* Keeps the list below in view on a low window. */
+  max-width: calc(50dvh * 16 / 9);
+  width: 100%;
+  overflow: hidden;
+  background: #000;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.split-picture:focus-visible,
+.split-face:focus-visible,
+.split-box-number:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+
+/* The general focus style fills buttons, which would hide the person. */
+.split-picture button.split-face:focus-visible {
+  background-color: transparent;
+}
+
+.split-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.split-box {
+  position: absolute;
+  border: 2px solid #f3ead5;
+  outline: 1px solid rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+
+.split-box.is-selected {
+  border-color: var(--accent);
+}
+
+.split-box-number {
+  position: absolute;
+  top: 0;
+  left: 0;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  border: 0;
+  background: #f3ead5;
+  color: #1c1d14;
+  font-weight: 700;
+  font-size: 14px;
+  pointer-events: auto;
+}
+
+.split-box.is-selected .split-box-number {
+  background: var(--accent);
+}
+
+.split-face {
+  position: absolute;
+  padding: 0;
+  border: 2px dashed rgba(243, 234, 213, 0.85);
+  background: transparent;
+}
+
+.split-face[aria-pressed="true"] {
+  border-style: dotted;
+  opacity: 0.6;
+}
+
+.split-under {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.split-message {
+  min-height: 1.5em;
+  font-size: 13px;
+}
+
+.split-people {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.split-person {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 6px 0;
+  border-top: 1px solid var(--rule);
+  font-size: 12px;
+}
+
+.split-person-number {
+  font-weight: 700;
+}
+
+.split-person-zoom {
+  display: flex;
+  flex: 1 1 130px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.split-person-zoom input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--ink);
+}
+
+.split-person-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.split-result canvas {
+  display: block;
+  width: 100%;
+  max-height: 50dvh;
+  margin-top: 6px;
+  object-fit: contain;
+  object-position: left top;
+  background: #000;
+}
+
+.split-result h3 {
+  font-size: 11px;
+}
+
+.split-similar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--rule);
+}
+
+.split-similar-head,
+.split-similar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.split-similar-head {
+  justify-content: space-between;
+}
+
+.split-similar-head h3 {
+  font-size: 15px;
+}
+
+.split-offers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.split-offer {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  cursor: pointer;
+}
+
+.split-offer img,
+.split-offer-blank {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  background: #000;
+}
+
+.split-offer-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.split-footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--rule);
+  background: var(--surface-main);
+}
+
+@media (max-width: 780px) {
+  .split-body {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 14px;
+  }
+
+  .split-head,
+  .split-similar,
+  .split-footer {
+    padding-inline: 14px;
+  }
+
+  .split-result canvas {
+    width: auto;
+    max-width: 100%;
+    max-height: 40dvh;
+  }
+}

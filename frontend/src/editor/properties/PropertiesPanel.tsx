@@ -62,6 +62,7 @@ export interface PropertiesPanelProps {
   audition?: SoundAudition;
   voiceLoudnessError?: boolean;
   onRetryVoiceLoudness?: () => void;
+  onOpenSplit?: (index: number, playerTime: number) => void;
 }
 
 const noopSubscribe = () => () => {};
@@ -126,6 +127,7 @@ export const PropertiesPanel = memo(function PropertiesPanel({
   audition,
   voiceLoudnessError,
   onRetryVoiceLoudness,
+  onOpenSplit,
 }: PropertiesPanelProps) {
   if (selection?.kind === "overlay") {
     const overlay = doc.overlays.find((o) => o.id === selection.id);
@@ -236,6 +238,9 @@ export const PropertiesPanel = memo(function PropertiesPanel({
           dispatch={dispatch}
           preview={preview}
           commit={commit}
+          onEditPeople={
+            onOpenSplit ? () => onOpenSplit(selection.index, playheadStore?.get() ?? segment.start) : undefined
+          }
         />
       );
     }
