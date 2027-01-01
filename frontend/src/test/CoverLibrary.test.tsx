@@ -7,8 +7,8 @@ import { cardBumperToCover } from "../editor/cover/coverCard";
 import { isCardCover, type CardCoverSpec } from "../editor/cover/coverDoc";
 import { later } from "./bumperPanel";
 import {
-  COVER, FRAME_BASE, PIECES, PREVIEW, advance, button, candidate, coverBase, coverServer, errorResponse, jsonResponse,
-  materials, openPanel, press, queryButton,
+  COVER, FRAME_BASE, PIECES, PREVIEW, advance, button, candidate, coverBase, coverServer, errorResponse, frameOut,
+  jsonResponse, materials, openPanel, press, queryButton,
 } from "./coverHelpers";
 import { capsule, queryCapsule } from "./noticeHarness";
 
@@ -110,9 +110,12 @@ describe("candidates", () => {
 
   it("are named after their time in the clip and placed as the server says", async () => {
     await openPanel({ aspect: "9:16" });
-    const frames = within(screen.getByRole("group", { name: "Pilihan frame" })).getAllByRole("button");
+    const group = screen.getByRole("group", { name: "Pilihan frame" });
+    const frames = within(group).getAllByRole("button", { name: /^Frame / });
+    const pins = within(group).getAllByRole("button", { name: /Sematkan frame/ });
     expect(frames.map((el) => el.getAttribute("aria-label"))).toEqual(["Frame 00:02", "Frame 00:05"]);
     expect(frames.map((el) => el.getAttribute("aria-pressed"))).toEqual(["true", "false"]);
+    expect(pins.map((el) => el.getAttribute("aria-label"))).toEqual(["Sematkan frame 00:02", "Sematkan frame 00:05"]);
     const picture = frames[0].querySelector("img");
     expect(picture).toHaveAttribute("src", candidate(12).url);
     expect(picture?.style.objectPosition).toBe("25% 50%");
@@ -157,9 +160,14 @@ describe("frame at the playhead", () => {
     expect(button("Pakai frame di posisi pemutar")).toBeDisabled();
     await change({ playerTime: 9 });
     type("Teks utama", "SAMBIL MENUNGGU");
-    answer(jsonResponse({ ...FRAME_BASE, source_t: 13.5 }));
+    answer(jsonResponse(frameOut({ ...FRAME_BASE, source_t: 13.5 })));
     await advance(0);
-    expect(log.cover).toMatchObject({ text: "SAMBIL MENUNGGU", base: { source_t: 13.5 } });
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Atur Crop Sampul" })).getByRole("button", { name: "Simpan" }));
+    await advance(0);
+    expect(log.cover).toMatchObject({
+      text: "SAMBIL MENUNGGU",
+      base: { source_t: 13.5, crop: FULL_CROP },
+    });
     expect(log.onShowCover).toHaveBeenCalledTimes(1);
   });
 
@@ -169,7 +177,7 @@ describe("frame at the playhead", () => {
     const { log, change } = await openPanel();
     await press("Pakai frame di posisi pemutar");
     await change({ clipId: "c2" });
-    answer(jsonResponse({ ...FRAME_BASE, source_t: 13.5 }));
+    answer(jsonResponse(frameOut({ ...FRAME_BASE, source_t: 13.5 })));
     await advance(0);
     expect(log.cover).toEqual(COVER);
     expect(log.onShowCover).not.toHaveBeenCalled();
@@ -194,7 +202,11 @@ describe("own picture", () => {
     await press("Pakai gambar sendiri");
     expect(button("Pakai gambar sendiri")).toHaveAttribute("aria-expanded", "true");
     await press("kota.png");
-    expect(coverBase(log.cover)).toEqual({ kind: "asset", asset_id: "a1", x: null, focus_y: null, zoom: 1 });
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Atur Crop Sampul" })).getByRole("button", { name: "Simpan" }));
+    await advance(0);
+    expect(coverBase(log.cover)).toEqual({
+      kind: "asset", asset_id: "a1", x: null, focus_y: null, zoom: 1, crop: FULL_CROP,
+    });
     expect(button("kota.png")).toHaveAttribute("aria-pressed", "true");
     expect(log.onShowCover).toHaveBeenCalledTimes(1);
   });
@@ -208,7 +220,11 @@ describe("own picture", () => {
     const { log } = await openPanel({ cover: null });
     await press("Pakai gambar sendiri");
     await upload(new File(["x"], "baru.png", { type: "image/png" }));
-    expect(coverBase(log.cover)).toEqual({ kind: "asset", asset_id: "new", x: null, focus_y: null, zoom: 1 });
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Atur Crop Sampul" })).getByRole("button", { name: "Simpan" }));
+    await advance(0);
+    expect(coverBase(log.cover)).toEqual({
+      kind: "asset", asset_id: "new", x: null, focus_y: null, zoom: 1, crop: FULL_CROP,
+    });
     expect(log.steps).toBe(1);
   });
 
@@ -221,7 +237,9 @@ describe("own picture", () => {
     await press("Pakai gambar sendiri");
     answer(jsonResponse({ id: "new", type: "image", url: "/new.png", name: "baru.png", hidden: false }, 201));
     await advance(0);
-    expect(coverBase(log.cover)).toMatchObject({ kind: "asset", asset_id: "new" });
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Atur Crop Sampul" })).getByRole("button", { name: "Simpan" }));
+    await advance(0);
+    expect(coverBase(log.cover)).toMatchObject({ kind: "asset", asset_id: "new", crop: FULL_CROP });
   });
 
   it("refuses a file that is too large and shows why the server refused one", async () => {
@@ -434,7 +452,7 @@ function cardServer() {
     random: () => jsonResponse({ ...CARD_BUMPER, preset: "majalah" }),
     fromSaved: () => jsonResponse(CARD_BUMPER),
     createPreset: () => jsonResponse(savedCard({ id: "s-new", name: "Baru" }), 201),
-    frame: () => jsonResponse({ ...CARD_BASE, source_t: 18 }),
+    frame: () => jsonResponse(frameOut({ ...CARD_BASE, source_t: 18 })),
   };
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const path = String(input);
@@ -448,6 +466,10 @@ function cardServer() {
     if (path.endsWith("/bumpers/intro/random")) return state.random();
     if (path.endsWith("/bumpers/intro/from-saved")) return state.fromSaved();
     if (path.endsWith("/cover/frame")) return state.frame();
+    if (path.endsWith("/cover/frames/save")) {
+      const parsed = typeof init?.body === "string" ? JSON.parse(init.body) : {};
+      return jsonResponse(candidate(parsed.base.source_t, { base: parsed.base, pinned: false }));
+    }
     if (path.endsWith("/cover")) return jsonResponse(state.materials);
     if (path.startsWith("/api/assets")) return jsonResponse({ assets: [] });
     return jsonResponse({ fonts: [] });
@@ -524,11 +546,13 @@ describe("card cover mode", () => {
     fireEvent.click(toggle("Tempel di awal video"));
     expect(log.cover).toMatchObject({ kind: "kartu", first_frame: true });
 
-    await reply.answer(jsonResponse({ ...FRAME_BASE, source_t: 18 }));
+    await reply.answer(jsonResponse(frameOut({ ...FRAME_BASE, source_t: 18 })));
+    await advance(0);
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Atur Crop Sampul" })).getByRole("button", { name: "Simpan" }));
     await advance(0);
     expect(isCardCover(log.cover)).toBe(false);
     expect(log.cover).toMatchObject({
-      base: { ...FRAME_BASE, source_t: 18 },
+      base: { ...FRAME_BASE, source_t: 18, crop: FULL_CROP },
       first_frame: true,
     });
   });
@@ -698,5 +722,350 @@ describe("card cover mode", () => {
       position: "intro",
       bumper: { kind: "kartu", preset: "foto_penuh", duration: 2, transition: "fade", sound: null },
     });
+  });
+});
+
+const CROP_A = { x0: 0.1, y0: 0.1, x1: 0.6, y1: 0.8 };
+const CROP_B = { x0: 0.2, y0: 0.2, x1: 0.9, y1: 0.9 };
+const FULL_CROP = { x0: 0, y0: 0, x1: 1, y1: 1 };
+
+describe("free crop and pin overlay (Task 6)", () => {
+  it("toggles top-right pin button, keeps timestamp separate, and centers cropped candidate thumbnails", async () => {
+    const cropped = candidate(15.5, {
+      id: "cand-cropped",
+      base: { ...FRAME_BASE, source_t: 15.5, crop: CROP_A },
+      object_x: 0.1,
+      object_y: 0.9,
+      pinned: false,
+    });
+    const plain = candidate(12, { id: "cand-plain", object_x: 0.25, object_y: 0.5, pinned: false });
+    server.materials = () => jsonResponse(materials({ frames: { ...FRAMES, items: [plain, cropped] } }));
+    server.pinFrame = (body) =>
+      jsonResponse(body.candidate_id === "cand-cropped" ? { ...cropped, pinned: body.pinned } : { ...plain, pinned: body.pinned });
+
+    await openPanel({ cover: null });
+    const croppedBtn = button("Frame 00:05");
+    expect(croppedBtn.querySelector("img")?.style.objectPosition).toBe("50% 50%");
+    expect(button("Frame 00:02").querySelector("img")?.style.objectPosition).toBe("25% 50%");
+
+    const pinBtn = button("Sematkan frame 00:05");
+    expect(pinBtn).toHaveAttribute("aria-pressed", "false");
+    expect(croppedBtn.contains(pinBtn)).toBe(false);
+    expect(croppedBtn.querySelector("span")?.textContent).toBe("00:05");
+
+    await press("Sematkan frame 00:05");
+    expect(server.calls).toContain("POST /frames/pin");
+    expect(server.bodies.at(-1)).toEqual({ candidate_id: "cand-cropped", pinned: true });
+    expect(button("Lepas sematan frame 00:05")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("1 di-pin")).toBeInTheDocument();
+  });
+
+  it("shows pin error visibly when pinning fails", async () => {
+    server.materials = () => jsonResponse(materials({ frames: { ...FRAMES, items: [candidate(12)] } }));
+    server.pinFrame = () => errorResponse("Gagal menyematkan frame.", 500);
+    await openPanel({ cover: null });
+    await press("Sematkan frame 00:02");
+    expect(alertText()).toContain("Gagal menyematkan frame.");
+  });
+
+  it("disables both source buttons while Modal v5 is open, cancels cleanly, and saves via frames/save", async () => {
+    server.frame = () => jsonResponse(frameOut({ ...FRAME_BASE, source_t: 13.5, crop: CROP_A }));
+    const { log } = await openPanel({ cover: null, playerTime: 3.5 });
+
+    await press("Pakai frame di posisi pemutar");
+    const dialog = screen.getByRole("dialog", { name: "Atur Crop Sampul" });
+    expect(dialog).toBeInTheDocument();
+    expect(button("Pakai frame di posisi pemutar")).toBeDisabled();
+    expect(button("Pakai gambar sendiri")).toBeDisabled();
+    expect(within(dialog).getByText("Pratinjau Kartu Penuh")).toBeInTheDocument();
+    expect(within(dialog).getByText("Hasil Sampul")).toBeInTheDocument();
+
+    // Batal does not dispatch or add an Undo step.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Batal" }));
+    await advance(0);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(log).toMatchObject({ cover: null, steps: 0 });
+    expect(server.calls).not.toContain("POST /frames/save");
+
+    // Reopen and cancel with Escape.
+    await press("Pakai frame di posisi pemutar");
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "Atur Crop Sampul" }), { key: "Escape" });
+    await advance(0);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(log).toMatchObject({ cover: null, steps: 0 });
+
+    // Reopen and save: calls frames/save and dispatches base with crop + source_t.
+    await press("Pakai frame di posisi pemutar");
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Atur Crop Sampul" })).getByRole("button", { name: "Simpan" }));
+    await advance(0);
+    expect(server.calls).toContain("POST /frames/save");
+    expect(server.bodies.at(-1)).toMatchObject({
+      base: { kind: "frame", project_id: "p1", source_t: 13.5, crop: CROP_A, x: null, focus_y: null, zoom: 1 },
+    });
+    expect(log.cover).toMatchObject({ base: { kind: "frame", source_t: 13.5, crop: CROP_A } });
+    expect(log.steps).toBe(1);
+    expect(log.onShowCover).toHaveBeenCalledTimes(1);
+  });
+
+  it("resets local crop on refetch even when sourceUrl is unchanged (draft.rev key)", async () => {
+    server.frame = () => jsonResponse(frameOut({ ...FRAME_BASE, source_t: 13.5, crop: CROP_A }));
+    const { log } = await openPanel({ cover: null, playerTime: 3.5 });
+    await press("Pakai frame di posisi pemutar");
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Reset kotak" }));
+
+    // Same source_url, different layout_segments crop.
+    server.frame = () => jsonResponse(frameOut({ ...FRAME_BASE, source_t: 13.5, crop: CROP_B }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Ambil ulang detik pemutar" }));
+    await advance(0);
+
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Simpan" }));
+    await advance(0);
+    expect(log.cover).toMatchObject({ base: { crop: CROP_B } });
+  });
+
+  it("#2 (A): keeps Pakai frame enabled while own-image drawer is open, then disables both in own modal without Ambil ulang", async () => {
+    server.assets = [{ id: "a1", type: "image", url: "/a1.png", name: "kota.png", width: 1200, height: 800, hidden: false }];
+    const { log } = await openPanel({ cover: null });
+
+    await press("Pakai gambar sendiri");
+    expect(button("Buat prompt sampul")).toBeEnabled();
+    expect(button("Pakai frame di posisi pemutar")).toBeEnabled();
+
+    await press("kota.png");
+    const dialog = screen.getByRole("dialog", { name: "Atur Crop Sampul" });
+    expect(button("Pakai frame di posisi pemutar")).toBeDisabled();
+    expect(button("Pakai gambar sendiri")).toBeDisabled();
+    expect(within(dialog).queryByRole("button", { name: "Ambil ulang detik pemutar" })).toBeNull();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Simpan" }));
+    await advance(0);
+    expect(server.calls).not.toContain("POST /frames/save");
+    expect(log.cover).toMatchObject({
+      base: { kind: "asset", asset_id: "a1", x: null, focus_y: null, zoom: 1, crop: FULL_CROP },
+    });
+  });
+
+  it("re-crops active FrameBase via POST /source, supports hidden AssetBase via /api/assets/{id}/file, and clears crop", async () => {
+    const croppedCover = { ...COVER, base: { ...FRAME_BASE, crop: CROP_A } };
+    const { log } = await openPanel({ cover: croppedCover });
+
+    await press("Ubah area potong");
+    expect(server.calls).toContain("POST /source");
+    const frameDialog = screen.getByRole("dialog", { name: "Atur Crop Sampul" });
+    fireEvent.click(within(frameDialog).getByRole("button", { name: "Reset kotak" }));
+    fireEvent.click(within(frameDialog).getByRole("button", { name: "Simpan" }));
+    await advance(0);
+    expect(server.calls).toContain("POST /frames/save");
+    expect(log.cover).toMatchObject({ base: { crop: FULL_CROP } });
+
+    await press("Kembalikan framing otomatis");
+    expect(log.cover).toMatchObject({ base: { crop: null } });
+
+    // Hidden asset not present in server.assets list loads /api/assets/hidden-1/file directly.
+    server.calls.length = 0;
+    server.assets = [];
+    const hiddenAssetCover = {
+      ...COVER,
+      base: { kind: "asset" as const, asset_id: "hidden-1", x: null, focus_y: null, zoom: 1, crop: CROP_A },
+    };
+    const hiddenPanel = await openPanel({ cover: hiddenAssetCover });
+    await press("Ubah area potong");
+    expect(server.calls).not.toContain("POST /source");
+    const assetDialog = screen.getByRole("dialog", { name: "Atur Crop Sampul" });
+    const img = assetDialog.querySelector("img.cover-crop-source");
+    if (!img) throw new Error("Expected source image in crop modal");
+    expect(img).toHaveAttribute("src", "/api/assets/hidden-1/file");
+    fireEvent.load(img);
+    fireEvent.click(within(assetDialog).getByRole("button", { name: "Simpan" }));
+    await advance(0);
+    expect(server.calls).not.toContain("POST /frames/save");
+    expect(hiddenPanel.log.cover).toMatchObject({
+      base: { kind: "asset", asset_id: "hidden-1", crop: CROP_A },
+    });
+  });
+
+  it("shows Indonesian error when a hidden AssetBase image fails to load inside the modal", async () => {
+    server.assets = [];
+    const hiddenAssetCover = {
+      ...COVER,
+      base: { kind: "asset" as const, asset_id: "missing-1", x: null, focus_y: null, zoom: 1, crop: CROP_A },
+    };
+    await openPanel({ cover: hiddenAssetCover });
+    await press("Ubah area potong");
+    const dialog = screen.getByRole("dialog", { name: "Atur Crop Sampul" });
+    const img = dialog.querySelector("img.cover-crop-source");
+    if (!img) throw new Error("Expected source image in crop modal");
+    fireEvent.error(img);
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(/tidak bisa dimuat/i);
+  });
+
+  it("ignores a late own-image upload while a player-frame draft or frames/save is active", async () => {
+    const uploadReply = later();
+    const saveReply = later();
+    server.upload = () => uploadReply.reply;
+    server.frame = () => jsonResponse(frameOut({ ...FRAME_BASE, source_t: 13.5, crop: CROP_A }));
+    server.saveFrame = () => saveReply.reply;
+    const { log } = await openPanel({ cover: null, playerTime: 3.5 });
+
+    await press("Pakai gambar sendiri");
+    fireEvent.change(screen.getByLabelText("Unggah gambar"), {
+      target: { files: [new File(["x"], "late.png", { type: "image/png" })] },
+    });
+    await advance(0);
+
+    await press("Pakai frame di posisi pemutar");
+    const dialog = screen.getByRole("dialog", { name: "Atur Crop Sampul" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Simpan" }));
+    await advance(0);
+
+    // Upload completes mid-save: must NOT replace the modal draft or drop frames/save.
+    await uploadReply.answer(
+      jsonResponse({ id: "late", type: "image", url: "/late.png", name: "late.png", width: 800, height: 800, hidden: false }, 201),
+    );
+    await advance(0);
+    expect(screen.getByRole("dialog", { name: "Atur Crop Sampul" }).querySelector("img.cover-crop-source"))
+      .not.toHaveAttribute("src", "/late.png");
+
+    await saveReply.answer(
+      jsonResponse(candidate(13.5, { base: { ...FRAME_BASE, source_t: 13.5, crop: CROP_A, x: null, focus_y: null, zoom: 1 }, pinned: false })),
+    );
+    await advance(0);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(log.cover).toMatchObject({ base: { kind: "frame", source_t: 13.5, crop: CROP_A } });
+  });
+
+  it("ignores a late own-image upload while a frame fetch is still pending", async () => {
+    const uploadReply = later();
+    const frameReply = later();
+    server.upload = () => uploadReply.reply;
+    server.frame = () => frameReply.reply;
+    const { log } = await openPanel({ cover: null, playerTime: 3.5 });
+
+    await press("Pakai gambar sendiri");
+    fireEvent.change(screen.getByLabelText("Unggah gambar"), {
+      target: { files: [new File(["x"], "late.png", { type: "image/png" })] },
+    });
+    await advance(0);
+
+    await press("Pakai frame di posisi pemutar");
+    await uploadReply.answer(
+      jsonResponse({ id: "late", type: "image", url: "/late.png", name: "late.png", width: 800, height: 800, hidden: false }, 201),
+    );
+    await advance(0);
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    await frameReply.answer(jsonResponse(frameOut({ ...FRAME_BASE, source_t: 13.5, crop: CROP_A })));
+    await advance(0);
+    const dialog = screen.getByRole("dialog", { name: "Atur Crop Sampul" });
+    expect(dialog.querySelector("img.cover-crop-source")).toHaveAttribute(
+      "src",
+      "/api/clips/c1/cover/source/0123456789abcdef",
+    );
+    expect(log.cover).toBeNull();
+  });
+
+  it("disables Mode sampul buttons while a frame/source fetch is pending and re-enables on cancel", async () => {
+    const frameReply = later();
+    const sourceReply = later();
+    server.frame = () => frameReply.reply;
+    server.source = () => sourceReply.reply;
+
+    await openPanel({ cover: { ...COVER, base: { ...FRAME_BASE, crop: CROP_A } } });
+    expect(modeButton("Klasik")).toBeEnabled();
+    expect(modeButton("Kartu")).toBeEnabled();
+
+    await press("Pakai frame di posisi pemutar");
+    expect(modeButton("Klasik")).toBeDisabled();
+    expect(modeButton("Kartu")).toBeDisabled();
+    fireEvent.click(modeButton("Kartu"));
+    expect(modeButton("Klasik")).toHaveAttribute("aria-pressed", "true");
+
+    await frameReply.answer(jsonResponse(frameOut({ ...FRAME_BASE, source_t: 13.5, crop: CROP_A })));
+    await advance(0);
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Atur Crop Sampul" })).getByRole("button", { name: "Batal" }));
+    await advance(0);
+    expect(modeButton("Klasik")).toBeEnabled();
+    expect(modeButton("Kartu")).toBeEnabled();
+
+    await press("Ubah area potong");
+    expect(modeButton("Klasik")).toBeDisabled();
+    expect(modeButton("Kartu")).toBeDisabled();
+    await sourceReply.answer(jsonResponse({ source_url: "/api/clips/c1/cover/source/0123456789abcdef", source_w: 1920, source_h: 1080 }));
+    await advance(0);
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Atur Crop Sampul" })).getByRole("button", { name: "Batal" }));
+    await advance(0);
+    expect(modeButton("Klasik")).toBeEnabled();
+    expect(modeButton("Kartu")).toBeEnabled();
+  });
+
+  it("shows free-crop slider hint instead of zoom hint when free crop locks framing sliders", async () => {
+    await openPanel({
+      cover: { ...COVER, base: { ...FRAME_BASE, crop: CROP_A } },
+      coverPreview: { ...PREVIEW, can_move_x: false, can_move_y: false },
+    });
+    expect(screen.getAllByText("Atur lewat Ubah area potong.")).toHaveLength(2);
+    expect(screen.queryByText("Perbesar zoom untuk menggeser.")).toBeNull();
+    expect(screen.getByRole("slider", { name: "Zoom" })).toBeDisabled();
+  });
+
+  it("disables Simpan and Reset kotak when Modal v5 image fails to load", async () => {
+    server.assets = [];
+    const hiddenAssetCover = {
+      ...COVER,
+      base: { kind: "asset" as const, asset_id: "missing-2", x: null, focus_y: null, zoom: 1, crop: CROP_A },
+    };
+    await openPanel({ cover: hiddenAssetCover });
+    await press("Ubah area potong");
+    const dialog = screen.getByRole("dialog", { name: "Atur Crop Sampul" });
+    const img = dialog.querySelector("img.cover-crop-source");
+    if (!img) throw new Error("Expected source image in crop modal");
+    fireEvent.error(img);
+    expect(within(dialog).getByRole("button", { name: "Simpan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Reset kotak" })).toBeDisabled();
+  });
+
+  it("disables Mode sampul in Kartu mode while card-cover frame/source fetch is pending and re-enables on cancel/unmount", async () => {
+    const api = cardServer();
+    const frameReply = later();
+    api.state.frame = () => frameReply.reply;
+    const croppedCardCover: CardCoverSpec = {
+      ...CARD_COVER,
+      pictures: [{ ...CARD_BASE, crop: CROP_A }],
+    };
+    await openPanel({ cover: croppedCardCover });
+    expect(modeButton("Klasik")).toBeEnabled();
+    expect(modeButton("Kartu")).toBeEnabled();
+
+    await press("Pakai frame di posisi pemutar");
+    expect(modeButton("Klasik")).toBeDisabled();
+    expect(modeButton("Kartu")).toBeDisabled();
+    fireEvent.click(modeButton("Klasik"));
+    expect(modeButton("Kartu")).toHaveAttribute("aria-pressed", "true");
+
+    await frameReply.answer(jsonResponse(frameOut({ ...CARD_BASE, source_t: 18, crop: CROP_A })));
+    await advance(0);
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Atur Crop Gambar 1" })).getByRole("button", { name: "Batal" }));
+    await advance(0);
+    expect(modeButton("Klasik")).toBeEnabled();
+    expect(modeButton("Kartu")).toBeEnabled();
+
+    // Verify unmount cleanup resets cardCropLocked when CardPictures unmounts mid-fetch.
+    const sourceReply = later();
+    const prevFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      if (String(input).endsWith("/cover/source")) return sourceReply.reply;
+      return prevFetch(input, init);
+    });
+    await press("Ubah area potong");
+    expect(modeButton("Klasik")).toBeDisabled();
+    expect(modeButton("Kartu")).toBeDisabled();
+
+    await press("Hapus sampul");
+    expect(modeButton("Klasik")).toBeEnabled();
+    expect(modeButton("Kartu")).toBeEnabled();
+    await sourceReply.answer(jsonResponse({ source_url: "/api/clips/c1/cover/source/0123456789abcdef", source_w: 1920, source_h: 1080 }));
+    await advance(0);
+    expect(modeButton("Klasik")).toBeEnabled();
+    expect(modeButton("Kartu")).toBeEnabled();
   });
 });

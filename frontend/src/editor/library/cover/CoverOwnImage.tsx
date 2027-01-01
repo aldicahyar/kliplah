@@ -10,10 +10,11 @@ export interface CoverOwnImageProps extends ImageUploadsProps {
   clipId: string;
   prompt: CoverMaterials["image_prompt"] | undefined;
   unreachable: boolean;
+  disabled?: boolean;
 }
 
 /** Pictures of the user, and a prompt for making one elsewhere; closed until it is asked for. */
-export function CoverOwnImage({ clipId, prompt, unreachable, ...picking }: CoverOwnImageProps) {
+export function CoverOwnImage({ clipId, prompt, unreachable, disabled = false, ...picking }: CoverOwnImageProps) {
   const [open, setOpen] = useState(false);
   const bodyId = useId();
   const writing = useCoverTask({ clipId, job: "image-prompt", part: prompt, unreachable, stoppedText: WRITING_STOPPED });
@@ -24,6 +25,7 @@ export function CoverOwnImage({ clipId, prompt, unreachable, ...picking }: Cover
         className="editor-btn"
         aria-expanded={open}
         aria-controls={bodyId}
+        disabled={disabled}
         onClick={() => setOpen((was) => !was)}
       >
         Pakai gambar sendiri

@@ -1,11 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { CoverBase, CoverSpec } from "../editor/cover/coverDoc";
+import type { CoverSpec } from "../editor/cover/coverDoc";
 import { apiBlob, apiFetch } from "./client";
 import type { components } from "./schema";
 
 export type CoverMaterials = components["schemas"]["CoverMaterialsOut"];
 export type CoverPreview = components["schemas"]["CoverPreviewOut"];
 export type CoverCandidate = CoverMaterials["frames"]["items"][number];
+export type FrameBase = components["schemas"]["FrameBase"];
+export type CropRect = components["schemas"]["CropRect"];
+export type CoverFrame = components["schemas"]["CoverFrameOut"];
+export type CoverSource = components["schemas"]["CoverSourceOut"];
+export type CoverFrameSave = components["schemas"]["CoverFrameSaveIn"];
+export type CoverFramePin = components["schemas"]["CoverFramePinIn"];
 export type CoverJob = "frames" | "texts" | "image-prompt";
 
 export const POLL_MS = 1000;
@@ -51,11 +57,76 @@ export function useStartCoverJob(clipId: string) {
   });
 }
 
-/** The frame shown at `at` seconds of the clip, with the faces found on it. */
+function mergeSavedCandidate(items: CoverCandidate[], saved: CoverCandidate): CoverCandidate[] {
+  const others = items.filter((item) => item.id !== saved.id);
+  const pinned = others.filter((item) => item.pinned);
+  const unpinned = others.filter((item) => !item.pinned);
+  return saved.pinned ? [saved, ...pinned, ...unpinned] : [...pinned, saved, ...unpinned];
+}
+
+function mergePinnedCandidate(items: CoverCandidate[], updated: CoverCandidate): CoverCandidate[] {
+  const replaced = items.map((item) => (item.id === updated.id ? updated : item));
+  return [...replaced.filter((item) => item.pinned), ...replaced.filter((item) => !item.pinned)];
+}
+
+/** The frame shown at `at` seconds of the clip, with its faces and uncropped source picture. */
 export function useFrameAt(clipId: string) {
   return useMutation({
     mutationFn: (at: number) =>
-      apiFetch<CoverBase>(`${coverPath(clipId)}/frame`, { method: "POST", body: JSON.stringify({ at }) }),
+      apiFetch<CoverFrame>(`${coverPath(clipId)}/frame`, { method: "POST", body: JSON.stringify({ at }) }),
+  });
+}
+
+/** Ensures the uncropped source frame PNG exists and returns its URL and natural dimensions. */
+export function fetchFrameSource(clipId: string, base: FrameBase, signal?: AbortSignal): Promise<CoverSource> {
+  return apiFetch<CoverSource>(`${coverPath(clipId)}/source`, {
+    method: "POST",
+    body: JSON.stringify(base),
+    signal,
+  });
+}
+
+/** Saves a frame (with optional free crop) to the clip's candidate gallery and updates the cached list. */
+export function useSaveFrame(clipId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    // Shares scope with usePinFrame so saves and pin toggles match the backend frames.json order.
+    scope: { id: `cover-frames-${clipId}` },
+    mutationFn: (base: FrameBase) =>
+      apiFetch<CoverCandidate>(`${coverPath(clipId)}/frames/save`, {
+        method: "POST",
+        body: JSON.stringify({ base } satisfies CoverFrameSave),
+      }),
+    onSuccess: async (saved) => {
+      // Cancel in-flight polls so an older candidate list does not overwrite the saved item.
+      await queryClient.cancelQueries({ queryKey: COVER_KEYS.materials(clipId) });
+      queryClient.setQueryData<CoverMaterials>(COVER_KEYS.materials(clipId), (current) =>
+        current
+          ? { ...current, frames: { ...current.frames, items: mergeSavedCandidate(current.frames.items, saved) } }
+          : current,
+      );
+    },
+  });
+}
+
+/** Pins or unpins a saved candidate and keeps pinned items first in the cached gallery. */
+export function usePinFrame(clipId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    scope: { id: `cover-frames-${clipId}` },
+    mutationFn: (input: CoverFramePin) =>
+      apiFetch<CoverCandidate>(`${coverPath(clipId)}/frames/pin`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    onSuccess: async (updated) => {
+      await queryClient.cancelQueries({ queryKey: COVER_KEYS.materials(clipId) });
+      queryClient.setQueryData<CoverMaterials>(COVER_KEYS.materials(clipId), (current) =>
+        current
+          ? { ...current, frames: { ...current.frames, items: mergePinnedCandidate(current.frames.items, updated) } }
+          : current,
+      );
+    },
   });
 }
 

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CardBumper } from "../editor/bumper/bumperDoc";
 import { CARD, FRAME, PREVIEW } from "./bumperHelpers";
 import { bumperServer, DING, openBumpers, type BumperPanelOptions } from "./bumperPanel";
-import { button, candidate, materials, press, queryButton } from "./coverHelpers";
+import { advance, button, candidate, materials, press, queryButton } from "./coverHelpers";
 
 let server: ReturnType<typeof bumperServer>;
 const field = (name: string) => screen.getByRole("textbox", { name });
@@ -50,16 +50,23 @@ describe("pictures", () => {
     const { log } = await openCard(TWO, { playerTime: 15 });
     await press("Pakai frame di posisi pemutar");
     expect(server.posts).toEqual(["POST /api/clips/c1/cover/frame"]);
-    expect(log.bumpers?.intro).toMatchObject({ pictures: [{ ...FRAME, source_t: 25 }, SECOND] });
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Atur Crop Gambar 1" })).getByRole("button", { name: "Simpan" }));
+    await advance(0);
+    expect(server.posts).toContain("POST /api/clips/c1/cover/frames/save");
+    expect(log.bumpers?.intro).toMatchObject({
+      pictures: [{ ...FRAME, source_t: 25, crop: { x0: 0, y0: 0, x1: 1, y1: 1 } }, SECOND],
+    });
   });
 
   it("can be the user's own", async () => {
-    server.images = [{ id: "g1", type: "image", url: "/g1.png", name: "logo.png", hidden: false }];
+    server.images = [{ id: "g1", type: "image", url: "/g1.png", name: "logo.png", width: 800, height: 800, hidden: false }];
     const { log } = await openCard();
     await press("Pakai gambar sendiri");
     await press("logo.png");
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Atur Crop Gambar 1" })).getByRole("button", { name: "Simpan" }));
+    await advance(0);
     expect(log.bumpers?.intro).toMatchObject({
-      pictures: [{ kind: "asset", asset_id: "g1", x: null, focus_y: null, zoom: 1 }],
+      pictures: [{ kind: "asset", asset_id: "g1", x: null, focus_y: null, zoom: 1, crop: { x0: 0, y0: 0, x1: 1, y1: 1 } }],
     });
   });
 

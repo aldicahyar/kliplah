@@ -3,6 +3,7 @@ import type { CoverPreview } from "../../api/cover";
 import { CoverDownloadButton } from "../../components/CoverDownloadButton";
 import { coverState, isCardCover, withBase, type CoverBase } from "../cover/coverDoc";
 import type { EditAction, EditDoc } from "../doc";
+import { ClassicCropModal } from "./cover/ClassicCropModal";
 import { CoverCardPanel } from "./cover/CoverCardPanel";
 import { CoverFrames } from "./cover/CoverFrames";
 import { CoverFraming } from "./cover/CoverFraming";
@@ -11,6 +12,7 @@ import { CoverError } from "./cover/CoverNotes";
 import { CoverOwnImage } from "./cover/CoverOwnImage";
 import { CoverTextFields } from "./cover/CoverTextFields";
 import { HintedSwitch } from "./cover/HintedSwitch";
+import { useFreeCropDraft } from "./cover/useFreeCropDraft";
 import { useFreshMaterials } from "./cover/useFreshMaterials";
 import { hasLogo } from "./hasLogo";
 import { useSaveOnClose } from "./useSaveOnClose";
@@ -54,21 +56,22 @@ export function CoverLibrary({
   const coverRef = useRef(cover);
   coverRef.current = cover;
   const [viewMode, setViewMode] = useState<CoverViewMode>(() => (isCardCover(cover) ? "kartu" : "klasik"));
+  const [cardCropLocked, setCardCropLocked] = useState(false);
   const { data, isPending, isError, error } = useFreshMaterials(clipId, updatedAt);
   const classic = isCardCover(cover) ? null : cover;
   const shared = { clipId, unreachable: isError };
-  const picking = {
-    current: classic?.base ?? null,
-    onPick: (base: CoverBase) => {
-      const current = coverRef.current;
-      if (isCardCover(current)) {
-        dispatch({ type: "setCover", cover: { ...withBase(null, base), first_frame: current.first_frame } });
-        return;
-      }
-      dispatch({ type: "setCoverBase", base });
-    },
-    onShow: onShowCover,
+  const pickBase = (base: CoverBase) => {
+    const current = coverRef.current;
+    if (isCardCover(current)) {
+      dispatch({ type: "setCover", cover: { ...withBase(null, base), first_frame: current.first_frame } });
+      return;
+    }
+    dispatch({ type: "setCoverBase", base });
   };
+  const cropDraft = useFreeCropDraft({
+    clipId, current: classic?.base ?? null, pieces, playerTime, onPick: pickBase, onShow: onShowCover,
+  });
+  const modeSwitchLocked = cropDraft.isLocked || cardCropLocked;
   const typing = { preview, commit };
   const state = coverState(cover, pieces);
   const saveTyping = () => {
@@ -92,17 +95,33 @@ export function CoverLibrary({
         <h3 className="editor-lib-subheading caps">Gambar</h3>
         <CoverFrames
           {...shared}
-          {...picking}
+          current={classic?.base ?? null}
           pieces={pieces}
           aspect={aspect}
           frames={data?.frames}
-          playerTime={playerTime}
+          disablePlayerFrame={cropDraft.isLocked}
+          playerFramePending={cropDraft.playerPending}
+          playerFrameError={cropDraft.playerError}
+          onUsePlayerFrame={cropDraft.openFromPlayer}
+          onPick={pickBase}
+          onShow={onShowCover}
         />
-        <CoverOwnImage {...shared} {...picking} prompt={data?.image_prompt} />
+        <CoverOwnImage
+          {...shared}
+          current={classic?.base ?? null}
+          disabled={cropDraft.isLocked}
+          prompt={data?.image_prompt}
+          onPickAsset={cropDraft.openFromAsset}
+        />
         {classic ? (
           <CoverFraming
             base={classic.base}
             place={coverPreview}
+            editCropDisabled={cropDraft.isLocked}
+            editCropPending={cropDraft.sourcePending}
+            editCropError={cropDraft.sourceError}
+            onEditCrop={() => cropDraft.openFromExisting(classic.base)}
+            onResetCrop={() => dispatch({ type: "patchCoverBase", patch: { crop: null } })}
             onMove={(patch) => preview({ type: "patchCoverBase", patch })}
             onCommit={commit}
           />
@@ -147,6 +166,7 @@ export function CoverLibrary({
           playerTime={playerTime}
           coverPreview={coverPreview}
           onShowCover={onShowCover}
+          onCropLockChange={setCardCropLocked}
           flushNow={flushNow}
           dispatch={dispatch}
           preview={preview}
@@ -166,8 +186,9 @@ export function CoverLibrary({
             type="button"
             className={`editor-btn${viewMode === id ? " is-active" : ""}`}
             aria-pressed={viewMode === id}
+            disabled={modeSwitchLocked}
             onClick={() => {
-              if (viewMode === id) return;
+              if (viewMode === id || modeSwitchLocked) return;
               commit();
               setViewMode(id);
             }}
@@ -183,6 +204,8 @@ export function CoverLibrary({
       ) : null}
 
       {modeBody}
+
+      <ClassicCropModal cropDraft={cropDraft} classic={classic} aspect={aspect} />
 
       {cover !== null ? (
         <div className="cover-output-controls">

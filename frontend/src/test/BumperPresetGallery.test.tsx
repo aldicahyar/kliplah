@@ -1,8 +1,8 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CARD, VIDEO } from "./bumperHelpers";
+import { CARD, FRAME, VIDEO } from "./bumperHelpers";
 import { bumperServer, errorResponse, jsonResponse, later, openBumpers } from "./bumperPanel";
-import { advance, button, press, queryButton } from "./coverHelpers";
+import { advance, button, frameOut, press, queryButton } from "./coverHelpers";
 
 let server: ReturnType<typeof bumperServer>;
 const gallery = () => screen.getByRole("radiogroup", { name: "Preset kartu" });
@@ -109,7 +109,7 @@ describe("picking a design", () => {
     const { log } = await openBumpers({ bumpers: { intro: CARD, outro: null }, playerTime: 15 });
     await press("Pakai frame di posisi pemutar");
     pick("Polaroid");
-    await frame.answer(jsonResponse({ ...CARD.pictures[0], source_t: 25 }));
+    await frame.answer(jsonResponse(frameOut({ ...FRAME, source_t: 25 })));
     await suggestion.answer(card("Baru"));
     expect(log).toMatchObject({ bumpers: { intro: { text: "Baru" } }, steps: 1 });
   });
@@ -137,7 +137,7 @@ describe("picking a design", () => {
     await advance(0);
     const made = structuredClone(log.bumpers);
     expect(made?.intro).toMatchObject({ text: "Baru" });
-    await frame.answer(jsonResponse({ ...CARD.pictures[0], source_t: 25 }));
+    await frame.answer(jsonResponse(frameOut({ ...FRAME, source_t: 25 })));
     expect(log).toMatchObject({ bumpers: made, steps: 1 });
   });
 
@@ -148,9 +148,14 @@ describe("picking a design", () => {
     const { log } = await openBumpers({ bumpers: { intro: CARD, outro: null }, playerTime: 15 });
     await press("Pakai frame di posisi pemutar");
     pick("Polaroid");
-    await frame.answer(jsonResponse({ ...CARD.pictures[0], source_t: 25 }));
+    await frame.answer(jsonResponse(frameOut({ ...FRAME, source_t: 25 })));
     await suggestion.answer(errorResponse("Tidak ada orang yang terlihat di klip ini."));
-    expect(log.bumpers?.intro).toMatchObject({ preset: "foto_penuh", pictures: [{ source_t: 25 }] });
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Atur Crop Gambar 1" })).getByRole("button", { name: "Simpan" }));
+    await advance(0);
+    expect(log.bumpers?.intro).toMatchObject({
+      preset: "foto_penuh",
+      pictures: [{ source_t: 25, crop: { x0: 0, y0: 0, x1: 1, y1: 1 } }],
+    });
   });
 
   it("says so when the clip was locked in the meantime", async () => {

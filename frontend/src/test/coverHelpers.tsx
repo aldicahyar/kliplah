@@ -3,7 +3,9 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import { useRef, useState, type ReactElement } from "react";
 import { vi } from "vitest";
 import type { ClipPiece } from "../api/clips";
-import type { CoverCandidate, CoverMaterials, CoverPreview } from "../api/cover";
+import type {
+  CoverCandidate, CoverFrame, CoverFramePin, CoverFrameSave, CoverMaterials, CoverPreview, CoverSource, FrameBase,
+} from "../api/cover";
 import type { AssetOut } from "../api/system";
 import { isCardCover, withBase, type ClassicCoverSpec, type CoverBase, type CoverSpec } from "../editor/cover/coverDoc";
 import { reduceDoc, type DocContext, type EditAction } from "../editor/doc";
@@ -11,7 +13,18 @@ import { CoverLibrary } from "../editor/library/CoverLibrary";
 import { renderWithNotices } from "./noticeHarness";
 import { makeSourceDoc } from "./sourceLabelHelpers";
 
-export const FRAME_BASE = { kind: "frame", project_id: "p1", source_t: 12, zoom: 1 } satisfies CoverBase;
+export const FRAME_BASE = { kind: "frame", project_id: "p1", source_t: 12, zoom: 1 } satisfies FrameBase;
+export const frameOut = (base: FrameBase = FRAME_BASE): CoverFrame => ({
+  base,
+  source_url: "/api/clips/c1/cover/source/0123456789abcdef",
+  source_w: 1920,
+  source_h: 1080,
+});
+export const sourceOut: CoverSource = {
+  source_url: "/api/clips/c1/cover/source/0123456789abcdef",
+  source_w: 1920,
+  source_h: 1080,
+};
 export const COVER: ClassicCoverSpec = withBase(null, FRAME_BASE);
 export const PIECES: ClipPiece[] = [{ project_id: "p1", start: 10, end: 40 }];
 export const PREVIEW: CoverPreview = {
@@ -39,7 +52,13 @@ export function materials(changes: Partial<CoverMaterials> = {}): CoverMaterials
 export function candidate(source_t: number, changes: Partial<CoverCandidate> = {}): CoverCandidate {
   const id = String(source_t).padStart(16, "0");
   return {
-    id, base: { ...FRAME_BASE, source_t }, url: `/api/clips/c1/cover/candidates/${id}`, object_x: 0.25, object_y: 0.5, ...changes,
+    id,
+    base: { ...FRAME_BASE, source_t },
+    url: `/api/clips/c1/cover/candidates/${id}`,
+    object_x: 0.25,
+    object_y: 0.5,
+    pinned: false,
+    ...changes,
   };
 }
 
@@ -60,10 +79,16 @@ export function coverServer() {
     bodies: [] as unknown[],
     materials: () => jsonResponse(materials()) as Reply,
     start: (_job: string) => jsonResponse(materials(), 202) as Reply,
-    frame: () => jsonResponse(FRAME_BASE) as Reply,
+    frame: () => jsonResponse(frameOut()) as Reply,
+    source: (_body: unknown) => jsonResponse(sourceOut) as Reply,
+    saveFrame: (body: CoverFrameSave) =>
+      jsonResponse(candidate(body.base.source_t, { base: body.base, pinned: false })) as Reply,
+    pinFrame: (body: CoverFramePin) =>
+      jsonResponse(candidate(12, { id: body.candidate_id, pinned: body.pinned })) as Reply,
+    preview: () => jsonResponse(PREVIEW) as Reply,
     image: () => new Response("jpeg") as Reply,
     assets: [] as Partial<AssetOut>[],
-    upload: () => jsonResponse({ id: "new", type: "image", url: "/new.png", name: "baru.png", hidden: false }, 201) as Reply,
+    upload: () => jsonResponse({ id: "new", type: "image", url: "/new.png", name: "baru.png", hidden: false, width: 800, height: 800 }, 201) as Reply,
   };
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const path = String(input);
@@ -72,8 +97,13 @@ export function coverServer() {
     const part = /^\/api\/clips\/\w+\/cover(.*)$/.exec(path)?.[1];
     if (part === undefined) return jsonResponse({ fonts: [] });
     server.calls.push(`${method} ${part}`);
-    if (typeof init?.body === "string") server.bodies.push(JSON.parse(init.body));
+    const rawBody = typeof init?.body === "string" ? init.body : undefined;
+    if (rawBody !== undefined) server.bodies.push(JSON.parse(rawBody));
     if (part === "/frame") return server.frame();
+    if (part === "/source") return server.source(rawBody ? JSON.parse(rawBody) : undefined);
+    if (part === "/frames/save") return server.saveFrame(rawBody ? JSON.parse(rawBody) : undefined);
+    if (part === "/frames/pin") return server.pinFrame(rawBody ? JSON.parse(rawBody) : undefined);
+    if (part === "/preview") return server.preview();
     if (part === "/image") return server.image();
     return method === "POST" ? server.start(part.slice(1)) : server.materials();
   });

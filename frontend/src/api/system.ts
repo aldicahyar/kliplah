@@ -46,6 +46,11 @@ export async function hideAsset(id: string): Promise<void> {
   await apiFetch<void>(`/api/assets/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
+/** URL for an uploaded asset file, including hidden assets still referenced by a clip. */
+export function assetFileUrl(assetId: string): string {
+  return `/api/assets/${encodeURIComponent(assetId)}/file`;
+}
+
 export type HealthStatus = components["schemas"]["HealthOut"];
 export type ProfileInfo = components["schemas"]["ProfileItemOut"];
 export type LanguageItem = components["schemas"]["LanguageItemOut"];

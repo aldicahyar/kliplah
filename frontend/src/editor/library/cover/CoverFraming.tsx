@@ -2,6 +2,7 @@ import { useId } from "react";
 import type { CoverPreview } from "../../../api/cover";
 import { COVER_TABLE, type CoverBase, type CoverFraming as Framing } from "../../cover/coverDoc";
 import { GestureSliderInput } from "../../properties/SliderField";
+import { CoverError, CoverStatus } from "./CoverNotes";
 
 const [MIN_ZOOM, MAX_ZOOM] = COVER_TABLE.limits.zoom;
 const ZOOM_STEP = 0.05;
@@ -50,18 +51,58 @@ export interface CoverFramingProps {
   base: CoverBase;
   /** Where the server drew the picture; null until the first preview. */
   place: Pick<CoverPreview, "x" | "focus_y" | "can_move_x" | "can_move_y"> | null;
+  editCropDisabled?: boolean;
+  editCropPending?: boolean;
+  editCropError?: string | null;
+  onEditCrop?: () => void;
+  onResetCrop?: () => void;
   onMove: (patch: Framing) => void;
   onCommit: () => void;
 }
 
 /** Moving one way leaves the other automatic, so only the direction that was slid is stored. */
-export function CoverFraming({ base, place, onMove, onCommit }: CoverFramingProps) {
+export function CoverFraming({
+  base,
+  place,
+  editCropDisabled = false,
+  editCropPending = false,
+  editCropError = null,
+  onEditCrop,
+  onResetCrop,
+  onMove,
+  onCommit,
+}: CoverFramingProps) {
+  const hasFreeCrop = base.crop != null;
   return (
     <>
+      {hasFreeCrop && onEditCrop && onResetCrop ? (
+        <div className="cover-crop-actions">
+          <p className="key-footnote">Mode crop bebas aktif.</p>
+          <button
+            type="button"
+            className="editor-btn"
+            disabled={editCropDisabled || editCropPending}
+            onClick={onEditCrop}
+          >
+            Ubah area potong
+          </button>
+          <button
+            type="button"
+            className="editor-btn"
+            disabled={editCropDisabled || editCropPending}
+            onClick={onResetCrop}
+          >
+            Kembalikan framing otomatis
+          </button>
+          <CoverStatus text={editCropPending ? "Menyiapkan frame..." : null} />
+          <CoverError text={editCropError} />
+        </div>
+      ) : null}
       <MoveSlider
         label="Kiri-kanan"
         place={place && (base.x ?? place.x)}
         canMove={place?.can_move_x ?? false}
+        stuckText={hasFreeCrop ? "Atur lewat Ubah area potong." : undefined}
         onMove={(x) => onMove({ x })}
         onCommit={onCommit}
       />
@@ -69,6 +110,7 @@ export function CoverFraming({ base, place, onMove, onCommit }: CoverFramingProp
         label="Atas-bawah"
         place={place && (base.focus_y ?? place.focus_y)}
         canMove={place?.can_move_y ?? false}
+        stuckText={hasFreeCrop ? "Atur lewat Ubah area potong." : undefined}
         onMove={(focus_y) => onMove({ focus_y })}
         onCommit={onCommit}
       />
@@ -80,6 +122,7 @@ export function CoverFraming({ base, place, onMove, onCommit }: CoverFramingProp
           max={MAX_ZOOM}
           step={ZOOM_STEP}
           value={base.zoom}
+          disabled={hasFreeCrop}
           onPreviewValue={(zoom) => onMove({ zoom })}
           onCommit={onCommit}
         />

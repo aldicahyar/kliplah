@@ -2,31 +2,28 @@ import { useImageAssets } from "../../../api/system";
 import type { CoverBase } from "../../cover/coverDoc";
 import { useImageUpload } from "../useImageUpload";
 import { CoverError } from "./CoverNotes";
+import type { PickedImageAsset } from "./useFreeCropDraft";
 
 export interface ImageUploadsProps {
   /** The picture in use now, if any. */
   current: CoverBase | null;
-  onPick: (base: CoverBase) => void;
-  /** Also when the picture in use is picked again. */
-  onShow: () => void;
+  onPickAsset: (asset: PickedImageAsset) => void;
 }
 
-export function ImageUploads({ current, onPick, onShow }: ImageUploadsProps) {
+export function ImageUploads({ current, onPickAsset }: ImageUploadsProps) {
   const { data: assets, error: listError } = useImageAssets(true);
   const { uploading, error, upload } = useImageUpload();
   const usedId = current?.kind === "asset" ? current.asset_id : null;
 
-  const pick = (assetId: string) => {
-    // Every field, as the server sends it back: a picture that looks changed after saving would be drawn twice.
-    if (assetId !== usedId) onPick({ kind: "asset", asset_id: assetId, x: null, focus_y: null, zoom: 1 });
-    onShow();
+  const pick = (asset: PickedImageAsset) => {
+    onPickAsset({ id: asset.id, url: asset.url, width: asset.width ?? null, height: asset.height ?? null });
   };
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
     const asset = await upload(file);
-    if (asset) pick(asset.id);
+    if (asset) pick(asset);
   };
 
   return (
@@ -54,7 +51,7 @@ export function ImageUploads({ current, onPick, onShow }: ImageUploadsProps) {
             className="cover-tile is-own"
             aria-label={asset.name || asset.id}
             aria-pressed={asset.id === usedId}
-            onClick={() => pick(asset.id)}
+            onClick={() => pick(asset)}
           >
             <img src={asset.url} alt="" loading="lazy" draggable={false} />
           </button>

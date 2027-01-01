@@ -1,8 +1,8 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CARD, TEASER, VIDEO } from "./bumperHelpers";
-import { bumperServer, openBumpers } from "./bumperPanel";
-import { advance, button, press, queryButton } from "./coverHelpers";
+import { CARD, FRAME, PREVIEW, TEASER, VIDEO } from "./bumperHelpers";
+import { bumperServer, jsonResponse, openBumpers } from "./bumperPanel";
+import { advance, button, candidate, errorResponse, frameOut, materials, press, queryButton } from "./coverHelpers";
 
 let server: ReturnType<typeof bumperServer>;
 const kinds = () => within(screen.getByRole("group", { name: "Jenis bumper" })).getAllByRole("button").map((b) => b.textContent);
@@ -156,5 +156,109 @@ describe("the source label", () => {
   it("does not warn when it is off or shown at another time", async () => {
     await openBumpers({ style, sourceLabelOn: false, position: "outro" });
     expect(screen.queryByText(note)).toBeNull();
+  });
+});
+
+const BUMPER_CROP = { x0: 0.15, y0: 0.1, x1: 0.75, y1: 0.9 };
+const FULL_CROP = { x0: 0, y0: 0, x1: 1, y1: 1 };
+
+describe("bumper free crop, pin overlay, and needs_person preview (Task 6)", () => {
+  it("pins a candidate frame via POST /cover/frames/pin and shows errors visibly", async () => {
+    const item = candidate(12, { id: "b-cand", pinned: false });
+    server.materials = materials({ frames: { ...materials().frames, items: [item] } });
+    server.pinFrame = (body) => jsonResponse({ ...item, pinned: body.pinned });
+    await openBumpers({ bumpers: { intro: CARD, outro: null } });
+
+    await press("Sematkan frame 00:02");
+    expect(server.posts).toContain("POST /api/clips/c1/cover/frames/pin");
+    expect(button("Lepas sematan frame 00:02")).toHaveAttribute("aria-pressed", "true");
+
+    server.pinFrame = () => errorResponse("Gagal menyimpan sematan.", 500);
+    await press("Lepas sematan frame 00:02");
+    expect(screen.getByRole("alert")).toHaveTextContent("Gagal menyimpan sematan.");
+  });
+
+  it("re-crops a trimmed bumper frame outside clip.pieces via POST /source and skips frames/save", async () => {
+    const trimmedFrame = { ...FRAME, source_t: 5, crop: BUMPER_CROP };
+    const { log } = await openBumpers({
+      pieces: [{ project_id: "p1", start: 10, end: 40 }],
+      bumpers: { intro: { ...CARD, pictures: [trimmedFrame] }, outro: null },
+    });
+
+    await press("Ubah area potong");
+    expect(server.posts).toContain("POST /api/clips/c1/cover/source");
+    const dialog = screen.getByRole("dialog", { name: "Atur Crop Gambar 1" });
+    expect(within(dialog).getByText("Hasil Gambar 1")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Ambil ulang detik pemutar" })).toBeNull();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reset kotak" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Simpan" }));
+    await advance(0);
+
+    expect(server.posts).not.toContain("POST /api/clips/c1/cover/frames/save");
+    expect(log.bumpers?.intro).toMatchObject({
+      pictures: [{ kind: "frame", project_id: "p1", source_t: 5, crop: FULL_CROP }],
+    });
+    expect(log.steps).toBe(1);
+
+    await press("Kembalikan framing otomatis");
+    expect(log.bumpers?.intro).toMatchObject({
+      pictures: [{ kind: "frame", project_id: "p1", source_t: 5, crop: null }],
+    });
+  });
+
+  it("loads a hidden AssetBase directly and opens Modal v5 on own image pick without Ambil ulang", async () => {
+    server.images = [{ id: "img-1", type: "image", url: "/img-1.png", name: "foto.png", width: 1080, height: 1080, hidden: false }];
+    const { log } = await openBumpers({
+      bumpers: {
+        intro: {
+          ...CARD,
+          pictures: [{ kind: "asset", asset_id: "hidden-b1", x: null, focus_y: null, zoom: 1, crop: BUMPER_CROP }],
+        },
+        outro: null,
+      },
+    });
+
+    await press("Ubah area potong");
+    expect(server.posts).not.toContain("POST /api/clips/c1/cover/source");
+    const dialog = screen.getByRole("dialog", { name: "Atur Crop Gambar 1" });
+    expect(dialog.querySelector("img.cover-crop-source")).toHaveAttribute("src", "/api/assets/hidden-b1/file");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Batal" }));
+    await advance(0);
+
+    await press("Pakai gambar sendiri");
+    expect(button("Pakai frame di posisi pemutar")).toBeEnabled();
+    await press("foto.png");
+    const ownDialog = screen.getByRole("dialog", { name: "Atur Crop Gambar 1" });
+    expect(button("Pakai frame di posisi pemutar")).toBeDisabled();
+    expect(button("Pakai gambar sendiri")).toBeDisabled();
+    expect(within(ownDialog).queryByRole("button", { name: "Ambil ulang detik pemutar" })).toBeNull();
+    fireEvent.click(within(ownDialog).getByRole("button", { name: "Simpan" }));
+    await advance(0);
+    expect(log.bumpers?.intro).toMatchObject({
+      pictures: [{ kind: "asset", asset_id: "img-1", crop: FULL_CROP }],
+    });
+  });
+
+  it("syncs debounced server preview on pointerup for needs_person presets (stiker_orang)", async () => {
+    server.frame = () => jsonResponse(frameOut({ ...FRAME, source_t: 22, crop: BUMPER_CROP }));
+    server.preview = () => jsonResponse({ ...PREVIEW, url: "/api/clips/c1/bumpers/preview/person-preview" });
+    await openBumpers({
+      bumpers: { intro: { ...CARD, preset: "stiker_orang", pictures: [FRAME] }, outro: null },
+      playerTime: 12,
+    });
+
+    await press("Pakai frame di posisi pemutar");
+    const dialog = screen.getByRole("dialog", { name: "Atur Crop Gambar 1" });
+    const beforeCalls = server.posts.filter((p) => p.endsWith("/bumpers/intro/preview")).length;
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reset kotak" }));
+    await advance(400);
+
+    const afterCalls = server.posts.filter((p) => p.endsWith("/bumpers/intro/preview")).length;
+    expect(afterCalls).toBeGreaterThan(beforeCalls);
+    expect(within(dialog).getByAltText("Pratinjau kartu penuh")).toHaveAttribute(
+      "src",
+      "/api/clips/c1/bumpers/preview/person-preview",
+    );
   });
 });

@@ -10,7 +10,7 @@ export type CoverLayout = ClassicCoverSpec["layout"];
 export type CoverFont = ClassicCoverSpec["font_family"];
 export type CoverState = components["schemas"]["ClipWithStyleOut"]["cover_state"];
 /** Where the picture sits in the cover; what is left out stays as it was. */
-export type CoverFraming = Partial<Pick<CoverBase, "x" | "focus_y" | "zoom">>;
+export type CoverFraming = Partial<Pick<CoverBase, "x" | "focus_y" | "zoom" | "crop">>;
 
 export type FrameMoment = Pick<Extract<CoverBase, { kind: "frame" }>, "project_id" | "source_t">;
 

@@ -95,6 +95,83 @@
   grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
 }
 
+.cover-pin-count {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.cover-tile-wrap {
+  position: relative;
+  min-width: 0;
+}
+
+.cover-tile-wrap .cover-tile {
+  width: 100%;
+}
+
+.cover-pin-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid rgba(246, 246, 238, 0.45);
+  border-radius: 0;
+  background: rgba(18, 19, 12, 0.78);
+  color: #f6f6ee;
+  cursor: pointer;
+}
+
+.cover-pin-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: rgba(18, 19, 12, 0.92);
+}
+
+.cover-pin-btn.is-pinned {
+  border-color: var(--accent-ink);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.cover-pin-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.cover-pin-btn:not(.is-pinned):focus-visible {
+  background: rgba(18, 19, 12, 0.92);
+  color: #f6f6ee;
+}
+
+.cover-pin-btn.is-pinned:focus-visible {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.cover-pin-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.cover-crop-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--rule);
+  background: var(--surface-sub);
+}
+
+.cover-crop-actions .key-footnote {
+  margin: 0;
+  line-height: 1.4;
+}
+
 .cover-tile {
   display: flex;
   flex-direction: column;
@@ -259,4 +336,358 @@
 
 .cover-stage-error .editor-btn {
   flex-shrink: 0;
+}
+
+/* Modal v5: free-form crop editor and live Utuh + Blur slot preview. */
+.cover-crop-dialog {
+  width: min(980px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--rule-strong);
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--surface-main);
+  color: var(--ink);
+  font-family: var(--font-ui);
+}
+
+.cover-crop-dialog::backdrop {
+  background-color: rgba(15, 15, 10, 0.65);
+  backdrop-filter: blur(4px);
+}
+
+.cover-crop-shell {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 34px);
+}
+
+.cover-crop-head {
+  padding: 16px 24px 12px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.cover-crop-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--ink);
+}
+
+.cover-crop-hint {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+.cover-crop-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(260px, 1fr);
+  gap: 24px;
+  align-items: start;
+  padding: 16px 24px;
+  overflow-y: auto;
+}
+
+.cover-crop-stage-well {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--rule);
+  background: #0f100a;
+}
+
+.cover-crop-canvas {
+  position: relative;
+  width: 100%;
+  overflow: visible;
+  user-select: none;
+  touch-action: none;
+}
+
+.cover-crop-source {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  pointer-events: none;
+}
+
+.cover-crop-mask {
+  position: absolute;
+  pointer-events: none;
+  background: rgba(12, 13, 8, 0.64);
+}
+
+.cover-crop-box {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 2px solid var(--accent);
+  background: transparent;
+  cursor: move;
+  touch-action: none;
+}
+
+.cover-crop-box:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.cover-crop-box:focus-visible {
+  outline: 2px solid var(--notice-ink);
+  outline-offset: 2px;
+  background: transparent;
+  color: var(--notice-ink);
+}
+
+.cover-crop-handle {
+  position: absolute;
+  z-index: 2;
+  width: 12px;
+  height: 12px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--accent-ink);
+  background: var(--accent);
+  transform: translate(-50%, -50%);
+  touch-action: none;
+}
+
+.cover-crop-handle.is-n,
+.cover-crop-handle.is-s {
+  width: 28px;
+  height: 8px;
+  cursor: ns-resize;
+}
+
+.cover-crop-handle.is-e,
+.cover-crop-handle.is-w {
+  width: 8px;
+  height: 28px;
+  cursor: ew-resize;
+}
+
+.cover-crop-handle.is-nw,
+.cover-crop-handle.is-se {
+  cursor: nwse-resize;
+}
+
+.cover-crop-handle.is-ne,
+.cover-crop-handle.is-sw {
+  cursor: nesw-resize;
+}
+
+.cover-crop-handle:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.cover-crop-handle:focus-visible {
+  outline: 2px solid var(--notice-ink);
+  outline-offset: 2px;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.cover-crop-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.cover-crop-preview-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--rule);
+  background: var(--surface-sub);
+}
+
+.cover-crop-result-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cover-crop-section-title {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.cover-crop-badge {
+  padding: 2px 8px;
+  border: 1px solid var(--rule-strong);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--surface-main);
+  white-space: nowrap;
+}
+
+.cover-crop-full-card {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.cover-crop-card-mock-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.cover-crop-card-mock {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  background: #0f100a;
+}
+
+.cover-crop-card-server-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.cover-crop-card-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(12, 13, 8, 0.08) 0%, rgba(12, 13, 8, 0.85) 100%);
+  pointer-events: none;
+}
+
+.cover-crop-card-copy {
+  position: absolute;
+  inset: auto 8px 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.cover-crop-card-small {
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.cover-crop-card-title {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.cover-crop-card-err {
+  margin: 0;
+  text-align: center;
+}
+
+.cover-crop-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.cover-crop-preview-slot {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  background: #0f100a;
+}
+
+.cover-crop-preview-bg,
+.cover-crop-preview-fg {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.cover-crop-preview-bg img,
+.cover-crop-preview-fg img {
+  position: absolute;
+  max-width: none;
+  max-height: none;
+  pointer-events: none;
+}
+
+.cover-crop-preview-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.cover-crop-error {
+  margin: 0;
+  padding: 8px 24px;
+  border-top: 1px solid var(--rule);
+  background: var(--surface-sub);
+}
+
+.cover-crop-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--rule);
+  background: var(--surface-main);
+}
+
+.cover-crop-footer-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+button.cover-crop-action-btn:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  background-color: var(--surface-sub);
+  color: var(--ink);
+}
+
+@media (max-width: 780px) {
+  .cover-crop-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    padding: 12px 16px;
+  }
+
+  .cover-crop-head,
+  .cover-crop-footer,
+  .cover-crop-error {
+    padding-inline: 16px;
+  }
 }

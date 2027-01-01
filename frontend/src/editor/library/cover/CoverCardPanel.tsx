@@ -22,6 +22,7 @@ export interface CoverCardPanelProps {
   playerTime: number;
   coverPreview: CoverPreview | null;
   onShowCover: () => void;
+  onCropLockChange?: (locked: boolean) => void;
   flushNow: () => Promise<boolean>;
   dispatch: (action: EditAction) => void;
   preview: (action: EditAction) => void;
@@ -62,6 +63,7 @@ export function CoverCardPanel({
   playerTime,
   coverPreview,
   onShowCover,
+  onCropLockChange,
   flushNow,
   dispatch,
   preview,
@@ -139,6 +141,7 @@ export function CoverCardPanel({
             preview={previewCard}
             commit={commit}
             card={cardBumper}
+            cardCover={activeCard ?? undefined}
             made={suggestion.made}
             clipId={clipId}
             pieces={doc.pieces}
@@ -147,6 +150,7 @@ export function CoverCardPanel({
             playerTime={playerTime}
             bumperPreview={coverPreview}
             onShow={onShowCover}
+            onCropLockChange={onCropLockChange}
           />
           <CardTexts
             position="intro"

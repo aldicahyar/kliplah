@@ -11,7 +11,8 @@ import type { BumperPosition, Bumpers } from "../editor/bumper/bumperDoc";
 import { reduceDoc, type DocContext, type EditAction } from "../editor/doc";
 import { BumperLibrary } from "../editor/library/BumperLibrary";
 import { bumperDocument, CARD, PIECES, PREVIEW } from "./bumperHelpers";
-import { advance, errorResponse, jsonResponse, materials } from "./coverHelpers";
+import type { CoverFramePin, CoverFrameSave } from "../api/cover";
+import { advance, candidate, errorResponse, frameOut, jsonResponse, materials, sourceOut } from "./coverHelpers";
 import { renderWithNotices } from "./noticeHarness";
 
 export { errorResponse, jsonResponse };
@@ -48,7 +49,13 @@ export function bumperServer() {
     bodies: [] as unknown[],
     materials: materials(),
     suggest: (_path: string) => jsonResponse(CARD) as Reply,
-    frame: () => jsonResponse({ kind: "frame", project_id: "p1", source_t: 25, face: null, x: null, focus_y: null, zoom: 1 }) as Reply,
+    frame: () => jsonResponse(frameOut({ kind: "frame", project_id: "p1", source_t: 25, face: null, x: null, focus_y: null, zoom: 1 })) as Reply,
+    source: (_body: unknown) => jsonResponse(sourceOut) as Reply,
+    saveFrame: (body: CoverFrameSave) =>
+      jsonResponse(candidate(body.base.source_t, { base: body.base, pinned: false })) as Reply,
+    pinFrame: (body: CoverFramePin) =>
+      jsonResponse(candidate(12, { id: body.candidate_id, pinned: body.pinned })) as Reply,
+    preview: () => jsonResponse(PREVIEW) as Reply,
     videos: [VIDEO_ASSET] as AssetOut[],
     images: [] as AssetOut[],
     upload: () => jsonResponse({ ...VIDEO_ASSET, id: "new", name: "baru" }, 201) as Reply,
@@ -66,8 +73,9 @@ export function bumperServer() {
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const path = String(input);
     const method = init?.method ?? "GET";
+    const rawBody = typeof init?.body === "string" ? init.body : undefined;
     if (method !== "GET") server.posts.push(`${method} ${path}`);
-    if (typeof init?.body === "string") server.bodies.push(JSON.parse(init.body));
+    if (rawBody !== undefined) server.bodies.push(JSON.parse(rawBody));
     if (path.startsWith("/api/bumper-presets")) return method === "GET" ? server.collection() : server.store(`${method} ${path}`);
     if (path.endsWith("/video-prompts")) {
       server.promptReads += 1;
@@ -84,7 +92,12 @@ export function bumperServer() {
     }
     if (path.startsWith("/api/assets")) return jsonResponse({ assets: server.images });
     if (path.endsWith("/suggest")) return server.suggest(path);
+    if (path.endsWith("/bumpers/intro/preview") || path.endsWith("/bumpers/outro/preview")) return server.preview();
+    if (path.endsWith("/cover/preview")) return server.preview();
     if (path.endsWith("/cover/frame")) return server.frame();
+    if (path.endsWith("/cover/source")) return server.source(rawBody ? JSON.parse(rawBody) : undefined);
+    if (path.endsWith("/cover/frames/save")) return server.saveFrame(rawBody ? JSON.parse(rawBody) : undefined);
+    if (path.endsWith("/cover/frames/pin")) return server.pinFrame(rawBody ? JSON.parse(rawBody) : undefined);
     if (path.endsWith("/cover")) return jsonResponse(server.materials);
     return jsonResponse({ fonts: [] });
   });
