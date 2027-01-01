@@ -10,6 +10,7 @@ import numpy as np
 from app.core.errors import AppError
 from app.domain.bumper_layout import Slot, face_in_slot, shape_of, slot_crop
 from app.domain.canvas import Canvas
+from app.domain.cover import crop_pixel_rect
 from app.domain.framing import PixelRect
 from app.pipeline import bumper_art as art
 from app.pipeline.ass_bumper import (
@@ -95,10 +96,21 @@ def photo(
 ) -> tuple[Layer, BoxRect | None]:
     """Picture ``index`` in ``place``, and where its face is once every movement has ended."""
     picture, base = inp.pictures[index], inp.spec.pictures[index]
+    height, width = picture.shape[:2]
+    if base.crop is not None:
+        crop = crop_pixel_rect(base.crop, width, height)
+        shown = art.contain_with_blur(picture, crop, (place.w, place.h))
+        layer = Layer(
+            treat(shown) if treat else shown,
+            place.x,
+            place.y,
+            motion,
+            PicturePlace(index, 0.5, 0.5, can_move_x=False, can_move_y=False),
+        )
+        return layer, None
     grow = 1 + (motion.amount if motion.kind == "zoom" else 0.0)
     start = replace(place, face_h=place.face_h / grow, face_x=0.5 + (place.face_x - 0.5) / grow,
                     face_y=0.5 + (place.face_y - 0.5) / grow)
-    height, width = picture.shape[:2]
     crop = slot_crop(base, width, height, start)
     face = face_in_slot(base, crop, width, height, start)
     shown = art.cut(picture, crop, (place.w, place.h))

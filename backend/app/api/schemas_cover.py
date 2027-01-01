@@ -23,6 +23,7 @@ class CoverCandidateOut(BaseModel):
     url: str
     object_x: float
     object_y: float
+    pinned: bool
 
 
 class CoverFramesOut(CoverPartOut):
@@ -51,6 +52,33 @@ class CoverMomentIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     at: Seconds
+
+
+class CoverSourceOut(BaseModel):
+    """Cached uncropped source frame picture that free-crop editing draws from."""
+
+    source_url: str
+    source_w: int
+    source_h: int
+
+
+class CoverFrameOut(CoverSourceOut):
+    """Frame at the playhead together with its uncropped source picture metadata."""
+
+    base: FrameBase
+
+
+class CoverFrameSaveIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    base: FrameBase
+
+
+class CoverFramePinIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    candidate_id: str
+    pinned: bool
 
 
 class CoverPicturePlaceOut(BaseModel):

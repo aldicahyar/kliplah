@@ -31,6 +31,7 @@ from app.domain.cover import (
     cover_moment,
     cover_position,
     cover_state,
+    crop_pixel_rect,
     parse_cover,
 )
 from app.domain.framing import preview_size
@@ -101,6 +102,7 @@ class CoverInputs:
     saved_base: str | None  # never pruned, because its video may be deleted by now
     label: tuple[str, dict] | None
     logo: LogoInput | None
+    spared_bases: tuple[str, ...] = ()  # pinned candidates kept so re-cropping survives video deletion
 
 
 @dataclass(frozen=True)
@@ -122,10 +124,15 @@ def digest(value: object) -> str:
     return hashlib.sha1(json.dumps(value, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
 
 
+def segment_at(clip: Clip, output_t: float) -> dict | None:
+    """Layout segment active at ``output_t``, or ``None`` if none has started by then."""
+    started = [segment for segment in clip.layout_segments if segment["start"] <= output_t + _EPS]
+    return max(started, key=lambda s: s["start"], default=None)
+
+
 def color_at(clip: Clip, style: dict, output_t: float) -> dict | None:
     """Color filter the video has at ``output_t``."""
-    started = [segment for segment in clip.layout_segments if segment["start"] <= output_t + _EPS]
-    segment = max(started, key=lambda s: s["start"], default={})
+    segment = segment_at(clip, output_t) or {}
     return resolve_filter(segment.get("color"), style["color_filter"])
 
 
@@ -150,6 +157,24 @@ def _base_name(clip: Clip, style: dict, base: FrameBase | AssetBase) -> str:
         return asset_name(base)
     moment = _moment(clip, base)
     return frame_name(base.project_id, moment.source_t, color_at(clip, style, moment.output_t))
+
+
+def _pinned_base_names(clip: Clip, style: dict, folder: Path) -> tuple[str, ...]:
+    # Imported lazily because ``cover_materials`` imports cache helpers from this module.
+    from app.services.cover_materials import stored_candidates
+
+    names: list[str] = []
+    for candidate in stored_candidates(folder):
+        if not candidate.pinned:
+            continue
+        moment = cover_moment(candidate.base, clip.pieces)
+        if moment is not None:
+            color = color_at(clip, style, moment.output_t)
+            names.append(frame_name(candidate.base.project_id, moment.source_t, color))
+        else:
+            color = resolve_filter(None, style["color_filter"])
+            names.append(frame_name(candidate.base.project_id, candidate.base.source_t, color))
+    return tuple(dict.fromkeys(names))
 
 
 def _saved_base_name(clip: Clip, style: dict) -> str | None:
@@ -219,6 +244,7 @@ def cover_inputs(session: Session, settings: Settings, clip: Clip, spec: Classic
         saved_base=_saved_base_name(clip, style),
         label=_label(session, clip, style) if spec.show_source_label else None,
         logo=clip_logo(session, settings, clip, style) if spec.show_logo else None,
+        spared_bases=_pinned_base_names(clip, style, folder),
     )
 
 
@@ -278,7 +304,9 @@ def ensure_picture(picture: BasePicture) -> Path:
 
 def ensure_base(inputs: CoverInputs) -> Path:
     """The uncropped picture behind the text."""
-    return ensure_picture(BasePicture(inputs.folder, inputs.base_name, inputs.source, (inputs.saved_base,)))
+    return ensure_picture(
+        BasePicture(inputs.folder, inputs.base_name, inputs.source, (inputs.saved_base, *inputs.spared_bases))
+    )
 
 
 def make_cover(inputs: CoverInputs, spec: ClassicCoverSpec, *, preview: bool) -> CoverImage:
@@ -286,6 +314,7 @@ def make_cover(inputs: CoverInputs, spec: ClassicCoverSpec, *, preview: bool) ->
     base = ensure_base(inputs)
     size, canvas = picture_size(base), inputs.canvas
     crop = cover_crop(spec.base, *size, canvas)
+    free_crop = None if spec.base.crop is None else crop_pixel_rect(spec.base.crop, *size)
     layout = cover_text(spec, canvas, inputs.label, _logo_size(inputs.logo))
     key = cover_key(inputs, spec, preview=preview)
     kind, keep = ("preview", KEEP_PREVIEWS) if preview else ("final", KEEP_FINALS)
@@ -298,11 +327,16 @@ def make_cover(inputs: CoverInputs, spec: ClassicCoverSpec, *, preview: bool) ->
                 base=base, crop=crop, canvas=canvas, dim=spec.dim, block=layout.main and layout.main.rect,
                 ass_path=ass_path, logo=inputs.logo, logo_box=layout.logo_box,
                 out_size=preview_size(canvas) if preview else (canvas.width, canvas.height),
+                free_crop=free_crop,
             )
             write_image(partial(compose_command, composed), path)
         finally:
             ass_path.unlink(missing_ok=True)
         prune(inputs.folder, f"{kind}_*.jpg", keep - 1, (path.name,))
+    if free_crop is not None:
+        return CoverImage(
+            path=path, key=key, covers_face=False, x=0.5, focus_y=0.5, can_move_x=False, can_move_y=False,
+        )
     x, focus_y = cover_position(spec.base, *size, canvas)
     face = spec.base.face if isinstance(spec.base, FrameBase) else None
     return CoverImage(

@@ -37,8 +37,16 @@ from app.domain.bumper import (
 )
 from app.domain.canvas import Canvas, canvas_for
 from app.domain.color_filter import resolve_filter
-from app.domain.cover import AssetBase, CardCoverSpec, FrameBase, cover_moment, parse_cover
-from app.domain.framing import preview_size
+from app.domain.cover import (
+    AssetBase,
+    CardCoverSpec,
+    CoverFace,
+    FrameBase,
+    cover_moment,
+    crop_pixel_rect,
+    parse_cover,
+)
+from app.domain.framing import PixelRect, preview_size
 from app.domain.render_spec import bumper_dir
 from app.domain.sfx_set import sfx_path
 from app.domain.source_label import clip_label_text
@@ -145,7 +153,7 @@ def _saved_card_cover_pictures(clip: Clip) -> list[FrameBase | AssetBase]:
     return list(parsed.pictures) if isinstance(parsed, CardCoverSpec) else []
 
 
-def _saved_names(clip: Clip, style: dict) -> tuple[str, ...]:
+def saved_names(clip: Clip, style: dict) -> tuple[str, ...]:
     """Pictures of the stored intro, outro, and card cover: their videos may be deleted by now."""
     bumpers = read_bumpers(clip.bumpers)
     bases: list[FrameBase | AssetBase] = [
@@ -155,7 +163,7 @@ def _saved_names(clip: Clip, style: dict) -> tuple[str, ...]:
     return tuple(_picture_name(clip, style, base) for base in bases)
 
 
-def _frame(session: Session, settings: Settings, clip: Clip, style: dict, base: FrameBase) -> FrameSource:
+def frame_for(session: Session, settings: Settings, clip: Clip, style: dict, base: FrameBase) -> FrameSource:
     piece, source_t, color = _moment(clip, style, base)
     try:
         if piece is not None:
@@ -179,13 +187,13 @@ def _pictures(
     session: Session, settings: Settings, clip: Clip, style: dict, bases: list[FrameBase | AssetBase]
 ) -> tuple[BasePicture, ...]:
     folder, names = bumper_dir(clip, settings), [_picture_name(clip, style, base) for base in bases]
-    spared = (*names, *_saved_names(clip, style))
+    spared = (*names, *saved_names(clip, style))
     found = []
     for base, name in zip(bases, names, strict=True):
         source = None
         if not (folder / name).is_file():
             source = (picture_source(session, settings, base) if isinstance(base, AssetBase)
-                      else _frame(session, settings, clip, style, base))
+                      else frame_for(session, settings, clip, style, base))
         found.append(BasePicture(folder, name, source, spared, FAILED))
     return tuple(found)
 
@@ -255,6 +263,46 @@ def _key(inputs: BumperInputs, out_size: tuple[int, int], tags: ColorTags, cover
     ])
 
 
+def _remap_face(face: CoverFace | None, crop: PixelRect, src_w: int, src_h: int) -> CoverFace | None:
+    if face is None:
+        return None
+    centre_x, centre_y = (face.x0 + face.x1) / 2 * src_w, (face.y0 + face.y1) / 2 * src_h
+    if not (crop.x <= centre_x <= crop.x + crop.w and crop.y <= centre_y <= crop.y + crop.h):
+        return None
+    x0 = max(0.0, min(1.0, (face.x0 * src_w - crop.x) / crop.w))
+    y0 = max(0.0, min(1.0, (face.y0 * src_h - crop.y) / crop.h))
+    x1 = max(0.0, min(1.0, (face.x1 * src_w - crop.x) / crop.w))
+    y1 = max(0.0, min(1.0, (face.y1 * src_h - crop.y) / crop.h))
+    if x1 <= x0 or y1 <= y0:
+        return None
+    return CoverFace(x0=x0, y0=y0, x1=x1, y1=y1)
+
+
+def _prepare_person(
+    pictures: tuple[np.ndarray, ...], spec: CardBumper, preset_id: str, models_dir: Path, *, need_person: bool
+) -> tuple[tuple[np.ndarray, ...], CardBumper, np.ndarray]:
+    base, first = spec.pictures[0], pictures[0]
+    if base.crop is not None:
+        height, width = first.shape[:2]
+        crop = crop_pixel_rect(base.crop, width, height)
+        first = first[crop.y : crop.y + crop.h, crop.x : crop.x + crop.w]
+        updates: dict[str, object] = {"crop": None}
+        if isinstance(base, FrameBase):
+            updates["face"] = _remap_face(base.face, crop, width, height)
+        # Copy instead of mutating ``inputs.spec`` so cache keys and caller state stay intact.
+        base = base.model_copy(update=updates)
+        spec = spec.model_copy(update={"pictures": [base, *spec.pictures[1:]]})
+        pictures = (first, *pictures[1:])
+    try:
+        cutout = person_alpha(first, base.face if isinstance(base, FrameBase) else None, models_dir)
+    except AppError as exc:
+        if need_person:
+            raise
+        log.info("Contoh %s tanpa potongan orang: %s", preset_id, exc.message)
+        cutout = np.ones(first.shape[:2], np.float32)
+    return pictures, spec, cutout
+
+
 def load_card(inputs: BumperInputs, *, need_person: bool = True) -> CardInput:
     """The card's pictures, taken from their videos if that has not happened yet.
 
@@ -265,14 +313,7 @@ def load_card(inputs: BumperInputs, *, need_person: bool = True) -> CardInput:
         pictures = tuple(read_picture(ensure_picture(picture)) for picture in inputs.pictures)
     cutout = None
     if preset.needs_person:
-        base = spec.pictures[0]
-        try:
-            cutout = person_alpha(pictures[0], base.face if isinstance(base, FrameBase) else None, inputs.models_dir)
-        except AppError as exc:
-            if need_person:
-                raise
-            log.info("Contoh %s tanpa potongan orang: %s", preset.id, exc.message)
-            cutout = np.ones(pictures[0].shape[:2], np.float32)
+        pictures, spec, cutout = _prepare_person(pictures, spec, preset.id, inputs.models_dir, need_person=need_person)
     return CardInput(canvas=inputs.canvas, spec=spec, preset=preset, pictures=pictures, cutout=cutout,
                      label=inputs.label, logo=inputs.logo, duration=spec.duration)
 

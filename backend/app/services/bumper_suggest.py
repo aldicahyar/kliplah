@@ -77,7 +77,7 @@ def _read_clip(session: Session, settings: Settings, clip_id: str) -> _Clip:
     return _Clip(
         pieces=clip.pieces, project_id=clip.project_id, cover_text=cover_text,
         hook=clip.hook_text or "", subtitles=clip.subtitles or [],
-        candidates=[base for base in found if base.project_id == clip.project_id],
+        candidates=[base for base in found if base.project_id == clip.project_id and base.crop is None],
         folder=bumper_dir(clip, settings))
 
 

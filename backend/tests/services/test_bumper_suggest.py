@@ -65,6 +65,22 @@ def test_candidates_of_the_cover_are_used_first(suggest, add_candidates, moments
     assert times(suggest("belah_dua")) == [17.0, 12.0] and moments.reads == []
 
 
+def test_cropped_candidates_are_skipped_by_bumper_suggest(engine, settings, suggest, moments):
+    folder = cover_dir(read_clip(engine), settings)
+    folder.mkdir(parents=True, exist_ok=True)
+    cropped = Candidate(
+        "aaaaaaaaaaaaaaaa",
+        FrameBase.model_validate({**FRAME, "source_t": 17.0, "crop": {"x0": 0.2, "y0": 0.0, "x1": 0.8, "y1": 1.0}}),
+        (1920, 1080),
+    )
+    uncropped = Candidate("bbbbbbbbbbbbbbbb", FrameBase.model_validate({**FRAME, "source_t": 12.0}), (1920, 1080))
+    write_candidates(folder, [cropped, uncropped])
+    for candidate in (cropped, uncropped):
+        write_picture(candidate_picture(folder, candidate.id), (480, 270))
+    found = times(suggest("belah_dua"))
+    assert found[0] == 12.0 and 17.0 not in found and len(moments.reads) == 8
+
+
 def test_missing_pictures_come_from_moments_with_a_face(suggest, add_candidates, moments):
     add_candidates(12.0)
     # 15 s of clip: moments every 1.875 s, from 0.9375 s on; the second piece starts at 40 s in the source.

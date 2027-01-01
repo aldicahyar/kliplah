@@ -78,6 +78,36 @@ def test_compose_puts_the_logo_below_the_text():
     plain = compose_command(ComposeInput(Path("b.png"), PixelRect(608, 1080, 1040, 0), PORTRAIT, 25, None,
                                          Path("t.ass"), None, None, (1080, 1920)), Path("o.jpg"))
     assert plain.count("-i") == 1 and "[logo]" not in _filters(plain)
+    assert "split" not in _filters(plain) and "gblur" not in _filters(plain)
+
+
+def test_compose_with_free_crop_builds_contain_blur_filtergraph():
+    logo = LogoInput(Path("logo.png"), "top-right", 200, 0.5)
+    command = compose_command(
+        ComposeInput(
+            base=Path("b.png"),
+            crop=PixelRect(608, 1080, 1040, 0),
+            canvas=PORTRAIT,
+            dim=25,
+            block=None,
+            ass_path=Path("t.ass"),
+            logo=logo,
+            logo_box=BoxRect(740, 240, 200, 80),
+            out_size=(540, 960),
+            free_crop=PixelRect(960, 540, 480, 270),
+        ),
+        Path("o.jpg"),
+    )
+    graph = _filters(command)
+    assert "crop=960:540:480:270" in graph
+    assert "split" in graph
+    assert "force_original_aspect_ratio=increase" in graph
+    assert "gblur=" in graph
+    assert "colorchannelmixer=rr=0.45:gg=0.45:bb=0.45" in graph
+    assert "force_original_aspect_ratio=decrease" in graph
+    assert "overlay=(W-w)/2:(H-h)/2" in graph
+    assert graph.index("overlay=(W-w)/2:(H-h)/2") < graph.index("[shade]")
+    assert graph.index("[logo]overlay=740:240") < graph.index("ass=filename")
 
 
 @pytest.fixture

@@ -7,10 +7,12 @@ import pytest
 
 from app.domain.bumper import presets
 from app.domain.canvas import CANVASES
-from app.domain.cover import CoverFace
+from app.domain.cover import CoverFace, CropRect
 from app.domain.fonts import ass_font_spec
 from app.domain.style import default_style
+from app.pipeline import bumper_art as art
 from app.pipeline.bumper_scenes import SCENES, build_scene, text_covers_face
+from app.pipeline.bumper_scenes.common import photo, slot
 from app.pipeline.caption_layout import cap_height
 from app.pipeline.render_v2 import LogoInput
 from app.pipeline.text_box import BoxRect
@@ -170,3 +172,52 @@ def test_the_bubble_makes_way_for_a_large_face(aspect, text):
     assert not text_covers_face(scene)
     bubble, face = scene.layers[1], scene.faces[0]
     assert bubble.y >= face.y + face.h * 0.9 and bubble.y + bubble.picture.shape[0] <= 0.85 * inp.canvas.height
+
+
+def test_photo_with_free_crop_uses_contain_with_blur_and_locks_pan(monkeypatch):
+    inp = card_input("foto_penuh", text="Halo")
+    crop = CropRect(x0=0.25, y0=0.2, x1=0.75, y1=0.7)
+    base = inp.spec.pictures[0].model_copy(update={"crop": crop})
+    cropped_inp = replace(inp, spec=inp.spec.model_copy(update={"pictures": [base]}))
+    seen: list[tuple] = []
+    real = art.contain_with_blur
+
+    def spy(picture, rect, target_size):
+        seen.append((picture.shape, rect, target_size))
+        return real(picture, rect, target_size)
+
+    monkeypatch.setattr(art, "contain_with_blur", spy)
+    place = slot(cropped_inp.canvas, (0.0, 0.0, 1.0, 1.0), (0.33, 0.5, 0.29))
+    layer, face = photo(cropped_inp, 0, place)
+
+    assert len(seen) == 1
+    assert seen[0][0] == (1080, 1920, 3)
+    assert (seen[0][1].x, seen[0][1].y, seen[0][1].w, seen[0][1].h) == (480, 216, 960, 540)
+    assert seen[0][2] == (place.w, place.h)
+    assert face is None
+    assert (layer.source.x, layer.source.focus_y, layer.source.can_move_x, layer.source.can_move_y) == (
+        0.5, 0.5, False, False,
+    )
+
+
+@pytest.mark.parametrize("preset", ["polos_buram", "polaroid", "tonton_lengkap"])
+def test_backdrop_presets_pre_crop_picture_before_blurring(preset, monkeypatch):
+    inp = card_input(preset, text="Halo")
+    crop = CropRect(x0=0.25, y0=0.25, x1=0.75, y1=0.75)
+    base = inp.spec.pictures[0].model_copy(update={"crop": crop})
+    marked = inp.pictures[0].copy()
+    marked[270:810, 480:1440] = (10, 200, 30)
+    cropped_inp = replace(inp, spec=inp.spec.model_copy(update={"pictures": [base]}), pictures=(marked,))
+    seen: list[tuple] = []
+    real = art.blurred_backdrop
+
+    def spy(picture, size, brightness):
+        seen.append((picture.shape, tuple(int(v) for v in picture[0, 0])))
+        return real(picture, size, brightness)
+
+    monkeypatch.setattr(art, "blurred_backdrop", spy)
+    build_scene(cropped_inp)
+
+    assert seen, f"Expected blurred_backdrop to be called for {preset}"
+    # First call is _backdrop (polaroid and tonton_lengkap also call blurred_backdrop inside contain_with_blur).
+    assert seen[0] == ((540, 960, 3), (10, 200, 30))

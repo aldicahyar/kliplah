@@ -1,5 +1,6 @@
 """The cover (thumbnail) of a clip: what may be stored, which moment it shows and where its picture is cut."""
 import json
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Annotated, Literal, Protocol
@@ -11,8 +12,10 @@ from pydantic import (
     ConfigDict,
     Discriminator,
     Field,
+    SerializerFunctionWrapHandler,
     Tag,
     TypeAdapter,
+    model_serializer,
     model_validator,
 )
 from pydantic_core import PydanticCustomError
@@ -42,8 +45,10 @@ _CARD_FONTS: tuple[str, ...] = tuple(font.family for font in load_fonts())
 
 END_GUARD_S = 0.1  # the last frame of a piece may end before the time its cut is stored at
 FACE_CENTRE_Y = 0.42  # faces sit a little above the middle of a good cover
+CONTAIN_BG_BRIGHTNESS = 0.45  # shared by OpenCV contain_with_blur and FFmpeg cover free_crop
 _POSITION_DECIMALS = 4
 _EPS = 0.0005
+_CROP_LAYOUTS = frozenset({"face_crop", "gameplay_full"})
 
 CoverState = Literal["none", "ok", "needs_frame"]
 CoverLayoutId = Literal["bawah", "atas", "bawah_kecil_atas"]
@@ -109,6 +114,21 @@ class CoverFace(_CoverModel):
         return self
 
 
+class CropRect(_CoverModel):
+    """A free crop box, in shares of the source picture."""
+
+    x0: Share
+    y0: Share
+    x1: Share
+    y1: Share
+
+    @model_validator(mode="after")
+    def _has_a_size(self) -> "CropRect":
+        if self.x1 <= self.x0 or self.y1 <= self.y0:
+            raise PydanticCustomError("cover_crop", "Area potong harus punya lebar dan tinggi.")
+        return self
+
+
 class _Framing(_CoverModel):
     """``x`` and ``focus_y`` are shares of the spare room: 0 = left/top edge, 1 = right/bottom edge, like CSS
     ``object-position``. ``None`` = automatic, worked out for whatever canvas the clip has at that time."""
@@ -116,6 +136,16 @@ class _Framing(_CoverModel):
     x: Share | None = None
     focus_y: Share | None = None
     zoom: Zoom = 1.0
+    crop: CropRect | None = None
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler):
+        # Return annotation omitted so Pydantic preserves field properties in OpenAPI output schemas.
+        # Left out while unset so existing cover and bumper dumps stay unchanged when crop is unused.
+        data: dict[str, object] = handler(self)
+        if data.get("crop") is None:
+            data.pop("crop", None)
+        return data
 
 
 class FrameBase(_Framing):
@@ -305,6 +335,43 @@ def cover_position(base: FrameBase | AssetBase, src_w: int, src_h: int, canvas: 
     return (
         x if x is not None and room_x > 0 else 0.5,
         focus_y if focus_y is not None and room_y > 0 else 0.5,
+    )
+
+
+def _finite_number(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
+
+
+def crop_pixel_rect(crop: CropRect, src_w: int, src_h: int) -> PixelRect:
+    """Normalized ``crop`` mapped to whole pixels inside ``(src_w, src_h)``."""
+    x0 = clamp_pos(round(crop.x0 * src_w), src_w - 1)
+    y0 = clamp_pos(round(crop.y0 * src_h), src_h - 1)
+    x1 = max(x0 + 1, min(src_w, round(crop.x1 * src_w)))
+    y1 = max(y0 + 1, min(src_h, round(crop.y1 * src_h)))
+    return PixelRect(w=x1 - x0, h=y1 - y0, x=x0, y=y0)
+
+
+def layout_crop_rect(segment: Mapping[str, object] | None, src_w: int, src_h: int, canvas: Canvas) -> CropRect | None:
+    """Active crop layout window in normalized source coordinates, or ``None`` when uncropped."""
+    if segment is None or src_w < 2 or src_h < 2 or segment.get("layout") not in _CROP_LAYOUTS:
+        return None
+    raw_params = segment.get("params")
+    params = raw_params if isinstance(raw_params, Mapping) else {}
+    raw_x = _finite_number(params.get("x"))
+    raw_zoom = _finite_number(params.get("zoom"))
+    raw_focus_y = _finite_number(params.get("focus_y"))
+    x = 0.5 if raw_x is None else min(1.0, max(0.0, raw_x))
+    zoom = 1.0 if raw_zoom is None or raw_zoom < 1.0 else raw_zoom
+    focus_y = None if raw_focus_y is None else min(1.0, max(0.0, raw_focus_y))
+    rect = crop_window(src_w, src_h, canvas.width, canvas.height, x, zoom, focus_y)
+    return CropRect(
+        x0=rect.x / src_w,
+        y0=rect.y / src_h,
+        x1=(rect.x + rect.w) / src_w,
+        y1=(rect.y + rect.h) / src_h,
     )
 
 

@@ -11,13 +11,22 @@ from sqlmodel import Session
 from app.core.errors import AppError
 from app.db.tables import Clip, Project
 from app.domain.bumper import normalize_bumpers
-from app.domain.cover import normalize_cover
+from app.domain.cover import CoverFace, normalize_cover
 from app.domain.render_spec import bumper_dir
 from app.domain.sfx_set import load_sfx_set
+from app.pipeline.bumper_scenes import build_scene
 from app.pipeline.bumper_segment import DEFAULT_TAGS
 from app.pipeline.person_cutout import NoPersonFound
 from app.services import bumper as bumper_svc
-from app.services.bumper import MOMENT_GONE, SOURCE_GONE, bumper_inputs, make_sample, make_segment, preview_bumper
+from app.services.bumper import (
+    MOMENT_GONE,
+    SOURCE_GONE,
+    bumper_inputs,
+    load_card,
+    make_sample,
+    make_segment,
+    preview_bumper,
+)
 from app.services.clip_duplicate import duplicate_clip
 from tests.bumper_world import CARD, card, install, plain, read_clip, teaser, video
 from tests.cover_world import FRAME, change_row
@@ -222,3 +231,59 @@ def test_what_a_crash_left_is_cleared_once_nobody_can_need_it(inputs, folder):
         os.utime(folder / name, (two_hours_ago, two_hours_ago))
     make_segment(inputs(plain()), HALF)
     assert [path.name for path in folder.glob("tmp_*")] == ["tmp_baru"]
+
+
+@pytest.mark.parametrize("preset, position", [
+    ("stiker_orang", "intro"), ("teks_belakang", "intro"), ("part_dua", "outro"),
+])
+def test_load_card_pre_crops_person_and_remaps_face_without_mutating_spec(inputs, monkeypatch, preset, position):
+    import numpy as np
+
+    seen: list[tuple] = []
+
+    def spy(picture, face, _models_dir):
+        seen.append((picture.shape, face))
+        alpha = np.zeros(picture.shape[:2], np.float32)
+        alpha[picture.shape[0] // 4 :, : picture.shape[1] // 2] = 1.0
+        return alpha
+
+    monkeypatch.setattr(bumper_svc, "person_alpha", spy)
+    crop = {"x0": 0.25, "y0": 0.25, "x1": 0.75, "y1": 0.75}
+    face = {"x0": 0.4, "y0": 0.35, "x1": 0.6, "y1": 0.55}
+    ready = inputs(card(preset=preset, pictures=[{**FRAME, "crop": crop, "face": face}]), position)
+    card_inp = load_card(ready)
+
+    assert len(seen) == 1
+    assert seen[0][0] == (540, 960, 3)
+    remapped = seen[0][1]
+    assert (remapped.x0, remapped.y0, remapped.x1, remapped.y1) == pytest.approx((0.3, 0.2, 0.7, 0.6))
+    assert card_inp.pictures[0].shape == (540, 960, 3)
+    assert card_inp.cutout.shape == (540, 960)
+    assert card_inp.spec.pictures[0].face == remapped
+    assert card_inp.spec.pictures[0].crop is None
+    # Original input spec must stay untouched for caching keys and reuse.
+    assert ready.spec.pictures[0].crop is not None
+    assert ready.spec.pictures[0].face == CoverFace.model_validate(face)
+    assert build_scene(card_inp).layers
+
+
+def test_load_card_clears_face_outside_crop_and_uses_cropped_fallback_shape(inputs, monkeypatch):
+    import numpy as np
+
+    seen: list[tuple] = []
+
+    def nobody(picture, face, _models_dir):
+        seen.append((picture.shape, face))
+        raise NoPersonFound
+
+    monkeypatch.setattr(bumper_svc, "person_alpha", nobody)
+    crop = {"x0": 0.5, "y0": 0.5, "x1": 1.0, "y1": 1.0}
+    outside_face = {"x0": 0.1, "y0": 0.1, "x1": 0.2, "y1": 0.3}
+    ready = inputs(card(preset="stiker_orang", pictures=[{**FRAME, "crop": crop, "face": outside_face}]))
+    card_inp = load_card(ready, need_person=False)
+
+    assert seen == [((540, 960, 3), None)]
+    assert card_inp.cutout.shape == (540, 960)
+    assert np.all(card_inp.cutout == 1.0)
+    assert card_inp.spec.pictures[0].face is None
+    assert ready.spec.pictures[0].face == CoverFace.model_validate(outside_face)

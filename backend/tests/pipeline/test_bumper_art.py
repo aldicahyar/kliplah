@@ -78,3 +78,26 @@ def test_written_png_can_be_read_from_any_folder(photo, tmp_path):
     art.write_png(path, art.rounded(photo, 20))
     back = cv2.imdecode(np.fromfile(path, np.uint8), cv2.IMREAD_UNCHANGED)
     assert np.array_equal(back, art.rounded(photo, 20))
+
+
+@pytest.mark.parametrize("crop, target_size, fit_rect", [
+    (PixelRect(400, 200, 100, 50), (200, 400), (0, 150, 200, 100)),  # 2:1 into 1:2 -> top/bottom bars
+    (PixelRect(200, 400, 50, 100), (400, 200), (150, 0, 100, 200)),  # 1:2 into 2:1 -> left/right bars
+])
+def test_contain_with_blur_keeps_aspect_centered_and_uses_crop_backdrop(crop, target_size, fit_rect):
+    # Outside the crop is bright red; inside is solid blue-green so any backdrop leak is obvious.
+    source = np.full((600, 600, 3), (0, 0, 255), np.uint8)
+    fg_color = np.array([180, 120, 40], np.uint8)
+    source[crop.y : crop.y + crop.h, crop.x : crop.x + crop.w] = fg_color
+    result = art.contain_with_blur(source, crop, target_size)
+
+    assert result.shape == (target_size[1], target_size[0], 3)
+    assert result.dtype == np.uint8
+    fx, fy, fw, fh = fit_rect
+    fg_area = result[fy : fy + fh, fx : fx + fw]
+    assert np.array_equal(fg_area, np.broadcast_to(fg_color, fg_area.shape))
+    # Bar pixels must come from the darkened fg crop, not from the red exterior.
+    bar_pixel = result[2, 2] if fy > 0 else result[target_size[1] // 2, 2]
+    assert bar_pixel[2] < 40
+    expected_bar = fg_color.astype(np.float32) * art.CONTAIN_BG_BRIGHTNESS
+    assert np.abs(bar_pixel.astype(np.float32) - expected_bar).max() <= 8

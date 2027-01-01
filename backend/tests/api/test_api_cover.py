@@ -85,7 +85,7 @@ def test_searching_for_frames(client, folder, waiting, monkeypatch):
     frames = client.get(BASE).json()["frames"]
     (item,) = frames["items"]
     assert frames["state"] == "idle" and datetime.fromisoformat(frames["updated_at"]).tzinfo is not None
-    assert (item["id"], item["url"]) == (KEY, f"{BASE}/candidates/{KEY}")
+    assert (item["id"], item["url"], item["pinned"]) == (KEY, f"{BASE}/candidates/{KEY}", False)
     assert (item["base"]["source_t"], item["base"]["x"], item["base"]["zoom"]) == (12.0, None, 1.0)
     assert (item["object_x"], item["object_y"]) == (0.7927, 0.5)
     picture = client.get(item["url"])
@@ -153,12 +153,49 @@ def test_frame_at_the_playhead(client, monkeypatch):
 
     def frame_at(_engine, _settings, clip_id, at):
         asked.append((clip_id, at))
-        return FrameBase(**FRAME)
+        return cover_materials.FrameResult(
+            base=FrameBase(**FRAME),
+            source=cover_materials.SourceFrame(key=KEY, width=1920, height=1080),
+        )
 
     monkeypatch.setattr(cover_materials, "frame_at", frame_at)
     assert client.post(f"{BASE}/frame", json={"at": 3}).json() == {
-        **FRAME, "x": None, "focus_y": None, "zoom": 1.0, "face": None}
+        "base": {**FRAME, "x": None, "focus_y": None, "zoom": 1.0, "face": None},
+        "source_url": f"{BASE}/source/{KEY}",
+        "source_w": 1920,
+        "source_h": 1080,
+    }
     assert asked == [("c1", 3.0)]
+
+
+def test_source_post_and_get_in_clip_and_trimmed(client):
+    for source_t in (12.0, 30.0):
+        resp = client.post(f"{BASE}/source", json={**FRAME, "source_t": source_t})
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["source_url"].startswith(f"{BASE}/source/")
+        assert (body["source_w"], body["source_h"]) == (1920, 1080)
+        picture = client.get(body["source_url"])
+        assert picture.status_code == 200 and picture.headers["content-type"] == "image/png"
+
+
+def test_save_and_pin_frame_endpoints(client):
+    crop_a = {"x0": 0.2, "y0": 0.0, "x1": 0.8, "y1": 1.0}
+    crop_b = {"x0": 0.3, "y0": 0.1, "x1": 0.7, "y1": 0.9}
+    first = client.post(f"{BASE}/frames/save", json={"base": {**FRAME, "crop": crop_a}})
+    second = client.post(f"{BASE}/frames/save", json={"base": {**FRAME, "crop": crop_b}})
+    assert first.status_code == second.status_code == 200
+    a, b = first.json(), second.json()
+    assert a["id"] != b["id"] and a["pinned"] is False and b["pinned"] is False
+    assert client.get(a["url"]).status_code == 200
+    assert client.post(f"{BASE}/frames/save", json={"base": {**FRAME, "source_t": 30.0}}).status_code == 409
+
+    pinned = client.post(f"{BASE}/frames/pin", json={"candidate_id": a["id"], "pinned": True})
+    assert pinned.status_code == 200 and pinned.json()["pinned"] is True
+    assert client.get(BASE).json()["frames"]["items"][0]["id"] == a["id"]
+    unpinned = client.post(f"{BASE}/frames/pin", json={"candidate_id": a["id"], "pinned": False})
+    assert unpinned.status_code == 200 and unpinned.json()["pinned"] is False
+    assert client.post(f"{BASE}/frames/pin", json={"candidate_id": "ffffffffffffffff", "pinned": True}).status_code == 404
 
 
 @pytest.mark.parametrize("body", ['{"at": -1}', '{"at": NaN}', '{"at": Infinity}', '{"at": true}', '{"at": "1"}', "{}"])
@@ -228,7 +265,9 @@ def test_download_without_a_usable_cover(client, change, columns, message):
 
 ENDPOINTS = [
     ("GET", "", None), ("POST", "/frames", None), ("POST", "/texts", None), ("POST", "/image-prompt", None),
-    ("POST", "/frame", {"at": 1.0}), ("POST", "/preview", {"base": FRAME}), ("GET", f"/preview/{KEY}", None),
+    ("POST", "/frame", {"at": 1.0}), ("POST", "/source", FRAME), ("GET", f"/source/{KEY}", None),
+    ("POST", "/frames/save", {"base": FRAME}), ("POST", "/frames/pin", {"candidate_id": KEY, "pinned": True}),
+    ("POST", "/preview", {"base": FRAME}), ("GET", f"/preview/{KEY}", None),
     ("GET", f"/candidates/{KEY}", None), ("GET", "/image", None),
 ]
 
@@ -242,17 +281,22 @@ def test_unknown_clip(client, waiting, method, path, body):
 
 @pytest.mark.parametrize("method, path, body", ENDPOINTS)
 def test_every_endpoint_is_described(client, method, path, body):
-    path = path.replace(f"preview/{KEY}", "preview/{key}").replace(KEY, "{candidate_id}")
+    path = (
+        path.replace(f"preview/{KEY}", "preview/{key}")
+        .replace(f"source/{KEY}", "source/{key}")
+        .replace(f"candidates/{KEY}", "candidates/{candidate_id}")
+    )
     operation = client.app.openapi()["paths"][f"/api/clips/{{clip_id}}/cover{path}"][method.lower()]
     assert operation["summary"][0].isupper() and " " in operation["summary"]
     (success,) = [answer for code, answer in operation["responses"].items() if code.startswith("2")]
-    assert "$ref" in str(success) or "image/jpeg" in success["content"]
+    content = success.get("content", {})
+    assert "$ref" in str(success) or "image/jpeg" in content or "image/png" in content
 
 
 @pytest.mark.parametrize("name", [
     "..%2f..%2fkliplah.db", "..%5c..%5ckliplah", "0123456789ABCDEF", KEY[:-1], f"{KEY}0", f"{KEY}%0a", KEY,
 ])
-@pytest.mark.parametrize("part", ["preview", "candidates"])
+@pytest.mark.parametrize("part", ["preview", "candidates", "source"])
 def test_only_known_pictures_are_sent(client, monkeypatch, name, part):
     if name != KEY:
         monkeypatch.setattr("app.api.routes_cover.file_or_404", lambda *_args, **_kwargs: pytest.fail("disk disentuh"))
@@ -261,7 +305,10 @@ def test_only_known_pictures_are_sent(client, monkeypatch, name, part):
 
 def test_clip_that_is_being_rendered(client, change, waiting):
     change(status="rendering")
-    for path, body in (("frames", None), ("texts", None), ("image-prompt", None), ("frame", {"at": 1.0})):
+    for path, body in (
+        ("frames", None), ("texts", None), ("image-prompt", None), ("frame", {"at": 1.0}),
+        ("frames/save", {"base": FRAME}), ("frames/pin", {"candidate_id": KEY, "pinned": True}),
+    ):
         result = client.post(f"{BASE}/{path}", json=body)
         assert (result.status_code, result.json()["error"]["code"]) == (409, "INVALID_STATE")
     assert waiting == []

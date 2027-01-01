@@ -4,6 +4,7 @@ from dataclasses import replace
 
 import numpy as np
 
+from app.domain.cover import crop_pixel_rect
 from app.pipeline import bumper_art as art
 from app.pipeline.ass_bumper import TextArea, TextLook, mark_ass
 from app.pipeline.bumper_scenes.common import (
@@ -166,7 +167,12 @@ def kumpulan_momen(inp: CardInput) -> CardScene:
 
 def _backdrop(inp: CardInput, brightness: float) -> Layer:
     canvas = inp.canvas
-    return Layer(art.blurred_backdrop(inp.pictures[0], (canvas.width, canvas.height), brightness), 0, 0)
+    picture, base = inp.pictures[0], inp.spec.pictures[0]
+    if base.crop is not None:
+        height, width = picture.shape[:2]
+        crop = crop_pixel_rect(base.crop, width, height)
+        picture = picture[crop.y : crop.y + crop.h, crop.x : crop.x + crop.w]
+    return Layer(art.blurred_backdrop(picture, (canvas.width, canvas.height), brightness), 0, 0)
 
 
 def polaroid(inp: CardInput) -> CardScene:

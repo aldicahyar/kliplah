@@ -12,6 +12,7 @@ from uuid import uuid4
 from app.core.errors import AppError
 from app.domain.canvas import Canvas
 from app.domain.color_filter import lutyuv_filter
+from app.domain.cover import CONTAIN_BG_BRIGHTNESS
 from app.domain.fonts import FONTS_DIR
 from app.domain.framing import PixelRect
 from app.pipeline.hdr import hdr_to_sdr
@@ -35,6 +36,7 @@ SHADE_MIN_SPREAD = 0.22  # of the canvas height
 SHADE_SPREAD_PER_TEXT = 1.3
 COVER_FRAMES = 3  # at the start of the video, too short to notice while it plays
 SEEK_MARGIN_S = 0.001  # a frame exactly at the asked time counts as shown
+_BACKDROP_SHRINK, _BACKDROP_BLUR = 8, 5  # match bumper_art.blurred_backdrop
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _PNG_HEADER_BYTES = 24
 
@@ -52,6 +54,7 @@ class ComposeInput:
     logo: "LogoInput | None"
     logo_box: BoxRect | None
     out_size: tuple[int, int]
+    free_crop: PixelRect | None = None
 
 
 def shown_frame_seek(t: float, start: float, probed: dict) -> float:
@@ -107,13 +110,32 @@ def shade_alpha(dim: int, block: BoxRect | None, canvas: Canvas) -> str:
     )
 
 
+def _picture_chain(inp: ComposeInput) -> str:
+    size = f"{inp.canvas.width}:{inp.canvas.height}"
+    if inp.free_crop is None:
+        crop = inp.crop
+        return f"[0:v]crop={crop.w}:{crop.h}:{crop.x}:{crop.y},scale={size}:flags=lanczos,setsar=1,format=gbrp[picture]"
+    fc = inp.free_crop
+    blur_w, blur_h = max(1, inp.canvas.width // _BACKDROP_SHRINK), max(1, inp.canvas.height // _BACKDROP_SHRINK)
+    bright = fmt_num(CONTAIN_BG_BRIGHTNESS)
+    # Match blurred_backdrop's RGB scaling (not YUV eq offset) so OpenCV and FFmpeg darken identically.
+    return (
+        f"[0:v]crop={fc.w}:{fc.h}:{fc.x}:{fc.y},format=gbrp,split[bgsrc][fgsrc];"
+        f"[bgsrc]scale={blur_w}:{blur_h}:force_original_aspect_ratio=increase:flags=area,"
+        f"crop={blur_w}:{blur_h},gblur=sigma={_BACKDROP_BLUR},"
+        f"scale={size}:flags=bicubic,setsar=1,colorchannelmixer=rr={bright}:gg={bright}:bb={bright}[bg];"
+        f"[fgsrc]scale={size}:force_original_aspect_ratio=decrease:flags=lanczos,setsar=1[fg];"
+        "[bg][fg]overlay=(W-w)/2:(H-h)/2:format=rgb,format=gbrp[picture]"
+    )
+
+
 def compose_command(inp: ComposeInput, out: Path) -> list[str]:
     """Crop to the canvas, darken, add the logo, then the text on top."""
-    size, crop = f"{inp.canvas.width}:{inp.canvas.height}", inp.crop
+    size = f"{inp.canvas.width}:{inp.canvas.height}"
     cmd = ["ffmpeg", "-v", "error", "-y", "-i", str(inp.base)]
     # Everything stays RGB until the JPEG, so no color matrix can shift the picture.
     parts = [
-        f"[0:v]crop={crop.w}:{crop.h}:{crop.x}:{crop.y},scale={size}:flags=lanczos,setsar=1,format=gbrp[picture]",
+        _picture_chain(inp),
         f"color=c=black:s=2x{SHADE_STEPS}:d=1,format=rgba,"
         f"geq=r=0:g=0:b=0:a='{shade_alpha(inp.dim, inp.block, inp.canvas)}',scale={size},setsar=1[shade]",
         "[picture][shade]overlay=format=rgb[shaded]",

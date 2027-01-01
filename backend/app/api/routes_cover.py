@@ -8,7 +8,16 @@ from sqlalchemy import Engine
 
 from app.api.deps import file_or_404, get_cover_jobs_dep, get_engine_dep, get_settings_dep
 from app.api.schemas import ERROR_RESPONSES
-from app.api.schemas_cover import CoverMaterialsOut, CoverMomentIn, CoverPreviewOut
+from app.api.schemas_cover import (
+    CoverCandidateOut,
+    CoverFrameOut,
+    CoverFramePinIn,
+    CoverFrameSaveIn,
+    CoverMaterialsOut,
+    CoverMomentIn,
+    CoverPreviewOut,
+    CoverSourceOut,
+)
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.db.tables import Clip
@@ -22,7 +31,9 @@ router = APIRouter(prefix="/clips/{clip_id}/cover", tags=["cover"], responses=ER
 
 _PICTURE_NAME = re.compile(r"[0-9a-f]{16}")
 _JPEG = "image/jpeg"
+_PNG = "image/png"
 _JPEG_RESPONSE = {200: {"content": {_JPEG: {"schema": {"type": "string", "format": "binary"}}}}}
+_PNG_RESPONSE = {200: {"content": {_PNG: {"schema": {"type": "string", "format": "binary"}}}}}
 _ALWAYS_ASK = {"Cache-Control": "no-cache"}  # the picture may change while its address stays the same
 
 
@@ -42,6 +53,15 @@ def _candidate_out(clip: Clip, candidate: cover_materials.Candidate) -> dict:
     return {
         "id": candidate.id, "base": candidate.base, "object_x": x, "object_y": y,
         "url": f"/api/clips/{clip.id}/cover/candidates/{candidate.id}",
+        "pinned": candidate.pinned,
+    }
+
+
+def _source_out(clip_id: str, source: cover_materials.SourceFrame) -> dict:
+    return {
+        "source_url": f"/api/clips/{clip_id}/cover/source/{source.key}",
+        "source_w": source.width,
+        "source_h": source.height,
     }
 
 
@@ -112,14 +132,62 @@ def start_image_prompt(
     return _start(engine, settings, jobs, clip_id, "image_prompt")
 
 
-@router.post("/frame", response_model=FrameBase, summary="Frame di posisi pemutar beserta wajahnya")
+@router.post("/frame", response_model=CoverFrameOut, summary="Frame di posisi pemutar beserta wajah dan gambar asli")
 def frame_at_playhead(
     clip_id: str,
     body: CoverMomentIn,
     engine: Engine = Depends(get_engine_dep),
     settings: Settings = Depends(get_settings_dep),
 ):
-    return cover_materials.frame_at(engine, settings, clip_id, body.at)
+    result = cover_materials.frame_at(engine, settings, clip_id, body.at)
+    return {"base": result.base, **_source_out(clip_id, result.source)}
+
+
+@router.post("/source", response_model=CoverSourceOut, summary="Gambar frame asli tanpa potong untuk crop sampul")
+def ensure_source_frame(
+    clip_id: str,
+    body: FrameBase,
+    engine: Engine = Depends(get_engine_dep),
+    settings: Settings = Depends(get_settings_dep),
+):
+    source = cover_materials.ensure_source(engine, settings, clip_id, body)
+    return _source_out(clip_id, source)
+
+
+@router.get("/source/{key}", response_class=FileResponse, responses=_PNG_RESPONSE, summary="Gambar frame asli sampul")
+def source_frame_picture(
+    clip_id: str,
+    key: str,
+    engine: Engine = Depends(get_engine_dep),
+    settings: Settings = Depends(get_settings_dep),
+):
+    _check_name(key)
+    clip = clips.get_clip(engine, clip_id)
+    path = cover_materials.source_picture(clip, settings, key)
+    return file_or_404(path, "frame asli sampul", media_type=_PNG)
+
+
+@router.post("/frames/save", response_model=CoverCandidateOut, summary="Simpan frame sampul ke galeri kandidat")
+def save_frame_candidate(
+    clip_id: str,
+    body: CoverFrameSaveIn,
+    engine: Engine = Depends(get_engine_dep),
+    settings: Settings = Depends(get_settings_dep),
+):
+    candidate = cover_materials.save_frame(engine, settings, clip_id, body.base)
+    return _candidate_out(clips.get_clip(engine, clip_id), candidate)
+
+
+@router.post(
+    "/frames/pin", response_model=CoverCandidateOut, summary="Sematkan atau lepas sematan kandidat frame sampul")
+def pin_frame_candidate(
+    clip_id: str,
+    body: CoverFramePinIn,
+    engine: Engine = Depends(get_engine_dep),
+    settings: Settings = Depends(get_settings_dep),
+):
+    candidate = cover_materials.pin_frame(engine, settings, clip_id, body.candidate_id, body.pinned)
+    return _candidate_out(clips.get_clip(engine, clip_id), candidate)
 
 
 @router.post("/preview", response_model=CoverPreviewOut, summary="Pratinjau sampul tanpa menyimpannya")

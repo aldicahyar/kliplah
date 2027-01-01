@@ -17,6 +17,7 @@ from app.domain.cover import (
     CoverFace,
     CoverMoment,
     CoverSpec,
+    CropRect,
     FrameBase,
     card_cover_to_bumper,
     changes_cover_in_video,
@@ -25,10 +26,13 @@ from app.domain.cover import (
     cover_moment,
     cover_position,
     cover_state,
+    crop_pixel_rect,
+    layout_crop_rect,
     normalize_cover,
     output_moment,
     video_label_text,
 )
+from app.domain.framing import PixelRect, crop_window
 
 TABLE = json.loads((REPO_DIR / "shared" / "cover.json").read_text(encoding="utf-8"))
 BUMPER_TABLE = json.loads((REPO_DIR / "shared" / "bumper.json").read_text(encoding="utf-8"))
@@ -297,3 +301,96 @@ def test_video_label_text_handles_card_cover(on_video, expected):
     )
     assert video_label_text(clip, project) == expected
     assert video_label_text(clip, None) == ""
+
+
+def test_legacy_bases_without_crop_validate_as_none_and_keep_dump_shape():
+    frame_base = FrameBase.model_validate(FRAME)
+    asset_base = AssetBase.model_validate({"kind": "asset", "asset_id": "a1"})
+    assert frame_base.crop is None
+    assert asset_base.crop is None
+    assert "crop" not in frame_base.model_dump(mode="json")
+    assert "crop" not in asset_base.model_dump(mode="json")
+
+    crop = {"x0": 0.5, "y0": 0.1, "x1": 0.85, "y1": 0.9}
+    saved = normalize_cover({"base": {**FRAME, "crop": crop}})
+    assert saved["base"]["crop"] == crop
+    assert normalize_cover(saved) == saved
+
+
+def test_crop_rect_accepts_valid_box():
+    rect = CropRect.model_validate({"x0": 0.5, "y0": 0.1, "x1": 0.85, "y1": 0.9})
+    assert (rect.x0, rect.y0, rect.x1, rect.y1) == (0.5, 0.1, 0.85, 0.9)
+
+
+@pytest.mark.parametrize("raw", [
+    {"x0": 0.5, "y0": 0.1, "x1": 0.5, "y1": 0.9},
+    {"x0": 0.7, "y0": 0.1, "x1": 0.5, "y1": 0.9},
+    {"x0": 0.1, "y0": 0.5, "x1": 0.8, "y1": 0.5},
+    {"x0": 0.1, "y0": 0.8, "x1": 0.8, "y1": 0.3},
+])
+def test_crop_rect_rejects_empty_or_inverted_box_in_indonesian(raw):
+    with pytest.raises(ValidationError, match="Area potong harus punya lebar dan tinggi."):
+        CropRect.model_validate(raw)
+
+
+@pytest.mark.parametrize("raw", [
+    {"x0": -0.01, "y0": 0.1, "x1": 0.5, "y1": 0.9},
+    {"x0": 0.1, "y0": 0.1, "x1": 1.01, "y1": 0.9},
+    {"x0": 0.1, "y0": math.nan, "x1": 0.5, "y1": 0.9},
+    {"x0": 0.1, "y0": 0.1, "x1": math.inf, "y1": 0.9},
+    {"x0": False, "y0": 0.1, "x1": 0.5, "y1": 0.9},
+    {"x0": 0.1, "y0": 0.1, "x1": 0.5, "y1": 0.9, "extra": 1},
+])
+def test_crop_rect_rejects_out_of_range_and_extra_fields(raw):
+    with pytest.raises(ValidationError):
+        CropRect.model_validate(raw)
+
+
+@pytest.mark.parametrize("crop_raw, src_w, src_h, expected", [
+    ({"x0": 0.5, "y0": 0.1, "x1": 0.85, "y1": 0.9}, 1920, 1080, PixelRect(w=672, h=864, x=960, y=108)),
+    ({"x0": 0.0, "y0": 0.0, "x1": 1.0, "y1": 1.0}, 1920, 1080, PixelRect(w=1920, h=1080, x=0, y=0)),
+    ({"x0": 0.9999, "y0": 0.9999, "x1": 1.0, "y1": 1.0}, 100, 100, PixelRect(w=1, h=1, x=99, y=99)),
+    ({"x0": 0.0, "y0": 0.0, "x1": 0.0001, "y1": 0.0001}, 100, 100, PixelRect(w=1, h=1, x=0, y=0)),
+    ({"x0": 0.5001, "y0": 0.5001, "x1": 0.5002, "y1": 0.5002}, 100, 100, PixelRect(w=1, h=1, x=50, y=50)),
+])
+def test_crop_pixel_rect_maps_and_clamps_inside_source(crop_raw, src_w, src_h, expected):
+    assert crop_pixel_rect(CropRect.model_validate(crop_raw), src_w, src_h) == expected
+
+
+def test_layout_crop_rect_follows_active_crop_segment():
+    segment = {"layout": "face_crop", "params": {"x": 0.733, "zoom": 1.0}}
+    rect = layout_crop_rect(segment, 1920, 1080, PORTRAIT)
+    assert rect is not None
+    assert rect.x0 > 0.45
+    assert rect.x1 <= 1.0
+    assert (rect.x0 + rect.x1) / 2 == pytest.approx(0.733, abs=0.002)
+    assert crop_pixel_rect(rect, 1920, 1080) == crop_window(1920, 1080, PORTRAIT.width, PORTRAIT.height, 0.733, 1.0)
+
+    gameplay = {"layout": "gameplay_full", "params": {"x": 0.733, "zoom": 1.5, "focus_y": 0.2}}
+    zoomed = layout_crop_rect(gameplay, 1920, 1080, PORTRAIT)
+    assert zoomed is not None
+    assert zoomed.x1 - zoomed.x0 < rect.x1 - rect.x0
+    assert zoomed.y1 - zoomed.y0 < 1.0
+    assert crop_pixel_rect(zoomed, 1920, 1080) == crop_window(
+        1920, 1080, PORTRAIT.width, PORTRAIT.height, 0.733, 1.5, 0.2
+    )
+
+
+@pytest.mark.parametrize("segment", [
+    None,
+    {"layout": "fit_blur", "params": {"y": 0.0, "scale": 1.0}},
+    {"layout": "fit_solid", "params": {"y": -0.15, "scale": 1.0}},
+    {"layout": "stack", "params": {}},
+    {"layout": "unknown", "params": {}},
+])
+def test_layout_crop_rect_returns_none_for_non_crop_segments(segment):
+    assert layout_crop_rect(segment, 1920, 1080, PORTRAIT) is None
+
+
+def test_layout_crop_rect_handles_invalid_dimensions_and_defaults_bad_params():
+    segment = {"layout": "face_crop", "params": {"x": "bad", "zoom": 0.5, "focus_y": math.inf}}
+    rect = layout_crop_rect(segment, 1920, 1080, PORTRAIT)
+    assert rect is not None
+    assert crop_pixel_rect(rect, 1920, 1080) == crop_window(1920, 1080, PORTRAIT.width, PORTRAIT.height, 0.5, 1.0)
+    assert layout_crop_rect({"layout": "face_crop", "params": {"x": 0.5}}, 0, 1080, PORTRAIT) is None
+    assert layout_crop_rect({"layout": "face_crop", "params": {"x": 0.5}}, 1920, 0, PORTRAIT) is None

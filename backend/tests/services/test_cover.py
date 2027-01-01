@@ -489,3 +489,33 @@ def test_card_cover_prunes_jpg_and_json(engine, settings, world, ffmpeg, folder,
         preview_cover(engine, settings, "c1", spec)
     assert len(list(folder.glob("preview_*.jpg"))) == 4
     assert len(list(folder.glob("preview_*.json"))) == 4
+
+
+def test_classic_cover_with_free_crop_updates_key_and_passes_pixel_rect(make, monkeypatch):
+    from app.domain.framing import PixelRect
+
+    seen: list[PixelRect | None] = []
+    real_compose = cover_svc.compose_command
+
+    def spy(inp, out):
+        seen.append(inp.free_crop)
+        return real_compose(inp, out)
+
+    monkeypatch.setattr(cover_svc, "compose_command", spy)
+    plain = make(text="TANPA CROP")
+    explicit_none = make(text="TANPA CROP", base={"crop": None})
+    assert explicit_none.key == plain.key
+    assert seen[-1] is None
+
+    crop_a = {"x0": 0.25, "y0": 0.25, "x1": 0.75, "y1": 0.75}
+    crop_b = {"x0": 0.1, "y0": 0.2, "x1": 0.6, "y1": 0.7}
+    face = {"x0": 0.4, "y0": 0.1, "x1": 0.6, "y1": 0.3}
+    first = make(text="TANPA CROP", base={"crop": crop_a, "face": face})
+    second = make(text="TANPA CROP", base={"crop": crop_b, "face": face})
+
+    assert first.key != plain.key and second.key != first.key
+    assert seen[-2] == PixelRect(960, 540, 480, 270)
+    assert seen[-1] == PixelRect(960, 540, 192, 216)
+    assert (first.covers_face, first.x, first.focus_y, first.can_move_x, first.can_move_y) == (
+        False, 0.5, 0.5, False, False,
+    )

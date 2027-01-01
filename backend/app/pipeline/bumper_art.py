@@ -6,6 +6,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from app.domain.cover import CONTAIN_BG_BRIGHTNESS
 from app.domain.framing import PixelRect
 from app.pipeline.text_box import BoxRect
 
@@ -60,6 +61,23 @@ def blurred_backdrop(picture: np.ndarray, size: tuple[int, int], brightness: flo
     large = cv2.resize(soft, size, interpolation=cv2.INTER_CUBIC) * brightness
     grain = np.random.default_rng(0).normal(0, _GRAIN, (height, width, 1)).astype(np.float32)
     return np.clip(np.round(large + grain), 0, 255).astype(np.uint8)
+
+
+def contain_with_blur(picture: np.ndarray, crop: PixelRect, target_size: tuple[int, int]) -> np.ndarray:
+    """Place the cropped foreground centered without distortion over a blurred dark copy of itself."""
+    target_w, target_h = target_size
+    foreground = picture[crop.y : crop.y + crop.h, crop.x : crop.x + crop.w]
+    fg_h, fg_w = foreground.shape[:2]
+    scale = min(target_w / fg_w, target_h / fg_h)
+    fit_w = max(1, min(target_w, round(fg_w * scale)))
+    fit_h = max(1, min(target_h, round(fg_h * scale)))
+    resized = cv2.resize(
+        foreground, (fit_w, fit_h), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC
+    )
+    canvas = blurred_backdrop(foreground, target_size, CONTAIN_BG_BRIGHTNESS)
+    offset_x, offset_y = (target_w - fit_w) // 2, (target_h - fit_h) // 2
+    canvas[offset_y : offset_y + fit_h, offset_x : offset_x + fit_w] = resized
+    return canvas
 
 
 def ring_circle(face: BoxRect) -> tuple[float, float, float]:
