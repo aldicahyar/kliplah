@@ -398,3 +398,52 @@ def test_own_preset_keeps_the_keyword_mode_but_not_the_title_length():
     assert (style["subtitle"]["mode"], style["subtitle"]["highlight_scale"]) == ("keyword", 1.25)
     assert style["hook"]["mark_color"] == "#E53935"
     assert "duration" not in style["hook"]
+
+
+def test_preset_from_a_clip_without_panel_leaves_the_panel_alone():
+    preset = preset_style_from_clip(default_style())
+    assert "title_panel" not in preset and "name_label" not in preset
+    assert "font_family" in PRESET_KEYS["hook"]
+    assert preset["hook"]["font_family"] is None
+
+
+def test_preset_from_a_clip_with_panel_keeps_panel_and_label_look_without_position():
+    clip_style = deep_merge(
+        default_style(),
+        {
+            "title_panel": {"enabled": True, "look": "koran", "color": "#222222"},
+            "name_label": {"look": "koran", "color": "#F3F0E8", "x": 0.4, "y": 0.3},
+            "hook": {"font_family": "Anton"},
+        },
+    )
+    preset = preset_style_from_clip(clip_style)
+    assert preset["title_panel"]["enabled"] is True and preset["title_panel"]["look"] == "koran"
+    assert preset["name_label"]["look"] == "koran"
+    assert "x" not in preset["name_label"] and "y" not in preset["name_label"]
+    assert preset["hook"]["font_family"] == "Anton"
+
+    read, problem = read_preset_style(preset)
+    assert problem is None and read == preset
+
+    with_xy = deep_merge(preset, {"name_label": {"x": 0.2}})
+    assert read_preset_style(with_xy)[0] is None
+
+
+@pytest.mark.parametrize("bad_key", ["title_panel", "name_label"])
+def test_builtin_preset_cannot_set_panel_or_name_label(presets_file, bad_key):
+    entry = {"id": "rusak", "name": "Rusak", "description": "Uji.", "style": {bad_key: {"look": "koran"}}}
+    presets_file.write_text(json.dumps([entry]), encoding="utf-8")
+    with pytest.raises(AppError) as exc:
+        load_presets()
+    assert exc.value.code == "VALIDATION"
+
+
+@pytest.mark.parametrize("patch", [
+    {"hook": {"font_family": "Hilang"}},
+    {"title_panel": {"enabled": True, "font_family": "Hilang"}},
+    {"name_label": {"font_family": "Hilang"}},
+])
+def test_read_preset_reports_missing_v25c_fonts(patch):
+    base = deep_merge(default_style(), {"title_panel": {"enabled": True}})
+    stored = deep_merge(preset_style_from_clip(base), patch)
+    assert read_preset_style(stored) == (None, "Huruf 'Hilang' tidak tersedia lagi.")

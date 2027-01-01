@@ -2042,3 +2042,79 @@ def test_text_changed_in_a_preset_part_counts_as_edited(engine, settings, make_c
     out = clips.patch_clip(engine, c.id, {"subtitles": parts}, settings=settings)
     assert out.subtitles[0]["edited"] is True
     assert "subtitles" in out.edited_fields
+
+
+def test_person_name_survives_frame_mode_and_split_names_drop(engine, settings, ready_project, make_clip):
+    project, _ = ready_project
+    c = make_clip(0.0, 10.0)
+    auto_segs = [
+        _seg(0.0, 5.0, "face_crop", params={"x": 0.3, "zoom": 1.0}),
+        _seg(5.0, 10.0, "fit_blur"),
+    ]
+    clips.patch_clip(engine, c.id, {"layout_segments": auto_segs}, settings=settings)
+    named_segs = [
+        {**_seg(0.0, 4.0, "face_crop", params={"x": 0.3, "zoom": 1.0}), "user_override": True, "person": {"name": "Budi", "role": "Host"}},
+        {**_seg(4.0, 10.0, "fit_blur"), "user_override": True},
+    ]
+    clips.patch_clip(engine, c.id, {"layout_segments": named_segs}, settings=settings)
+
+    clips.apply_frame_mode(engine, project.id, "full", settings=settings)
+    after_full = clips.get_clip(engine, c.id).layout_segments
+    assert [(s["start"], s["end"], s["layout"], s.get("person")) for s in after_full] == [
+        (0.0, 4.0, "fit_blur", {"name": "Budi", "role": "Host"}),
+        (4.0, 10.0, "fit_blur", None),
+    ]
+
+    clips.apply_frame_mode(engine, project.id, "face", settings=settings)
+    after_face = clips.get_clip(engine, c.id).layout_segments
+    assert after_face[0]["layout"] == "face_crop" and after_face[0]["person"] == {"name": "Budi", "role": "Host"}
+    assert "person" not in after_face[1]
+
+    clips.apply_frame_mode(engine, project.id, "auto", settings=settings)
+    after_auto = clips.get_clip(engine, c.id).layout_segments
+    assert after_auto[0]["person"] == {"name": "Budi", "role": "Host"}
+    assert after_auto[1]["layout"] == "face_crop" and "person" not in after_auto[1]
+
+    split_segs = [{
+        **_seg(0.0, 10.0, "people_split", params={
+            "people": [{"x": 0.2, "y": 0.5, "name": "Budi"}, {"x": 0.8, "y": 0.5, "name": "Rina"}]
+        }),
+        "user_override": True,
+    }]
+    clips.patch_clip(engine, c.id, {"layout_segments": split_segs}, settings=settings)
+    clips.apply_frame_mode(engine, project.id, "full", settings=settings)
+    assert all("person" not in s for s in clips.get_clip(engine, c.id).layout_segments)
+
+
+def test_patch_rejects_bad_person_name_and_ignores_idle_panel_for_rerender(engine, settings, make_clip):
+    c = make_clip(0.0, 10.0, status="rendered")
+    with pytest.raises(AppError) as exc:
+        clips.patch_clip(engine, c.id, {"layout_segments": [{**_seg(0.0, 10.0, "fit_blur"), "person": {"name": "a" * 41}}]}, settings=settings)
+    assert exc.value.status == 422
+    with pytest.raises(AppError) as exc_role:
+        clips.patch_clip(engine, c.id, {"layout_segments": [{**_seg(0.0, 10.0, "fit_blur"), "person": {"name": "", "role": "Host"}}]}, settings=settings)
+    assert exc_role.value.status == 422
+
+    out = clips.patch_clip(engine, c.id, {"style_override": {"title_panel": {"color": "#FF0000"}, "name_label": {"color": "#00FF00"}}}, settings=settings)
+    assert out.needs_rerender is False
+    out = clips.patch_clip(engine, c.id, {"style_override": {"title_panel": {"enabled": True, "color": "#FF0000"}}}, settings=settings)
+    assert out.needs_rerender is True
+
+
+def test_person_name_survives_piece_trim_and_duplicate(engine, settings, make_clip):
+    from app.services.clip_duplicate import duplicate_clip
+
+    c = make_clip(10.0, 20.0)
+    clips.patch_clip(
+        engine, c.id,
+        {"layout_segments": [{**_seg(0.0, 10.0, "fit_blur"), "user_override": True, "person": {"name": "Rina", "role": "Host"}}]},
+        settings=settings,
+    )
+    trimmed = clips.patch_clip(
+        engine, c.id,
+        {"pieces": [{"project_id": c.project_id, "start": 12.0, "end": 18.0}]},
+        settings=settings,
+    )
+    assert trimmed.layout_segments[0]["person"] == {"name": "Rina", "role": "Host"}
+    dup = duplicate_clip(engine, c.id, "1:1", settings=settings)
+    assert dup.layout_segments[0]["person"] == {"name": "Rina", "role": "Host"}

@@ -7,6 +7,7 @@ from app.core.errors import AppError
 from app.domain.canvas import DEFAULT_CANVAS, Canvas
 from app.domain.framing import (
     PixelRect,
+    area_cut,
     centre_window,
     clamp_pos,
     crop_window,
@@ -17,11 +18,11 @@ from app.domain.framing import (
     split_part_sizes,
 )
 from app.domain.layouts import FACECAM_LAYOUTS, validate_layout_params
+from app.pipeline.area_cut_filter import blur_background_chain, cut_chain
 from app.pipeline.reframe import crop_x_px
 
 # Canvas of the legacy 9:16 framing; every other canvas arrives as a ``Canvas`` value.
 OUT_W, OUT_H = DEFAULT_CANVAS.width, DEFAULT_CANVAS.height
-FAST_BLUR_DIVISOR = 4
 _HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
@@ -92,16 +93,7 @@ def _overlay_y_expr(y_ratio: float) -> str:
 
 
 def _blur_background_chain(width: int, height: int, *, sar: str, fast_blur: bool) -> str:
-    if fast_blur:
-        blur_w, blur_h = even(width / FAST_BLUR_DIVISOR), even(height / FAST_BLUR_DIVISOR)
-        return (
-            f"scale={blur_w}:{blur_h}:force_original_aspect_ratio=increase,"
-            f"crop={blur_w}:{blur_h},boxblur=5:2,scale={width}:{height}{sar}"
-        )
-    return (
-        f"scale={width}:{height}:force_original_aspect_ratio=increase,"
-        f"crop={width}:{height},boxblur=20:2{sar}"
-    )
+    return blur_background_chain(width, height, sar=sar, fast_blur=fast_blur)
 
 
 def _fit_blur_body(
@@ -147,8 +139,29 @@ def _crop_9_16_body(
     return f"crop={cw}:{ch}:{cx}:{cy},scale={OUT_W}:{OUT_H}"
 
 
+def _full_crop_window(src_w: int, src_h: int, full: Canvas, x: float, zoom: float, focus_y: float | None) -> PixelRect | None:
+    if not full.legacy_framing:
+        return crop_window(src_w, src_h, full.width, full.height, x, zoom, focus_y)
+    max_w, max_h = max_even(src_w), max_even(src_h)
+    cw = even(src_h * 9 / 16 / zoom)
+    ch = src_h if zoom == 1.0 and src_h % 2 == 0 else min(even(src_h / zoom), max_h)
+    if cw > max_w or ch > max_h:
+        return None
+    if zoom == 1.0 and src_h % 2 == 0:
+        return PixelRect(cw, src_h, crop_x_px(x, src_w, src_h), 0)
+    cx = clamp_pos(round(x * src_w - cw / 2), src_w - cw)
+    cy = clamp_pos(round((src_h - ch) * (0.5 if focus_y is None else focus_y)), src_h - ch)
+    return PixelRect(cw, ch, cx, cy)
+
+
 def _fill_body(geo: SegmentGeometry, params: dict, canvas: Canvas, uid: str, *, fast_blur: bool) -> str:
     x, zoom, focus_y = params["x"], params["zoom"], params.get("focus_y")
+    if canvas.full is not None:
+        win = _full_crop_window(geo.src_w, geo.src_h, canvas.full, x, zoom, focus_y)
+        if win is None:
+            return _contain_blur_body(fit_box(geo.src_w, geo.src_h, canvas, 0.0, 1.0), canvas, uid, fast_blur=fast_blur)
+        cut = area_cut(win, PixelRect(geo.src_w, geo.src_h, 0, 0), canvas.width, canvas.height)
+        return cut_chain(cut, canvas.width, canvas.height, uid, fast_blur=fast_blur)
     if canvas.legacy_framing:
         return _crop_9_16_body(geo.src_w, geo.src_h, x, zoom, uid, focus_y=focus_y, fast_blur=fast_blur)
     win = crop_window(geo.src_w, geo.src_h, canvas.width, canvas.height, x, zoom, focus_y)
@@ -244,10 +257,29 @@ def _legacy_game_window(src_w: int, src_h: int, bot_h: int, game_x: float) -> Pi
 
 
 def _facecam_gameplay_chain(
-    in_name: str, out_name: str, geo: SegmentGeometry, params: dict, canvas: Canvas, uid: str
+    in_name: str, out_name: str, geo: SegmentGeometry, params: dict, canvas: Canvas, uid: str, *, fast_blur: bool = False
 ) -> str:
     (cam_w, cam_h), (game_w, game_h), join = _split_parts(params["split"], canvas)
     bw, bh, bx, by = _box_px(geo.facecam_box, geo.src_w, geo.src_h)
+    if canvas.full is not None:
+        (fcam_w, fcam_h), (fgame_w, fgame_h), _ = _split_parts(params["split"], canvas.full)
+        cam_local = crop_window(bw, bh, fcam_w, fcam_h, 0.5, 1.0, focus_y=0.5)
+        cam_cut = area_cut(
+            PixelRect(cam_local.w, cam_local.h, bx + cam_local.x, by + cam_local.y),
+            PixelRect(bw, bh, bx, by), cam_w, cam_h,
+        )
+        game_win = (
+            _legacy_game_window(geo.src_w, geo.src_h, fgame_h, params["game_x"])
+            if canvas.full.legacy_framing
+            else crop_window(geo.src_w, geo.src_h, fgame_w, fgame_h, params["game_x"], 1.0)
+        )
+        game_cut = area_cut(game_win, PixelRect(geo.src_w, geo.src_h, 0, 0), game_w, game_h)
+        return (
+            f"[{in_name}]split[top{uid}][bot{uid}];"
+            f"[top{uid}]{cut_chain(cam_cut, cam_w, cam_h, f'{uid}c', fast_blur=fast_blur)}[tops{uid}];"
+            f"[bot{uid}]{cut_chain(game_cut, game_w, game_h, f'{uid}g', fast_blur=fast_blur)}[bots{uid}];"
+            f"[tops{uid}][bots{uid}]{join}[{out_name}]"
+        )
     if canvas.legacy_framing:
         game = _legacy_game_window(geo.src_w, geo.src_h, game_h, params["game_x"])
     else:
@@ -270,6 +302,8 @@ def _stack_chain(
     secondary_size: tuple[int, int] | None,
     canvas: Canvas,
     uid: str,
+    *,
+    fast_blur: bool = False,
 ) -> str:
     if secondary_label is None or secondary_size is None:
         raise AppError("VALIDATION", "Layout 'stack' memerlukan secondary_label dan secondary_size.", status=422)
@@ -288,8 +322,15 @@ def _stack_chain(
         top_in, sec_in = f"stin{uid}", f"stsec{uid}"
         prefix = f"[{in_name}]split[{top_in}][{sec_in}];"
 
-    top_crop = _cover_crop_chain(geo.src_w, geo.src_h, *top_size, top_cfg["x"], top_cfg["zoom"])
-    bot_crop = _cover_crop_chain(sec_w, sec_h, *bot_size, bot_cfg["x"], bot_cfg["zoom"])
+    if canvas.full is not None:
+        ftop_size, fbot_size, _ = _split_parts(params["split"], canvas.full)
+        top_win = crop_window(geo.src_w, geo.src_h, *ftop_size, top_cfg["x"], top_cfg["zoom"], focus_y=0.5)
+        bot_win = crop_window(sec_w, sec_h, *fbot_size, bot_cfg["x"], bot_cfg["zoom"], focus_y=0.5)
+        top_crop = cut_chain(area_cut(top_win, PixelRect(geo.src_w, geo.src_h, 0, 0), *top_size), *top_size, f"{uid}t", fast_blur=fast_blur)
+        bot_crop = cut_chain(area_cut(bot_win, PixelRect(sec_w, sec_h, 0, 0), *bot_size), *bot_size, f"{uid}b", fast_blur=fast_blur)
+    else:
+        top_crop = _cover_crop_chain(geo.src_w, geo.src_h, *top_size, top_cfg["x"], top_cfg["zoom"])
+        bot_crop = _cover_crop_chain(sec_w, sec_h, *bot_size, bot_cfg["x"], bot_cfg["zoom"])
     return (
         f"{prefix}"
         f"[{top_in}]{top_crop}[top{uid}];"
@@ -299,16 +340,21 @@ def _stack_chain(
 
 
 def _people_split_chain(
-    in_name: str, out_name: str, geo: SegmentGeometry, params: dict, canvas: Canvas, uid: str
+    in_name: str, out_name: str, geo: SegmentGeometry, params: dict, canvas: Canvas, uid: str, *, fast_blur: bool = False
 ) -> str:
     people = params["people"]
     count = len(people)
+    full_sizes = split_part_sizes(count, canvas.full) if canvas.full is not None else None
     cuts = []
     for index, (person, (part_w, part_h)) in enumerate(zip(people, split_part_sizes(count, canvas), strict=True)):
-        win = centre_window(geo.src_w, geo.src_h, part_w, part_h, person["x"], person["y"], person["zoom"])
-        cuts.append(
-            f"[p{uid}_{index}]crop={win.w}:{win.h}:{win.x}:{win.y},scale={part_w}:{part_h},setsar=1[q{uid}_{index}];"
-        )
+        if full_sizes is not None:
+            fw, fh = full_sizes[index]
+            win = centre_window(geo.src_w, geo.src_h, fw, fh, person["x"], person["y"], person["zoom"])
+            cut = area_cut(win, PixelRect(geo.src_w, geo.src_h, 0, 0), part_w, part_h)
+            cuts.append(f"[p{uid}_{index}]{cut_chain(cut, part_w, part_h, f'{uid}_{index}', fast_blur=fast_blur)}[q{uid}_{index}];")
+        else:
+            win = centre_window(geo.src_w, geo.src_h, part_w, part_h, person["x"], person["y"], person["zoom"])
+            cuts.append(f"[p{uid}_{index}]crop={win.w}:{win.h}:{win.x}:{win.y},scale={part_w}:{part_h},setsar=1[q{uid}_{index}];")
     inputs = "".join(f"[p{uid}_{index}]" for index in range(count))
     parts = "".join(f"[q{uid}_{index}]" for index in range(count))
     join = "hstack" if canvas.is_wide else "vstack"
@@ -346,12 +392,12 @@ def layout_filter(
     if geo.layout == "fit_solid":
         return _fit_solid_chain(in_name, out_name, geo, params, canvas, tag)
     if geo.layout == "facecam_gameplay":
-        return _facecam_gameplay_chain(in_name, out_name, geo, params, canvas, tag)
+        return _facecam_gameplay_chain(in_name, out_name, geo, params, canvas, tag, fast_blur=fast_blur)
     if geo.layout == "facecam_full":
         return f"[{in_name}]{_facecam_full_body(geo, canvas, tag, fast_blur=fast_blur)}[{out_name}]"
     if geo.layout == "stack":
-        return _stack_chain(in_name, out_name, geo, params, secondary_label, secondary_size, canvas, tag)
+        return _stack_chain(in_name, out_name, geo, params, secondary_label, secondary_size, canvas, tag, fast_blur=fast_blur)
     if geo.layout == "people_split":
-        return _people_split_chain(in_name, out_name, geo, params, canvas, tag)
+        return _people_split_chain(in_name, out_name, geo, params, canvas, tag, fast_blur=fast_blur)
 
     raise AppError("VALIDATION", f"Layout '{geo.layout}' tidak dikenal.", status=422)

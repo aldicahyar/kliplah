@@ -28,9 +28,15 @@ PRESET_KEYS: dict[str, tuple[str, ...] | None] = {
         "position", "animation",
     ),
     "hook": (
-        "size", "color", "outline_color", "outline_width", "mark_color", "box", "shadow", "glow", "position",
-        "animation",
+        "font_family", "size", "color", "outline_color", "outline_width", "mark_color", "box", "shadow", "glow",
+        "position", "animation",
     ),
+}
+
+# Only user presets made from a clip whose title panel is on may carry these (never x/y).
+USER_PANEL_PRESET_KEYS: dict[str, tuple[str, ...]] = {
+    "title_panel": ("enabled", "look", "font_family", "size", "background", "color", "accent"),
+    "name_label": ("look", "font_family", "size", "background", "color", "accent"),
 }
 
 # Keys a built-in preset may set but does not have to. Without them the choice of the user stays, and a preset made
@@ -54,8 +60,15 @@ def _invalid(preset_id: str, reason: str) -> AppError:
     return AppError("VALIDATION", f"Preset gaya '{preset_id}' tidak valid: {reason}")
 
 
-def _check_keys(preset_id: str, style: dict) -> None:
+def _check_keys(preset_id: str, style: dict, *, allow_panel: bool = False) -> None:
     for key, value in style.items():
+        if key in USER_PANEL_PRESET_KEYS and allow_panel:
+            if not isinstance(value, dict):
+                raise _invalid(preset_id, f"'{key}' harus berupa objek.")
+            for sub_key in value:
+                if sub_key not in USER_PANEL_PRESET_KEYS[key]:
+                    raise _invalid(preset_id, f"kunci '{key}.{sub_key}' tidak boleh diatur preset.")
+            continue
         if key not in PRESET_KEYS:
             raise _invalid(preset_id, f"kunci '{key}' tidak boleh diatur preset.")
         allowed = PRESET_KEYS[key]
@@ -82,21 +95,30 @@ def _has_all_preset_keys(style: dict) -> bool:
 
 def _missing_font(stored: dict) -> str | None:
     families = set(selectable_families())
-    main = stored.get("font_family")
-    if isinstance(main, str) and main not in families:
-        return main
-    subtitle = stored.get("subtitle")
-    if isinstance(subtitle, dict):
-        highlight = subtitle.get("highlight_font")
-        if isinstance(highlight, str) and highlight not in families:
-            return highlight
-    return None
+    candidates: list[object] = [stored.get("font_family")]
+    for section, field in (
+        ("subtitle", "highlight_font"),
+        ("hook", "font_family"),
+        ("title_panel", "font_family"),
+        ("name_label", "font_family"),
+    ):
+        part = stored.get(section)
+        if isinstance(part, dict):
+            candidates.append(part.get(field))
+    return next((font for font in candidates if isinstance(font, str) and font not in families), None)
 
 
 def _pick_preset_keys(style: dict) -> dict:
     return {
         key: style[key] if allowed is None else {sub_key: style[key][sub_key] for sub_key in allowed}
         for key, allowed in PRESET_KEYS.items()
+    }
+
+
+def _pick_panel_keys(style: dict, keys: tuple[str, ...] = tuple(USER_PANEL_PRESET_KEYS)) -> dict:
+    return {
+        key: {sub_key: style[key][sub_key] for sub_key in USER_PANEL_PRESET_KEYS[key]}
+        for key in keys
     }
 
 
@@ -109,7 +131,10 @@ def preset_style_from_clip(style: dict) -> dict:
     full = effective_style(style, {})
     if not _has_all_preset_keys(style):
         raise AppError("VALIDATION", INCOMPLETE_STYLE_MESSAGE)
-    return _pick_preset_keys(full)
+    picked = _pick_preset_keys(full)
+    if full["title_panel"]["enabled"]:
+        picked.update(_pick_panel_keys(full))
+    return picked
 
 
 def read_preset_style(stored: object) -> tuple[dict | None, str | None]:
@@ -120,11 +145,15 @@ def read_preset_style(stored: object) -> tuple[dict | None, str | None]:
     if missing is not None:
         return None, f"Huruf '{missing}' tidak tersedia lagi."
     try:
-        _check_keys("user", stored)
+        _check_keys("user", stored, allow_panel=True)
         full = apply_preset(default_style(), stored)
     except AppError:
         return None, UNREADABLE_PRESET_MESSAGE
-    return _pick_preset_keys(full), None
+    picked = _pick_preset_keys(full)
+    present_panel = tuple(key for key in USER_PANEL_PRESET_KEYS if key in stored)
+    if present_panel:
+        picked.update(_pick_panel_keys(full, present_panel))
+    return picked, None
 
 
 def _resolve(preset: StylePreset) -> StylePreset:

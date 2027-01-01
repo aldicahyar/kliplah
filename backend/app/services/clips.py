@@ -40,10 +40,11 @@ from app.domain.layouts import (
     strip_segment_effects,
     validate_layout_params,
 )
+from app.domain.person_name import carry_names, clip_has_names
 from app.domain.ranges import RangeFile, SourceMap
 from app.domain.source_label import remap_label_window, source_info, without_source_label
 from app.domain.sticker_keyframe_remap import adjust_after_remap, shift_keyframes
-from app.domain.style import effective_style, style_diff
+from app.domain.style import effective_style, style_diff, without_idle_panel_keys
 from app.domain.subtitle_groups import keep_edited_flags, same_joined_lines
 from app.domain.subtitle_words import sync_line_words
 from app.domain.timeline import Piece, newly_covered_output_spans, output_duration, remap_output_items
@@ -529,9 +530,16 @@ def _changes_video(session: Session, clip: Clip, before: dict, changed: list[str
     project = session.get(Project, clip.project_id) if clip.project_id else None
     if changes_cover_in_video(before["cover"], clip.cover):
         return True
-    if fields != ["style_override"] or video_label_text(clip, project):
+    if fields != ["style_override"]:
         return bool(fields)
-    return without_source_label(before["style_override"]) != without_source_label(clip.style_override)
+    base = clip_base_style(session, clip)
+    has_label = bool(video_label_text(clip, project))
+    has_names = clip_has_names(clip.layout_segments)
+    styles = [effective_style(base, ov) for ov in (before["style_override"], clip.style_override)]
+    styles = [without_idle_panel_keys(st, keep_name_label=has_names) for st in styles]
+    if not has_label:
+        styles = [without_source_label(st) for st in styles]
+    return styles[0] != styles[1]
 
 
 def patch_clip(engine: Engine, clip_id: str, patch: dict, *, settings: Settings | None = None) -> Clip:
@@ -905,7 +913,7 @@ def _frame_mode_layout(clip: Clip, frame_mode: str) -> list[dict] | None:
     auto = clip.auto_layout_segments if _is_override(current) else current
     if frame_mode == "auto":
         if _is_override(current) and clip.auto_layout_segments:
-            return strip_segment_effects(clip.auto_layout_segments)
+            return carry_names(current, strip_segment_effects(clip.auto_layout_segments))
         if any(isinstance(g, dict) and g.get("color") is not None for g in current):
             return strip_segment_effects(current)
         return None
@@ -913,16 +921,16 @@ def _frame_mode_layout(clip: Clip, frame_mode: str) -> list[dict] | None:
     if end <= 0:
         return None
     if frame_mode == "full":
-        return [{"start": 0.0, "end": end, "layout": "fit_blur", "params": {}, "piece_index": 0,
-                 "user_override": True}]
+        return carry_names(current, [{"start": 0.0, "end": end, "layout": "fit_blur", "params": {}, "piece_index": 0,
+                                      "user_override": True}])
     # face: the same as the per-clip "Wajah" button, centred on the longest face the reframe found.
     faces = [g for g in auto or [] if isinstance(g, dict) and g.get("layout") == "face_crop"]
     if not faces:
         return None
     longest = max(faces, key=lambda g: float(g.get("end", 0.0)) - float(g.get("start", 0.0)))
     x = (longest.get("params") or {}).get("x", 0.5)
-    return [{"start": 0.0, "end": end, "layout": "face_crop", "params": {"x": x, "zoom": 1.0}, "piece_index": 0,
-             "user_override": True}]
+    return carry_names(current, [{"start": 0.0, "end": end, "layout": "face_crop", "params": {"x": x, "zoom": 1.0},
+                                  "piece_index": 0, "user_override": True}])
 
 
 def apply_frame_mode(engine: Engine, project_id: str, frame_mode: str, *,

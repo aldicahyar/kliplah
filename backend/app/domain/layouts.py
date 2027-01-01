@@ -23,6 +23,7 @@ from pydantic import (
 from app.core.errors import AppError
 from app.core.models import ReframeSegment
 from app.domain.people_split import PeopleSplitParams
+from app.domain.person_name import PersonName
 from app.domain.timeline import Piece, output_duration, piece_offsets, round_ms, strict_num
 from app.domain.video_effects import TABLE, TRANSITION_TYPES
 
@@ -202,6 +203,7 @@ class LayoutSegment(BaseModel):
     user_override: bool = False
     color: SegmentColor | None = None
     transition: SegmentTransition | None = None
+    person: PersonName | None = None
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler: Any) -> dict[str, Any]:
@@ -210,6 +212,8 @@ class LayoutSegment(BaseModel):
             data.pop("color", None)
         if data.get("transition") is None:
             data.pop("transition", None)
+        if data.get("person") is None:
+            data.pop("person", None)
         return data
 
 

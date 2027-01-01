@@ -1041,3 +1041,35 @@ def test_key_follows_a_label_that_moves_to_the_outro_card(engine, settings, outr
         before = preview_key(clip, s, settings, window)
         clip.bumpers = {"intro": None, "outro": outro}
         assert (preview_key(clip, s, settings, window) != before) is moved
+
+
+def test_preview_key_ignores_idle_panel_and_label_without_names(engine, settings):
+    pid, cid = _seed(engine, settings)
+    window = PreviewWindow(0.0, 8.0)
+
+    def key(override: dict, *, segs: list[dict] | None = None, base_patch: dict | None = None) -> str:
+        with Session(engine) as s:
+            proj, clip = s.get(Project, pid), s.get(Clip, cid)
+            proj.style = {**default_style(), **(base_patch or {})}
+            clip.style_override = override
+            if segs is not None:
+                clip.layout_segments = segs
+            s.add_all([proj, clip])
+            s.commit()
+            return preview_key(clip, s, settings, window)
+
+    plain = key({})
+    assert key({"title_panel": {"color": "#FF0000"}}) == plain
+    assert key({"name_label": {"color": "#FF0000"}}) == plain
+    assert key({"hook": {"font_family": "Anton"}}) != plain
+    assert key({"title_panel": {"enabled": True}}) != plain
+
+    base_on = {"title_panel": {**default_style()["title_panel"], "enabled": True}}
+    active_key = key({}, base_patch=base_on)
+    assert key({"title_panel": {"color": "#FF0000"}}, base_patch=base_on) != active_key
+    assert key({"title_panel": {"enabled": False}}, base_patch=base_on) != active_key
+
+    named_segs = [{"start": 0.0, "end": 25.0, "layout": "fit_blur", "piece_index": 0, "person": {"name": "Budi"}}]
+    named_key = key({}, segs=named_segs)
+    assert named_key != plain
+    assert key({"name_label": {"color": "#FF0000"}}, segs=named_segs) != named_key

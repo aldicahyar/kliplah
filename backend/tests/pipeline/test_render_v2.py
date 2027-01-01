@@ -1799,3 +1799,53 @@ def test_slow_sticker_anim_frame123_aligned(tmp_path: Path):
             assert width == 0
 
 
+def test_backdrop_pads_and_burns_panel_ass_and_zoom_uses_picture_canvas():
+    from app.domain.canvas import CANVASES
+    from app.pipeline.render_v2 import Backdrop
+
+    canvas = CANVASES["9:16"]
+    spec = RenderSpec(
+        pieces=[PieceInput(Path("s.mp4"), 0.0, 4.0, 1920, 1080, True)],
+        segments=[SegmentSpec(0.0, 4.0, 0, "face_crop", {"x": 0.5, "zoom": 1.0})],
+        ass_path=Path("subs.ass"),
+        fonts_dir=Path("fonts"),
+        logo=LogoInput(Path("logo.png"), anchor="top-right", size=120, opacity=1.0, top=414),
+        video_fx=None,
+        canvas=canvas,
+        backdrop=Backdrop(ass_path=Path("panel.ass"), top=414),
+    )
+    fc = _fc(build_render_command_v2(spec, Path("out.partial.mp4")))
+    assert "pad=1080:1920:0:414[vpad]" in fc
+    assert "panel.ass" in fc
+    assert "W-w-48:462" in fc
+    assert fc.index("pad=1080:1920:0:414") < fc.index("panel.ass") < fc.index("[logo]") < fc.index("subs.ass")
+
+    names_only = RenderSpec(
+        pieces=[PieceInput(Path("s.mp4"), 0.0, 4.0, 1920, 1080, True)],
+        segments=[SegmentSpec(0.0, 4.0, 0, "face_crop", {"x": 0.5, "zoom": 1.0})],
+        ass_path=Path("subs.ass"),
+        fonts_dir=Path("fonts"),
+        canvas=canvas,
+        backdrop=Backdrop(ass_path=Path("panel.ass"), top=0),
+    )
+    fc_names = _fc(build_render_command_v2(names_only, Path("out.partial.mp4")))
+    assert "pad=" not in fc_names and "panel.ass" in fc_names
+
+    # Zoom block runs on picture_canvas (1080x1506), before pad and panel.ass.
+    from app.pipeline.render_v2 import VideoFx
+
+    zoom_spec = RenderSpec(
+        pieces=[PieceInput(Path("s.mp4"), 0.0, 4.0, 1920, 1080, True)],
+        segments=[SegmentSpec(0.0, 4.0, 0, "face_crop", {"x": 0.5, "zoom": 1.0})],
+        ass_path=Path("subs.ass"),
+        fonts_dir=Path("fonts"),
+        video_fx=VideoFx(effects=({"id": "z1", "type": "zoom", "start": 0.5, "end": 2.0, "scale": 1.5, "x": 0.5, "y": 0.5, "motion": "instant"},), transitions=()),
+        canvas=canvas,
+        backdrop=Backdrop(ass_path=Path("panel.ass"), top=414),
+    )
+
+    fc_zoom = _fc(build_render_command_v2(zoom_spec, Path("out.partial.mp4")))
+    assert "crop=1080:1506:" in fc_zoom
+    assert fc_zoom.index("crop=1080:1506:") < fc_zoom.index("pad=1080:1920:0:414") < fc_zoom.index("panel.ass")
+
+

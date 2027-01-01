@@ -553,8 +553,10 @@ def build_ass_v2(
     """
     ass_family, ass_bold = ass_font_spec(style["font_family"])
     hook_cfg, sub_cfg = style["hook"], style["subtitle"]
+    hook_family = hook_cfg.get("font_family") or style["font_family"]
+    hook_ass_family, hook_ass_bold = ass_font_spec(hook_family)
 
-    hook_style_line, hook_prefix = _region_style_and_prefix("Hook", hook_cfg, ass_family, ass_bold, canvas)
+    hook_style_line, hook_prefix = _region_style_and_prefix("Hook", hook_cfg, hook_ass_family, hook_ass_bold, canvas)
     sub_style_line, sub_prefix = _region_style_and_prefix("Sub", sub_cfg, ass_family, ass_bold, canvas)
 
     hook_looks = copy_looks("Hook", hook_cfg) if hook_cfg.get("enabled", True) else []
@@ -613,7 +615,7 @@ def build_ass_v2(
                 wrapped_hook,
                 hook_end,
                 hook_cfg,
-                style["font_family"],
+                hook_family,
                 layers.hook_box,
                 hook_layer,
                 canvas,
@@ -632,7 +634,7 @@ def build_ass_v2(
                 n_lines = wrapped_hook.count("\\N") + 1
                 h_pos = hook_cfg["position"]
                 h_size, h_offset = int(hook_cfg["size"]), int(h_pos["offset_y"])
-                h_cy = hook_center_y(n_lines, style["font_family"], h_size, h_pos["anchor"], h_offset, canvas)
+                h_cy = hook_center_y(n_lines, hook_family, h_size, h_pos["anchor"], h_offset, canvas)
                 h_evs = _in_out_events(
                     hook_layer,
                     "Hook",
@@ -714,7 +716,7 @@ def build_ass_v2(
                 sub_events[line_first:] = tint_line_events(sub_events[line_first:], line.color)
         events.extend(_expand_copy_events(sub_events, "Sub", sub_looks, layers.sub_copies))
     if has_hook_box_event:
-        styles.append(box_style_line("HookBox", ass_family))
+        styles.append(box_style_line("HookBox", hook_ass_family))
     if has_sub_box_event:
         styles.append(box_style_line("SubBox", ass_family))
 

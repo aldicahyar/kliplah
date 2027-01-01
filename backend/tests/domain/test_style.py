@@ -13,6 +13,7 @@ from app.domain.style import (
     effective_style,
     style_diff,
     validate_style_patch,
+    without_idle_panel_keys,
     without_unset_keyword_keys,
 )
 
@@ -391,3 +392,56 @@ def test_cache_key_form_drops_only_the_empty_keyword_keys():
     chosen = deep_merge(default_style(), {"hook": {"mark_color": "#FF7A1A"},
                                           "subtitle": {"highlight_box": {"colors": ["#FFE14D", "#E53935"]}}})
     assert without_unset_keyword_keys(chosen) == chosen
+
+
+def test_title_panel_and_name_label_defaults_and_validation():
+    d = default_style()
+    assert d["hook"]["font_family"] is None
+    assert d["title_panel"] == {
+        "enabled": False,
+        "look": "krem-merah",
+        "font_family": "Montserrat ExtraBold",
+        "size": 135,
+        "background": "#F4E9CF",
+        "color": "#111111",
+        "accent": "#D7261E",
+    }
+    assert d["name_label"] == {
+        "look": "krem-merah",
+        "font_family": "Rubik Bold",
+        "size": 76,
+        "background": "#FFFFFF",
+        "color": "#111111",
+        "accent": "#D7261E",
+        "x": None,
+        "y": None,
+    }
+    old_style = default_style()
+    del old_style["title_panel"], old_style["name_label"], old_style["hook"]["font_family"]
+    assert effective_style(old_style, {}) == d
+
+    assert effective_style(d, {"name_label": {"background": None}})["name_label"]["background"] is None
+    assert effective_style(d, {"hook": {"font_family": "Anton"}})["hook"]["font_family"] == "Anton"
+    for bad in (
+        {"title_panel": {"look": "tidak-ada"}},
+        {"title_panel": {"size": 15}},
+        {"title_panel": {"size": 401}},
+        {"name_label": {"size": 15}},
+        {"name_label": {"size": 201}},
+        {"name_label": {"x": 1.1}},
+        {"hook": {"font_family": "Comic Sans"}},
+    ):
+        with pytest.raises(AppError) as exc:
+            effective_style(d, bad)
+        assert exc.value.code == "VALIDATION"
+
+
+def test_without_idle_panel_keys():
+    plain = without_idle_panel_keys(default_style())
+    assert "title_panel" not in plain and "name_label" not in plain and "font_family" not in plain["hook"]
+
+    active = deep_merge(default_style(), {"title_panel": {"enabled": True}, "hook": {"font_family": "Anton"}})
+    cleaned = without_idle_panel_keys(active)
+    assert cleaned["title_panel"]["enabled"] is True
+    assert "name_label" not in cleaned
+    assert cleaned["hook"]["font_family"] == "Anton"

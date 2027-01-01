@@ -51,6 +51,20 @@ def _dialogues(ass_text: str, style_name: str | None = None) -> list[str]:
     return [line for line in out if line.split(",", 9)[3] == style_name]
 
 
+def test_hook_uses_own_font_family_when_set():
+    lines = [SubtitleLine(id=0, start=0.2, end=1.0, text="halo semua", words=[])]
+    base = _m1_like_style()
+    plain = build_ass_v2(lines, "Judul uji", 3.0, base, [], 5.0)
+    explicit_none = build_ass_v2(lines, "Judul uji", 3.0, deep_merge(base, {"hook": {"font_family": None}}), [], 5.0)
+    assert explicit_none == plain
+
+    custom = build_ass_v2(lines, "Judul uji", 3.0, deep_merge(base, {"hook": {"font_family": "Anton"}}), [], 5.0)
+    hook_cols = _style_line(custom, "Hook")
+    sub_cols = _style_line(custom, "Sub")
+    assert hook_cols[1] == "Anton"
+    assert sub_cols[1] == "Montserrat ExtraBold"
+
+
 @pytest.mark.parametrize("mode,m1_preset", [("line", "klasik"), ("highlight_word", "sorot_kata")])
 def test_default_style_ass_matches_m1_bytes(mode: str, m1_preset: str):
     lines = [

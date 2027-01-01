@@ -901,3 +901,28 @@ def test_marked_title_words_take_the_second_color(
     [row] = dialogues((tmp_path / "subs.ass").read_text(encoding="utf-8"), "Hook")
     marked = re.findall(r"\{\\1c&H00481DE1&\}(.*?)(?:\{|$)", row[9])
     assert "".join(marked).replace("\\N", "").strip() == colored
+
+
+def test_compose_writes_panel_ass_and_removes_stale_and_clears_hook_when_panel_on(engine, settings, tmp_path):
+    panel_path = tmp_path / "panel.ass"
+    panel_path.write_text("stale", encoding="utf-8")
+    with Session(engine) as s:
+        s.add(Project(id="p1", source_language="id", target_language="id", status="ready"))
+        s.commit()
+        plain = _make_clip(hook_text="Judul biasa", style_override={"title_panel": {"enabled": True}})
+        # Empty/braces title with panel enabled yields no backdrop and deletes stale panel.ass.
+        empty_clip = _make_clip(hook_text="{}", style_override={"title_panel": {"enabled": True}})
+        empty_spec = compose_render_spec(empty_clip, default_style(), FakeResolver(), settings, session=s, ass_path=tmp_path / "subs.ass")
+        assert empty_spec.backdrop is None
+        assert not panel_path.exists()
+
+        spec = compose_render_spec(plain, default_style(), FakeResolver(), settings, session=s, ass_path=tmp_path / "subs.ass")
+        assert spec.backdrop is not None and spec.backdrop.top > 0
+        assert spec.backdrop.ass_path == panel_path and panel_path.is_file()
+        assert not dialogues((tmp_path / "subs.ass").read_text(encoding="utf-8"), "Hook")
+        assert "PanelText" in panel_path.read_text(encoding="utf-8")
+
+        # Turn panel off again: stale panel.ass must be removed.
+        off_clip = _make_clip(hook_text="Judul biasa")
+        off_spec = compose_render_spec(off_clip, default_style(), FakeResolver(), settings, session=s, ass_path=tmp_path / "subs.ass")
+        assert off_spec.backdrop is None and not panel_path.exists()

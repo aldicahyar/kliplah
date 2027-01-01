@@ -17,6 +17,14 @@ class PixelRect:
     y: int
 
 
+@dataclass(frozen=True)
+class AreaCut:
+    """Source crop window and its placed box inside a shorter picture area below a title panel."""
+
+    crop: PixelRect
+    box: PixelRect
+
+
 def even(value: float) -> int:
     """Nearest even size of at least 2, as 4:2:0 video requires."""
     return max(2, int(round(value / 2) * 2))
@@ -99,6 +107,22 @@ def fit_box(src_w: int, src_h: int, canvas: Canvas, y: float, scale: float) -> P
 def split_first_size(split: float, total: int) -> int:
     """Even size of the first (top or left) part of a split canvas; the second part keeps at least 2 px."""
     return min(total - 2, even(round(split * total)))
+
+
+def area_cut(window: PixelRect, bounds: PixelRect, out_w: int, out_h: int) -> AreaCut:
+    """Widen ``window`` inside ``bounds`` so the picture keeps its vertical span in an ``out_w`` x ``out_h`` area."""
+    max_w, max_h = max_even(bounds.w), max_even(bounds.h)
+    crop_h = min(window.h if window.h % 2 == 0 else even(window.h), max_h)
+    wanted_w = even(crop_h * out_w / out_h)
+    crop_w = min(wanted_w, max_w)
+    center_x = window.x + window.w / 2.0
+    crop_x = bounds.x + clamp_pos(round(center_x - bounds.x - crop_w / 2.0), bounds.w - crop_w)
+    crop_y = bounds.y + clamp_pos(window.y - bounds.y, bounds.h - crop_h)
+    crop = PixelRect(crop_w, crop_h, crop_x, crop_y)
+    if wanted_w <= max_w:
+        return AreaCut(crop=crop, box=PixelRect(out_w, out_h, 0, 0))
+    box_w = min(out_w, even(out_h * crop_w / crop_h))
+    return AreaCut(crop=crop, box=PixelRect(box_w, out_h, (out_w - box_w) // 2, 0))
 
 
 def split_part_sizes(count: int, canvas: Canvas) -> list[tuple[int, int]]:

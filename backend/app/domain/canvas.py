@@ -33,6 +33,7 @@ class Canvas:
     note: str
     safe_area_pct: SafeArea
     legacy_framing: bool
+    full: "Canvas | None" = None
 
     @property
     def center_x(self) -> int:
@@ -48,7 +49,26 @@ class Canvas:
 
     @property
     def is_wide(self) -> bool:
-        return self.width > self.height
+        base = self.full if self.full is not None else self
+        return base.width > base.height
+
+
+def picture_canvas(canvas: Canvas, top: int) -> Canvas:
+    """Shorter canvas below a title panel of height ``top``, remembering ``canvas`` for orientation rules."""
+    if top == 0:
+        return canvas
+    if top < 0 or top >= canvas.height:
+        raise AppError("VALIDATION", "Tinggi panel judul melebihi tinggi kanvas.", status=422)
+    return Canvas(
+        id=canvas.id,
+        width=canvas.width,
+        height=canvas.height - top,
+        label=canvas.label,
+        note=canvas.note,
+        safe_area_pct=canvas.safe_area_pct,
+        legacy_framing=False,
+        full=canvas,
+    )
 
 
 def _load_canvases(table: dict) -> dict[str, Canvas]:

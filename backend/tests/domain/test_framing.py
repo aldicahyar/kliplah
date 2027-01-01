@@ -5,7 +5,7 @@ from itertools import product
 import pytest
 
 from app.domain.canvas import CANVASES
-from app.domain.framing import centre_window, crop_window, fit_box, split_first_size, split_part_sizes
+from app.domain.framing import area_cut, centre_window, crop_window, fit_box, split_first_size, split_part_sizes
 
 SOURCES = [(1920, 1080), (1280, 719), (1283, 719), (1080, 1920), (607, 1081), (1440, 1080)]
 
@@ -96,3 +96,30 @@ def test_window_near_the_edge_stays_inside_the_source():
 def test_window_is_centred_on_the_point():
     # Zoom 1 is the full 1080 px height: 1215 wide, rounded to 1216; zoom 2 halves both.
     assert astuple(centre_window(1920, 1080, 1080, 960, 0.5, 0.5, 2.0)) == (608, 540, 656, 270)
+
+
+def test_picture_keeps_its_height_and_widens():
+    from app.domain.framing import PixelRect
+
+    full = PixelRect(608, 1080, 656, 0)
+    cut = area_cut(full, PixelRect(1920, 1080, 0, 0), 1080, 1506)
+    assert (cut.crop.h, cut.crop.y, cut.crop.w) == (1080, 0, 774)
+    assert cut.box == PixelRect(1080, 1506, 0, 0)
+
+
+def test_narrow_source_gets_side_bars():
+    from app.domain.framing import PixelRect
+
+    cut = area_cut(PixelRect(1080, 1920, 0, 0), PixelRect(1080, 1920, 0, 0), 1080, 1506)
+    assert cut.box == PixelRect(848, 1506, 116, 0)
+
+
+def test_area_cut_stays_inside_facecam_bounds():
+    from app.domain.framing import PixelRect
+
+    bounds = PixelRect(400, 300, 1000, 50)
+    window = PixelRect(200, 300, 1100, 50)
+    cut = area_cut(window, bounds, 1080, 500)
+    assert cut.crop.x >= bounds.x and cut.crop.x + cut.crop.w <= bounds.x + bounds.w
+    assert cut.crop.y >= bounds.y and cut.crop.y + cut.crop.h <= bounds.y + bounds.h
+    assert cut.box.x + cut.box.w <= 1080 and cut.box.y + cut.box.h <= 500

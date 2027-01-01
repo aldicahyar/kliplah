@@ -358,3 +358,53 @@ def test_split_chain_is_side_by_side_on_a_wide_canvas():
         "[p0_1]crop=384:432:768:270,scale=960:1080,setsar=1[q0_1];"
         "[q0_0][q0_1]hstack=inputs=2[out]"
     )
+
+
+@pytest.mark.parametrize("aspect", ["9:16", "1:1", "16:9"])
+@pytest.mark.parametrize("layout", ["face_crop", "gameplay_full", "fit_blur", "fit_solid", "facecam_gameplay", "facecam_full", "stack", "people_split"])
+def test_layouts_under_panel_output_picture_area_size(aspect, layout):
+    from app.domain.canvas import picture_canvas
+
+    canvas = CANVASES[aspect]
+    area = picture_canvas(canvas, 300 if aspect == "9:16" else 200)
+    params = (
+        {"people": PEOPLE_3[:2]} if layout == "people_split"
+        else {"split": 0.45, "top": {"x": 0.5, "zoom": 1.0}, "bottom": {"x": 0.5, "zoom": 1.0}} if layout == "stack"
+        else {"split": 0.34, "game_x": 0.5} if layout == "facecam_gameplay"
+        else {"x": 0.5, "zoom": 1.0} if layout in ("face_crop", "gameplay_full")
+        else {}
+    )
+    geo = SegmentGeometry(layout, params, 1920, 1080, facecam_box=BOX_78)
+    chain = layout_filter(
+        geo, "in0", "out0", secondary_label="sec0" if layout == "stack" else None,
+        secondary_size=(1080, 1920) if layout == "stack" else None, uid="0", canvas=area,
+    )
+    if layout == "fit_solid":
+        assert f"s={area.width}x{area.height}:" in chain, chain
+    elif layout in ("people_split", "facecam_gameplay", "stack"):
+        # Each branch ends either at `scale=W:H,setsar=1[...]` or at a blur bg `crop=W:H,boxblur=...`
+        part_sizes = [
+            (int(m[0] or m[2]), int(m[1] or m[3]))
+            for m in re.findall(r"crop=(\d+):(\d+),boxblur|scale=(\d+):(\d+),setsar=1\[(?!fgs)", chain)
+        ]
+        axis = 0 if canvas.is_wide else 1
+        assert len(part_sizes) == 2, (part_sizes, chain)
+        assert sum(s[axis] for s in part_sizes) == (area.width if canvas.is_wide else area.height), (part_sizes, chain)
+        assert {s[1 - axis] for s in part_sizes} == {area.height if canvas.is_wide else area.width}, (part_sizes, chain)
+    else:
+        assert f"scale={area.width}:{area.height}" in chain or f"crop={area.width}:{area.height},boxblur" in chain, chain
+    if layout == "people_split":
+        if canvas.is_wide:
+            assert "hstack=inputs=2" in chain
+        else:
+            assert "vstack=inputs=2" in chain
+
+
+def test_panel_face_crop_two_different_sources_use_own_sizes():
+    from app.domain.canvas import picture_canvas
+
+    area = picture_canvas(CANVASES["9:16"], 414)
+    wide_chain = layout_filter(SegmentGeometry("face_crop", {"x": 0.5, "zoom": 1.0}, 1920, 1080), "in0", "out0", canvas=area)
+    tall_chain = layout_filter(SegmentGeometry("face_crop", {"x": 0.5, "zoom": 1.0}, 1080, 1920), "in0", "out0", canvas=area)
+    assert "crop=774:1080:" in wide_chain and "boxblur" not in wide_chain
+    assert "boxblur" in tall_chain and "scale=848:1506" in tall_chain

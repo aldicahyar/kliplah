@@ -6,11 +6,13 @@ validated against ``Style``. The JSON schema and default values are exported to
 ``scripts/export_style_schema.py``) and checked by a parity test.
 """
 import copy
+import json
 from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, model_validator
 from pydantic_core import PydanticCustomError
 
+from app.core.config import REPO_DIR
 from app.core.errors import AppError
 from app.domain.emphasis import KEYWORD_SCALE_MAX, SCALE_MIN
 from app.domain.fonts import selectable_families
@@ -20,6 +22,30 @@ from app.domain.text_glow import SIZE_MAX, SIZE_MIN, SOFTNESS_MAX
 Color = Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")]
 Opacity = Annotated[float, Field(ge=0.0, le=1.0)]
 _SELECTABLE_FAMILIES: tuple[str, ...] = tuple(selectable_families())
+_PANEL_LOOKS: tuple[dict[str, Any], ...] = tuple(
+    json.loads((REPO_DIR / "shared" / "title_panel.json").read_text(encoding="utf-8"))["looks"]
+)
+_PANEL_LOOK_IDS: tuple[str, ...] = tuple(look["id"] for look in _PANEL_LOOKS)
+_DEFAULT_LOOK: dict[str, Any] = _PANEL_LOOKS[0]
+_DEFAULT_PANEL: dict[str, Any] = _DEFAULT_LOOK["panel"]
+_DEFAULT_LABEL: dict[str, Any] = _DEFAULT_LOOK["name_label"]
+
+
+def _validate_look_id(value: str) -> str:
+    if value not in _PANEL_LOOK_IDS:
+        raise PydanticCustomError(
+            "title_panel_look",
+            "Gaya panel '{look}' tidak tersedia. Pilihan: {choices}.",
+            {"look": value, "choices": ", ".join(_PANEL_LOOK_IDS)},
+        )
+    return value
+
+
+LookId = Annotated[
+    str,
+    AfterValidator(_validate_look_id),
+    Field(json_schema_extra={"enum": list(_PANEL_LOOK_IDS)}),
+]
 
 
 def _validate_font_family(value: str) -> str:
@@ -152,6 +178,7 @@ class SubtitleStyle(_StyleModel):
 class HookStyle(_StyleModel):
     enabled: bool = True
     duration: Annotated[float, Field(gt=0)] | Literal["full"] = 3.0
+    font_family: FontFamily | None = None
     size: Annotated[int, Field(gt=0)] = 96
     color: Color = "#FFFFFF"
     outline_color: Color = "#000000"
@@ -235,6 +262,31 @@ class ColorFilterStyle(_StyleModel):
     temperature: FilterInt = 0
 
 
+class TitlePanelStyle(_StyleModel):
+    """Fixed header panel above the picture (V25c); off by default so older clips stay unchanged."""
+
+    enabled: bool = False
+    look: LookId = _DEFAULT_LOOK["id"]
+    font_family: FontFamily = _DEFAULT_PANEL["font_family"]
+    size: Annotated[int, Field(ge=16, le=400)] = _DEFAULT_PANEL["size"]
+    background: Color = _DEFAULT_PANEL["background"]
+    color: Color = _DEFAULT_PANEL["color"]
+    accent: Color = _DEFAULT_PANEL["accent"]
+
+
+class NameLabelStyle(_StyleModel):
+    """Look and shared relative position of person name labels (V25c)."""
+
+    look: LookId = _DEFAULT_LOOK["id"]
+    font_family: FontFamily = "Rubik Bold"
+    size: Annotated[int, Field(ge=16, le=200)] = 76
+    background: Color | None = _DEFAULT_LABEL["background"]
+    color: Color = _DEFAULT_LABEL["color"]
+    accent: Color = _DEFAULT_LABEL["accent"]
+    x: Annotated[float, Field(ge=0.0, le=1.0)] | None = None
+    y: Annotated[float, Field(ge=0.0, le=1.0)] | None = None
+
+
 class Style(_StyleModel):
     font_family: FontFamily = "Montserrat ExtraBold"
     subtitle: SubtitleStyle = Field(default_factory=SubtitleStyle)
@@ -243,11 +295,29 @@ class Style(_StyleModel):
     source_label: SourceLabelStyle = Field(default_factory=SourceLabelStyle)
     background: Background = Field(default_factory=Background)
     color_filter: ColorFilterStyle = Field(default_factory=ColorFilterStyle)
+    title_panel: TitlePanelStyle = Field(default_factory=TitlePanelStyle)
+    name_label: NameLabelStyle = Field(default_factory=NameLabelStyle)
 
 
 def default_style() -> dict:
     """Full default style as a plain dict (fresh copy on every call)."""
     return Style().model_dump(by_alias=True)
+
+
+def without_idle_panel_keys(
+    style: dict, *, keep_title_panel: bool = False, keep_name_label: bool = False
+) -> dict:
+    """Copy of ``style`` without V25c keys that do not currently affect the video."""
+    result = copy.deepcopy(style)
+    panel = result.get("title_panel")
+    if not keep_title_panel and isinstance(panel, dict) and not panel.get("enabled"):
+        result.pop("title_panel", None)
+    if not keep_name_label:
+        result.pop("name_label", None)
+    hook = result.get("hook")
+    if isinstance(hook, dict) and hook.get("font_family") is None:
+        hook.pop("font_family", None)
+    return result
 
 
 def without_unset_keyword_keys(style: dict) -> dict:

@@ -7,8 +7,9 @@ from sqlmodel import Session, select
 from app.db.engine import session_scope
 from app.db.tables import Clip, Project, StyleTemplate, utcnow
 from app.domain.cover import video_label_text
+from app.domain.person_name import clip_has_names
 from app.domain.source_label import without_source_label
-from app.domain.style import deep_merge, default_style, effective_style
+from app.domain.style import deep_merge, default_style, effective_style, without_idle_panel_keys
 from app.services._common import domain_errors, err, fetch
 
 DEFAULT_NAME = "Default"
@@ -150,6 +151,8 @@ def apply_project_style(session: Session, project: Project, style_patch: dict) -
     for clip in rendered:
         with domain_errors("style"):
             looks = [effective_style(style, clip.style_override) for style in (old, full)]
+        has_names = clip_has_names(clip.layout_segments)
+        looks = [without_idle_panel_keys(look, keep_name_label=has_names) for look in looks]
         if not video_label_text(clip, project):
             looks = [without_source_label(look) for look in looks]
         changed = looks[0] != looks[1]

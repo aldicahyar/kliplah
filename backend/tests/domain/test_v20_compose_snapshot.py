@@ -42,7 +42,8 @@ def composed(tmp_path: Path, anchor: str) -> dict:
     return {
         "ass": ass_path.read_text(encoding="utf-8"),
         "pngs": [{**asdict(png), "path": png.path.name, "keyframes": list(png.keyframes)} for png in spec.png_overlays],
-        "logo": {**asdict(spec.logo), "path": spec.logo.path.name},
+        # V25c added LogoInput.top (default 0); assert it stays 0 for legacy clips and drop it for the pre-V25c snapshot.
+        "logo": {**{k: v for k, v in asdict(spec.logo).items() if k != "top" or v != 0}, "path": spec.logo.path.name},
         # The ass filter holds the temporary folder; everything before it is stable.
         "graph": graph.split("ass=filename=")[0],
     }

@@ -904,3 +904,12 @@ class UserStylePresetOut(BaseModel):
 
 class UserStylePresetsOut(BaseModel):
     presets: list[UserStylePresetOut]
+
+
+class PersonNameOut(BaseModel):
+    name: str
+    role: str = ""
+
+
+class PersonNamesOut(BaseModel):
+    names: list[PersonNameOut]

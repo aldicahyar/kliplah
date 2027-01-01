@@ -18,6 +18,7 @@ from app.api import (
     routes_bumper_presets,
     routes_cover,
     routes_keywords,
+    routes_names,
     routes_projects,
     routes_split,
     routes_style_presets,
@@ -155,6 +156,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         routes_assets,
         routes_compilations,
         routes_keywords,
+        routes_names,
         routes_split,
     ):
         app.include_router(module.router, prefix="/api")

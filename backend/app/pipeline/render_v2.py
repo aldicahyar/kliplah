@@ -6,10 +6,11 @@ from pathlib import Path
 
 from app.core.config import BACKEND_DIR
 from app.core.errors import AppError
-from app.domain.canvas import DEFAULT_CANVAS, Canvas
+from app.domain.canvas import DEFAULT_CANVAS, Canvas, picture_canvas
 from app.domain.color_filter import is_neutral, lutyuv_filter
 from app.domain.framing import preview_size
 from app.domain.video_effects import JoinTransition, frame_index
+from app.pipeline.area_cut_filter import backdrop_filters
 from app.pipeline.audio_mix import AUDIO_RATE, AudioMix, audio_mix_filters
 from app.pipeline.cover_image import cover_overlay
 from app.pipeline.command_file import runnable_command
@@ -131,6 +132,15 @@ class LogoInput:
     anchor: str
     size: int
     opacity: float = 1.0
+    top: int = 0
+
+
+@dataclass(frozen=True)
+class Backdrop:
+    """Optional ``panel.ass`` overlay and panel height above the picture area (V25c)."""
+
+    ass_path: Path
+    top: int = 0
 
 
 @dataclass(frozen=True)
@@ -156,6 +166,11 @@ class RenderSpec:
     audio_mix: AudioMix | None = None
     canvas: Canvas = DEFAULT_CANVAS
     cover_path: Path | None = None  # finished cover for the first frames
+    backdrop: Backdrop | None = None
+
+    @property
+    def picture_canvas(self) -> Canvas:
+        return picture_canvas(self.canvas, self.backdrop.top if self.backdrop is not None else 0)
 
     @property
     def duration(self) -> float:
@@ -439,6 +454,8 @@ def _overlay_filters(
             logo_chain += f",colorchannelmixer=aa={_fmt(spec.logo.opacity)}"
         parts.append(f"{logo_chain}{shift}[logo]")
         pos = LOGO_ANCHORS[spec.logo.anchor]
+        if spec.logo.top > 0 and spec.logo.anchor.startswith("top-"):
+            pos = pos.replace(f":{LOGO_MARGIN_PX}", f":{spec.logo.top + LOGO_MARGIN_PX}")
         parts.append(f"[{cur_v}][logo]overlay={pos}:enable='between(t,0,{total_dur_s})'{shortest}[vl]")
         cur_v = "vl"
 
@@ -605,7 +622,7 @@ def _build_preview_command_v2(
                 local_end,
                 sec,
                 sec_input_by_seg.get(w_idx),
-                spec.canvas,
+                spec.picture_canvas,
                 piece_input_idx=in_idx,
                 fast_blur=True,
                 exact_frames=seg_exact_frames,
@@ -626,7 +643,7 @@ def _build_preview_command_v2(
                 spec.video_fx,
                 win=(w_start_grid, w_end_grid),
                 total_frames=m_frames,
-                canvas=spec.canvas,
+                canvas=spec.picture_canvas,
             )
         )
         cur_base = "vfx"
@@ -649,6 +666,8 @@ def _build_preview_command_v2(
         ov_win_start = w_start
         ov_win_end = w_end
 
+    bd_parts, cur_base = backdrop_filters(spec, cur_base)
+    parts.extend(bd_parts)
     ov_parts, cur_v = _overlay_filters(
         spec,
         cur_base,
@@ -755,7 +774,7 @@ def build_render_command_v2(
                 local_end,
                 sec,
                 sec_input_by_seg.get(seg_idx),
-                spec.canvas,
+                spec.picture_canvas,
                 exact_frames=seg_exact_frames,
                 pad_stop_s=EXACT_FRAME_PAD_STOP_S if mix is None else _r(local_end - local_start),
             )
@@ -783,10 +802,12 @@ def build_render_command_v2(
             labels = "".join(f"[{kind}{i}]" for i in range(len(segments)))
             parts.append(f"{labels}concat=n={len(segments)}:{spec_args}")
     if has_fx and spec.video_fx is not None:
-        parts.extend(video_fx_filters("vc", "vfx", spec.video_fx, total_frames=total_frames, canvas=spec.canvas))
+        parts.extend(video_fx_filters("vc", "vfx", spec.video_fx, total_frames=total_frames, canvas=spec.picture_canvas))
         cur_base = "vfx"
     else:
         cur_base = "vc"
+    bd_parts, cur_base = backdrop_filters(spec, cur_base)
+    parts.extend(bd_parts)
     ov_parts, cur_v = _overlay_filters(spec, cur_base, logo_idx, overlay_start_idx, total_dur_s)
     parts.extend(ov_parts)
 

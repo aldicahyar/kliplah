@@ -122,6 +122,29 @@ def test_strip_custom_source_timing_does_not_mutate_input():
     assert original["source_label"]["end"] == 18.0
 
 
+def test_project_style_ignores_idle_panel_and_label_without_names(engine, ready_project, make_clip):
+    project, _ = ready_project
+    plain = make_clip(status="rendered", rank=1)
+    named = make_clip(status="rendered", rank=2)
+    with Session(engine) as s:
+        row = s.get(Clip, named.id)
+        row.layout_segments = [
+            {"start": 0.0, "end": 5.0, "layout": "fit_blur", "piece_index": 0, "person": {"name": "Budi"}}
+        ]
+        s.add(row)
+        s.commit()
+
+    styles.set_project_style(engine, project.id, {"title_panel": {"color": "#FF0000"}})
+    with Session(engine) as s:
+        assert s.get(Clip, plain.id).needs_rerender is False
+        assert s.get(Clip, named.id).needs_rerender is False
+
+    styles.set_project_style(engine, project.id, {"name_label": {"color": "#00FF00"}})
+    with Session(engine) as s:
+        assert s.get(Clip, plain.id).needs_rerender is False
+        assert s.get(Clip, named.id).needs_rerender is True
+
+
 def test_save_clip_as_template_strips_custom_source_timing(engine, make_clip):
     clip = make_clip(
         style_override={

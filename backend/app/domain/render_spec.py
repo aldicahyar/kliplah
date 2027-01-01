@@ -2,10 +2,11 @@
 import copy
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
 
+from PIL import Image
 from pydantic import ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session as SASession
@@ -18,9 +19,11 @@ from app.core.models import VideoMeta
 from app.db.engine import get_engine, session_scope
 from app.db.tables import Clip, Project
 from app.domain.bumper import footage_label_text
-from app.domain.canvas import canvas_for, style_for_canvas
+from app.domain.canvas import Canvas, canvas_for, hook_max_chars, picture_canvas, style_for_canvas
 from app.domain.caption_language import CaptionLanguages, title_language
 from app.domain.clip_doc import Overlay, _m1_lines, validate_effects
+from app.domain.color_filter import resolve_filter
+from app.domain.corner_places import CornerInput, corner_places
 from app.domain.fonts import FONTS_DIR
 from app.domain.layouts import (
     FACECAM_LAYOUTS,
@@ -29,19 +32,27 @@ from app.domain.layouts import (
     split_segments_at_pieces,
     validate_layout_params,
 )
+from app.domain.name_label import named_spans
 from app.domain.ranges import RangeFile, SourceMap
-from app.domain.color_filter import resolve_filter
 from app.domain.style import effective_style
 from app.domain.timeline import Piece, output_duration
+from app.domain.title_panel import title_panel_layout
 from app.domain.video_effects import effective_transitions
 from app.pipeline.ass_keyword import keyword_block_tops
+from app.pipeline.ass_name_label import name_labels_ass
 from app.pipeline.ass_recolor import title_char_ranges
-from app.pipeline.ass_v2 import build_ass_v2
+from app.pipeline.ass_source_label import source_label_layout
+from app.pipeline.ass_title_panel import backdrop_ass, title_panel_ass
+from app.pipeline.ass_v2 import _hook_max_width, build_ass_v2
+from app.pipeline.caption_layout import line_height
 from app.pipeline.hdr import hdr_transfer_of
 from app.pipeline.layout_filters import _validate_facecam_box
 from app.pipeline.overlays import overlay_pngs, resolve_logo
 from app.pipeline.render import _probe
-from app.pipeline.render_v2 import LogoInput, PieceInput, RenderSpec, SecondaryInput, SegmentSpec, VideoFx
+from app.pipeline.render_v2 import Backdrop, LogoInput, PieceInput, RenderSpec, SecondaryInput, SegmentSpec, VideoFx
+from app.pipeline.subtitles import sanitize_ass_text
+from app.pipeline.text_box import pad_v_ratio
+from app.pipeline.words import wrap_text
 
 _EPS = 0.0005
 _PROBED_DUR_TOL = 0.5
@@ -365,6 +376,36 @@ def _build_segment_specs(
     return segment_specs, secondaries
 
 
+def _logo_height(logo: LogoInput | None) -> float:
+    if logo is None:
+        return 0.0
+    if logo.path.is_file():
+        try:
+            with Image.open(logo.path) as img:
+                return float(round(logo.size * img.height / max(1, img.width)))
+        except OSError:
+            return float(logo.size)
+    return float(logo.size)
+
+
+def _title_bottom(hook_text: str, style: dict, canvas: Canvas) -> float | None:
+    clean = sanitize_ass_text(hook_text).strip()
+    hook_style = style["hook"]
+    if not clean or hook_style["position"]["anchor"] != "top":
+        return None
+    family = hook_style.get("font_family") or style["font_family"]
+    max_chars = hook_max_chars(_hook_max_width(int(hook_style["size"])), canvas)
+    n_lines = wrap_text(clean, max_chars, sep="\\N").count("\\N") + 1
+    pad = int(hook_style["box"]["padding"]) * pad_v_ratio() if hook_style["box"]["enabled"] else 0.0
+    return float(hook_style["position"]["offset_y"]) + n_lines * line_height(family, int(hook_style["size"])) + pad
+
+
+def _panel_ass_path(target_ass: Path) -> Path:
+    if target_ass.name == "subs.ass":
+        return target_ass.with_name("panel.ass")
+    return target_ass.with_name(f"{target_ass.stem}.panel.ass")
+
+
 def _build_video_fx(raw_effects: list | None, split_segs: list[dict], clip_dur: float) -> VideoFx | None:
     try:
         effects = validate_effects(list(raw_effects or []), clip_dur)
@@ -422,18 +463,46 @@ def compose_render_spec(
     except ValidationError as exc:
         raise _validation_error("overlays", exc) from exc
 
+    source_label_text = footage_label_text(
+        clip, _get_project(db, clip.project_id) if clip.project_id else None, style["source_label"]["timing"]
+    )
+    title_lang = title_language(clip.subtitles, languages)
+    hook_mark_ranges = title_char_ranges(clip.hook_text, clip.hook_marks, title_lang)
+    panel_layout = title_panel_layout(hook_text, style["title_panel"], canvas, title_lang, bool(hook_mark_ranges))
+    panel_h = panel_layout.height if panel_layout is not None else 0
+    area = picture_canvas(canvas, panel_h)
+    spans = named_spans(split_segs, canvas, area)
+
+    logo = _resolve_logo_input(style, resolver, settings, db)
+    clean_source = sanitize_ass_text(source_label_text).strip()
+    is_auto_source = style["source_label"]["x"] is None and style["source_label"]["y"] is None
+    src_rect = source_label_layout(clean_source, style["source_label"], canvas).rect if clean_source and is_auto_source else None
+    corners = corner_places(CornerInput(
+        canvas=canvas,
+        panel_height=panel_h,
+        has_names=bool(spans),
+        title_bottom=_title_bottom(hook_text, style, canvas) if panel_h == 0 else None,
+        source_size=(src_rect.w, src_rect.h) if src_rect is not None else None,
+        logo_anchor=logo.anchor if logo is not None else None,
+        logo_height=_logo_height(logo),
+    ))
+
+    ass_style = style
+    if corners.source is not None:
+        ass_style = copy.deepcopy(style)
+        ass_style["source_label"]["x"] = corners.source[0] / canvas.width
+        ass_style["source_label"]["y"] = corners.source[1] / canvas.height
+
     ass_text = build_ass_v2(
         subtitles,
-        hook_text,
+        "" if panel_layout is not None else hook_text,
         hook_duration,
-        style,
+        ass_style,
         overlays,
         clip_dur,
         canvas=canvas,
-        source_label_text=footage_label_text(
-            clip, _get_project(db, clip.project_id) if clip.project_id else None, style["source_label"]["timing"]),
-        hook_mark_ranges=title_char_ranges(
-            clip.hook_text, clip.hook_marks, title_language(clip.subtitles, languages)),
+        source_label_text=source_label_text,
+        hook_mark_ranges=hook_mark_ranges,
     )
     png_overlays = overlay_pngs(
         overlays,
@@ -445,11 +514,27 @@ def compose_render_spec(
         canvas=canvas,
         block_tops=keyword_block_tops(subtitles, style, canvas),
     )
-    logo = _resolve_logo_input(style, resolver, settings, db)
     video_fx = _build_video_fx(clip.effects, split_segs, clip_dur)
+    if logo is not None and corners.logo_top > 0:
+        logo = replace(logo, top=corners.logo_top)
 
     target_ass = ass_path or (clip_output_dir(clip, settings) / "subs.ass")
     atomic_write_text(target_ass, ass_text)
+
+    panel_part = (
+        title_panel_ass(panel_layout, style["title_panel"], hook_mark_ranges, clip_dur, canvas)
+        if panel_layout is not None
+        else ([], [])
+    )
+    names_part = name_labels_ass(spans, style["name_label"], corners.first_name_min_y, canvas)
+    panel_ass_text = backdrop_ass(panel_part, names_part, canvas)
+    panel_path = _panel_ass_path(target_ass)
+    backdrop: Backdrop | None = None
+    if panel_ass_text is not None:
+        atomic_write_text(panel_path, panel_ass_text)
+        backdrop = Backdrop(ass_path=panel_path, top=panel_h)
+    else:
+        panel_path.unlink(missing_ok=True)
 
     return RenderSpec(
         pieces=piece_inputs,
@@ -461,4 +546,5 @@ def compose_render_spec(
         logo=logo,
         video_fx=video_fx,
         canvas=canvas,
+        backdrop=backdrop,
     )

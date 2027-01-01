@@ -25,6 +25,7 @@ from app.db.engine import session_scope
 from app.db.tables import Asset, Clip, Project
 from app.domain.bumper import footage_label_text, opens_with_cover
 from app.domain.canvas import DEFAULT_ASPECT
+from app.domain.person_name import clip_has_names
 from app.domain.ranges import RangeFile, SourceMap
 from app.domain.render_spec import (
     DiskSourceResolver,
@@ -32,7 +33,13 @@ from app.domain.render_spec import (
     compose_render_spec,
 )
 from app.domain.source_label import without_source_label
-from app.domain.style import deep_merge, default_style, effective_style, without_unset_keyword_keys
+from app.domain.style import (
+    deep_merge,
+    default_style,
+    effective_style,
+    without_idle_panel_keys,
+    without_unset_keyword_keys,
+)
 from app.domain.timeline import Piece, output_duration
 from app.pipeline.command_file import runnable_command
 from app.pipeline.render import RenderError, _probe, finalize_preview_output
@@ -205,8 +212,11 @@ def preview_key(clip: Clip, session: Session, settings: Settings, window: Previe
 
     clip_proj = get_proj(clip.project_id)
     label_text = footage_label_text(clip, clip_proj, eff_style["source_label"]["timing"])
-    # V25a style keys that are still empty are left out, so previews cached before V25a stay valid.
-    keyed_base = without_unset_keyword_keys(base_style)
+    has_names = clip_has_names(clip.layout_segments)
+    panel_active = bool(eff_style["title_panel"]["enabled"] or base_style["title_panel"]["enabled"])
+    # Empty V25a/V25c style keys are left out, so previews cached earlier stay valid.
+    keyed_base = without_idle_panel_keys(without_unset_keyword_keys(base_style))
+    keyed_override = without_idle_panel_keys(clip.style_override or {}, keep_title_panel=panel_active)
 
     # A label that is not drawn must not change the key, so previews cached before V21 stay valid too.
     payload = {
@@ -216,7 +226,7 @@ def preview_key(clip: Clip, session: Session, settings: Settings, window: Previe
         "pieces": clip.pieces,
         "layout_segments": clip.layout_segments,
         "overlays": clip.overlays,
-        "style_override": clip.style_override if label_text else without_source_label(clip.style_override),
+        "style_override": keyed_override if label_text else without_source_label(keyed_override),
         "base_style": keyed_base if label_text else without_source_label(keyed_base),
         "hook_text": clip.hook_text,
         "subtitles": clip.subtitles,
@@ -229,6 +239,8 @@ def preview_key(clip: Clip, session: Session, settings: Settings, window: Previe
         "piece_stats": piece_stats,
         "secondary_stats": sec_stats,
     }
+    if has_names:
+        payload["name_label"] = eff_style["name_label"]
     if clip.effects:
         payload["effects"] = clip.effects
     if clip.hook_marks:
