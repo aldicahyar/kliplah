@@ -34,7 +34,9 @@ import {
   type Layout,
   type LayoutSegment,
 } from "../lib/layoutEdit";
-import { applySplitAction, type SplitAction } from "../lib/splitApply";
+import { applyNames, carryNames } from "../lib/nameApply";
+import type { PersonName } from "../lib/nameLabel";
+import { applySplitAction, type SplitAction, type TimeRange } from "../lib/splitApply";
 import {
   applyStickerKeyframeAction,
   applyZoomPanPatch,
@@ -180,6 +182,7 @@ export type EditAction =
   | BumperAction
   | KeywordAction
   | SplitAction
+  | { type: "applyNames"; ranges: TimeRange[]; names: PersonName[] }
   | { type: "replaceDoc"; doc: EditDoc };
 
 export function r3(n: number): number {
@@ -801,6 +804,10 @@ function applyAction(doc: EditDoc, action: EditAction, ctx: DocContext): EditDoc
       const nextSegs = applySplitAction(doc.layout_segments, action);
       return nextSegs === doc.layout_segments ? doc : { ...doc, layout_segments: nextSegs };
     }
+    case "applyNames": {
+      const nextSegs = applyNames(doc.layout_segments, action.ranges, action.names);
+      return nextSegs === doc.layout_segments ? doc : { ...doc, layout_segments: nextSegs };
+    }
     case "setPartParam": {
       const seg = doc.layout_segments[action.index];
       if (!seg) return doc;
@@ -836,7 +843,8 @@ function applyAction(doc: EditDoc, action: EditAction, ctx: DocContext): EditDoc
         ctx.duration,
       ) as LayoutSegment[];
       const splitSegs = splitSegmentsAtBoundaries(baseSegs, ctx.boundaries);
-      const nextSegs = carryTransitionsByTime(doc.layout_segments, splitSegs);
+      const namedSegs = carryNames(doc.layout_segments, splitSegs);
+      const nextSegs = carryTransitionsByTime(doc.layout_segments, namedSegs);
       if (deepEqual(normalizeSegmentsForDiff(nextSegs), normalizeSegmentsForDiff(doc.layout_segments))) {
         return doc;
       }
@@ -850,7 +858,8 @@ function applyAction(doc: EditDoc, action: EditAction, ctx: DocContext): EditDoc
         delete copy.transition;
         return copy;
       });
-      const nextSegs = carryTransitionsByTime(doc.layout_segments, stripped);
+      const namedSegs = carryNames(doc.layout_segments, stripped);
+      const nextSegs = carryTransitionsByTime(doc.layout_segments, namedSegs);
       if (deepEqual(normalizeSegmentsForDiff(nextSegs), normalizeSegmentsForDiff(doc.layout_segments))) {
         return doc;
       }

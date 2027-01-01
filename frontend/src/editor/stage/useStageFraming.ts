@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import { useMemo } from "react";
 import {
+  areaCropCut,
   clamp,
   effectiveFocusY,
   FIT_SOLID_DEFAULT_Y,
@@ -25,6 +26,7 @@ export interface StageFramingInput {
 export interface StageFramingResult {
   videoStyle: CSSProperties;
   room: { x: boolean; y: boolean };
+  needsBlur: boolean;
   drag: (dxPx: number, dyPx: number) => Record<string, number>;
 }
 
@@ -47,12 +49,15 @@ export function useStageFraming({
       return {
         videoStyle: { objectFit: isCrop ? "cover" : "contain" },
         room: NO_ROOM,
+        needsBlur: false,
         drag: () => ({}),
       };
     }
 
     const box = sourceBox(layout, params, sourceSize, outputCanvas);
     const room = panRoom(layout, params, sourceSize, outputCanvas);
+    const cut = isCrop ? areaCropCut(layout, params, sourceSize, outputCanvas) : null;
+    const needsBlur = Boolean(cut && cut.box.width < outputCanvas.width);
     const videoStyle: CSSProperties = {
       position: "absolute",
       left: toPct(box.x, outputCanvas.width),
@@ -69,7 +74,7 @@ export function useStageFraming({
         const patch: Record<string, number> = {};
         const next = panCrop(params, dxPx, dyPx, sourceSize, outputCanvas);
         const startX = clamp(readNum(params, "x", 0.5), 0, 1);
-        const startFocusY = effectiveFocusY(params, sourceSize, outputCanvas);
+        const startFocusY = effectiveFocusY(params, sourceSize, outputCanvas.full ?? outputCanvas);
         if (room.x && dxPx !== 0 && next.x !== startX) {
           patch.x = next.x;
         }
@@ -88,6 +93,6 @@ export function useStageFraming({
       return {};
     };
 
-    return { videoStyle, room, drag };
+    return { videoStyle, room, needsBlur, drag };
   }, [layout, params, sourceSize, outputCanvas]);
 }

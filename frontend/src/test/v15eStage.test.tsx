@@ -104,7 +104,7 @@ function mockBox(el: Element, left: number, top: number, width: number, height: 
 }
 
 function getStageCanvas(): HTMLElement {
-  const parent = screen.getByTestId("stage-video-fx").parentElement;
+  const parent = screen.getByTestId("stage-video-fx").closest<HTMLElement>(".editor-stage-canvas");
   if (!parent) {
     throw new Error("Missing stage canvas parent element");
   }

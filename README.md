@@ -169,6 +169,12 @@ Tanda kata disimpan di skema basis data 22. Sesudah basis data dibuka versi ini,
 
 Tombol **Bagi layar** di menu Bingkai menampilkan dua atau tiga orang dari gambar yang sama: bertumpuk di klip tegak dan persegi, berdampingan di klip lebar. Klik orangnya di gambar sumber (urutan klik = urutan di layar), lalu pilih gambar kamera lain yang serupa. Pencarian pergantian kamera dan orang berjalan lokal tanpa AI berbayar; pencarian pertama memakai kira-kira seperenam sampai seperlima lama klip, dan hasilnya disimpan di folder klip. Kemiripan gambar hanya usulan, jadi periksa centangnya sebelum menekan "Pakai".
 
+## Panel judul dan nama orang
+
+Di tab **Teks** ada kelompok **Panel judul** dengan sepuluh gaya panel (masing-masing membawa tampilan label nama pasangannya) dan opsi **Tanpa panel**. Panel tampil di atas gambar sepanjang klip dan memakai huruf, ukuran, serta warna sendiri; gambar di bawahnya disesuaikan ulang agar tepi atas dan bawah yang sebelumnya terlihat tetap masuk. Bila sumber tidak cukup lebar untuk ruang gambar, sisi kiri-kanan diisi latar blur dari potongan yang sama.
+
+Tombol **Nama orang** (di tab Teks dan Properti bagian) menempelkan nama dan peran pada gambar kamera saat ini serta gambar serupa yang dicentang dalam satu langkah Urungkan. Di Bagi layar, tiap orang punya nama sendiri yang tetap melekat saat urutan atau potongannya diubah. Daftar **Pernah dipakai** diambil lokal dari klip lain di project yang sama melalui `GET /api/projects/{id}/person-names`. Semua elemen mati secara bawaan dan tidak memerlukan migrasi basis data.
+
 ## Batas yang diketahui
 
 - **Transkrip campuran bahasa:** satu project memakai satu bahasa sumber (`source_language`), misalnya video berbahasa Indonesia yang menyelipkan frasa atau kalimat Inggris. Perbaikan kata/baris lewat kamus koreksi dan editor subtitle di browser ditunda ke W2.

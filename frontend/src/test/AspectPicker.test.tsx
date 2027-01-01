@@ -505,4 +505,28 @@ describe("editor/aspect/AspectPicker", () => {
     );
     expect(screen.getByRole("button", { name: "Buka klip 9:16" })).toBeInTheDocument();
   });
+
+  it("hides ordinary hook when a title panel is active on the clip", () => {
+    mockCanvas2d();
+    const doc = makeDoc({
+      hook_text: "Kenapa dokter susah komunikasi?",
+      style: {
+        ...makeDoc().style,
+        title_panel: {
+          enabled: true,
+          look: "krem-merah",
+          font_family: "Montserrat ExtraBold",
+          size: 135,
+          background: "#F4E9CF",
+          color: "#111111",
+          accent: "#D7261E",
+        },
+      },
+    });
+    renderPicker({ doc, effectiveStyle: doc.style });
+    fireEvent.click(screen.getByRole("button", { name: "Rasio: 9:16" }));
+    const dialog = screen.getByRole("dialog", { name: "Rasio klip" });
+    expect(dialog.querySelectorAll('[data-testid="title-panel-layer"]').length).toBe(CANVASES.length);
+    expect(dialog.querySelector(".clip-hook-overlay")).toBeNull();
+  });
 });

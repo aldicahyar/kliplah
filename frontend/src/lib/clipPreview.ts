@@ -435,6 +435,7 @@ export interface EffectiveHookPreviewStyle extends HookOverlayStyle, TextEffectS
   anchor: PreviewAnchor;
   offsetPct: number;
   offsetY: number;
+  fontFamily: string;
   fontPct: number;
   lineHeightPct: number;
   assSize: number;
@@ -647,6 +648,8 @@ export function previewStyleFromEffective(
   const hkOffsetPct = (hkOffsetY / outputCanvas.height) * 100;
   const hkTopPct = hkAnchor === "top" ? hkOffsetPct : hkAnchor === "center" ? 50 : 100 - hkOffsetPct;
   const hkSize = isNum(hk.size) ? hk.size : 84;
+  const hkFontFamily = isStr(hk.font_family) && hk.font_family ? hk.font_family : fontFamily;
+  const hkEmScale = resolveAssEmScale(hkFontFamily, fonts);
   const hkOutline = isNum(hk.outline_width) ? hk.outline_width : 7;
   const hkDur = hk.duration === "full" ? "full" : isNum(hk.duration) && hk.duration > 0 ? hk.duration : 3;
   const hkBox = readBox(hk.box);
@@ -671,7 +674,8 @@ export function previewStyleFromEffective(
       anchor: hkAnchor,
       offsetPct: hkOffsetPct,
       offsetY: hkOffsetY,
-      fontPct: assSizeToCqh(hkSize, emScale, outputCanvas),
+      fontFamily: hkFontFamily,
+      fontPct: assSizeToCqh(hkSize, hkEmScale, outputCanvas),
       lineHeightPct: assLineHeightCqh(hkSize, outputCanvas),
       assSize: hkSize,
       box: hkBox,

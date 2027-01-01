@@ -15,6 +15,7 @@ export interface OutputCanvas {
   note: string;
   safeAreaPct: SafeAreaPct;
   legacyFraming: boolean;
+  full?: OutputCanvas;
 }
 
 const CAPTION_SIDE_MARGIN_PX = 60;
@@ -73,6 +74,22 @@ export function toCanvasOffset(
   outputCanvas: OutputCanvas = DEFAULT_CANVAS,
 ): number {
   return roundHalfUp((offsetY * outputCanvas.height) / REFERENCE_HEIGHT);
+}
+
+export function isWideCanvas(canvas: OutputCanvas): boolean {
+  const base = canvas.full ?? canvas;
+  return base.width > base.height;
+}
+
+/** Shorter canvas below a title panel of height `top`, remembering the full canvas for orientation rules. */
+export function pictureCanvas(canvas: OutputCanvas, top: number): OutputCanvas {
+  if (top === 0) return canvas;
+  return {
+    ...canvas,
+    height: Math.max(2, canvas.height - top),
+    legacyFraming: false,
+    full: canvas,
+  };
 }
 
 /** Convert a canvas-px offset back into px on the 1920 px tall reference canvas. */

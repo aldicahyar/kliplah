@@ -22,6 +22,7 @@ import { LabelProps } from "./LabelProps";
 import { LineProps } from "./LineProps";
 import { LogoProps } from "./LogoProps";
 import { MusicProps } from "./MusicProps";
+import { NameLabelProps } from "./NameLabelProps";
 import { OtherOverlayProps } from "./OtherOverlayProps";
 import { PartProps } from "./PartProps";
 import { SfxProps } from "./SfxProps";
@@ -63,6 +64,7 @@ export interface PropertiesPanelProps {
   voiceLoudnessError?: boolean;
   onRetryVoiceLoudness?: () => void;
   onOpenSplit?: (index: number, playerTime: number) => void;
+  onOpenNames?: (index: number, playerTime: number) => void;
 }
 
 const noopSubscribe = () => () => {};
@@ -128,6 +130,7 @@ export const PropertiesPanel = memo(function PropertiesPanel({
   voiceLoudnessError,
   onRetryVoiceLoudness,
   onOpenSplit,
+  onOpenNames,
 }: PropertiesPanelProps) {
   if (selection?.kind === "overlay") {
     const overlay = doc.overlays.find((o) => o.id === selection.id);
@@ -241,6 +244,9 @@ export const PropertiesPanel = memo(function PropertiesPanel({
           onEditPeople={
             onOpenSplit ? () => onOpenSplit(selection.index, playheadStore?.get() ?? segment.start) : undefined
           }
+          onEditNames={
+            onOpenNames ? () => onOpenNames(selection.index, playheadStore?.get() ?? segment.start) : undefined
+          }
         />
       );
     }
@@ -319,6 +325,26 @@ export const PropertiesPanel = memo(function PropertiesPanel({
         onSelect={onSelect}
         sounds={sounds}
         editorAudio={editorAudio}
+      />
+    );
+  }
+
+  if (selection?.kind === "nameLabel") {
+    const openForLabel = onOpenNames
+      ? () => {
+          const at = playheadStore?.get() ?? 0;
+          const idx = Math.max(0, doc.layout_segments.findIndex((s) => at >= s.start && at < s.end));
+          if (idx < doc.layout_segments.length) onOpenNames(idx, at);
+        }
+      : undefined;
+    return (
+      <NameLabelProps
+        doc={doc}
+        locked={locked}
+        dispatch={dispatch}
+        preview={preview}
+        commit={commit}
+        onOpenNames={openForLabel}
       />
     );
   }

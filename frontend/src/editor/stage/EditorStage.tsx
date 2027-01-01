@@ -57,6 +57,10 @@ import {
 } from "../stageGeometry";
 import { useStageFraming } from "./useStageFraming";
 import { PeopleSplitLayer } from "./PeopleSplitLayer";
+import { PictureArea } from "./PictureArea";
+import { TitlePanelLayer } from "./TitlePanelLayer";
+import { NameLabelLayer } from "./NameLabelLayer";
+import { usePanelScene } from "./usePanelScene";
 import { usePeopleSplitGestures } from "./usePeopleSplitGestures";
 import {
   IconPause,
@@ -306,11 +310,29 @@ export function EditorStage({
   const [editError, setEditError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [draggingZoomCenter, setDraggingZoomCenter] = useState(false);
+  const rawLogo = doc.style.logo as Record<string, unknown> | null | undefined;
+  const logoObj =
+    rawLogo &&
+    typeof rawLogo === "object" &&
+    rawLogo.enabled !== false &&
+    (typeof rawLogo.url === "string" || typeof rawLogo.asset_id === "string")
+      ? {
+          url: typeof rawLogo.url === "string" ? rawLogo.url : `/api/assets/${String(rawLogo.asset_id)}`,
+          anchor: typeof rawLogo.anchor === "string" ? rawLogo.anchor : "top-right",
+          size: typeof rawLogo.size === "number" ? rawLogo.size : 160,
+          opacity: typeof rawLogo.opacity === "number" ? rawLogo.opacity : 0.9,
+        }
+      : null;
+  const panelScene = usePanelScene({
+    title: doc.hook_text, marks: doc.hook_marks, language: titleLanguage(doc, ctx),
+    style: doc.style, segments: doc.layout_segments, canvas: outputCanvas,
+    sourceLabel: doc.source_label_on ? sourceLabelText : "", logo: logoObj, projectStyle,
+  });
   const fxVisual = useMemo(
-    () => computeStageVideoFx(outTime, doc.effects, doc.layout_segments, draggingZoomCenter, outputCanvas),
-    [outTime, doc.effects, doc.layout_segments, draggingZoomCenter, outputCanvas],
+    () => computeStageVideoFx(outTime, doc.effects, doc.layout_segments, draggingZoomCenter, panelScene.area),
+    [outTime, doc.effects, doc.layout_segments, draggingZoomCenter, panelScene.area],
   );
-  const previewFx = useEffectPreviewStage(draggingZoomCenter ? null : effectPreview, outputCanvas);
+  const previewFx = useEffectPreviewStage(draggingZoomCenter ? null : effectPreview, panelScene.area);
   const rawWrapStyle = previewFx ? previewFx.wrapStyle : fxVisual.wrapStyle;
   const effectiveFilter = previewFx ? previewFx.filter : fxVisual.filter;
   const effectiveWrapStyle = effectiveFilter
@@ -427,8 +449,8 @@ export function EditorStage({
     [doc.style, fonts, outputCanvas],
   );
 
-  usePreviewFonts([effPreview.fontFamily, effPreview.subtitle.highlightFont]);
-  const sourceLabel = useStageSourceLabel(doc, sourceLabelText, projectStyle, preview);
+  usePreviewFonts([effPreview.fontFamily, effPreview.hook.fontFamily, effPreview.subtitle.highlightFont, ...panelScene.fonts]);
+  const sourceLabel = useStageSourceLabel(doc, sourceLabelText, projectStyle, preview, panelScene.corners.source);
 
   const activeLayout = activeLayoutAt(doc.layout_segments, outTime);
   const activePartIndex = activeLayout
@@ -459,7 +481,7 @@ export function EditorStage({
     layout: layoutName,
     params: activeParams,
     sourceSize: playback.sourceSize,
-    outputCanvas,
+    outputCanvas: panelScene.area,
   });
   const canvasStyle: CSSProperties & { "--canvas-ratio": string } = {
     aspectRatio: `${outputCanvas.width} / ${outputCanvas.height}`,
@@ -481,9 +503,10 @@ export function EditorStage({
   const cropZoom =
     typeof activeParams.zoom === "number" && activeParams.zoom > 1 ? activeParams.zoom : 1;
 
+  const showBlur = (!isCrop && !isSplit) || framing.needsBlur;
   useEffect(() => {
-    if (!playing && !isCrop && !isSplit) drawBlurBackdrop(blurCanvasRef.current, videoRef.current);
-  }, [playing, isCrop, isSplit, outputCanvas.width, outputCanvas.height, blurCanvasRef, videoRef]);
+    if (!playing && showBlur) drawBlurBackdrop(blurCanvasRef.current, videoRef.current);
+  }, [playing, showBlur, playback.sourceSize, panelScene.area.width, panelScene.area.height, blurCanvasRef, videoRef]);
 
   const wheelTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wheelZoomCacheRef = useRef<number | null>(null);
@@ -494,7 +517,7 @@ export function EditorStage({
     index: activePartIndex,
     people: splitPeople,
     sourceSize: playback.sourceSize,
-    outputCanvas,
+    outputCanvas: panelScene.area,
     preview,
     commit,
   });
@@ -596,23 +619,6 @@ export function EditorStage({
 
   const speakerEmojiEnabled =
     (doc.style.subtitle as Record<string, unknown> | undefined)?.speaker_emoji === true;
-
-  const rawLogo = doc.style.logo as Record<string, unknown> | null | undefined;
-  const logoObj =
-    rawLogo &&
-    typeof rawLogo === "object" &&
-    rawLogo.enabled !== false &&
-    (typeof rawLogo.url === "string" || typeof rawLogo.asset_id === "string")
-      ? {
-          url:
-            typeof rawLogo.url === "string"
-              ? rawLogo.url
-              : `/api/assets/${String(rawLogo.asset_id)}`,
-          anchor: typeof rawLogo.anchor === "string" ? rawLogo.anchor : "top-right",
-          size: typeof rawLogo.size === "number" ? rawLogo.size : 160,
-          opacity: typeof rawLogo.opacity === "number" ? rawLogo.opacity : 0.9,
-        }
-      : null;
 
   const getStageElementByKey = (key: string): HTMLElement | null => {
     const canvas = canvasRef.current;
@@ -1366,8 +1372,9 @@ export function EditorStage({
             onSelect({ kind: "overlay", id });
           }}
         >
+          <PictureArea top={panelScene.top} canvas={outputCanvas}>
           <div data-testid="stage-video-fx" className="editor-stage-video-fx" style={effectiveWrapStyle}>
-            {!isCrop && !isSplit ? (
+            {showBlur ? (
               <canvas
                 ref={blurCanvasRef}
                 className={`clip-source-backdrop${layoutName === "fit_solid" ? " is-solid" : ""}`}
@@ -1382,7 +1389,7 @@ export function EditorStage({
                     : undefined
                 }
                 width={48}
-                height={Math.round((48 * outputCanvas.height) / outputCanvas.width)}
+                height={Math.round((48 * panelScene.area.height) / panelScene.area.width)}
                 aria-hidden="true"
               />
             ) : null}
@@ -1404,7 +1411,7 @@ export function EditorStage({
                 videoRef={videoRef}
                 people={splitPeople}
                 sourceSize={playback.sourceSize}
-                outputCanvas={outputCanvas}
+                outputCanvas={panelScene.area}
                 playing={playing}
                 filter={svgFilterUrl}
               />
@@ -1415,6 +1422,18 @@ export function EditorStage({
             <div data-testid="stage-fx-color" className="editor-stage-fx-color" style={effectiveColorStyle} aria-hidden="true" />
           ) : null}
           <EffectFxLayer preview={previewFx} activeGlitch={activeGlitch} reducedMotion={reducedMotion} />
+          </PictureArea>
+          {panelScene.panel ? <TitlePanelLayer layout={panelScene.panel} panel={panelScene.panelStyle} markRanges={panelScene.markRanges} canvas={outputCanvas} /> : null}
+          <NameLabelLayer
+            spans={panelScene.spans} time={outTime} style={panelScene.nameLabelStyle} minY={panelScene.corners.firstNameMinY} canvas={outputCanvas}
+            selected={selection?.kind === "nameLabel" && !previewVisible} interactive={!locked && !trimPending}
+            onSelect={() => onSelect({ kind: "nameLabel" })}
+            onDrag={(x, y, done) => {
+              previewRef.current?.({ type: "setStyle", path: ["name_label", "x"], value: x });
+              previewRef.current?.({ type: "setStyle", path: ["name_label", "y"], value: y });
+              if (done) commitRef.current?.();
+            }}
+          />
 
           {mediaError ? (
             <div className="editor-stage-media-error" role="status">
@@ -1422,7 +1441,7 @@ export function EditorStage({
             </div>
           ) : null}
 
-          {hookVisibleAt(effPreview.hook, outTime) && doc.hook_text.trim() ? (() => {
+          {!panelScene.panel && hookVisibleAt(effPreview.hook, outTime) && doc.hook_text.trim() ? (() => {
             const hookCfg = (doc.style.hook as Record<string, unknown> | undefined) ?? {};
             const hookAnim = (hookCfg.animation as { in?: string; out?: string } | undefined) ?? {};
             const hIn = hookAnim.in ?? "none";
@@ -1435,7 +1454,7 @@ export function EditorStage({
             const hookBoxRects = effPreview.hook.box.enabled
               ? centeredBoxRects(
                   wrappedHook.split("\n"),
-                  effPreview.fontFamily,
+                  effPreview.hook.fontFamily,
                   effPreview.hook.assSize,
                   outputCanvas.width / 2,
                   outputCanvas.height / 2,
@@ -1456,7 +1475,7 @@ export function EditorStage({
                 }`}
                 style={{
                   ...anchorPositionStyle(effPreview.hook.anchor, effPreview.hook.offsetPct),
-                  ...hookTextStyle(effPreview.hook, effPreview.fontFamily, outputCanvas),
+                  ...hookTextStyle(effPreview.hook, effPreview.hook.fontFamily, outputCanvas),
                 }}
                 onKeyDown={(e) => handleElementKeyDown(e, "hook")}
                 onDoubleClick={(e) => {
@@ -1805,7 +1824,7 @@ export function EditorStage({
                 selection?.kind === "logo" && !previewVisible ? " is-selected" : ""
               }`}
               style={{
-                ...logoAnchorStyle(logoObj.anchor, outputCanvas),
+                ...logoAnchorStyle(logoObj.anchor, outputCanvas, panelScene.corners.logoTop),
                 width: `${(logoObj.size / outputCanvas.width) * 100}%`,
               }}
               onKeyDown={(e) => handleElementKeyDown(e, "logo")}

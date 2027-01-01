@@ -3,6 +3,7 @@ import type { ClipPiece } from "../../api/clips";
 import { listImageAssets } from "../../api/system";
 import { normalizeClipPieces, type TranscriptSentence } from "../../lib/clipPreview";
 import { availableLayouts, LAYOUT_LABELS } from "../../lib/layoutEdit";
+import { readPeople } from "../../lib/peopleSplit";
 import { formatClock } from "../../lib/subtitleEdit";
 import { SHAPE_LABELS, type ShapeKind } from "../shapes";
 import { reduceDoc, type DocContext, type EditAction, type EditDoc } from "../doc";
@@ -139,6 +140,7 @@ interface TimelineBlock {
   hasAnimation?: boolean;
   motion?: ZoomMotion;
   hasPan?: boolean;
+  personNames?: string;
   colorLabel?: "Filter sendiri" | "Tanpa filter";
 }
 
@@ -221,6 +223,7 @@ const TimelineBlockItem = memo(function TimelineBlockItem({
       data-dragging={isDragging ? "true" : undefined}
       aria-label={blk.accessibleName}
       aria-pressed={selected}
+      title={blk.personNames ? `${blk.label} · ${blk.personNames}` : undefined}
       onPointerDown={(e) => onPointerDown(e, blk, { move: canMove, start: canStart, end: canEnd })}
       onClick={(e) => {
         e.stopPropagation();
@@ -234,7 +237,7 @@ const TimelineBlockItem = memo(function TimelineBlockItem({
       ) : null}
       <span className="editor-timeline-block-text" data-zone="body">
         {blk.motion ? <ZoomMotionIcon motion={blk.motion} size={11} /> : null}
-        {blk.label}
+        {blk.personNames && width >= 110 ? `${blk.label} · ${blk.personNames}` : blk.label}
         {blk.hasPan ? <ZoomPanIcon size={11} /> : null}
       </span>
       {blk.hasAnimation ? (
@@ -607,6 +610,10 @@ export const EditorTimeline = memo(function EditorTimeline({
     () =>
       doc.layout_segments.map((seg, index) => {
         const name = LAYOUT_LABELS[seg.layout] ?? seg.layout;
+        const personNames =
+          seg.layout === "people_split"
+            ? readPeople(seg.params).map((p) => (p.name ?? "").trim()).filter(Boolean).join(", ")
+            : (seg.person?.name ?? "").trim();
         const colorLabel =
           seg.color?.mode === "custom"
             ? "Filter sendiri"
@@ -621,7 +628,8 @@ export const EditorTimeline = memo(function EditorTimeline({
           start: seg.start,
           end: seg.end,
           label: name,
-          accessibleName: `Bingkai: ${name}, ${formatClock(seg.start)} sampai ${formatClock(seg.end)}${colorLabel ? `, ${colorLabel}` : ""}`,
+          personNames: personNames || undefined,
+          accessibleName: `Bingkai: ${name}${personNames ? `, ${personNames}` : ""}, ${formatClock(seg.start)} sampai ${formatClock(seg.end)}${colorLabel ? `, ${colorLabel}` : ""}`,
           selection: { kind: "part", index },
           colorLabel,
         };

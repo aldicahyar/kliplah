@@ -34,9 +34,17 @@ export function useStageSourceLabel(
   labelText: string,
   projectStyle: Record<string, unknown> | undefined,
   preview: ((action: EditAction) => void) | undefined,
+  autoPlace: readonly [number, number] | null = null,
 ): StageSourceLabelControls {
   const canvas = useOutputCanvas();
-  const style = useMemo(() => readSourceLabel(doc.style, projectStyle), [doc.style, projectStyle]);
+  const baseStyle = useMemo(() => readSourceLabel(doc.style, projectStyle), [doc.style, projectStyle]);
+  const style = useMemo(
+    () =>
+      autoPlace && baseStyle.x === null && baseStyle.y === null
+        ? { ...baseStyle, x: autoPlace[0] / canvas.width, y: autoPlace[1] / canvas.height }
+        : baseStyle,
+    [baseStyle, autoPlace, canvas.width, canvas.height],
+  );
   const latestRef = useRef({ style, preview });
   latestRef.current = { style, preview };
 

@@ -23,6 +23,7 @@ import { KeywordAi } from "./keyword/KeywordAi";
 import { KeywordPanel } from "./keyword/KeywordPanel";
 import { StylePresetGallery } from "./StylePresetGallery";
 import { useNotice } from "../../components/notice/NoticeProvider";
+import { keepPanel } from "../panelStyle";
 import { keepSourceLabel } from "../sourceLabel";
 
 export interface StyleLibraryProps {
@@ -164,7 +165,10 @@ export function StyleLibrary({
     if (!tpl || locked) return;
     dispatch({
       type: "replaceStyle",
-      style: keepSourceLabel((tpl.style ?? {}) as Record<string, unknown>, doc.style),
+      style: keepPanel(
+        keepSourceLabel((tpl.style ?? {}) as Record<string, unknown>, doc.style),
+        doc.style,
+      ),
     });
     pushNotice({ message: `Templat "${tpl.name}" diterapkan.` });
     setTemplateErr(null);

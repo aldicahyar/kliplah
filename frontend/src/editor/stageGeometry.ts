@@ -70,25 +70,27 @@ function logoAnchorPositions(
   ];
 }
 
-/** Inline positioning for a logo anchored 48 canvas px from the edge. */
+/** Inline positioning for a logo anchored 48 canvas px from the edge (`logoTop` shifts top anchors below a panel). */
 export function logoAnchorStyle(
   anchor: string,
   outputCanvas: OutputCanvas = DEFAULT_CANVAS,
+  logoTop = 0,
 ): Record<string, string> {
   const mx = `${((LOGO_MARGIN_PX / outputCanvas.width) * 100).toFixed(3)}%`;
   const my = `${((LOGO_MARGIN_PX / outputCanvas.height) * 100).toFixed(3)}%`;
+  const topY = `${(((LOGO_MARGIN_PX + logoTop) / outputCanvas.height) * 100).toFixed(3)}%`;
   switch (anchor) {
     case "top-left":
-      return { top: my, left: mx };
+      return { top: topY, left: mx };
     case "top-center":
-      return { top: my, left: "50%", transform: "translateX(-50%)" };
+      return { top: topY, left: "50%", transform: "translateX(-50%)" };
     case "bottom-left":
       return { bottom: my, left: mx };
     case "bottom-right":
       return { bottom: my, right: mx };
     case "top-right":
     default:
-      return { top: my, right: mx };
+      return { top: topY, right: mx };
   }
 }
 

@@ -12,6 +12,7 @@ export interface SplitPeoplePropsView {
   onPreview: (action: EditAction) => void;
   onFlush: () => void;
   onEditPeople?: () => void;
+  onEditNames?: () => void;
 }
 
 /** The people of a split part. */
@@ -23,6 +24,7 @@ export function SplitPeopleProps({
   onPreview,
   onFlush,
   onEditPeople,
+  onEditNames,
 }: SplitPeoplePropsView) {
   const people = readPeople(segment.params);
 
@@ -44,6 +46,11 @@ export function SplitPeopleProps({
       <button type="button" className="editor-btn" disabled={locked || !onEditPeople} onClick={onEditPeople}>
         Ubah orang
       </button>
+      {onEditNames ? (
+        <button type="button" className="editor-btn" disabled={locked} onClick={onEditNames}>
+          Nama orang
+        </button>
+      ) : null}
     </>
   );
 }

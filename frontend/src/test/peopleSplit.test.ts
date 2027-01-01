@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import canvasCases from "../../../shared/canvas_cases.json";
 import limits from "../../../shared/people_split.json";
-import { canvasFor } from "../editor/canvas";
+import { canvasFor, isWideCanvas, pictureCanvas } from "../editor/canvas";
 import {
   MAX_PEOPLE,
   MIN_PEOPLE,
@@ -11,7 +11,9 @@ import {
   nudgePerson,
   personAt,
   personCrop,
+  personCuts,
   readPeople,
+  sameNames,
   samePeople,
   splitParts,
   zoomPerson,
@@ -153,5 +155,38 @@ describe("lib/peopleSplit changes", () => {
   it("nudges from where the crop is shown, also when its middle lies nearer the edge", () => {
     const shown = nudgePerson({ x: 0, y: 0.5, zoom: 2 }, 0, 0, TOP, HD);
     expect(nudgePerson({ x: 0, y: 0.5, zoom: 2 }, 0.01, 0, TOP, HD).x).toBeCloseTo(shown.x + 0.01, 4);
+  });
+
+  it("keeps optional names in readPeople, ignores them in samePeople, and compares them in sameNames", () => {
+    const a = readPeople({
+      people: [
+        { x: 0.2, y: 0.5, zoom: 1.5, name: "Budi", role: "Host" },
+        { x: 0.8, y: 0.5, zoom: 1.5, name: "Rina" },
+      ],
+    });
+    const b = readPeople({
+      people: [
+        { x: 0.2, y: 0.5, zoom: 1.5, name: "Ani" },
+        { x: 0.8, y: 0.5, zoom: 1.5, name: "Rina" },
+      ],
+    });
+    expect(a[0]).toEqual({ x: 0.2, y: 0.5, zoom: 1.5, name: "Budi", role: "Host" });
+    expect(samePeople(a, b)).toBe(true);
+    expect(sameNames(a, b)).toBe(false);
+    expect(sameNames(a, a)).toBe(true);
+  });
+
+  it("computes personCuts under a panel while preserving canvas orientation", () => {
+    const area = pictureCanvas(canvasFor("1:1"), 280);
+    expect(isWideCanvas(area)).toBe(false);
+    const cuts = personCuts(
+      [{ x: 0.25, y: 0.5, zoom: 1 }, { x: 0.75, y: 0.5, zoom: 1 }],
+      HD,
+      area,
+    );
+    expect(cuts[0].part).toEqual({ x: 0, y: 0, width: 1080, height: 400 });
+    expect(cuts[1].part).toEqual({ x: 0, y: 400, width: 1080, height: 400 });
+    expect(cuts[0].box.width).toBeLessThanOrEqual(1080);
+    expect(cuts[0].crop.height).toBe(personCrop({ x: 0.25, y: 0.5, zoom: 1 }, splitParts(2, canvasFor("1:1"))[0], HD).height);
   });
 });

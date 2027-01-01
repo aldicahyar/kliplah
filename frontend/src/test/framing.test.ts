@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import canvasCases from "../../../shared/canvas_cases.json";
-import { canvasFor } from "../editor/canvas";
-import { effectiveFocusY, panCrop, panFit, panRoom, renderSourceSize, sourceBox } from "../lib/framing";
+import cases from "../../../shared/title_panel_cases.json";
+import { canvasFor, pictureCanvas } from "../editor/canvas";
+import { areaCut, effectiveFocusY, panCrop, panFit, panRoom, renderSourceSize, sourceBox } from "../lib/framing";
 
 const HD = { width: 1920, height: 1080 };
 
@@ -102,5 +103,27 @@ describe("lib/framing", () => {
         expect(Math.abs(topEdge), `${id} x=${x}`).toBeLessThan(5);
       }
     }
+  });
+
+  it("matches every shared areaCut case from title_panel_cases.json", () => {
+    for (const row of cases.cuts) {
+      const got = areaCut(
+        { x: row.window.x, y: row.window.y, width: row.window.w, height: row.window.h },
+        { x: row.bounds.x, y: row.bounds.y, width: row.bounds.w, height: row.bounds.h },
+        { width: row.out_w, height: row.out_h },
+      );
+      expect(got).toEqual({
+        crop: { x: row.expected.crop.x, y: row.expected.crop.y, width: row.expected.crop.w, height: row.expected.crop.h },
+        box: { x: row.expected.box.x, y: row.expected.box.y, width: row.expected.box.w, height: row.expected.box.h },
+      });
+    }
+  });
+
+  it("panCrop moves the picture 100 px when dragged 100 px inside a picture area under a panel", () => {
+    const area = pictureCanvas(canvasFor("9:16"), 414);
+    const before = sourceBox("face_crop", { x: 0.5, zoom: 1.5 }, HD, area);
+    const moved = panCrop({ x: 0.5, zoom: 1.5 }, 100, 0, HD, area);
+    const after = sourceBox("face_crop", { ...moved, zoom: 1.5 }, HD, area);
+    expect(after.x - before.x).toBeCloseTo(100, 0);
   });
 });

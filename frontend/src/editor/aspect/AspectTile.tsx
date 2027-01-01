@@ -5,8 +5,10 @@ import {
   previewStyleFromEffective,
   subtitleMarginPct,
 } from "../../lib/clipPreview";
-import { sourceBox, type SourceSize } from "../../lib/framing";
+import { areaCropCut, isCropLayout, sourceBox, type SourceSize } from "../../lib/framing";
+import { readNameLabel } from "../../lib/nameLabel";
 import { shownPeople, type SplitPerson } from "../../lib/peopleSplit";
+import { readTitlePanel } from "../../lib/titlePanel";
 import { hookMaxWidth, wrapText } from "../../lib/wrapText";
 import { CanvasProvider } from "../CanvasContext";
 import type { OutputCanvas } from "../canvas";
@@ -15,7 +17,11 @@ import type { DocContext, EditDoc } from "../doc";
 import { titleLanguage } from "../keyword/keywordDoc";
 import { titleMarks } from "../keyword/titleMarks";
 import { MarkedText } from "../stage/MarkedText";
+import { NameLabelLayer } from "../stage/NameLabelLayer";
 import { drawPeopleSplit } from "../stage/peopleSplitDraw";
+import { PictureArea } from "../stage/PictureArea";
+import { TitlePanelLayer } from "../stage/TitlePanelLayer";
+import { usePanelScene } from "../stage/usePanelScene";
 import { keywordsBefore, resolveCaptionLook } from "../keyword/captionLook";
 import { StageCaption } from "../stage/StageCaption";
 import { TextBoxLayer, resolveStageSubtitleBox } from "../stage/TextBoxLayer";
@@ -95,7 +101,8 @@ function drawTileFrame(
     drawTileSplit(ctx, video, people, srcSize, outputCanvas);
     return;
   }
-  if (layoutName === "fit_blur") {
+  const cut = isCropLayout(layoutName) && outputCanvas.full ? areaCropCut(layoutName, params, srcSize, outputCanvas) : null;
+  if (layoutName === "fit_blur" || (cut && cut.box.width < outputCanvas.width)) {
     const coverScale = Math.max(canvasEl.width / srcSize.width, canvasEl.height / srcSize.height);
     const bgW = srcSize.width * coverScale;
     const bgH = srcSize.height * coverScale;
@@ -138,7 +145,20 @@ export function AspectTile({
   frameTick,
 }: AspectTileProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const size = useMemo(() => tileCanvasSize(outputCanvas), [outputCanvas]);
+  const panelStyle = useMemo(() => readTitlePanel(effectiveStyle), [effectiveStyle]);
+  const nameLabelStyle = useMemo(() => readNameLabel(effectiveStyle), [effectiveStyle]);
+  const hookLanguage = ctx ? titleLanguage(doc, ctx) : null;
+  const panelScene = usePanelScene({
+    title: doc.hook_text,
+    marks: doc.hook_marks,
+    language: hookLanguage,
+    style: effectiveStyle,
+    segments: doc.layout_segments,
+    canvas: outputCanvas,
+    sourceLabel: "",
+    logo: null,
+  });
+  const size = useMemo(() => tileCanvasSize(panelScene.area), [panelScene.area]);
   const activeLayout = activeLayoutAt(doc.layout_segments, playerTime);
   const layoutName = activeLayout?.layout ?? "fit_blur";
   const activeParams = activeLayout?.params ?? EMPTY_PARAMS;
@@ -155,24 +175,23 @@ export function AspectTile({
   useEffect(() => {
     const el = canvasRef.current;
     if (!el) return;
-    drawTileFrame(el, frameVideo, sourceSize, layoutName, activeParams, solidColor, outputCanvas);
-  }, [frameVideo, sourceSize, frameTick, layoutName, activeParams, solidColor, outputCanvas, size]);
+    drawTileFrame(el, frameVideo, sourceSize, layoutName, activeParams, solidColor, panelScene.area);
+  }, [frameVideo, sourceSize, frameTick, layoutName, activeParams, solidColor, panelScene.area, size]);
 
   const effPreview = useMemo(
     () => previewStyleFromEffective(effectiveStyle, fonts, outputCanvas),
     [effectiveStyle, fonts, outputCanvas],
   );
-  const hookText = effPreview.hook.enabled ? doc.hook_text.trim() : "";
+  const hookText = !panelScene.panel && effPreview.hook.enabled ? doc.hook_text.trim() : "";
   const wrappedHook = hookText
     ? wrapText(hookText, hookMaxWidth(effPreview.hook.assSize, outputCanvas))
     : "";
-  const hookLanguage = ctx ? titleLanguage(doc, ctx) : null;
   const hookMarks = titleMarks(doc.hook_text, doc.hook_marks, effPreview.hook.markColor, hookLanguage);
   const hookRects =
     wrappedHook && effPreview.hook.box.enabled
       ? centeredBoxRects(
           wrappedHook.split("\n"),
-          effPreview.fontFamily,
+          effPreview.hook.fontFamily,
           effPreview.hook.assSize,
           outputCanvas.width / 2,
           outputCanvas.height / 2,
@@ -213,19 +232,25 @@ export function AspectTile({
   return (
     <div className="aspect-tile-frame" aria-hidden="true" inert>
       <div className="aspect-tile-box" style={boxStyle}>
-        <canvas
-          ref={canvasRef}
-          className="aspect-tile-canvas"
-          width={size.width}
-          height={size.height}
-        />
+        <PictureArea top={panelScene.top} canvas={outputCanvas}>
+          <canvas
+            ref={canvasRef}
+            className="aspect-tile-canvas"
+            width={size.width}
+            height={size.height}
+          />
+        </PictureArea>
+        {panelScene.panel ? (
+          <TitlePanelLayer layout={panelScene.panel} panel={panelStyle} markRanges={panelScene.markRanges} canvas={outputCanvas} />
+        ) : null}
+        <NameLabelLayer spans={panelScene.spans} time={playerTime} style={nameLabelStyle} minY={panelScene.corners.firstNameMinY} canvas={outputCanvas} />
         <CanvasProvider value={outputCanvas}>
           {wrappedHook ? (
             <div
               className="clip-hook-overlay"
               style={{
                 ...anchorPositionStyle(effPreview.hook.anchor, effPreview.hook.offsetPct),
-                ...hookTextStyle(effPreview.hook, effPreview.fontFamily, outputCanvas),
+                ...hookTextStyle(effPreview.hook, effPreview.hook.fontFamily, outputCanvas),
               }}
             >
               {hookRects.length > 0 ? (

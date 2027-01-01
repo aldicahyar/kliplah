@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ClipWithStyleOut } from "../api/clips";
 import { DEFAULT_AUDIO } from "../editor/audio/clipAudio";
@@ -167,7 +167,7 @@ function renderProps(
     trim,
     onOpenStyle,
     onSelect,
-    ...render(
+    ...renderWithClient(
       <PropertiesPanel keywords={keywordControls(dispatch)}
         clip={makeClip()}
         doc={opts.doc ?? makeDoc()}

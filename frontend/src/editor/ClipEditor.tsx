@@ -65,6 +65,8 @@ import { useCoverStage } from "./cover/useCoverStage";
 import { readSourceLabel } from "./sourceLabel";
 import { SplitPicker } from "./split/SplitPicker";
 import { useSplitPicker } from "./split/useSplitPicker";
+import { NamePicker } from "./names/NamePicker";
+import { useNamePicker } from "./names/useNamePicker";
 import { useOpenClipEditor } from "./useOpenClipEditor";
 
 export interface ClipEditorProps {
@@ -575,6 +577,10 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
     clipId, doc, blocked: locked || trimPending || editor.piecesUnsaved,
     dispatch: editor.dispatch, onSelect: setSelection, pause: playback.pause,
   });
+  const { open: openNames, picker: namePicker } = useNamePicker({
+    clipId, doc, blocked: locked || trimPending || editor.piecesUnsaved,
+    dispatch: editor.dispatch, pause: playback.pause,
+  });
 
   if (isLoading) {
     return (
@@ -761,6 +767,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             cover={coverStage.link}
             bumper={bumperStage.link}
             onOpenSplit={openSplit}
+            onOpenNames={openNames}
           />
         </aside>
 
@@ -863,6 +870,7 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
             voiceLoudnessError={voiceLoudnessQuery.isError}
             onRetryVoiceLoudness={quiet.retry}
             onOpenSplit={openSplit}
+            onOpenNames={openNames}
           />
         </aside>
       </div>
@@ -946,6 +954,13 @@ export function ClipEditor({ clipId }: ClipEditorProps) {
           outputCanvas={outputCanvas}
           onApply={splitPicker.onApply}
           onClose={splitPicker.onClose}
+        />
+      ) : null}
+      {namePicker ? (
+        <NamePicker
+          key={namePicker.key} clipId={clip.id} projectId={clip.project_id} pieces={doc.pieces}
+          segment={namePicker.segment} segments={doc.layout_segments} at={namePicker.at}
+          outputCanvas={outputCanvas} onApply={namePicker.onApply} onClose={namePicker.onClose}
         />
       ) : null}
 

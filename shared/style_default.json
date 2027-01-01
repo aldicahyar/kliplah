@@ -57,6 +57,7 @@
   "hook": {
     "enabled": true,
     "duration": 3.0,
+    "font_family": null,
     "size": 96,
     "color": "#FFFFFF",
     "outline_color": "#000000",
@@ -136,5 +137,24 @@
     "contrast": 0,
     "saturation": 0,
     "temperature": 0
+  },
+  "title_panel": {
+    "enabled": false,
+    "look": "krem-merah",
+    "font_family": "Montserrat ExtraBold",
+    "size": 135,
+    "background": "#F4E9CF",
+    "color": "#111111",
+    "accent": "#D7261E"
+  },
+  "name_label": {
+    "look": "krem-merah",
+    "font_family": "Rubik Bold",
+    "size": 76,
+    "background": "#FFFFFF",
+    "color": "#111111",
+    "accent": "#D7261E",
+    "x": null,
+    "y": null
   }
 }

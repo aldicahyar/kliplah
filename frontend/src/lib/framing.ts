@@ -18,6 +18,11 @@ export interface PixelBox {
   height: number;
 }
 
+export interface AreaCut {
+  crop: PixelBox;
+  box: PixelBox;
+}
+
 interface CropRect {
   w: number;
   h: number;
@@ -203,6 +208,44 @@ function computeCropRect(
   };
 }
 
+/** Widen `window` inside `bounds` so its vertical span stays unchanged in a shorter `out` picture area. */
+export function areaCut(window: PixelBox, bounds: PixelBox, out: SourceSize): AreaCut {
+  const maxW = maxEven(bounds.width);
+  const maxH = maxEven(bounds.height);
+  const cropH = Math.min(window.height % 2 === 0 ? window.height : even(window.height), maxH);
+  const wantedW = even((cropH * out.width) / out.height);
+  const cropW = Math.min(wantedW, maxW);
+  const centerX = window.x + window.width / 2;
+  const cropX = bounds.x + clampPos(roundHalfToEven(centerX - bounds.x - cropW / 2), bounds.width - cropW);
+  const cropY = bounds.y + clampPos(window.y - bounds.y, bounds.height - cropH);
+  const crop: PixelBox = { x: cropX, y: cropY, width: cropW, height: cropH };
+  if (wantedW <= maxW) {
+    return { crop, box: { x: 0, y: 0, width: out.width, height: out.height } };
+  }
+  const boxW = Math.min(out.width, even((out.height * cropW) / cropH));
+  return {
+    crop,
+    box: { x: Math.floor((out.width - boxW) / 2), y: 0, width: boxW, height: out.height },
+  };
+}
+
+/** Resolve the crop and picture-area box for crop layouts under a title panel, or null when full-frame fallback applies. */
+export function areaCropCut(
+  layout: string,
+  params: Record<string, unknown>,
+  src: SourceSize,
+  outputCanvas: OutputCanvas,
+): AreaCut | null {
+  if (!outputCanvas.full || !isCropLayout(layout) || src.width <= 0 || src.height <= 0) return null;
+  const fullCrop = computeCropRect(params, src, outputCanvas.full);
+  if (fullCrop === null) return null;
+  return areaCut(
+    { x: fullCrop.cx, y: fullCrop.cy, width: fullCrop.w, height: fullCrop.h },
+    { x: 0, y: 0, width: src.width, height: src.height },
+    outputCanvas,
+  );
+}
+
 /**
  * Placement of the full source frame in canvas pixels, matching the renderer.
  * Facecam and stack layouts fall back to default `fit_blur` as an approximation.
@@ -217,6 +260,18 @@ export function sourceBox(
     return { x: 0, y: 0, width: outputCanvas.width, height: outputCanvas.height };
   }
   if (isCropLayout(layout)) {
+    if (outputCanvas.full) {
+      const cut = areaCropCut(layout, params, src, outputCanvas);
+      if (cut === null) return fitBox(src, outputCanvas, 0, 1);
+      const scaleX = cut.box.width / cut.crop.width;
+      const scaleY = cut.box.height / cut.crop.height;
+      return {
+        x: cut.box.x - cut.crop.x * scaleX,
+        y: cut.box.y - cut.crop.y * scaleY,
+        width: src.width * scaleX,
+        height: src.height * scaleY,
+      };
+    }
     const crop = computeCropRect(params, src, outputCanvas);
     if (crop === null) {
       return legacyFitBox(src, outputCanvas, 0, 1);
@@ -246,6 +301,11 @@ export function panRoom(
 ): { x: boolean; y: boolean } {
   if (src.width <= 0 || src.height <= 0) return { x: false, y: false };
   if (isCropLayout(layout)) {
+    if (outputCanvas.full) {
+      const cut = areaCropCut(layout, params, src, outputCanvas);
+      if (cut === null) return { x: false, y: false };
+      return { x: src.width - cut.crop.width > 0, y: src.height - cut.crop.height > 0 };
+    }
     const crop = computeCropRect(params, src, outputCanvas);
     if (crop === null) return { x: false, y: false };
     return { x: src.width - crop.w > 0, y: src.height - crop.h > 0 };
@@ -269,9 +329,22 @@ export function panCrop(
   outputCanvas: OutputCanvas = DEFAULT_CANVAS,
 ): { x: number; focus_y: number } {
   const startX = clamp(readNum(params, "x", 0.5), 0, 1);
-  const startFocusY = effectiveFocusY(params, src, outputCanvas);
+  const startFocusY = effectiveFocusY(params, src, outputCanvas.full ?? outputCanvas);
   if (src.width <= 0 || src.height <= 0) {
     return { x: startX, focus_y: startFocusY };
+  }
+  if (outputCanvas.full) {
+    const cut = areaCropCut("face_crop", params, src, outputCanvas);
+    if (cut === null) return { x: startX, focus_y: startFocusY };
+    const spareX = src.width - cut.crop.width;
+    const spareY = src.height - cut.crop.height;
+    const nextX =
+      spareX > 0 ? r4(clamp(startX - (dxPx * (cut.crop.width / cut.box.width)) / src.width, 0, 1)) : startX;
+    const nextFocusY =
+      spareY > 0
+        ? r4(clamp(startFocusY - (dyPx * (cut.crop.height / cut.box.height)) / spareY, 0, 1))
+        : startFocusY;
+    return { x: nextX, focus_y: nextFocusY };
   }
   const crop = computeCropRect(params, src, outputCanvas);
   if (crop === null) {

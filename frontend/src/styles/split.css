@@ -282,3 +282,69 @@
     max-height: 40dvh;
   }
 }
+
+.name-dialog {
+  width: min(680px, calc(100vw - 24px));
+}
+
+.name-dialog-body {
+  display: block;
+}
+
+.name-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.name-field-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.name-field-thumb {
+  flex: 0 0 64px;
+  width: 64px;
+  height: 64px;
+  border: 1px solid var(--rule);
+  background: #000;
+  object-fit: cover;
+}
+
+.name-field-inputs {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.name-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.name-suggestion-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.editor-panel-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.editor-names-entry {
+  margin-block: 8px 12px;
+}
+
+@media (max-width: 480px) {
+  .name-field-row {
+    flex-direction: column;
+  }
+}

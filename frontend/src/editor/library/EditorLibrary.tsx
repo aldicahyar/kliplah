@@ -3,7 +3,7 @@ import type { SubtitleLine } from "../../api/clips";
 import type { SourceInfo } from "../../api/projectSource";
 import { lineCaptionLanguage } from "../captionLanguage";
 import type { DocContext, EditAction, EditDoc } from "../doc";
-import { isKeywordStyle } from "../keyword/keywordDoc";
+import { isKeywordStyle, titleLanguage } from "../keyword/keywordDoc";
 import type { KeywordStyleControls } from "../keyword/useKeywordStyle";
 import type { Selection } from "../selection";
 import type { SoundCatalog } from "../audio/soundCatalog";
@@ -99,6 +99,7 @@ export interface EditorLibraryProps {
   cover?: CoverLink;
   bumper?: BumperLink;
   onOpenSplit?: (index: number, playerTime: number) => void;
+  onOpenNames?: (index: number, playerTime: number) => void;
 }
 
 function libraryPropsEqual(prev: EditorLibraryProps, next: EditorLibraryProps): boolean {
@@ -125,13 +126,21 @@ function libraryPropsEqual(prev: EditorLibraryProps, next: EditorLibraryProps): 
     prev.onPreviewEffect !== next.onPreviewEffect ||
     prev.sounds !== next.sounds ||
     prev.audition !== next.audition ||
-    prev.onOpenSplit !== next.onOpenSplit
+    prev.onOpenSplit !== next.onOpenSplit ||
+    prev.onOpenNames !== next.onOpenNames
   ) {
     return false;
   }
   switch (next.category) {
     case "teks":
-      return true;
+      return (
+        prev.doc.style === next.doc.style &&
+        prev.doc.hook_text === next.doc.hook_text &&
+        prev.doc.hook_marks === next.doc.hook_marks &&
+        prev.doc.aspect === next.doc.aspect &&
+        prev.doc.subtitles === next.doc.subtitles &&
+        prev.doc.layout_segments === next.doc.layout_segments
+      );
     case "stiker":
       return prev.doc.overlays === next.doc.overlays;
     case "audio":
@@ -221,6 +230,7 @@ export const EditorLibrary = memo(function EditorLibrary({
   cover,
   bumper,
   onOpenSplit,
+  onOpenNames,
 }: EditorLibraryProps) {
   const sampleLine = sampleLineFor(doc, selection);
   return (
@@ -234,10 +244,28 @@ export const EditorLibrary = memo(function EditorLibrary({
       <div className="editor-library-body">
         {category === "teks" ? (
           <TextLibrary
+            doc={doc}
+            language={titleLanguage(doc, ctx)}
             locked={locked}
             playerTime={playerTime}
             dispatch={dispatch}
             onSelect={onSelect}
+            onOpenNames={
+              onOpenNames && doc.layout_segments.length > 0
+                ? () => {
+                    const atIdx =
+                      selection?.kind === "part"
+                        ? selection.index
+                        : Math.max(
+                            0,
+                            doc.layout_segments.findIndex(
+                              (s) => playerTime >= s.start && playerTime < s.end,
+                            ),
+                          );
+                    onOpenNames(atIdx, playerTime);
+                  }
+                : undefined
+            }
           />
         ) : category === "stiker" ? (
           <StickerLibrary

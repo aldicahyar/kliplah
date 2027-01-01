@@ -1,14 +1,16 @@
 import limits from "../../../shared/people_split.json";
 import type { components } from "../api/schema";
-import type { OutputCanvas } from "../editor/canvas";
-import { clamp, clampPos, even, r4, windowBase, windowSize, type PixelBox, type SourceSize } from "./framing";
+import { isWideCanvas, type OutputCanvas } from "../editor/canvas";
+import { areaCut, clamp, clampPos, even, r4, windowBase, windowSize, type PixelBox, type SourceSize } from "./framing";
 import { roundHalfToEven } from "./roundHalfToEven";
 
-/** One person of a split picture: the middle of their crop as a share of the source, and its enlargement. */
+/** One person of a split picture: the middle of their crop as a share of the source, its enlargement, and optional label name. */
 export interface SplitPerson {
   x: number;
   y: number;
   zoom: number;
+  name?: string;
+  role?: string;
 }
 
 export type FaceBox = components["schemas"]["CoverFace"];
@@ -43,7 +45,10 @@ function readPerson(raw: unknown): SplitPerson | null {
   if (!("x" in raw) || !("y" in raw) || !("zoom" in raw)) return null;
   const { x, y, zoom } = raw;
   if (!isShare(x, 0, 1) || !isShare(y, 0, 1) || !isShare(zoom, ...ZOOM_LIMITS)) return null;
-  return { x, y, zoom };
+  const nameRaw = "name" in raw && typeof raw.name === "string" ? raw.name.trim() : "";
+  const roleRaw = "role" in raw && typeof raw.role === "string" ? raw.role.trim() : "";
+  if (!nameRaw) return { x, y, zoom };
+  return roleRaw ? { x, y, zoom, name: nameRaw, role: roleRaw } : { x, y, zoom, name: nameRaw };
 }
 
 /** The people of a split part; damaged data gives none, so that nothing is drawn from half of it. */
@@ -68,9 +73,16 @@ export function samePeople(a: SplitPerson[], b: SplitPerson[], tolerance = 1e-9)
   );
 }
 
+export function sameNames(a: SplitPerson[], b: SplitPerson[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((person, i) => (person.name ?? "") === (b[i].name ?? "") && (person.role ?? "") === (b[i].role ?? ""))
+  );
+}
+
 /** Parts of the canvas, top to bottom or, on a wide canvas, left to right; the last takes the rounding. */
 export function splitParts(count: number, canvas: OutputCanvas): PixelBox[] {
-  const isWide = canvas.width > canvas.height;
+  const isWide = isWideCanvas(canvas);
   const total = isWide ? canvas.width : canvas.height;
   const side = even(total / count);
   return Array.from({ length: count }, (_, i) => {
@@ -79,6 +91,30 @@ export function splitParts(count: number, canvas: OutputCanvas): PixelBox[] {
     return isWide
       ? { x: start, y: 0, width: length, height: canvas.height }
       : { x: 0, y: start, width: canvas.width, height: length };
+  });
+}
+
+/** Part, source crop, and placed box inside each split region (honouring `canvas.full` under a title panel). */
+export function personCuts(
+  people: SplitPerson[],
+  src: SourceSize,
+  canvas: OutputCanvas,
+): Array<{ part: PixelBox; crop: PixelBox; box: PixelBox }> {
+  const parts = splitParts(people.length, canvas);
+  const fullParts = canvas.full ? splitParts(people.length, canvas.full) : null;
+  const bounds: PixelBox = { x: 0, y: 0, width: src.width, height: src.height };
+  return people.map((person, i) => {
+    const part = parts[i];
+    if (!fullParts) {
+      return {
+        part,
+        crop: personCrop(person, part, src),
+        box: { x: 0, y: 0, width: part.width, height: part.height },
+      };
+    }
+    const win = personCrop(person, fullParts[i], src);
+    const cut = areaCut(win, bounds, { width: part.width, height: part.height });
+    return { part, crop: cut.crop, box: cut.box };
   });
 }
 
@@ -93,13 +129,18 @@ export function personCrop(person: SplitPerson, part: PixelBox, src: SourceSize)
   };
 }
 
-/** Keep the crop inside the source, so that dragging back from an edge works at once. */
+/** Keep the crop inside the source while keeping optional name/role fields intact. */
 function keepInside(person: SplitPerson, part: PixelBox, src: SourceSize): SplitPerson {
   const zoom = r2(clamp(person.zoom, ...ZOOM_LIMITS));
   const { width, height } = windowSize(src, part, zoom);
   const halfX = width / 2 / src.width;
   const halfY = height / 2 / src.height;
-  return { x: r4(clamp(person.x, halfX, 1 - halfX)), y: r4(clamp(person.y, halfY, 1 - halfY)), zoom };
+  return {
+    ...person,
+    x: r4(clamp(person.x, halfX, 1 - halfX)),
+    y: r4(clamp(person.y, halfY, 1 - halfY)),
+    zoom,
+  };
 }
 
 /**
@@ -124,21 +165,23 @@ export function personAt(
   return { x: r4(clamp(middle.x, 0, 1)), y: r4(clamp(middle.y + belowMiddle, 0, 1)), zoom: r2(zoom) };
 }
 
-/** Drag the picture of `person` by canvas pixels; the picture follows the pointer. */
+/** Drag the picture of `person` by canvas pixels; uses `shown` when a title panel widens the crop. */
 export function panPerson(
   person: SplitPerson,
   dx: number,
   dy: number,
   part: PixelBox,
   src: SourceSize,
+  shown?: { crop: PixelBox; box: PixelBox },
 ): SplitPerson {
   const start = keepInside(person, part, src);
-  const { width, height } = windowSize(src, part, start.zoom);
+  const scaleX = shown ? shown.crop.width / shown.box.width : windowSize(src, part, start.zoom).width / part.width;
+  const scaleY = shown ? shown.crop.height / shown.box.height : windowSize(src, part, start.zoom).height / part.height;
   return keepInside(
     {
-      x: start.x - (dx * width) / part.width / src.width,
-      y: start.y - (dy * height) / part.height / src.height,
-      zoom: start.zoom,
+      ...start,
+      x: start.x - (dx * scaleX) / src.width,
+      y: start.y - (dy * scaleY) / src.height,
     },
     part,
     src,
@@ -179,7 +222,7 @@ export function zoomPerson(person: SplitPerson, zoom: number): SplitPerson {
 
 /** Index of the part under a canvas point; a point outside the canvas belongs to the nearest part. */
 export function partIndexAt(x: number, y: number, count: number, canvas: OutputCanvas): number {
-  const isWide = canvas.width > canvas.height;
+  const isWide = isWideCanvas(canvas);
   const started = splitParts(count, canvas).filter((part) => (isWide ? part.x <= x : part.y <= y)).length;
   return clamp(started - 1, 0, count - 1);
 }

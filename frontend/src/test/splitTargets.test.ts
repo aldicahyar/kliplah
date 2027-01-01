@@ -65,4 +65,19 @@ describe("editor/split/splitTargets", () => {
     const segments = [seg(0, 6, "fit_blur"), seg(6, 10, "stack"), seg(10, 20, "fit_blur")];
     expect(targets({ segments }).offers.map((o) => o.at)).toEqual([4, 10, 12]);
   });
+
+  it("unchecks a split shot with the same crops but different names and shows them as note", () => {
+    const namedA = [{ ...TWO[0], name: "Budi" }, { ...TWO[1], name: "Rina" }];
+    const namedB = [{ ...TWO[0], name: "Dono" }, { ...TWO[1], name: "Kasino" }];
+    const segments = [
+      seg(0, 4, "people_split", namedA),
+      seg(4, 12, "people_split", namedB),
+      seg(12, 20, "people_split", namedA),
+    ];
+    const offers = targets({ segments, part: { start: 0, end: 4 }, initial: namedA }).offers.filter((o) => o.similar);
+    expect(offers.map((o) => [o.at, o.checked, o.note])).toEqual([
+      [6, false, "Dono, Kasino"],
+      [12, true, null],
+    ]);
+  });
 });

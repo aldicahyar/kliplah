@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import type { SourceSize } from "../../lib/framing";
-import { panPerson, partIndexAt, samePeople, splitParts, zoomPerson, type SplitPerson } from "../../lib/peopleSplit";
+import { panPerson, partIndexAt, personCuts, samePeople, splitParts, zoomPerson, type SplitPerson } from "../../lib/peopleSplit";
 import type { OutputCanvas } from "../canvas";
 import type { EditAction } from "../doc";
 
@@ -53,17 +53,23 @@ export function usePeopleSplitGestures(input: PeopleSplitGesturesInput): PeopleS
       const { index, people, sourceSize, outputCanvas } = inputRef.current;
       const box = canvasRef.current?.getBoundingClientRect();
       if (!box || box.width <= 0 || box.height <= 0 || !sourceSize || people.length === 0) return () => true;
-      const toCanvasX = outputCanvas.width / box.width;
-      const toCanvasY = outputCanvas.height / box.height;
+      const fullCanvas = outputCanvas.full ?? outputCanvas;
+      const topOffset = outputCanvas.full ? outputCanvas.full.height - outputCanvas.height : 0;
+      const toCanvasX = fullCanvas.width / box.width;
+      const toCanvasY = fullCanvas.height / box.height;
       const person = partIndexAt(
-        (clientX - box.left) * toCanvasX, (clientY - box.top) * toCanvasY, people.length, outputCanvas,
+        (clientX - box.left) * toCanvasX,
+        (clientY - box.top) * toCanvasY - topOffset,
+        people.length,
+        outputCanvas,
       );
       const start = people[person];
-      const part = splitParts(people.length, outputCanvas)[person];
+      const part = splitParts(people.length, fullCanvas)[person];
+      const shown = outputCanvas.full && sourceSize ? personCuts(people, sourceSize, outputCanvas)[person] : undefined;
       return (px: number, py: number) => {
         const dx = (px - clientX) * toCanvasX;
         const dy = (py - clientY) * toCanvasY;
-        const value = dx === 0 && dy === 0 ? start : panPerson(start, dx, dy, part, sourceSize);
+        const value = dx === 0 && dy === 0 ? start : panPerson(start, dx, dy, part, sourceSize, shown);
         inputRef.current.preview?.({ type: "setSplitPerson", index, person, value });
         return samePeople([value], [start]);
       };
@@ -84,8 +90,10 @@ export function usePeopleSplitGestures(input: PeopleSplitGesturesInput): PeopleS
       // What waits belongs to the part it was made on.
       if (wheeledPartRef.current !== index) flush();
       wheeledPartRef.current = index;
-      const x = ((e.clientX - box.left) / box.width) * outputCanvas.width;
-      const y = ((e.clientY - box.top) / box.height) * outputCanvas.height;
+      const fullCanvas = outputCanvas.full ?? outputCanvas;
+      const topOffset = outputCanvas.full ? outputCanvas.full.height - outputCanvas.height : 0;
+      const x = ((e.clientX - box.left) / box.width) * fullCanvas.width;
+      const y = ((e.clientY - box.top) / box.height) * fullCanvas.height - topOffset;
       const person = partIndexAt(x, y, people.length, outputCanvas);
       const current = wheeledRef.current.get(person) ?? people[person];
       const step = e.deltaY < 0 ? WHEEL_ZOOM_STEP : -WHEEL_ZOOM_STEP;

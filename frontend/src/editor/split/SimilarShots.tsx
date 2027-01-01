@@ -29,6 +29,7 @@ function OfferList({ offers, isTicked, onTick }: Pick<SimilarShotsProps, "isTick
               <span className="tabular">{formatClock(offer.at)}</span>
             </span>
             <span className="key-footnote">{offer.layoutLabel}</span>
+            {offer.note ? <span className="key-footnote">{offer.note}</span> : null}
           </label>
         </li>
       ))}

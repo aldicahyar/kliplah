@@ -54,6 +54,10 @@ import { drawBlurBackdrop, useClipPlayback } from "../lib/useClipPlayback";
 import { hookMaxWidth, wrapText } from "../lib/wrapText";
 import { readSourceLabel } from "../editor/sourceLabel";
 import { PeopleSplitLayer } from "../editor/stage/PeopleSplitLayer";
+import { PictureArea } from "../editor/stage/PictureArea";
+import { TitlePanelLayer } from "../editor/stage/TitlePanelLayer";
+import { NameLabelLayer } from "../editor/stage/NameLabelLayer";
+import { usePanelScene } from "../editor/stage/usePanelScene";
 import { StageSourceLabel } from "../editor/stage/StageSourceLabel";
 
 export interface PlayerCommand {
@@ -215,16 +219,7 @@ export function ClipSourcePlayer({
   const splitPeople = useMemo(() => shownPeople(layoutName, activeParams), [layoutName, activeParams]);
   const isSplit = splitPeople.length > 0;
 
-  useEffect(() => {
-    if (!isPlaying && !isCrop && !isSplit) drawBlurBackdrop(blurCanvasRef.current, videoRef.current);
-  }, [isPlaying, isCrop, isSplit, outputCanvas.width, outputCanvas.height, blurCanvasRef, videoRef]);
   const isFacecamLayout = FACECAM_LAYOUT_SET.has(layoutName);
-  const framing = useStageFraming({
-    layout: layoutName,
-    params: activeParams,
-    sourceSize: playback.sourceSize,
-    outputCanvas,
-  });
   const bgRecord = effectiveStyle?.background as Record<string, unknown> | undefined;
   const solidColor =
     layoutName === "fit_solid"
@@ -236,24 +231,39 @@ export function ClipSourcePlayer({
       : undefined;
   const videoWrapRef = useRef<HTMLDivElement | null>(null);
   const dragOverlayRef = useRef<{
-    id: string;
-    pointerId: number;
-    startClientX: number;
-    startClientY: number;
-    startX: number;
-    startY: number;
-    moved: boolean;
+    id: string; pointerId: number; startClientX: number; startClientY: number; startX: number; startY: number; moved: boolean;
   } | null>(null);
   const fontsQuery = useFonts();
   const effPreview = useMemo(
     () => (effectiveStyle ? previewStyleFromEffective(effectiveStyle, fontsQuery.data, outputCanvas) : null),
     [effectiveStyle, fontsQuery.data, outputCanvas],
   );
-  const sourceStyle = useMemo(() => (effectiveStyle ? readSourceLabel(effectiveStyle) : null), [effectiveStyle]);
+  const styleObj = effectiveStyle ?? EMPTY_PARAMS;
+  const linesForTitle = useMemo(() => readSubtitleLines(subtitles), [subtitles]);
+  const segList = useMemo(
+    () => (Array.isArray(layoutSegments) ? (layoutSegments as ReadonlyArray<Record<string, unknown>>) : []),
+    [layoutSegments],
+  );
+  const panelScene = usePanelScene({
+    title: hookText, marks: hookMarks,
+    language: titleLanguage({ subtitles: linesForTitle }, { language: null, captionLanguages: captionLanguages ?? undefined }),
+    style: styleObj, segments: segList, canvas: outputCanvas, sourceLabel: sourceLabelText, logo,
+  });
+  const framing = useStageFraming({ layout: layoutName, params: activeParams, sourceSize: playback.sourceSize, outputCanvas: panelScene.area });
+  const showBlur = (!isCrop && !isSplit) || framing.needsBlur;
+  useEffect(() => {
+    if (!isPlaying && showBlur) drawBlurBackdrop(blurCanvasRef.current, videoRef.current);
+  }, [isPlaying, showBlur, playback.sourceSize, panelScene.area.width, panelScene.area.height, blurCanvasRef, videoRef]);
+  const sourceStyle = useMemo(() => {
+    if (!effectiveStyle) return null;
+    const base = readSourceLabel(effectiveStyle);
+    const auto = panelScene.corners.source;
+    return auto && base.x === null && base.y === null ? { ...base, x: auto[0] / outputCanvas.width, y: auto[1] / outputCanvas.height } : base;
+  }, [effectiveStyle, panelScene.corners.source, outputCanvas.width, outputCanvas.height]);
   const resolvedHookStyle = effPreview ? effPreview.hook : hookStyle;
   const resolvedSubStyle = effPreview ? effPreview.subtitle : subtitleStyle;
 
-  usePreviewFonts([effPreview?.fontFamily, effPreview?.subtitle.highlightFont]);
+  usePreviewFonts([effPreview?.fontFamily, effPreview?.hook.fontFamily, effPreview?.subtitle.highlightFont, ...panelScene.fonts]);
 
   const activeSubLine = useMemo(
     () => (resolvedSubStyle?.enabled !== false ? activeSubtitleLineAt(subtitles, outTime) : null),
@@ -398,13 +408,14 @@ export function ClipSourcePlayer({
           style={wrapStyle}
           data-layout={layoutName}
         >
-          {!isCrop && !isSplit ? (
+          <PictureArea top={panelScene.top} canvas={outputCanvas}>
+          {showBlur ? (
             <canvas
               ref={blurCanvasRef}
               className={`clip-source-backdrop${layoutName === "fit_solid" ? " is-solid" : ""}`}
               style={solidColor ? { backgroundColor: solidColor } : undefined}
               width={48}
-              height={Math.round((48 * outputCanvas.height) / outputCanvas.width)}
+              height={Math.round((48 * panelScene.area.height) / panelScene.area.width)}
               aria-hidden="true"
             />
           ) : null}
@@ -421,13 +432,18 @@ export function ClipSourcePlayer({
               videoRef={videoRef}
               people={splitPeople}
               sourceSize={playback.sourceSize}
-              outputCanvas={outputCanvas}
+              outputCanvas={panelScene.area}
               playing={isPlaying}
               filter={null}
             />
           ) : null}
+          </PictureArea>
+          {panelScene.panel ? (
+            <TitlePanelLayer layout={panelScene.panel} panel={panelScene.panelStyle} markRanges={panelScene.markRanges} canvas={outputCanvas} />
+          ) : null}
+          <NameLabelLayer spans={panelScene.spans} time={outTime} style={panelScene.nameLabelStyle} minY={panelScene.corners.firstNameMinY} canvas={outputCanvas} />
 
-          {hookVisibleAt(resolvedHookStyle, outTime) && hookText.trim() ? (() => {
+          {!panelScene.panel && hookVisibleAt(resolvedHookStyle, outTime) && hookText.trim() ? (() => {
             const lines = readSubtitleLines(subtitles);
             const languages = { language: null, captionLanguages: captionLanguages ?? undefined };
             const markedTitle = titleMarks(
@@ -435,7 +451,7 @@ export function ClipSourcePlayer({
             );
             const wrapped = effPreview ? wrapText(hookText, hookMaxWidth(effPreview.hook.assSize, outputCanvas)) : hookText;
             const hkRects = effPreview?.hook.box.enabled
-              ? centeredBoxRects(wrapped.split("\n"), effPreview.fontFamily, effPreview.hook.assSize, outputCanvas.width / 2, outputCanvas.height / 2, effPreview.hook.box, effPreview.hook.box.width, outputCanvas)
+              ? centeredBoxRects(wrapped.split("\n"), effPreview.hook.fontFamily, effPreview.hook.assSize, outputCanvas.width / 2, outputCanvas.height / 2, effPreview.hook.box, effPreview.hook.box.width, outputCanvas)
               : [];
             return (
               <div
@@ -445,7 +461,7 @@ export function ClipSourcePlayer({
                   ...(effPreview
                     ? {
                         ...anchorPositionStyle(effPreview.hook.anchor, effPreview.hook.offsetPct),
-                        ...hookTextStyle(effPreview.hook, effPreview.fontFamily, outputCanvas),
+                        ...hookTextStyle(effPreview.hook, effPreview.hook.fontFamily, outputCanvas),
                       }
                     : {
                         top: `${resolvedHookStyle.topPct}%`,
@@ -696,7 +712,7 @@ export function ClipSourcePlayer({
               alt="Logo klip"
               className="clip-logo-overlay"
               style={{
-                ...logoAnchorStyle(logo.anchor, outputCanvas),
+                ...logoAnchorStyle(logo.anchor, outputCanvas, panelScene.corners.logoTop),
                 width: `${(logo.size / outputCanvas.width) * 100}%`,
                 opacity: logo.opacity,
               }}

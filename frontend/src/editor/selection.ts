@@ -9,5 +9,6 @@ export type Selection =
   | { kind: "music" }
   | { kind: "logo" }
   | { kind: "source" }
+  | { kind: "nameLabel" }
   | { kind: "video" }
   | null;

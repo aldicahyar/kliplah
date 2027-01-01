@@ -1,0 +1,1012 @@
+{
+  "rows": [
+    {
+      "aspect": "9:16",
+      "title": "Kenapa dokter susah komunikasi?",
+      "language": "id",
+      "has_marks": false,
+      "panel": {
+        "enabled": true,
+        "look": "krem-merah",
+        "font_family": "Montserrat ExtraBold",
+        "size": 135,
+        "row_step": 108,
+        "background": "#F4E9CF",
+        "color": "#111111",
+        "accent": "#D7261E"
+      },
+      "expected": {
+        "size": 135,
+        "row_step": 108.0,
+        "rows": [
+          {
+            "text": "Kenapa dokter",
+            "first_char": 0,
+            "center_y": 215.6,
+            "accent": false
+          },
+          {
+            "text": "susah komunikasi?",
+            "first_char": 12,
+            "center_y": 323.6,
+            "accent": true
+          }
+        ],
+        "height": 414
+      }
+    },
+    {
+      "aspect": "9:16",
+      "title": "Halo dunia",
+      "language": "id",
+      "has_marks": false,
+      "panel": {
+        "enabled": true,
+        "look": "krem-merah",
+        "font_family": "Montserrat ExtraBold",
+        "size": 135,
+        "row_step": 108,
+        "background": "#F4E9CF",
+        "color": "#111111",
+        "accent": "#D7261E"
+      },
+      "expected": {
+        "size": 135,
+        "row_step": 108.0,
+        "rows": [
+          {
+            "text": "Halo dunia",
+            "first_char": 0,
+            "center_y": 215.6,
+            "accent": false
+          }
+        ],
+        "height": 306
+      }
+    },
+    {
+      "aspect": "9:16",
+      "title": "Halo dunia",
+      "language": "id",
+      "has_marks": false,
+      "panel": {
+        "enabled": true,
+        "look": "dua-pita",
+        "font_family": "Anton",
+        "size": 197,
+        "row_step": 167,
+        "background": "#111111",
+        "color": "#FFFFFF",
+        "accent": "#E5261F"
+      },
+      "expected": {
+        "size": 197,
+        "row_step": 167.0,
+        "rows": [
+          {
+            "text": "Halo dunia",
+            "first_char": 0,
+            "center_y": 245.1,
+            "accent": true
+          }
+        ],
+        "height": 328
+      }
+    },
+    {
+      "aspect": "9:16",
+      "title": "Kenapa dokter susah komunikasi?",
+      "language": "id",
+      "has_marks": true,
+      "panel": {
+        "enabled": true,
+        "look": "label-tempel",
+        "font_family": "Anton",
+        "size": 180,
+        "row_step": 130,
+        "background": "#23262B",
+        "color": "#111111",
+        "accent": "#FFD21F"
+      },
+      "expected": {
+        "size": 180,
+        "row_step": 130.0,
+        "rows": [
+          {
+            "text": "Kenapa dokter",
+            "first_char": 0,
+            "center_y": 226.6,
+            "accent": false
+          },
+          {
+            "text": "susah komunikasi?",
+            "first_char": 12,
+            "center_y": 356.6,
+            "accent": true
+          }
+        ],
+        "height": 458
+      }
+    },
+    {
+      "aspect": "1:1",
+      "title": "Kenapa dokter susah komunikasi?",
+      "language": "id",
+      "has_marks": false,
+      "panel": {
+        "enabled": true,
+        "look": "kertas-sobek",
+        "font_family": "Montserrat ExtraBold",
+        "size": 135,
+        "row_step": 108,
+        "background": "#F4E9CF",
+        "color": "#111111",
+        "accent": "#D7261E"
+      },
+      "expected": {
+        "size": 135,
+        "row_step": 108.0,
+        "rows": [
+          {
+            "text": "Kenapa dokter",
+            "first_char": 0,
+            "center_y": 116.0,
+            "accent": false
+          },
+          {
+            "text": "susah komunikasi?",
+            "first_char": 12,
+            "center_y": 224.0,
+            "accent": true
+          }
+        ],
+        "height": 314
+      }
+    },
+    {
+      "aspect": "16:9",
+      "title": "Cara sederhana mengatur waktu supaya kerja lebih fokus lagi",
+      "language": "id",
+      "has_marks": false,
+      "panel": {
+        "enabled": true,
+        "look": "kuning-komik",
+        "font_family": "Bangers",
+        "size": 209,
+        "row_step": 117,
+        "background": "#FFD21F",
+        "color": "#111111",
+        "accent": "#C91F18"
+      },
+      "expected": {
+        "size": 201,
+        "row_step": 112.521531,
+        "rows": [
+          {
+            "text": "Cara sederhana mengatur waktu",
+            "first_char": 0,
+            "center_y": 118.260766,
+            "accent": false
+          },
+          {
+            "text": "supaya kerja lebih fokus lagi",
+            "first_char": 26,
+            "center_y": 230.782297,
+            "accent": true
+          }
+        ],
+        "height": 324
+      }
+    },
+    {
+      "aspect": "4:5",
+      "title": "Ini judul yang sangat panjang sekali untuk menguji batas tinggi tiga puluh persen",
+      "language": "id",
+      "has_marks": false,
+      "panel": {
+        "enabled": true,
+        "look": "stabilo",
+        "font_family": "Poppins Black",
+        "size": 156,
+        "row_step": 108,
+        "background": "#FFFFFF",
+        "color": "#111111",
+        "accent": "#FFE14A"
+      },
+      "expected": {
+        "size": 112,
+        "row_step": 77.538462,
+        "rows": [
+          {
+            "text": "Ini judul yang sangat panjang",
+            "first_char": 0,
+            "center_y": 114.269231,
+            "accent": false
+          },
+          {
+            "text": "sekali untuk menguji batas",
+            "first_char": 25,
+            "center_y": 191.807692,
+            "accent": false
+          },
+          {
+            "text": "tinggi tiga puluh persen",
+            "first_char": 48,
+            "center_y": 269.346154,
+            "accent": true
+          }
+        ],
+        "height": 344
+      }
+    },
+    {
+      "aspect": "21:9",
+      "title": "Judul sangat panjang untuk menguji penyusutan huruf di rasio sangat lebar sekali",
+      "language": "id",
+      "has_marks": false,
+      "panel": {
+        "enabled": true,
+        "look": "koran",
+        "font_family": "DM Serif Display Italic",
+        "size": 148,
+        "row_step": 114,
+        "background": "#F3F0E8",
+        "color": "#111111",
+        "accent": "#B3261E"
+      },
+      "expected": {
+        "size": 146,
+        "row_step": 112.459459,
+        "rows": [
+          {
+            "text": "Judul sangat panjang untuk menguji",
+            "first_char": 0,
+            "center_y": 118.22973,
+            "accent": false
+          },
+          {
+            "text": "penyusutan huruf di rasio sangat lebar sekali",
+            "first_char": 30,
+            "center_y": 230.689189,
+            "accent": true
+          }
+        ],
+        "height": 322
+      }
+    },
+    {
+      "aspect": "2.39:1",
+      "title": "Judul singkat di layar bioskop",
+      "language": "id",
+      "has_marks": false,
+      "panel": {
+        "enabled": true,
+        "look": "hitam-lime",
+        "font_family": "Archivo Black",
+        "size": 116,
+        "row_step": 108,
+        "background": "#0C0D0F",
+        "color": "#FFFFFF",
+        "accent": "#C6FF3D"
+      },
+      "expected": {
+        "size": 116,
+        "row_step": 108.0,
+        "rows": [
+          {
+            "text": "Judul singkat di layar bioskop",
+            "first_char": 0,
+            "center_y": 116.0,
+            "accent": false
+          }
+        ],
+        "height": 206
+      }
+    },
+    {
+      "aspect": "3:4",
+      "title": "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+      "language": "id",
+      "has_marks": false,
+      "panel": {
+        "enabled": true,
+        "look": "hitam-oranye",
+        "font_family": "Anton",
+        "size": 197,
+        "row_step": 125,
+        "background": "#0E0E10",
+        "color": "#FF7A1A",
+        "accent": "#FFFFFF"
+      },
+      "expected": {
+        "size": 40,
+        "row_step": 25.380711,
+        "rows": [
+          {
+            "text": "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+            "first_char": 0,
+            "center_y": 92.690355,
+            "accent": false
+          }
+        ],
+        "height": 142
+      }
+    },
+    {
+      "aspect": "4:3",
+      "title": "成功するための大切な習慣",
+      "language": "ja",
+      "has_marks": false,
+      "panel": {
+        "enabled": true,
+        "look": "biru-siaran",
+        "font_family": "Bebas Neue",
+        "size": 169,
+        "row_step": 119,
+        "background": "#0B2A5B",
+        "color": "#FFFFFF",
+        "accent": "#FFD21F"
+      },
+      "expected": {
+        "size": 160,
+        "row_step": 112.662722,
+        "rows": [
+          {
+            "text": "成功するため",
+            "first_char": 0,
+            "center_y": 118.331361,
+            "accent": false
+          },
+          {
+            "text": "の大切な習慣",
+            "first_char": 6,
+            "center_y": 230.994083,
+            "accent": true
+          }
+        ],
+        "height": 324
+      }
+    }
+  ],
+  "cuts": [
+    {
+      "window": {
+        "w": 608,
+        "h": 1080,
+        "x": 656,
+        "y": 0
+      },
+      "bounds": {
+        "w": 1920,
+        "h": 1080,
+        "x": 0,
+        "y": 0
+      },
+      "out_w": 1080,
+      "out_h": 1506,
+      "expected": {
+        "crop": {
+          "w": 774,
+          "h": 1080,
+          "x": 573,
+          "y": 0
+        },
+        "box": {
+          "w": 1080,
+          "h": 1506,
+          "x": 0,
+          "y": 0
+        }
+      }
+    },
+    {
+      "window": {
+        "w": 1080,
+        "h": 1920,
+        "x": 0,
+        "y": 0
+      },
+      "bounds": {
+        "w": 1080,
+        "h": 1920,
+        "x": 0,
+        "y": 0
+      },
+      "out_w": 1080,
+      "out_h": 1506,
+      "expected": {
+        "crop": {
+          "w": 1080,
+          "h": 1920,
+          "x": 0,
+          "y": 0
+        },
+        "box": {
+          "w": 848,
+          "h": 1506,
+          "x": 116,
+          "y": 0
+        }
+      }
+    },
+    {
+      "window": {
+        "w": 608,
+        "h": 1080,
+        "x": 0,
+        "y": 0
+      },
+      "bounds": {
+        "w": 1920,
+        "h": 1080,
+        "x": 0,
+        "y": 0
+      },
+      "out_w": 1080,
+      "out_h": 1506,
+      "expected": {
+        "crop": {
+          "w": 774,
+          "h": 1080,
+          "x": 0,
+          "y": 0
+        },
+        "box": {
+          "w": 1080,
+          "h": 1506,
+          "x": 0,
+          "y": 0
+        }
+      }
+    },
+    {
+      "window": {
+        "w": 200,
+        "h": 300,
+        "x": 1100,
+        "y": 50
+      },
+      "bounds": {
+        "w": 400,
+        "h": 300,
+        "x": 1000,
+        "y": 50
+      },
+      "out_w": 1080,
+      "out_h": 500,
+      "expected": {
+        "crop": {
+          "w": 400,
+          "h": 300,
+          "x": 1000,
+          "y": 50
+        },
+        "box": {
+          "w": 666,
+          "h": 500,
+          "x": 207,
+          "y": 0
+        }
+      }
+    },
+    {
+      "window": {
+        "w": 1080,
+        "h": 608,
+        "x": 0,
+        "y": 437
+      },
+      "bounds": {
+        "w": 1080,
+        "h": 1920,
+        "x": 0,
+        "y": 0
+      },
+      "out_w": 1920,
+      "out_h": 756,
+      "expected": {
+        "crop": {
+          "w": 1080,
+          "h": 608,
+          "x": 0,
+          "y": 437
+        },
+        "box": {
+          "w": 1342,
+          "h": 756,
+          "x": 289,
+          "y": 0
+        }
+      }
+    },
+    {
+      "window": {
+        "w": 1920,
+        "h": 822,
+        "x": 0,
+        "y": 86
+      },
+      "bounds": {
+        "w": 1920,
+        "h": 1080,
+        "x": 0,
+        "y": 0
+      },
+      "out_w": 2520,
+      "out_h": 756,
+      "expected": {
+        "crop": {
+          "w": 1920,
+          "h": 822,
+          "x": 0,
+          "y": 86
+        },
+        "box": {
+          "w": 1766,
+          "h": 756,
+          "x": 377,
+          "y": 0
+        }
+      }
+    }
+  ],
+  "labels": [
+    {
+      "person": {
+        "name": "Budi Santoso",
+        "role": "Dokter anak"
+      },
+      "style": {
+        "look": "krem-merah",
+        "font_family": "Rubik Bold",
+        "size": 76,
+        "background": "#FFFFFF",
+        "color": "#111111",
+        "accent": "#D7261E",
+        "x": null,
+        "y": null
+      },
+      "region": {
+        "x": 0,
+        "y": 414,
+        "w": 1080,
+        "h": 1506
+      },
+      "min_y": 0.0,
+      "expected": {
+        "size": 76,
+        "role_size": 55,
+        "rect": {
+          "x": 54.0,
+          "y": 489.3,
+          "w": 392.189964,
+          "h": 141.484
+        },
+        "pad_h": 26,
+        "pad_v": 12
+      }
+    },
+    {
+      "person": {
+        "name": "Rina",
+        "role": ""
+      },
+      "style": {
+        "look": "hitam-lime",
+        "font_family": "Rubik Bold",
+        "size": 76,
+        "background": "#C6FF3D",
+        "color": "#0C0D0F",
+        "accent": "#D7261E",
+        "x": null,
+        "y": null
+      },
+      "region": {
+        "x": 0,
+        "y": 0,
+        "w": 1080,
+        "h": 1080
+      },
+      "min_y": 0.0,
+      "expected": {
+        "size": 76,
+        "role_size": 55,
+        "rect": {
+          "x": 54.0,
+          "y": 54.0,
+          "w": 185.67788,
+          "h": 100.0
+        },
+        "pad_h": 38,
+        "pad_v": 12
+      }
+    },
+    {
+      "person": {
+        "name": "Tamu Panjang Sekali Namanya Tidak Habis",
+        "role": "Peran yang cukup panjang untuk diuji"
+      },
+      "style": {
+        "look": "hitam-oranye",
+        "font_family": "Rubik Bold",
+        "size": 76,
+        "background": null,
+        "color": "#FFFFFF",
+        "accent": "#FF7A1A",
+        "x": null,
+        "y": null
+      },
+      "region": {
+        "x": 0,
+        "y": 200,
+        "w": 960,
+        "h": 880
+      },
+      "min_y": 300.0,
+      "expected": {
+        "size": 59,
+        "role_size": 43,
+        "rect": {
+          "x": 48.0,
+          "y": 300.0,
+          "w": 861.804119,
+          "h": 91.356
+        },
+        "pad_h": 20,
+        "pad_v": 0
+      }
+    },
+    {
+      "person": {
+        "name": "Budi",
+        "role": "Host"
+      },
+      "style": {
+        "look": "krem-merah",
+        "font_family": "Rubik Bold",
+        "size": 76,
+        "background": "#FFFFFF",
+        "color": "#111111",
+        "accent": "#D7261E",
+        "x": 0.95,
+        "y": 0.95
+      },
+      "region": {
+        "x": 0,
+        "y": 400,
+        "w": 1080,
+        "h": 760
+      },
+      "min_y": 0.0,
+      "expected": {
+        "size": 76,
+        "role_size": 55,
+        "rect": {
+          "x": 903.741464,
+          "y": 1018.516,
+          "w": 176.258536,
+          "h": 141.484
+        },
+        "pad_h": 26,
+        "pad_v": 12
+      }
+    },
+    {
+      "person": {
+        "name": "Sari",
+        "role": "Narasumber"
+      },
+      "style": {
+        "look": "krem-merah",
+        "font_family": "Rubik Bold",
+        "size": 76,
+        "background": "#FFFFFF",
+        "color": "#111111",
+        "accent": "#D7261E",
+        "x": 0.25,
+        "y": 0.4
+      },
+      "region": {
+        "x": 960,
+        "y": 200,
+        "w": 960,
+        "h": 880
+      },
+      "min_y": 0.0,
+      "expected": {
+        "size": 76,
+        "role_size": 55,
+        "rect": {
+          "x": 1200.0,
+          "y": 552.0,
+          "w": 284.58993,
+          "h": 141.484
+        },
+        "pad_h": 26,
+        "pad_v": 12
+      }
+    }
+  ],
+  "corners": [
+    {
+      "aspect": "9:16",
+      "panel_height": 0,
+      "has_names": false,
+      "title_bottom": 500.0,
+      "source_size": [
+        240.0,
+        60.0
+      ],
+      "logo_anchor": "top-left",
+      "logo_height": 120.0,
+      "expected": {
+        "logo_top": 0,
+        "source": null,
+        "first_name_min_y": 0.0
+      }
+    },
+    {
+      "aspect": "9:16",
+      "panel_height": 414,
+      "has_names": true,
+      "title_bottom": null,
+      "source_size": [
+        240.0,
+        60.0
+      ],
+      "logo_anchor": "top-right",
+      "logo_height": 120.0,
+      "expected": {
+        "logo_top": 414,
+        "source": [
+          710.4,
+          598.0
+        ],
+        "first_name_min_y": 489.3
+      }
+    },
+    {
+      "aspect": "9:16",
+      "panel_height": 0,
+      "has_names": true,
+      "title_bottom": 400.0,
+      "source_size": [
+        240.0,
+        60.0
+      ],
+      "logo_anchor": "top-left",
+      "logo_height": 120.0,
+      "expected": {
+        "logo_top": 0,
+        "source": [
+          54.0,
+          184.0
+        ],
+        "first_name_min_y": 416.0
+      }
+    },
+    {
+      "aspect": "16:9",
+      "panel_height": 300,
+      "has_names": false,
+      "title_bottom": null,
+      "source_size": [
+        240.0,
+        60.0
+      ],
+      "logo_anchor": "top-left",
+      "logo_height": 100.0,
+      "expected": {
+        "logo_top": 300,
+        "source": [
+          1584.0,
+          339.0
+        ],
+        "first_name_min_y": 464.0
+      }
+    },
+    {
+      "aspect": "1:1",
+      "panel_height": 280,
+      "has_names": true,
+      "title_bottom": null,
+      "source_size": null,
+      "logo_anchor": "top-left",
+      "logo_height": 80.0,
+      "expected": {
+        "logo_top": 280,
+        "source": null,
+        "first_name_min_y": 424.0
+      }
+    },
+    {
+      "aspect": "4:5",
+      "panel_height": 0,
+      "has_names": true,
+      "title_bottom": null,
+      "source_size": [
+        200.0,
+        50.0
+      ],
+      "logo_anchor": null,
+      "logo_height": 0.0,
+      "expected": {
+        "logo_top": 0,
+        "source": [
+          54.0,
+          67.5
+        ],
+        "first_name_min_y": 133.5
+      }
+    },
+    {
+      "aspect": "3:4",
+      "panel_height": 350,
+      "has_names": true,
+      "title_bottom": null,
+      "source_size": [
+        220.0,
+        54.0
+      ],
+      "logo_anchor": "top-center",
+      "logo_height": 90.0,
+      "expected": {
+        "logo_top": 350,
+        "source": [
+          806.0,
+          404.5
+        ],
+        "first_name_min_y": 404.5
+      }
+    },
+    {
+      "aspect": "21:9",
+      "panel_height": 260,
+      "has_names": true,
+      "title_bottom": null,
+      "source_size": [
+        260.0,
+        56.0
+      ],
+      "logo_anchor": "top-right",
+      "logo_height": 80.0,
+      "expected": {
+        "logo_top": 260,
+        "source": [
+          2134.0,
+          404.0
+        ],
+        "first_name_min_y": 301.0
+      }
+    },
+    {
+      "aspect": "2.39:1",
+      "panel_height": 0,
+      "has_names": true,
+      "title_bottom": 300.0,
+      "source_size": null,
+      "logo_anchor": "top-left",
+      "logo_height": 90.0,
+      "expected": {
+        "logo_top": 0,
+        "source": null,
+        "first_name_min_y": 316.0
+      }
+    },
+    {
+      "aspect": "4:3",
+      "panel_height": 300,
+      "has_names": true,
+      "title_bottom": null,
+      "source_size": [
+        220.0,
+        54.0
+      ],
+      "logo_anchor": null,
+      "logo_height": 0.0,
+      "expected": {
+        "logo_top": 300,
+        "source": [
+          1148.0,
+          339.0
+        ],
+        "first_name_min_y": 339.0
+      }
+    }
+  ],
+  "spans": [
+    {
+      "aspect": "9:16",
+      "panel_height": 400,
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 3.0,
+          "layout": "face_crop",
+          "person": {
+            "name": "Budi",
+            "role": "Host"
+          }
+        },
+        {
+          "start": 3.0,
+          "end": 6.0,
+          "layout": "fit_blur",
+          "person": {
+            "name": "Budi",
+            "role": "Host"
+          }
+        },
+        {
+          "start": 6.0,
+          "end": 10.0,
+          "layout": "people_split",
+          "params": {
+            "people": [
+              {
+                "x": 0.25,
+                "y": 0.5,
+                "zoom": 1.5,
+                "name": "Budi",
+                "role": "Host"
+              },
+              {
+                "x": 0.75,
+                "y": 0.5,
+                "zoom": 1.5,
+                "name": "Rina"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": [
+        {
+          "start": 0.0,
+          "end": 6.0,
+          "person": {
+            "name": "Budi",
+            "role": "Host"
+          },
+          "region": {
+            "x": 0.0,
+            "y": 400.0,
+            "w": 1080.0,
+            "h": 1520.0
+          },
+          "is_first": true
+        },
+        {
+          "start": 6.0,
+          "end": 10.0,
+          "person": {
+            "name": "Budi",
+            "role": "Host"
+          },
+          "region": {
+            "x": 0.0,
+            "y": 400.0,
+            "w": 1080.0,
+            "h": 760.0
+          },
+          "is_first": true
+        },
+        {
+          "start": 6.0,
+          "end": 10.0,
+          "person": {
+            "name": "Rina",
+            "role": ""
+          },
+          "region": {
+            "x": 0.0,
+            "y": 1160.0,
+            "w": 1080.0,
+            "h": 760.0
+          },
+          "is_first": false
+        }
+      ]
+    }
+  ]
+}

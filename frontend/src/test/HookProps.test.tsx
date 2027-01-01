@@ -119,6 +119,19 @@ it("keeps the mark of a word that is erased and typed again", () => {
   expect(title.marks()).toEqual([1]);
 });
 
+it("offers Huruf judul with Sama dengan subtitel defaulting to null when panel is off", () => {
+  const dispatch = setup({ doc: { ...DOC, style: { hook: { font_family: "Anton" } } } });
+  const select = screen.getByLabelText("Huruf judul");
+  expect(select).toHaveValue("Anton");
+  expect(screen.getAllByRole("option")[0]).toHaveTextContent("Sama dengan subtitel");
+  fireEvent.change(select, { target: { value: "" } });
+  expect(dispatch).toHaveBeenCalledWith({
+    type: "setStyle",
+    path: ["hook", "font_family"],
+    value: null,
+  });
+});
+
 it("keeps the mark when a space is removed and put back", () => {
   const title = openTitle();
   title.type("Hargaberas naik", "Harga beras naik");

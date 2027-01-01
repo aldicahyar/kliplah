@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useFonts } from "../../api/system";
 import { readInOutAnimation } from "../../lib/overlayEdit";
+import { readTitlePanel } from "../../lib/titlePanel";
 import type { EditAction, EditDoc } from "../doc";
 import { titleMarks } from "../keyword/titleMarks";
 import type { KeywordStyleControls } from "../keyword/useKeywordStyle";
 import { useTitleTyping } from "../keyword/useTitleTyping";
+import { selectableFontFamilies } from "../picker/FontPicker";
 import { InOutAnimationPickers } from "../picker/InOutAnimationPickers";
 import { HookSample } from "../picker/TextOverlaySample";
 import { sampleOverlayText } from "../picker/animationSample";
@@ -15,6 +18,7 @@ import {
 import { GlowControls, readGlowValues } from "./GlowControls";
 import { HookMarkColor } from "./HookMarkColor";
 import { ShadowControls, readShadowValues } from "./ShadowControls";
+import { TitlePanelProps } from "./TitlePanelProps";
 
 export interface HookPropsView {
   doc: EditDoc;
@@ -43,6 +47,13 @@ export function HookProps({
   commit,
 }: HookPropsView) {
   const hook = (doc.style.hook as Record<string, unknown> | undefined) ?? {};
+  const panel = readTitlePanel(doc.style);
+  const hookFont = typeof hook.font_family === "string" && hook.font_family ? hook.font_family : "";
+  const fontsQuery = useFonts();
+  const fontOptions = useMemo(() => {
+    const base = selectableFontFamilies(fontsQuery.data);
+    return hookFont && !base.includes(hookFont) ? [hookFont, ...base] : base;
+  }, [fontsQuery.data, hookFont]);
   const pos = (hook.position as Record<string, unknown> | undefined) ?? {};
   const boxValues = readBoxControlValues(hook.box, DEFAULT_STYLE_BOX, true);
   const anim = readInOutAnimation(hook.animation);
@@ -100,9 +111,46 @@ export function HookProps({
     }
   };
 
+  if (panel.enabled) {
+    return (
+      <TitlePanelProps
+        doc={doc}
+        hookOptions={hookOptions}
+        titleLanguage={titleLanguage}
+        locked={locked}
+        dispatch={dispatch}
+        keywords={keywords}
+        preview={preview}
+        commit={commit}
+      />
+    );
+  }
+
   return (
     <div className="editor-props-body">
       <h2 className="editor-lib-heading caps">Hook</h2>
+
+      <label className="editor-field">
+        <span>Huruf judul</span>
+        <select
+          value={hookFont}
+          disabled={locked}
+          onChange={(e) =>
+            dispatch({
+              type: "setStyle",
+              path: ["hook", "font_family"],
+              value: e.target.value || null,
+            })
+          }
+        >
+          <option value="">Sama dengan subtitel</option>
+          {fontOptions.map((family) => (
+            <option key={family} value={family}>
+              {family}
+            </option>
+          ))}
+        </select>
+      </label>
 
       <label className="editor-field">
         <span>Teks hook</span>

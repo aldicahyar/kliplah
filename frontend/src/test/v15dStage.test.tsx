@@ -280,7 +280,7 @@ describe("V15d EditorStage video effects & zoom center", () => {
         cancel={vi.fn()}
       />,
     );
-    const canvas = screen.getByTestId("stage-video-fx").parentElement;
+    const canvas = screen.getByTestId("stage-video-fx").closest(".editor-stage-canvas");
     if (!canvas) throw new Error("Missing stage canvas parent");
     Object.defineProperty(canvas, "getBoundingClientRect", {
       configurable: true,
@@ -682,7 +682,7 @@ describe("V15d EditorStage video effects & zoom center", () => {
       />,
     );
     const wrap = screen.getByTestId("stage-video-fx");
-    const canvas = wrap.parentElement;
+    const canvas = wrap.closest(".editor-stage-canvas");
     if (!canvas) throw new Error("Missing stage canvas parent");
     Object.defineProperty(canvas, "getBoundingClientRect", {
       configurable: true,

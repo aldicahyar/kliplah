@@ -27,6 +27,8 @@ export interface PartPropsView {
   commit: () => void;
   /** Opens the split window; absent while the clip cannot be changed. */
   onEditPeople?: () => void;
+  /** Opens the person-name window; absent while the clip cannot be changed. */
+  onEditNames?: () => void;
 }
 
 const DEBOUNCE_MS = 400;
@@ -53,6 +55,7 @@ export function PartProps({
   preview,
   commit,
   onEditPeople,
+  onEditNames,
 }: PartPropsView) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const commitRef = useRef(commit);
@@ -140,7 +143,12 @@ export function PartProps({
           onPreview={previewAndSaveSoon}
           onFlush={flushCommit}
           onEditPeople={onEditPeople}
+          onEditNames={onEditNames}
         />
+      ) : onEditNames ? (
+        <button type="button" className="editor-btn" disabled={locked} onClick={onEditNames}>
+          Nama orang
+        </button>
       ) : null}
 
       {Object.entries(ranges).map(([key, spec]) => {

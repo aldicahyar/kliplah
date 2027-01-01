@@ -4,6 +4,7 @@ import {
   TABLE as VIDEO_FX_TABLE,
   type SegmentTransition,
 } from "../editor/videoEffects";
+import type { PersonName } from "./nameLabel";
 
 export type Layout =
   | "face_crop"
@@ -26,6 +27,7 @@ export interface LayoutSegment {
   user_override: boolean;
   color?: SegmentColor;
   transition?: SegmentTransition | null;
+  person?: PersonName;
   [key: string]: unknown;
 }
 

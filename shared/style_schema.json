@@ -242,6 +242,30 @@
           "default": 3.0,
           "title": "Duration"
         },
+        "font_family": {
+          "anyOf": [
+            {
+              "enum": [
+                "Montserrat ExtraBold",
+                "Poppins Black",
+                "Anton",
+                "Bebas Neue",
+                "Archivo Black",
+                "Rubik Bold",
+                "Bangers",
+                "Lilita One",
+                "DM Serif Display Italic",
+                "Caveat Brush"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Family"
+        },
         "size": {
           "default": 96,
           "exclusiveMinimum": 0,
@@ -377,6 +401,108 @@
         "opacity"
       ],
       "title": "LogoStyle",
+      "type": "object"
+    },
+    "NameLabelStyle": {
+      "additionalProperties": false,
+      "description": "Look and shared relative position of person name labels (V25c).",
+      "properties": {
+        "look": {
+          "default": "krem-merah",
+          "enum": [
+            "krem-merah",
+            "kertas-sobek",
+            "hitam-oranye",
+            "biru-siaran",
+            "kuning-komik",
+            "stabilo",
+            "dua-pita",
+            "label-tempel",
+            "koran",
+            "hitam-lime"
+          ],
+          "title": "Look",
+          "type": "string"
+        },
+        "font_family": {
+          "default": "Rubik Bold",
+          "enum": [
+            "Montserrat ExtraBold",
+            "Poppins Black",
+            "Anton",
+            "Bebas Neue",
+            "Archivo Black",
+            "Rubik Bold",
+            "Bangers",
+            "Lilita One",
+            "DM Serif Display Italic",
+            "Caveat Brush"
+          ],
+          "title": "Font Family",
+          "type": "string"
+        },
+        "size": {
+          "default": 76,
+          "maximum": 200,
+          "minimum": 16,
+          "title": "Size",
+          "type": "integer"
+        },
+        "background": {
+          "anyOf": [
+            {
+              "pattern": "^#[0-9A-Fa-f]{6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "#FFFFFF",
+          "title": "Background"
+        },
+        "color": {
+          "default": "#111111",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "title": "Color",
+          "type": "string"
+        },
+        "accent": {
+          "default": "#D7261E",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "title": "Accent",
+          "type": "string"
+        },
+        "x": {
+          "anyOf": [
+            {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Y"
+        }
+      },
+      "title": "NameLabelStyle",
       "type": "object"
     },
     "Position": {
@@ -789,6 +915,78 @@
       },
       "title": "SubtitleStyle",
       "type": "object"
+    },
+    "TitlePanelStyle": {
+      "additionalProperties": false,
+      "description": "Fixed header panel above the picture (V25c); off by default so older clips stay unchanged.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "look": {
+          "default": "krem-merah",
+          "enum": [
+            "krem-merah",
+            "kertas-sobek",
+            "hitam-oranye",
+            "biru-siaran",
+            "kuning-komik",
+            "stabilo",
+            "dua-pita",
+            "label-tempel",
+            "koran",
+            "hitam-lime"
+          ],
+          "title": "Look",
+          "type": "string"
+        },
+        "font_family": {
+          "default": "Montserrat ExtraBold",
+          "enum": [
+            "Montserrat ExtraBold",
+            "Poppins Black",
+            "Anton",
+            "Bebas Neue",
+            "Archivo Black",
+            "Rubik Bold",
+            "Bangers",
+            "Lilita One",
+            "DM Serif Display Italic",
+            "Caveat Brush"
+          ],
+          "title": "Font Family",
+          "type": "string"
+        },
+        "size": {
+          "default": 135,
+          "maximum": 400,
+          "minimum": 16,
+          "title": "Size",
+          "type": "integer"
+        },
+        "background": {
+          "default": "#F4E9CF",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "title": "Background",
+          "type": "string"
+        },
+        "color": {
+          "default": "#111111",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "title": "Color",
+          "type": "string"
+        },
+        "accent": {
+          "default": "#D7261E",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "title": "Accent",
+          "type": "string"
+        }
+      },
+      "title": "TitlePanelStyle",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -835,6 +1033,12 @@
     },
     "color_filter": {
       "$ref": "#/$defs/ColorFilterStyle"
+    },
+    "title_panel": {
+      "$ref": "#/$defs/TitlePanelStyle"
+    },
+    "name_label": {
+      "$ref": "#/$defs/NameLabelStyle"
     }
   },
   "title": "Style",
